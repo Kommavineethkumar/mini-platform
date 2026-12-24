@@ -1,7 +1,7 @@
 // The person's own Schedule, when that app is here and on. Everything works without it: what needs it is simply not shown.
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { follow, putOn, standing, takeOff, type Invoke } from "./alongside";
+import { eventsFor, follow, putOn, standing, takeOff, type Invoke } from "./alongside";
 import type { TripRow } from "./core";
 import type { Actions } from "./worker";
 import { localDay } from "./days";
@@ -20,7 +20,7 @@ export async function addToSchedule(event: Planned): Promise<void> {
 }
 
 const call: Invoke = (action, input) => mini.call(action, input);
-const LABELS = { none: "Add to Schedule", same: "Take off Schedule", other: "Move on Schedule" } as const;
+const LABELS = { none: "Add to Schedule", same: "Take off Schedule", other: "Update on Schedule" } as const;
 
 /** Changes of a shared trip under way here. Until its days on Schedule had their turn, nothing says that they are the old ones. */
 let changing = 0;
@@ -28,19 +28,21 @@ const looks = new Set<() => void>();
 type Changed = Actions["trips.update.v1"]["output"];
 /** Changes a shared trip, which happens in this view (shared.ts), and then moves its days on the person's own Schedule, as the worker does for
  *  a trip of theirs alone. Only once the team has the change: a refused one moves nothing. */
-export async function andFollow(change: () => Promise<Changed>): Promise<Changed> {
+export async function andFollow(change: () => Promise<Changed>, input: Actions["trips.update.v1"]["input"]): Promise<Changed> {
   changing++;
   try {
     const r = await change(), { id, name, from, to } = r.trip, was = r.undo.input as { name?: string; from?: string; to?: string };
     const had = "from" in was ? was : { from, to };
-    const schedule = await follow(call, { id, name: was.name ?? name, ...(had.from && had.to ? { from: had.from, to: had.to } : {}) }, { id, name, ...(from && to ? { from, to } : {}) }, localDay(Date.now()));
-    return { ...r, ...(schedule ? { schedule } : {}) };
+    const today = localDay(Date.now()), after = { id, name, ...(from && to ? { from, to } : {}) };
+    const followed = await follow(call, { id, name: was.name ?? name, ...(had.from && had.to ? { from: had.from, to: had.to } : {}) }, after, today);
+    if (followed) return { ...r, schedule: followed.schedule, ...(followed.off ? { undo: { ...r.undo, input: { ...r.undo.input, onSchedule: true } } } : {}) };
+    return input.onSchedule && eventsFor(after, today).length && await putOn(call, after, today) ? { ...r, schedule: "Back on your Schedule too" } : r;
   } finally { if (!--changing) for (const look of looks) look(); }
 }
 
 /** The trip's days on the person's Schedule, as its menu offers them: `label` is what a press does now, and nothing without Schedule, or
  *  dates. It is read again each time, so days that were moved or deleted there are never shown as they were. */
-export function useOnSchedule(trip: TripRow, today: string): { label: string | undefined; press: () => Promise<string | undefined>; look: () => void; /** Other days stand there than the trip has. */ behind: boolean } {
+export function useOnSchedule(trip: TripRow, today: string): { label: string | undefined; press: () => Promise<string | undefined>; look: () => void; /** What stands there has other days, or another name, than the trip. */ behind: boolean } {
   const here = useSchedule(), { id, name, from, to } = trip, [at, setAt] = useState<Awaited<ReturnType<typeof standing>>>(), turn = useRef(0);
   const look = useCallback(() => {
     const mine = ++turn.current;
@@ -53,7 +55,7 @@ export function useOnSchedule(trip: TripRow, today: string): { label: string | u
     try {
       if (at === "same") { if (!(await takeOff(call, id)).off) throw new Error("Its days could not be taken off your Schedule. Try again."); return "Taken off your Schedule"; }
       if (!await putOn(call, { id, name, ...(from && to ? { from, to } : {}) }, today)) throw new Error("Schedule did not take it. Try again.");
-      return at === "other" ? (from && to ? "Moved on your Schedule" : "Taken off your Schedule") : "On your Schedule";
+      return at === "other" ? "Updated on your Schedule" : "On your Schedule";
     } finally { look(); }
   };
   return { label: at && LABELS[at], press, look, behind: at === "other" };

@@ -42,7 +42,7 @@ export const trips = {
     const rooms = team;
     if (!rooms || typeof trip !== "string" || !CHANGES.test(action) || !await rooms.owns(trip)) return own.call(action, input);
     const change = () => rooms.run((ctx) => run(input, ctx), made, input as object);
-    return action === "trips.update.v1" ? andFollow(change as () => Promise<Actions["trips.update.v1"]["output"]>) as ReturnType<typeof change> : change();
+    return action === "trips.update.v1" ? andFollow(change as () => Promise<Actions["trips.update.v1"]["output"]>, input as Actions["trips.update.v1"]["input"]) as ReturnType<typeof change> : change();
   },
   /** For a form that shows `thing`: on a shared trip its change gives way when a teammate made one meanwhile. `row`: the entry of the trip's room. */
   reading: (row: string, thing: object): Made => ({ read: { id: row, was: shownOf(row, thing) } }),

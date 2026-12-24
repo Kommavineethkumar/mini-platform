@@ -626,22 +626,28 @@ describe("a teammate", () => {
     await until("Schedule in the menu", async () => { await press("More"); return button("Add to Schedule"); });
     await press("Add to Schedule");
     await until("its days there", () => calendar.days.length);
-    expect([calendar.days, text().includes("other days")]).toEqual([days(0), false]);
+    expect([calendar.days, text().includes("as it was before")]).toEqual([days(0), false]);
     // Their own change takes its days along, and so does the way back.
     await press("More"); await press("Edit trip…");
     await type("First day", at(1)); await type("Last day", at(4));
     await press("Save changes");
     await says("Changed on your Schedule too");
-    expect([calendar.days, text().includes("other days")]).toEqual([days(1), false]);
+    expect([calendar.days, text().includes("as it was before")]).toEqual([days(1), false]);
     await press("Undo");
     await until("the days as they were", () => calendar.days[0] === days(0)[0]);
+    // Without dates nothing can stand there. The way back puts it there again.
+    await press("More"); await press("Edit trip…"); await press("Not sure yet"); await press("Save changes");
+    await says("Taken off your Schedule too");
+    expect(calendar.days).toEqual([]);
+    await press("Undo");
+    await until("its days there again", () => calendar.days[0] === days(0)[0]);
     // A teammate's change moves nothing of theirs. The page says it, and one press moves them.
     await act(async () => { await worker["trips.update.v1"]({ trip: lisbon, from: at(7), to: at(10) }, asha.trips.ctx()); });
-    await says("Your Schedule has other days for this trip.");
+    await says("Your Schedule shows this trip as it was before.");
     expect(calendar.days).toEqual(days(0));
-    await press("Move them");
-    await says("Moved on your Schedule");
-    await until("no word of other days", () => !text().includes("other days"));
+    await press("Update");
+    await says("Updated on your Schedule");
+    await until("no word of it", () => !text().includes("as it was before"));
     expect(calendar.days).toEqual(days(7));
   });
   it("keeps the dates they are typing when a teammate suggests some first", async () => {
