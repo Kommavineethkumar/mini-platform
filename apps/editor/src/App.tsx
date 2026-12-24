@@ -2425,7 +2425,9 @@ export function App() {
   const isText = !!tab && tab.kind === "text";
   const isMd = isText && isMarkdownPath(tab.name);
   const plain: Mode = !isText || (tab.unavailable && mode === "diff") ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
-  const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain === "edit" && outline.shows(tab) ? "outline" : plain === "edit" && logs.shows(tab) ? "log" : plain;
+  /** A teammate's text (Labs, ./together) stays text: a table's cells do not know when typing is paused. */
+  const gridTab = tab?.live ? undefined : tab;
+  const shown: Shown = plain === "edit" && grid.shows(gridTab) ? "table" : plain === "edit" && outline.shows(tab) ? "outline" : plain === "edit" && logs.shows(tab) ? "log" : plain;
   if (shown === "table" || shown === "outline" || shown === "log") modeRef.current = shown;
   const showEditor = isText && shown === "edit";
   const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
@@ -2588,11 +2590,11 @@ export function App() {
   // on disk brought in, with a card or routing number masked (`diskShown`); the draft and the other lines are as written.
   const diskShownText = useMemo(() => (diskReview ? diskShown(diskReview.disk, diskReview.own) : ""), [diskReview]);
   const stats = diffStats(diffRows);
-  const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(tab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
+  const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(gridTab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
   if (!tab?.unavailable) modes.push({ value: "diff", label: "Diff" });
   const pickMode = (next: Shown | "both") => {
     gridLink.commit();
-    if (tab && grid.offers(tab) && (next === "edit" || next === "table")) {
+    if (tab && grid.offers(gridTab) && (next === "edit" || next === "table")) {
       grid.pick(tab.path, next === "table");
       // Edit opens at the cell the grid was on.
       if (next === "edit") requestAnimationFrame(() => { const v = view.current, core = loadedEditorCore(); if (v && core) v.dispatch({ effects: core.EditorView.scrollIntoView(v.state.selection.main.head, { y: "center" }) }); });
@@ -2668,7 +2670,7 @@ export function App() {
     </Banner>,
   );
   if (tab?.sourceUrl) notices.push(<Banner key="source" class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>);
-  const noTable = grid.reason(tab);
+  const noTable = grid.reason(gridTab);
   if (noTable && showEditor) notices.push(<Banner key="table" class="ed-ext" layout="bleed" role="note" icon="info">{noTable}</Banner>);
   // Stain (labs): one calm line, last of all, and not while a review is open over the file.
   if (stainHere && !review) notices.push(

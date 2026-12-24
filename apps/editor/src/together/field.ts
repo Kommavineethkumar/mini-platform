@@ -1,7 +1,7 @@
 // Edit together (Labs, `labsTogether`), the CodeMirror half: a buffer's copy of the shared text, kept with the buffer (so it goes along
 // when another tab comes to the front), and the carets and selections of the others. Loaded with desk.ts; a buffer gets it when it
 // starts being shared or is joined, and loses it when that is over.
-import { Annotation, ChangeSet, Compartment, EditorState, type Extension, Prec, StateEffect, StateField, Transaction, type TransactionSpec } from "@codemirror/state";
+import { Annotation, type ChangeSet, Compartment, EditorState, type Extension, Prec, StateEffect, StateField, Transaction, type TransactionSpec } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { peerHue, peerShape } from "@mini/kit";
 import { type Copy, lean, typed } from "./copy";
@@ -34,8 +34,8 @@ const copyField = StateField.define<Copy | null>({
 });
 
 class Caret extends WidgetType {
-  constructor(readonly name: string, readonly hue: number, readonly fresh: boolean, readonly below: boolean) { super(); }
-  override eq(o: Caret): boolean { return o.name === this.name && o.hue === this.hue && o.fresh === this.fresh && o.below === this.below; }
+  constructor(readonly name: string, readonly hue: number, readonly fresh: boolean, readonly below: boolean, readonly far: boolean) { super(); }
+  override eq(o: Caret): boolean { return o.name === this.name && o.hue === this.hue && o.fresh === this.fresh && o.below === this.below && o.far === this.far; }
   override toDOM(): HTMLElement {
     const el = document.createElement("span"), tag = document.createElement("span");
     el.className = "cm-peer";
@@ -54,9 +54,9 @@ class Caret extends WidgetType {
     el.dataset.peerHue = String(peerHue(this.hue));
     el.toggleAttribute("data-fresh", this.fresh);
     el.toggleAttribute("data-below", this.below);
+    el.toggleAttribute("data-far", this.far);
     return true;
   }
-  override get estimatedHeight(): number { return -1; }
   override ignoreEvent(): boolean { return true; }
 }
 
@@ -64,7 +64,7 @@ const WASH = Array.from({ length: 8 }, (_, hue) => Decoration.mark({ class: "cm-
 function draw(list: readonly Peer[], state: EditorState): DecorationSet {
   const first = state.doc.line(1).to;
   return Decoration.set(list.flatMap((p) => {
-    const caret = Decoration.widget({ widget: new Caret(p.name, p.hue, p.fresh, p.head <= first), side: -1 }).range(p.head), wash = WASH[peerHue(p.hue)];
+    const caret = Decoration.widget({ widget: new Caret(p.name, p.hue, p.fresh, p.head <= first, p.head - state.doc.lineAt(p.head).from > 60), side: -1 }).range(p.head), wash = WASH[peerHue(p.hue)];
     return p.anchor === p.head || !wash ? [caret] : [caret, wash.range(Math.min(p.anchor, p.head), Math.max(p.anchor, p.head))];
   }), true);
 }

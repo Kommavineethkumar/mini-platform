@@ -284,6 +284,25 @@ describe("one's own file", () => {
     await until(() => expect(entry()?.seq).toBeGreaterThan(was ?? 0));
     expect(JSON.stringify(entry()?.value)).toContain("plan.txt");
   });
+  it("stops for everyone when the switch goes off", async () => {
+    await mount(); const ben = await start(); ben.go();
+    mocks.settings = {}; await say("settings", mocks.settings);
+    expect(bar()).toBeNull();
+    await until(() => expect(team.names()).toEqual([]));
+    await until(() => expect(mine.every((r) => r.status === "closed")).toBe(true));
+    await type(0, "mine ");
+    expect(doc()).toBe(`mine ${PLAN}`);
+  });
+  it("puts nothing into the text while letters are being composed", async () => {
+    await mount(); const ben = await start(), v = editor();
+    const composing = vi.spyOn(v, "composing", "get").mockReturnValue(true);
+    ben.type(0, "Ben "); ben.at(2);
+    await settle(1_300);
+    expect(doc()).toBe(PLAN);
+    composing.mockReturnValue(false);
+    await act(async () => { v.contentDOM.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await until(() => expect(doc()).toBe(`Ben ${PLAN}`));
+  });
   it("can also stop it then", async () => {
     await mount(); const ben = await start(); ben.go();
     act(() => render(null, root)); root.remove();

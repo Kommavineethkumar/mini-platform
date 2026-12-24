@@ -83,6 +83,7 @@ export class Session {
   private ticking: ReturnType<typeof setInterval>;
   private freshUntil = new Map<string, number>();
   private heads = new Map<string, string>();
+  private known = new Set<string>();
 
   /** `at`: the text everyone has at version `v`; the buffer may have gone on from it since. */
   constructor(readonly info: SessionInfo, readonly room: Room, private readonly buffers: Buffers, at: { base: Text; v: number; seen: Record<string, number> }, private readonly hosted: () => boolean, private readonly changed: () => void, private readonly tooLong: (typed: boolean) => void) {
@@ -97,7 +98,7 @@ export class Session {
     this.engine = new Engine(this.port, {
       copy: () => copyNow(this.buffers.state(this.path)),
       put: (next, changes, by) => this.buffers.change(this.path, receive(next, changes, by)),
-      holding: () => { const v = this.buffers.front() === this.path ? this.buffers.view() : null; return !!v && (v.composing || v.compositionStarted); },
+      holding: () => this.composing,
     }, { now: () => Date.now(), after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); } }, this.me, at.seen, () => this.follow());
     this.offs = [
       room.subscribe("change", () => this.engine.wake()),
@@ -120,6 +121,8 @@ export class Session {
     onTooLong: () => this.tooLong(true),
   };
 
+  /** Letters are being composed (Japanese, Chinese, Korean and others): anything put into the text now would break them off. */
+  private get composing(): boolean { const v = this.buffers.front() === this.path ? this.buffers.view() : null; return !!v && (v.composing || v.compositionStarted); }
   get offline(): boolean { return this.room.status === "offline" || this.room.status === "loading"; }
   get shut(): boolean { return this.room.status === "access-removed" || this.room.status === "closed"; }
   get ended(): boolean { return this.engine.ended || this.shut; }
@@ -168,7 +171,7 @@ export class Session {
     const open = this.info.mine || (!this.away && !this.ended && !this.readOnly);
     if (open !== this.open) { this.open = open; this.buffers.change(this.path, mayType(open)); }
 
-    const known = new Set(this.people.map((p) => p.session)), mine = unsent(copy), was = new Map(peersNow(state).map((p) => [p.session, p]));
+    const mine = unsent(copy), was = new Map(peersNow(state).map((p) => [p.session, p]));
     const list: Peer[] = [];
     for (const p of peers.slice(0, 60)) {
       const at = readCaret(p), old = was.get(p.session);
@@ -182,11 +185,13 @@ export class Session {
       list.push({ session: p.session, c: at.c, name: plain(p.name, 40) || "Teammate", hue: p.hue, anchor, head, fresh: (this.freshUntil.get(p.session) ?? 0) > now });
     }
     const same = list.length === was.size && list.every((p) => { const o = was.get(p.session); return o && o.anchor === p.anchor && o.head === p.head && o.fresh === p.fresh && o.name === p.name && o.hue === p.hue && o.c === p.c; });
-    if (!same) this.buffers.change(this.path, showPeers(list));
+    if (!same && !this.composing) this.buffers.change(this.path, showPeers(list));
     const at = new Map(list.map((p) => [p.session, state.doc.lineAt(p.head).number]));
-    this.people = peers.map((p) => ({ session: p.session, id: p.id, name: plain(p.name, 40) || "Teammate", role: p.role, hue: p.hue, line: at.get(p.session) ?? null }));
+    // Whoever is in the text says where; a sign without a place is of somebody who only just came, or of another part of Mini.
+    this.people = peers.filter((p) => readCaret(p)).map((p) => ({ session: p.session, id: p.id, name: plain(p.name, 40) || "Teammate", role: p.role, hue: p.hue, line: at.get(p.session) ?? null }));
     // Who just came hears of the others only with their next sign: this one comes at once.
-    if (this.people.some((p) => !known.has(p.session))) this.tell(true);
+    if (peers.some((p) => !this.known.has(p.session))) this.tell(true);
+    this.known = new Set(peers.map((p) => p.session));
     this.changed();
   }
 

@@ -15,7 +15,7 @@ function useSnap(desk: Desk): Snap {
 /** What the bar says, in one or two sentences. */
 export function barWords(b: Bar): string {
   switch (b.state) {
-    case "ended": return b.mine ? `Editing ${b.name} together has stopped. The file is yours as it is.` : `${b.owner} stopped editing together. This is the text as it was.`;
+    case "ended": return b.mine ? `Editing ${b.name} together has stopped. Your file is as you see it.` : `${b.owner} stopped editing together. This is the text as it was.`;
     case "shut": return `You can no longer open what the team shares here. This is the text as it was.`;
     case "aside": return "The text changed a lot while you were away, and some of what you typed no longer has a place in it. Your words are kept.";
     case "offline": return "You are offline. What you type is kept here and goes out when you are back.";

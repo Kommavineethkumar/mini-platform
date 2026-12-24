@@ -87,3 +87,43 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha lets the team into her file, Ben t
     expect(asha.bar()).toBe("");
   } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); await t.end(); rmSync(folders, { recursive: true, force: true }); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a text that was pasted over many times stays small in the team's storage, and who comes late or comes back has all of it", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP] });
+  const pages: { close(): void }[] = [], folders = realpathSync(mkdtempSync(join(tmpdir(), "mini-editor-together-")));
+  try {
+    for (const p of t.people) await p.call("PUT", "/team/workspace-folder", { context: p.context, folder: mkdtempSync(join(folders, `${p.name}-`)) });
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP, { labsTogether: true }); if (who === "Asha") await mini.fs.write(FILE, TEXT); const p = await openEditor(mini); pages.push(p); return { ...p, mini }; };
+    const asha = await open("Asha");
+    await asha.open();
+    await until("her text", () => asha.body() === TEXT);
+    await asha.press("More");
+    (await until("Edit together in More", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => words(r).startsWith("Edit together")))).click();
+    await asha.press("Start", document);
+    await until("the bar", () => asha.bar().includes("Nobody else is here yet"));
+    const ben = await open("Ben");
+    await ben.press("Join Asha in cart.js");
+    await until("the text at Ben's", () => ben.body() === TEXT);
+
+    let last = "";
+    for (let i = 0; i < 8; i++) {
+      const paste = `// round ${i}\n${`${`row(${i}, "é 😀 \\"quoted\\""); `.repeat(40)}\n`.repeat(100)}`, v = asha.view();
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: paste }, userEvent: "input.paste" });
+      last = paste;
+      await until(`round ${i} at Ben's`, () => ben.body() === last, 30_000);
+    }
+    // What the team's storage has: a snapshot newer than the start, and far less than all that was pasted.
+    const lobby = await asha.mini.collab.room("together"), id = lobby.entries()[0]?.id.slice(2) ?? "", room = await asha.mini.collab.room(`together.${id}`);
+    await until("a snapshot", () => ((room.get("head")?.value as { v?: number } | undefined)?.v ?? 0) > 20, 30_000);
+    await until("the old steps to be cleared", () => JSON.stringify(room.entries().map((e) => e.value)).length < 2_000_000, 30_000);
+    lobby.close(); room.close();
+
+    // Ben leaves and comes back: he starts from that snapshot.
+    await ben.press("Leave");
+    await until("Ben to be gone", () => ben.bar() === "");
+    await ben.press("Join Asha in cart.js");
+    await until("all of it", () => ben.bar() !== "" && ben.body() === last);
+    ben.type(0, "// back\n");
+    await until("his line at Asha's", () => asha.body() === `// back\n${last}`);
+  } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); await t.end(); rmSync(folders, { recursive: true, force: true }); }
+}, 180_000);

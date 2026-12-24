@@ -52,7 +52,12 @@ export function useTogether(host: EditorHost, front: string | null): Together {
       setTeam(d.snap.team !== null);
       if (link.current !== null) { const key = link.current; link.current = null; d.openShared(key); }
     }, () => { /* the next flip of the switch tries again */ });
-    return () => { live = false; off(); now.current?.stop(); now.current = null; setTeam(false); };
+    return () => {
+      live = false; off();
+      // Gone with the Editor, it can be gone on with; switched off, it is over for everyone.
+      if (labSwitchOn("labsTogether")) now.current?.stop(); else void now.current?.quit();
+      now.current = null; setTeam(false);
+    };
   }, [on]);
   useLayoutEffect(() => { now.current?.frontChanged(); }, [front]);
 

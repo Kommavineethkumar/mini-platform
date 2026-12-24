@@ -1,7 +1,7 @@
 // Edit together (Labs, `labsTogether`): one person's copy of a text several people type in. `base` is the text as everyone has it at
 // version `v`; `sent` is the step of this person's that is on its way, `waiting` what they typed since. What is on screen is always
 // `base`, then `sent`, then `waiting`. Pure: no SDK, no view. Design: docs/design/editor-edit-together.md.
-import { ChangeSet, type ChangeSpec, Text } from "@codemirror/state";
+import { ChangeSet, type ChangeSpec, type Text } from "@codemirror/state";
 import { diffLines } from "../diff";
 
 export interface Copy { base: Text; v: number; sent: ChangeSet | null; waiting: ChangeSet | null }

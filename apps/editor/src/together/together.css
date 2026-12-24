@@ -20,15 +20,16 @@
 
 /* A caret takes no room in the line. Around it is a little more to point at than its two pixels. */
 .ed .cm-peer { position: relative; display: inline-block; width: 0; height: 1.2em; vertical-align: text-bottom; }
-.ed .cm-peer::before { content: ""; position: absolute; inset: 0 -1px; background: var(--peer, var(--muted)); border-radius: 1px; }
+.ed .cm-peer::before { content: ""; position: absolute; inset: 0 -1px; background: var(--peer, var(--muted)); }
 .ed .cm-peer::after { content: ""; position: absolute; inset: 0 -5px; }
-.ed .cm-peer-tag { position: absolute; z-index: 4; left: -1px; bottom: 100%; font-family: var(--sans); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.ed .cm-peer-tag { position: absolute; display: none; left: -1px; bottom: 100%; font-family: var(--sans); }
 .ed .cm-peer[data-below] .cm-peer-tag { bottom: auto; top: 100%; }
-.ed .cm-peer[data-fresh] .cm-peer-tag, .ed .cm-peer:hover .cm-peer-tag { opacity: 1; }
+/* Far along a line the name goes to the left, so that it is not cut off at the edge. */
+.ed .cm-peer[data-far] .cm-peer-tag { left: auto; right: -1px; }
+/* It comes and goes at once: nothing in the text moves. */
+.ed .cm-peer[data-fresh] .cm-peer-tag, .ed .cm-peer:hover .cm-peer-tag { display: inline-flex; }
 .ed .cm-peer-sel { background: color-mix(in srgb, var(--peer, var(--muted)) 24%, transparent); }
 @media (pointer: coarse) { .ed .ed-tg-people { min-height: var(--hit); } }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ed .cm-peer-tag { transition: none; } }
-:root[data-motion="reduced"] .ed .cm-peer-tag { transition: none; }
 @media (forced-colors: active) {
   .ed .cm-peer::before { forced-color-adjust: none; background: CanvasText; }
   .ed .cm-peer-sel { outline: 1px dotted CanvasText; }
