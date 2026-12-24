@@ -22,8 +22,10 @@ import { PHONEPAD_VIEW } from "../../../../apps/remote/src/phonepad";
 import { TEAM_VIEW } from "../../../../apps/remote/src/teamcard";
 import { phoneTeamDigest, takeTeamFromPhone } from "./phoneTeam";
 import { MYSTATUS_VIEW } from "../../../../apps/remote/src/mystatus";
+import { CHECKIN_VIEW } from "../../../../apps/remote/src/checkinpad";
 import { MATES_VIEW } from "../../../../apps/remote/src/mates";
 import { phoneStatusDigest, takeStatusFromPhone } from "./phoneStatus";
+import { phoneCheckinDigest, takeCheckinFromPhone } from "./phoneCheckin";
 import { phoneMatesDigest, takeMatesFromPhone } from "./phoneMates";
 import { phonePadDigest, takePadFromPhone } from "./phonePadStore";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
@@ -115,7 +117,7 @@ export function wireRemoteSync(): void {
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value, shared: onShow.shared,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value, mystatus: phoneStatusDigest.value, mates: phoneMatesDigest.value, tophone: toPhoneDigest.value, today: phoneTodayDigest.value }),
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value, mystatus: phoneStatusDigest.value, mates: phoneMatesDigest.value, checkin: phoneCheckinDigest.value, tophone: toPhoneDigest.value, today: phoneTodayDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -178,6 +180,11 @@ export function wireRemoteSync(): void {
         // What the person says to their team of how things are with them ("Your status" on the phone), on the same terms.
         if (cmd.appId === CORE && cmd.viewId === MYSTATUS_VIEW) {
           if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeStatusFromPhone(cmd.params);
+          break;
+        }
+        // A check-in for the project in front ("Check-in" on the phone), on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === CHECKIN_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeCheckinFromPhone(cmd.params);
           break;
         }
         // A message to a teammate ("Your team" on the phone), on the same terms.

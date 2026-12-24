@@ -14,7 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
-import { IMPORT_ROWS, rowTaker } from "./bring";
+import { IMPORT_ROWS, type rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";

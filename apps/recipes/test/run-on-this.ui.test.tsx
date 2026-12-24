@@ -97,9 +97,9 @@ it("none fits yet: Make one starts a recipe with that input, and once saved it o
   expect(sheet("Choose a recipe")?.textContent).toContain("No recipe takes a note yet");
   await press(button("Make one"));
   const editor = sheet("Recipe editor");
-  expect(editor?.querySelector("textarea")?.value).toBe("Read the note {{note}}.");
+  expect(editor?.querySelector("textarea")?.value).toBe("Read the note [Note].");
   const types = [...(editor?.querySelectorAll("select") ?? [])].find((s) => s.value === "note");
-  expect([...(types?.options ?? [])].map((o) => o.textContent)).toEqual(["Text", "Web address", "Choice", "File path", "Note", "Folder", "Board task", "Event"]);
+  expect([...(types?.options ?? [])].map((o) => o.textContent)).toEqual(["Some text", "A day", "One of my notes", "A folder", "One of a few choices", "A web address", "A file", "A task on the Board", "An event on my Schedule"]);
   const title = field("Title") as HTMLInputElement;
   await act(() => { title.value = "Mine"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   vi.spyOn(api, "save").mockImplementation(async (r) => { data.recipes = [r, TIDY]; return r; });

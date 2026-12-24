@@ -866,6 +866,11 @@ impl RunningHost {
         stain_origins::settings_changed(&self.state, stain_origins::AGENT_APP);
         Ok(())
     }
+    /// For tests: what an app's own server may take, smaller than the real limits.
+    #[doc(hidden)]
+    pub fn set_service_room(&self, room: service::Room) {
+        self.state.services.set_room(room);
+    }
     /// For tests: everything Labs Stain's origin index keeps, as `(run key, token, site)` (stain_origins.rs).
     #[doc(hidden)]
     pub fn stain_origins_dump(&self) -> Vec<(String, String, String)> {
