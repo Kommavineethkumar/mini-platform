@@ -2498,7 +2498,7 @@ export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId))
  * is then not sent: it would answer nothing, so the caller takes the same fail-safe it takes when a page gives no answer.
  * Scripts that act on the page still run. An engine the host does not describe counts as answering.
  */
-const answersScripts = (tabId: string) => returnsEvalValues(engineInfoOfTab(tabId));
+export const answersScripts = (tabId: string) => returnsEvalValues(engineInfoOfTab(tabId));
 
 const frame = (tabId: string) => frames.get(tabId);
 const sameOrigin = (tabId: string): Window | null => readFrameDocument(frame(tabId))?.defaultView ?? null;

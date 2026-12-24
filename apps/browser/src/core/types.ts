@@ -162,6 +162,8 @@ export interface Settings {
   labsPractice: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
+  /** Labs, Controls for what's playing (player.ts, core/player.ts): the shell's top bar shows what plays in a tab that is not in front, with its controls. Off by default. */
+  labsPlayer: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -194,6 +196,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDesignPick: false,
   labsPractice: false,
   labsFrameRefused: false,
+  labsPlayer: false,
 };
 
 export const KV = {

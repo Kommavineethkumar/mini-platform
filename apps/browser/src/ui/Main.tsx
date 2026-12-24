@@ -115,6 +115,7 @@ import { useRowMotion } from "./rowMotion";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
+import { PipItem } from "./PipItem";
 import { PageActions } from "./PageActions";
 import { openKeptAbout } from "../keptAbout";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
@@ -1768,6 +1769,7 @@ export function Main() {
               }
               window.open(source.url, "_blank", "noopener");
             }}>Open in system browser</MenuItem>
+            {web && tab && !standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
             {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
             {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
             {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void editCard(tab.id); }}>Live card for this site…</MenuItem>}

@@ -42,6 +42,7 @@ import { askingLines } from "./askPulse";
 import { prompts } from "./live";
 import { startAutoTidy } from "./autoTidy";
 import { startBlankClear } from "./blankClear";
+import { isPlayerAction, playerAnswer, watchPlayerLab } from "./playerGate";
 import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
@@ -271,9 +272,11 @@ export function startSidebarPublisher(): () => void {
   const stopSiteMute = startSiteMute();
   // The daily automatic tidy starts here for the same reason: it runs wherever the sidebar is published, and stops with it.
   const stopAutoTidy = startAutoTidy({ runTidy });
+  // Controls for what's playing (Labs) loads with its switch, wherever the sidebar is published.
+  const stopPlayer = watchPlayerLab();
   // So does clearing the blank New Tab page you just left.
   const stopBlankClear = startBlankClear();
-  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopBlankClear(); if (timer) { clearTimeout(timer); timer = null; } };
+  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopPlayer(); stopBlankClear(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
 /** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */
@@ -533,7 +536,7 @@ export function handleSidebarCommand(name: string, args: unknown) {
   return name === "sidebar.close" ? trackSidebarClose(command) : command;
 }
 
-async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[]; card?: CardAnswer | null; offer?: OfferAnswer | null; done?: boolean }> {
+async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[]; card?: CardAnswer | null; offer?: OfferAnswer | null; done?: boolean; players?: unknown; note?: unknown }> {
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
   // Live cards (Labs): the sidebar asks what the card of the tab under the pointer says. Reads only, and first, so that resting
   // on a row costs no read of the stored tabs.
@@ -543,6 +546,8 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     if (card && a.inSight === true) noteCardInSight(a.id as string);
     return { ok: true, card };
   }
+  // Controls for what's playing (Labs): the top bar asks what plays here, or passes on a press. No read of the stored tabs either.
+  if (name === "sidebar.action" && isPlayerAction(a.action)) return { ok: true, ...(await playerAnswer(a)) };
   // Mini suggests a card by itself (Labs): the sidebar says when the person left a tab, and what they answered.
   if (name === "sidebar.action" && isOfferAction(a.action)) {
     if (typeof a.id !== "string" || !siteCardsOn.value) return { ok: true, offer: null };
