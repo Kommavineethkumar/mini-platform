@@ -51,6 +51,7 @@ function mathOf(t: string): ComponentChildren[] | undefined {
 // ---------------------------------------------------------------- footnotes
 
 const NOTE_LINE = /^\s{0,3}\[\^([^\]\s]+)\]:\s*(.*)$/;
+const MEANING = /^ {0,3}:\s+(?=\S)/;
 type Notes = ReadonlyMap<string, { n: number; text: string }>;
 const NO_NOTES: Notes = new Map();
 /** The footnotes of the answer being read now: set by `Block` for the length of its parse, which is synchronous. */
@@ -476,6 +477,20 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
     }
     if (!line.trim()) {
       i++;
+      continue;
+    }
+    // "Term" with ": its meaning" on the lines right under it.
+    if (MEANING.test(lines[i + 1] ?? "")) {
+      const rows: ComponentChildren[] = [];
+      while (i < lines.length && lines[i].trim() && MEANING.test(lines[i + 1] ?? "")) {
+        rows.push(<dt key={rows.length}>{inline(lines[i++].trim())}</dt>);
+        while (i < lines.length && MEANING.test(lines[i])) rows.push(<dd key={rows.length}>{inline(lines[i++].replace(MEANING, ""))}</dd>);
+        // A blank line between two terms does not end the list of them.
+        let j = i;
+        while (j < lines.length && !lines[j].trim()) j++;
+        if (j < lines.length && MEANING.test(lines[j + 1] ?? "") && !startsBlock(lines, j)) i = j;
+      }
+      blocks.push(<dl key={k++} class="md-terms">{rows}</dl>);
       continue;
     }
     const para: string[] = [lines[i++]];

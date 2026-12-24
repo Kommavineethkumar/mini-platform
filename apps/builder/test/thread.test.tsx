@@ -48,14 +48,30 @@ describe("Thread", () => {
   });
 
   it("keeps the person's own words when words are handed in, and replaces only words handed in before", async () => {
+    const hand = (ask: string, key: number, words?: ThreadProps["words"]) => show({ turns: [turn("a")], head: 0, fill: { ask, key }, ...(words ? { words } : {}) });
     show({ turns: [turn("a")], head: 0 });
     await type("Make the total bigger");
-    show({ turns: [turn("a")], head: 0, fill: { ask: "On the Report screen, ", key: 1 } });
+    hand("On the Board screen, ", 1);
+    expect(box().value).toBe("Make the total bigger\nOn the Board screen, ");
+    hand("On the Report screen, ", 2);
     expect(box().value).toBe("Make the total bigger\nOn the Report screen, ");
+    await type("Make the total bigger\nOn the Report screen, add a chart");
+    hand("On the Report screen, ", 3);
+    expect(box().value).toBe("Make the total bigger\nOn the Report screen, add a chart");
+  });
+
+  it("replaces an unfinished sentence after the chat was away, and never doubles an ask that was edited", async () => {
+    let kept = "";
+    const words = { get: () => kept, set: (t: string) => { kept = t; } } as NonNullable<ThreadProps["words"]>;
+    show({ turns: [turn("a")], head: 0, words, fill: { ask: "On the Board screen, ", key: 1 } });
     act(() => { render(null, root); });
-    show({ turns: [turn("a")], head: 0, fill: { ask: "On the Report screen, ", key: 1 } });
-    show({ turns: [turn("a")], head: 0, fill: { ask: "Add a screen that shows ", key: 2 } });
-    expect(box().value).toBe("Add a screen that shows ");
+    show({ turns: [turn("a")], head: 0, words });
+    expect(box().value).toBe("On the Board screen, ");
+    show({ turns: [turn("a")], head: 0, words, fill: { ask: "A stock list", key: 2 } });
+    expect(box().value).toBe("A stock list");
+    await type("A stock list with photos");
+    show({ turns: [turn("a")], head: 0, words, fill: { ask: "A stock list", key: 3 } });
+    expect(box().value).toBe("A stock list with photos");
   });
 
   it("is a polite live log", () => {

@@ -55,8 +55,8 @@ const run = (steps: Step[], o: Partial<Run> = {}): Run => ({
 });
 const conv = () => ({ id: "conv_1", title: "Trip", items: [{ id: "i1", kind: "run", runId: "r1" }], history: [], createdAt: 1, updatedAt: 1, lastRunId: "r1" }) as unknown as Conversation;
 
-async function setup(r: Run) {
-  const c = new Controller(stub({ labsGenUi: true }) as never, init);
+async function setup(r: Run, on = true) {
+  const c = new Controller(stub({ labsGenUi: on }) as never, init);
   controllers.push(c);
   await c.load();
   c.set({ runs: { [r.id]: r }, conv: conv() });
@@ -127,6 +127,16 @@ describe("SurfaceCard", () => {
     await type("Oslo");
     await act(() => must(byText("Book it")).click());
     expect(outcome).toEqual({ status: "acted", name: "book", context: { where: "Oslo" }, dataModel: { where: "Oslo" }, sourceComponentId: "go" });
+  });
+
+  it("a card from before the switch went off still reads in the chat, with what was answered", async () => {
+    const r = run([step(shown({ acted: { name: "book", label: "Book it", context: { where: "Oslo" } }, dataModel: { where: "Oslo" } }), { status: "ok" })], { status: "done" });
+    const c = await setup(r, false);
+    await draw(c, r);
+    expect(must(root.querySelector("input")).value).toBe("Oslo");
+    expect(root.textContent).toContain("Book it");
+    expect(root.textContent).not.toContain("This can no longer be shown.");
+    expect(must(root.querySelector("fieldset")).disabled).toBe(true);
   });
 
   it("Esc skips a card the run waits on, the same as Skip", async () => {

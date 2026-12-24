@@ -324,7 +324,9 @@ export function PublishMenu(p: PublishMenuProps) {
                 {have && !mine?.same && <p>{mine && app ? `Version ${app.head + 1} replaces version ${mine.n}.` : "This version replaces the one you have."}</p>}
                 {facts.length > 0
                   ? <ul class="bd-about-rows">{shownFacts.map((f, i) => <li key={f}><Icon name={reach && i === 0 ? "shield" : "check"} size={14} /><span>{f}</span></li>)}
-                      {facts.length > shownFacts.length && <li><Button kind="ghost" size="sm" onClick={() => setAllFacts(true)}>{`${facts.length - shownFacts.length} more ${facts.length - shownFacts.length === 1 ? "thing" : "things"} it does in Mini`}</Button></li>}
+                      {facts.length > SHOWN_FACTS && (
+                        <li key="more"><Button kind="ghost" size="sm" expanded={allFacts} onClick={() => setAllFacts(!allFacts)}>{allFacts ? "Show less" : `${facts.length - shownFacts.length} more ${facts.length - shownFacts.length === 1 ? "thing" : "things"} it does in Mini`}</Button></li>
+                      )}
                     </ul>
                   : installable && !have && <p>Install it here so it opens like any other app.</p>}
                 <div class="bd-pub-act">

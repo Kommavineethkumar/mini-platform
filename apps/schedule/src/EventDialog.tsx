@@ -60,6 +60,8 @@ export interface EventDialogProps {
   elsewhere?: ((span: Span) => string) | undefined;
   /** "End a little early" (Labs): the new event in `initial` was made shorter by this much. Left out while the lab is off. */
   early?: EndEarly | undefined;
+  /** "Type an event" (Labs): the draft before what was typed was put into it, so closing asks about that as about anything typed here. */
+  blank?: Draft | undefined;
 }
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
@@ -86,10 +88,10 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder, elsewhere, early }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder, elsewhere, early, blank }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
-  const openingDraft = useRef(initial);
+  const openingDraft = useRef(blank ?? initial);
   const [tried, setTried] = useState(false);
   // "More options": open from the start when what it holds has a value, and it never closes by itself.
   const [moreOpen, setMoreOpen] = useState(() => hasExtras(initial));

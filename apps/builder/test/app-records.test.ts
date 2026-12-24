@@ -377,6 +377,9 @@ describe("an edit form that saves every field", () => {
     expect(edit("A", form, opened)).toMatchObject({ stage: "Won", value: 2, company: "Acme" });
     await flush();
     expect(mini.kv.get("tb:leads:A")).toMatchObject({ stage: "Won", value: 2 });
+    // What a field left alone points to may be gone meanwhile: it is not looked at.
+    const linked = { ...(leads.get("A") as Rec), contact: "gone" };
+    expect(edit("A", { ...form, contact: "gone", value: "3" }, linked)).toMatchObject({ value: 3 });
     // Without it, everything given is what the person means; and going back on purpose works.
     expect(edit("A", { stage: "New" })).toMatchObject({ stage: "New" });
     expect(edit("A", { stage: "Talking", value: 2 }, leads.get("A") as Rec)).toMatchObject({ stage: "Talking" });
