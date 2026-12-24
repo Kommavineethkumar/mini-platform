@@ -32,10 +32,11 @@ export interface TeamDialogProps {
   onStop: () => Promise<void>;
   onChange: (c: TeamComment) => void;
   onDone: (c: TeamComment, done: boolean) => Promise<void>;
+  onReply: (c: TeamComment, text: string) => Promise<void>;
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, comments, answers, suggested, origin, canWrite, busy: making, onShow, onTry, onStop, onChange, onDone, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, comments, answers, suggested, origin, canWrite, busy: making, onShow, onTry, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
   // Suggested or shown: chosen before the first time, and kept while the team has it.
   const [suggest, setSuggest] = useState(Boolean(origin));
   const forApp = shown ? Boolean(shown.of) : suggest && Boolean(origin);
@@ -46,10 +47,12 @@ export function TeamDialog({ name, team, number, shown, behind, comments, answer
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string>();
-  const run = async (work: () => Promise<void>, then?: () => void) => {
+  const run = async (work: () => Promise<void>, then?: () => void): Promise<boolean> => {
+    let went = false;
     setBusy(true); setError(undefined);
-    try { await work(); then?.(); } catch (e) { setError(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); }
+    try { await work(); went = true; then?.(); } catch (e) { setError(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); }
     setBusy(false);
+    return went;
   };
   const ask = (
     <Field label={forApp ? "What did you change? (optional)" : "What do you want to know? (optional)"} value={question} onInput={(v) => setQuestion(v.slice(0, MAX_QUESTION))} autoFocus={!shown}
@@ -101,7 +104,7 @@ export function TeamDialog({ name, team, number, shown, behind, comments, answer
         <TeamSuggested versions={suggested} onTry={onTry} />
         <TeamAnswers answers={answers} version={shown.version} />
         {comments.length
-          ? <TeamComments comments={comments} number={shown.number} onChange={onChange} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)) } : {})} />
+          ? <TeamComments comments={comments} number={shown.number} onChange={onChange} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)), onReply: (c, text) => run(() => onReply(c, text)) } : {})} />
           : <p class="muted">{answers.length ? "No comments." : "No comments yet."} {forApp ? `The team finds it beside ${origin?.app.name ?? "the app you copied"}.` : `The team finds the app on Builder's first screen, under “Shown in ${team}”.`}</p>}
         {canWrite && ask}
       </div>
