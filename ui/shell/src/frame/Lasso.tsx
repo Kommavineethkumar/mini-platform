@@ -3,6 +3,7 @@
 // It must never take focus from the app or collapse the selection by appearing, and a press on a row must not blur first.
 // Living seams (labs): with the lab on, a text selection also lists "Quote into Notes on the right" for each pane across a seam
 // from it that takes a quote (state/seamQuote.ts); only that press carries the selection, with its source, into that pane.
+// "Add to People" shows only beside someone's contact details, while People is on (state/lassoPeople.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { visibleActions, type LassoContext } from "../state/lassoActions";
@@ -10,8 +11,9 @@ import {
   AGENT_APP, closeLasso, lassoImmediate, lassoPanelFocused, lassoPrefs, lassoRun, lassoSelection, placePanel, resetLassoRun, runLasso, type LassoSelection, type Side,
 } from "../state/lasso";
 import { BROWSER_APP, labSeams } from "../state/labs";
+import { isAddPerson, peopleTakes } from "../state/lassoPeople";
 import { quoteLabel, quoteTargetName, quoteTargets, runQuote, seamLayout } from "../state/seamQuote";
-import { openCore, openView, toast } from "../state/store";
+import { apps, openCore, openView, toast } from "../state/store";
 import { askWhereFrom, WHERE_FROM_LABEL } from "../state/whereFrom";
 import "./lasso.css";
 
@@ -44,7 +46,7 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const prefs = lassoPrefs.value;
   const run = lassoRun.value;
   const ctx: LassoContext = { kind: sel.kind, text: sel.text, app: sel.app, appName: sel.appName, url: sel.url, title: sel.title };
-  const rows = visibleActions(prefs, ctx);
+  const rows = visibleActions(prefs, ctx).filter((a) => !isAddPerson(a) || peopleTakes(apps.value, sel.app));
   const quotes = labSeams.value && sel.kind === "text" ? quoteTargets(sel.item, seamLayout.value) : [];
   // The app's own answer to "where does this come from", when it said it has one for these words: first, as it is about them alone.
   const own = sel.kind === "text" && sel.whereFrom && sel.item ? 1 : 0;

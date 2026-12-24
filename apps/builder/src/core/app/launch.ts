@@ -276,7 +276,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       const skip = typeof q.cursor === "string" && /^\d{1,6}$/.test(q.cursor) ? Number(q.cursor) : 0;
       const only = q.table === undefined || q.table === null || q.table === "" ? null : tables.find((t) => t.name === String(q.table).toLowerCase());
       if (only === undefined) throw new Error(`${app} keeps no list of that name.`);
-      const store = makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records.prefix, () => undefined);
+      const store = makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records.prefix);
       const copy = await store.shared();
       const seen = new Map<string, Promise<AppRecord[]>>();
       const rowsOf: Rows = (name) => {

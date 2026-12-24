@@ -30,7 +30,8 @@ and in a copy `Suggest to <maker>…` gives them your version to try and use.
 When they show a newer version, your copy says so and can take it in together with what you changed.
 `Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to
 start from those words. The ask leads to the app once its maker shows it
-([Builder: showing an app to the team](../design/builder-team-apps.md)).
+([Builder: showing an app to the team](../design/builder-team-apps.md)). `Ask a teammate to try it` tells one person about it, and
+`Ask which version they prefer` puts two versions beside each other for the team to choose from.
 
 ## The working screen
 
@@ -68,6 +69,10 @@ here. People keep the version they have until you publish again: the header says
 since. When a version would hide something people have put in, Publish and Share say what, and `Ask Builder to keep it` writes the ask
 for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
+
+**When something cannot be saved**, an app made here says so in a line at the bottom, keeps what was typed, and saves it by itself as soon as
+it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.8.0 needs `Add again` in Publish, or Share, to get this
+([how it works](../design/builder-saves.md)).
 
 While a change is made, the box says the step and for how long. When your AI model has said nothing for a few seconds, a line says
 that Mini asks a busy model again by itself, up to 4 times in all, and that `Stop` gives your words back. If it still does not

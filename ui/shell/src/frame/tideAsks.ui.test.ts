@@ -112,7 +112,7 @@ describe("the words and the height", () => {
 
   it("says who asks, how long it has waited and when it expires, or only the kind while someone else looks", () => {
     const r = ask("a");
-    expect(askMeta(r, Date.now(), false)).toMatch(/^Agent \(dev\.mini\.agent\) · Action · waiting 4 min · expires in [23] min$/);
+    expect(askMeta(r, Date.now(), false)).toMatch(/^Agent · Action · waiting 4 min · expires in [23] min$/);
     expect(askMeta(r, Date.now(), true, "Action")).toBe("Action · waiting 4 min");
   });
 });

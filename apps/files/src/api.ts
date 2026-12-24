@@ -2,6 +2,7 @@ import { mini } from "@mini/sdk";
 import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
 import type { RestoreReview } from "./core";
+import type { PutBackAsk } from "./keepfolder/putBack";
 import type { FilesActions } from "./worker";
 
 const files = mini.typed<FilesActions>();
@@ -25,6 +26,12 @@ export const api = {
   checkpoints: (path?: string) => files.call("files.checkpoint.list.v1", path ? { path } : {}),
   diff: (id: string) => files.call("files.checkpoint.diff.v1", { id }),
   restore: (id: string, review: RestoreReview) => files.call("files.checkpoint.restore.v1", { id, review }),
+  keepFolder: (path: string, name: string) => files.call("files.folder.checkpoint.create.v1", name ? { path, name } : { path }),
+  keptFolders: () => files.call("files.folder.checkpoint.list.v1", {}),
+  compareKept: (id: string) => files.call("files.folder.checkpoint.compare.v1", { id }),
+  putBackKept: (id: string, items: PutBackAsk[]) => files.call("files.folder.checkpoint.restore.v1", { id, items }),
+  undoPutBack: (id: string) => files.call("files.folder.checkpoint.undo.v1", { id }),
+  deleteKept: (id: string) => files.call("files.folder.checkpoint.delete.v1", { id }),
   recent: () => files.call("files.widget.recent.v1", { limit: 20 }),
   bookmarks: () => files.call("files.bookmark.list.v1", undefined),
   addBookmark: (path: string) => files.call("files.bookmark.add.v1", { path }),

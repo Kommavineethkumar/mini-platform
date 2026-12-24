@@ -60,7 +60,7 @@ export { compareWorkScreens, hasWorkWords, readWorkParts, workWordsKey, WORK_COM
 export { checkWidgetData, isWidgetData, WIDGET_KINDS, WIDGET_TINTS, type MiniWidgets } from "./widgets";
 export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";
 export { createCollabRoom, inspectTeamRoomRecovery, makeCollab, mergeText, personalDriver, teamDriver } from "./collab";
-export type { MiniCollab, CollabHost, CollabAccess, CollabRoom, CollabRoomOptions, CollabOp, CollabResult, CollabEvents, CollabStatus, CollabChangeOrigin, CollabDriver, CollabDriverContext, CollabDriverEvent, CollabSendResult, CollabLoadResult, CollabUnsentWrite, TeamRoomRecoveryState } from "./collab";
+export type { MiniCollab, CollabHost, CollabAccess, CollabRoom, CollabRoomOptions, CollabOp, CollabResult, CollabEvents, CollabStatus, CollabChangeOrigin, CollabDriver, CollabDriverContext, CollabDriverEvent, CollabSendResult, CollabLoadResult, CollabUnsentWrite, CollabRefusedWrite, TeamRoomRecoveryState } from "./collab";
 export { bindReadOnly, type CollabUiRoot } from "./collabUi";
 export { LIVE_KEY, LIVE_LIMITS, LIVE_REACTIONS, liveSession, livePeople, livePhase, liveTimerLeft, liveElapsed, parseLiveState, parseLiveSignal } from "./live";
 export type { LiveSession, LiveRoom, LiveState, LiveSignal, LiveSnapshot, LivePerson, LivePersonRef, LiveBurst, LiveTimer, LivePhase, LiveReaction, LiveRefusal, LiveResult } from "./live";

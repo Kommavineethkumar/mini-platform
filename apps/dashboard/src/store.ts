@@ -936,6 +936,17 @@ export class Store {
     return stop ? Promise.reject(stop) : this.host.invokeRead(action, input);
   }
 
+  /** The person's days with their titles, or null: then `readOther` with the list every app may read says it, busy blocks and all. */
+  readDay(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
+  }
+
+  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. `asked`: it waits for their yes. */
+  changeOther(action: string, input: unknown, asked?: () => void): Promise<unknown> {
+    const stop = this.stopped(INVOKE_CAP);
+    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, asked);
+  }
+
   /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */
   takenText(inst: Instance, st: WState): string | undefined {
     const cap = tileNeeds(inst.ref);

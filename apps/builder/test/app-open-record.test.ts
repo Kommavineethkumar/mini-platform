@@ -124,8 +124,7 @@ describe("an app without it", () => {
     p.write("tb:customers:c1", { ...(SEED["tb:customers:c1"] as object), stage: "New" });
     await settle(80);
     submit();
-    await settle(80);
-    expect(p.kv.get("tb:customers:c1")).toMatchObject({ name: "Bo Lindh", vip: false, stage: "New", tags: ["a", "b"], notes: "One.\nTwo." });
+    await vi.waitFor(() => expect(p.kv.get("tb:customers:c1")).toMatchObject({ name: "Bo Lindh", vip: false, stage: "New", tags: ["a", "b"], notes: "One.\nTwo." }));
     expect(p.shown()).toContain("CustomerBo Lindh");
   });
 
@@ -168,8 +167,8 @@ describe("what arrives from outside", () => {
       const win = new Window({ url: "http://127.0.0.1:1/" });
       const parent = { postMessage: () => undefined };
       const listeners: Array<(e: any) => void> = [];
-      const host = new Function("parent", "document", "addEventListener", "fetch", "setInterval", "clearInterval", `return (${installedHost.toString()})()`)(
-        parent, win.document, (_t: string, fn: any) => listeners.push(fn), () => undefined, () => 0, () => undefined,
+      const host = new Function("window", "parent", "document", "addEventListener", "fetch", "setInterval", "clearInterval", `return (${installedHost.toString()})()`)(
+        win, parent, win.document, (_t: string, fn: any) => listeners.push(fn), () => undefined, () => 0, () => undefined,
       ) as ReturnType<typeof installedHost>;
       const say = (data: object) => listeners.forEach((l) => l({ source: parent, data: { mini: 1, ...data }, stopImmediatePropagation: () => undefined }));
       say({ type: "init", token: "t".repeat(12), hostUrl: "http://127.0.0.1:1", view });
