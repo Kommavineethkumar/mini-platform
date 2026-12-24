@@ -72,7 +72,7 @@ function pageDriver(tabId: string | undefined, profile: string | undefined, onTa
       } else await navigate(tab, url);
       for (;;) {
         await sleep(120);
-        if (stopping) return;
+        if (d.stopped()) return;
         const p = pages.peek()[tab];
         if (p?.failed) throw new Error(`${host} did not open`);
         if (warnedTabs.peek()[tab]) throw new Error(`Mini stopped at a warning about ${host}`);
@@ -86,7 +86,7 @@ function pageDriver(tabId: string | undefined, profile: string | undefined, onTa
         }
       }
     },
-    where: async () => { const r = await ask("hello"); return { url: r.url, doc: r.doc, loading: !!pages.peek()[tab!]?.loading }; },
+    where: async () => { const r = await ask("hello"); return { url: r.url, doc: r.doc, loading: !!(tab && pages.peek()[tab]?.loading) }; },
     look: async (t) => cleanLook((await ask("look", { locators: t.locators })).out),
     on: async <T,>(key: number, what: string, args: Record<string, unknown> = {}) => ((await ask<T>("on", { ...args, key, do: what })).out ?? {}) as T,
     async press(at, key, twice) {
@@ -120,25 +120,45 @@ function pageDriver(tabId: string | undefined, profile: string | undefined, onTa
       // A question of the page's own is answered in its own dialog: the run goes on when it is gone.
       looks = setInterval(() => { if (d.stopped()) over("stop"); else if (a.why === "question" && !d.question()) over("go"); }, 200);
     }),
-    async picture() { if (tab) shot = await takePicture(view(), async () => (await ask<unknown>("masks")).out).catch(() => null); },
+    async picture() {
+      // Twice at most: a page that moves while it is photographed gets one more chance, then no picture.
+      for (let i = 0; tab && !shot && i < 2; i++) shot = await takePicture(view(), async () => (await ask<unknown>("masks")).out).catch(() => null);
+    },
   };
   return d;
 }
+
+interface Mask { w: number; h: number; boxes: Box[] }
+/** What the page says must be covered, checked. Null when it can't be relied on. */
+export function maskFrom(raw: unknown): Mask | null {
+  const m = raw as { w?: unknown; h?: unknown; boxes?: unknown } | null, w = finite(m?.w), h = finite(m?.h);
+  return m && Array.isArray(m.boxes) && m.boxes.length <= 500 && w >= 1 && h >= 1 ? { w, h, boxes: m.boxes.map(cleanBox) } : null;
+}
+export const sameMask = (a: Mask, b: Mask | null): boolean => !!b && JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * The page as it is, small enough to keep, with every private field and every part from another site covered. When the page can't
  * say where those are, no picture is kept.
  */
+/** The picture read into `img`, or false when it cannot be or takes longer than any picture does. */
+export const loadedPicture = (img: HTMLImageElement, src: string, limitMs = 5_000): Promise<boolean> => new Promise((done) => {
+  const end = (ok: boolean) => { clearTimeout(timer); img.onload = img.onerror = null; done(ok); };
+  const timer = setTimeout(() => end(false), limitMs);
+  img.onload = () => end(true);
+  img.onerror = () => end(false);
+  img.src = src;
+});
+
 async function takePicture(wvId: string, masksOf: () => Promise<unknown>): Promise<Picture | null> {
-  const m = (await masksOf()) as { w?: unknown; h?: unknown; boxes?: unknown } | null;
-  const vw = finite(m?.w), vh = finite(m?.h);
-  if (!m || !Array.isArray(m.boxes) || vw < 1 || vh < 1) return null;
+  const m = maskFrom(await masksOf());
+  if (!m) return null;
   const got = await wv.capture(wvId, { format: "jpeg", quality: 85 });
   const src = got.dataUrl ?? (got.data ? `data:${got.mime ?? "image/jpeg"};base64,${got.data}` : got.png ? `data:image/png;base64,${got.png}` : "");
-  if (!src) return null;
+  // The page may have scrolled, moved or filled a field while the picture was taken: covers that no longer fit cover nothing.
+  if (!src || !sameMask(m, maskFrom(await masksOf()))) return null;
   const img = new Image();
-  img.src = src;
-  await img.decode();
+  // Not `img.decode()`: it never settles while the Browser is out of sight, and a check started from another app would hang on it.
+  if (!(await loadedPicture(img, src))) return null;
   const k = Math.min(1, PICTURE_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
   const cv = document.createElement("canvas");
   cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
@@ -146,8 +166,8 @@ async function takePicture(wvId: string, masksOf: () => Promise<unknown>): Promi
   if (!g) return null;
   g.drawImage(img, 0, 0, cv.width, cv.height);
   g.fillStyle = "black";
-  const sx = cv.width / vw, sy = cv.height / vh;
-  for (const b of m.boxes.map(cleanBox)) g.fillRect(b.x * sx - 1, b.y * sy - 1, b.w * sx + 2, b.h * sy + 2);
+  const sx = cv.width / m.w, sy = cv.height / m.h;
+  for (const b of m.boxes) g.fillRect(b.x * sx - 1, b.y * sy - 1, b.w * sx + 2, b.h * sy + 2);
   for (const q of [0.82, 0.6, 0.4]) {
     const data = cv.toDataURL("image/jpeg", q).replace(/^data:image\/jpeg;base64,/, "");
     if (data && data.length <= PICTURE_CHARS) return { at: Date.now(), mime: "image/jpeg", data, w: cv.width, h: cv.height };
@@ -178,9 +198,9 @@ export async function runCheck(id: string, how: RunAsk = {}): Promise<{ outcome:
   offers.value = { ...offers.peek(), [id]: [] };
   runView.value = { checkId: id, name: c.name, steps: [], queue: queue.length, ...(front ? { tabId: front.id } : {}) };
   panel.value = { view: "run" };
-  const show = (patch: Partial<NonNullable<typeof runView.value>>) => { if (runView.peek()?.checkId === id) runView.value = { ...runView.peek()!, ...patch }; };
+  const show = (patch: Partial<NonNullable<typeof runView.value>>) => { const v = runView.peek(); if (v?.checkId === id) runView.value = { ...v, ...patch }; };
   try {
-    const since = front ? await wv.consoleLog(webviewIdOf(front.id)!, { limit: 1 }).then((r) => r.next, () => undefined) : undefined;
+    const since = front ? await wv.consoleLog(webviewIdOf(front.id) ?? "", { limit: 1 }).then((r) => r.next, () => undefined) : undefined;
     const d = pageDriver(front?.id, c.profile, (tabId) => show({ tabId }));
     const outcome = await runSteps(c.steps, valuesFor(c, how.values), d, { limitMs: runTuning.limitMs, onChange: (steps) => show({ steps }) });
     const tab = d.tab(), shot = d.shot();
@@ -206,13 +226,16 @@ export async function runCheck(id: string, how: RunAsk = {}): Promise<{ outcome:
 let queue: string[] = [];
 /** Run several, one after another. A check that fails does not stop the next; Stop ends them all. */
 export async function runAll(ids: readonly string[]): Promise<{ passed: number; failed: string[]; stopped: boolean }> {
+  if (active) throw new Error("Another page check is running.");
+  if (recording.peek()) throw new Error("A page check is being recorded. Stop that first.");
   queue = [...ids];
   const failed: string[] = [];
   let passed = 0;
-  while (queue.length) {
-    const id = queue.shift()!, name = checkById(id)?.name ?? "";
-    try { const { outcome } = await runCheck(id); if (outcome.stopped) return { passed, failed, stopped: true }; if (outcome.ok) passed++; else failed.push(name); }
-    catch (e) { if (active) throw e; failed.push(name); }
+  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    const c = checkById(id);
+    if (!c) continue; // deleted since
+    try { const { outcome } = await runCheck(id); if (outcome.stopped) return { passed, failed, stopped: true }; if (outcome.ok) passed++; else failed.push(c.name); }
+    catch (e) { if (active) { queue = []; throw e; } failed.push(c.name); }
   }
   return { passed, failed, stopped: stopping };
 }

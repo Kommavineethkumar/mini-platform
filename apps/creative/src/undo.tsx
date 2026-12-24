@@ -1,5 +1,5 @@
-// A removal, or a card moved to another lane, that can be taken back for a few seconds: one quiet notice with Undo, never a
-// confirm dialog.
+// A removal, or another change (a card moved, labelled or edited, a session renamed, a pasted list), that can be taken back for a few
+// seconds: one quiet notice with Undo, never a confirm dialog.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Banner, Button } from "@mini/kit";
@@ -19,9 +19,19 @@ export interface Removed<T> {
    * how to take it back, in place of putting `items` back. Resolves false when the moment has passed.
    */
   restore?: () => Promise<boolean>;
+  /** With `restore`: the item it was about, which gets the keyboard back. */
+  of?: string;
+  /** What the screen says, before the reason, when taking it back does not go through; without it, that a card could not be put back. */
+  failed?: string;
   /** The screen's status line says this step already, so the notice is not read out as well. */
   said?: boolean;
 }
+
+/** A renamed session, on the list and in the session itself. */
+export const RENAMED = "Session renamed";
+export const RENAME_UNDO_FAILED = "The title was not put back";
+/** Undo of a rename, when someone has renamed the session again or taken it off the list meanwhile: that stays. */
+export const RENAME_PASSED = "Someone changed this session after you renamed it, so its title stays as it is.";
 
 interface Offer<T> { room: Room<T>; removed: Removed<T>; seq: number }
 

@@ -1,0 +1,147 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import { checkActionPreview } from "@mini/types";
+import manifest from "../manifest.json";
+import { afterCommand, CLEAR_LINE, parseFollow, parseMark, parseTask, reusable, SCROLLBACK_MAX, TASK_OUTPUT_BYTES, taskName } from "../src/task";
+import worker from "../src/worker";
+
+afterEach(() => vi.useRealTimers());
+const free = { id: "pty_1", status: "running", customName: "npm test", shellIntegration: true, commandRunning: false, commandsEnded: 3, cwd: "/w", startCwd: "/w" };
+
+/** A host whose sessions a test changes by hand; each `after` runs once its time has come. */
+function host(sessions: Record<string, unknown>[], settings: Record<string, unknown> = {}) {
+  const calls: { op: string; args: Record<string, unknown> }[] = [];
+  const h = {
+    sessions, calls, text: "", bytes: 100,
+    ctx: { log: () => {}, settings, cap: async (_c: string, op: string, args: Record<string, unknown>) => {
+      calls.push({ op, args });
+      if (op === "list") return { sessions: h.sessions };
+      if (op === "snapshot") return { text: h.text, bytes: h.bytes };
+      if (op === "spawn") { const s = { ...free, id: "pty_9", customName: args.name, commandsEnded: 0, shellIntegration: false, cwd: args.cwd ?? "/w", startCwd: args.cwd ?? "/w" }; h.sessions = [...h.sessions, s]; return s; }
+      return {};
+    } } as unknown as WorkerCtx,
+    of: (op: string) => calls.filter((c) => c.op === op).map((c) => c.args),
+  };
+  return h;
+}
+type Fn = (i: unknown, c: WorkerCtx) => Promise<Record<string, unknown>>;
+const run = worker["terminal.task.run.v1"] as unknown as Fn, follow = worker["terminal.task.follow.v1"] as unknown as Fn, show = worker["terminal.session.open.v1"] as unknown as Fn;
+
+describe("terminal.task.run.v1", () => {
+  it("starts a session named after the command, waits for its prompt and types the line once", async () => {
+    vi.useFakeTimers();
+    const h = host([]);
+    const p = run({ command: "npm test", cwd: "/w/web" }, h.ctx);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(h.of("write")).toEqual([]);
+    h.sessions = h.sessions.map((s) => ({ ...s, shellIntegration: true }));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await p).toEqual({ started: true, sessionId: "pty_9", mark: "0:100", cwd: "/w/web", shellIntegration: true, reused: false });
+    expect(h.of("spawn")).toEqual([{ cols: 120, rows: 30, cwd: "/w/web", name: "npm test", shellIntegration: true }]);
+    expect(h.of("write")).toEqual([{ id: "pty_9", data: "npm test\r" }]);
+  });
+  it("takes its own session again, with a clean line", async () => {
+    const h = host([{ ...free }]);
+    expect(await run({ command: "npm test", sessionId: "pty_1" }, h.ctx)).toMatchObject({ sessionId: "pty_1", mark: "3:100", reused: true });
+    expect(h.of("spawn")).toEqual([]);
+    expect(h.of("write")).toEqual([{ id: "pty_1", data: `${CLEAR_LINE}npm test\r` }]);
+  });
+  it.each([
+    ["busy", { commandRunning: true }], ["renamed", { customName: "mine" }], ["in another folder", { cwd: "/w/other" }], ["ended", { status: "exited" }],
+    ["an agent's", { agent: { id: "claude" } }], ["not saying what it does", { shellIntegration: false }],
+  ])("never types into a session that is %s", async (_why, change) => {
+    expect(reusable({ ...free, ...change }, "npm test")).toBe(false);
+    vi.useFakeTimers();
+    const h = host([{ ...free, ...change }]);
+    const p = run({ command: "npm test", sessionId: "pty_1" }, h.ctx);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(await p).toMatchObject({ sessionId: "pty_9", reused: false });
+  });
+  it("asked to run only there, it says why it did not and starts nothing", async () => {
+    for (const [list, why] of [[[{ ...free, commandRunning: true }], "busy"], [[{ ...free, status: "exited" }], "closed"], [[], "closed"]] as const) {
+      const h = host([...list]);
+      expect(await run({ command: "npm test", sessionId: "pty_1", onlyThere: true }, h.ctx)).toMatchObject({ started: false, why });
+      expect(h.calls.every((c) => c.op === "list")).toBe(true);
+    }
+    expect(parseTask({ command: "a", onlyThere: true }).ok).toBe(false);
+  });
+  it("with shell integration off it runs at once and says that nobody will know the end", async () => {
+    const h = host([], { shellIntegration: false });
+    expect(await run({ command: "ls" }, h.ctx)).toMatchObject({ shellIntegration: false });
+    expect(h.of("spawn")[0]).toMatchObject({ shellIntegration: false });
+  });
+  it("types nothing when the new shell ends before its prompt", async () => {
+    vi.useFakeTimers();
+    const h = host([]);
+    const p = run({ command: "ls" }, h.ctx).catch((e: Error) => e.message);
+    h.sessions = [];
+    await vi.advanceTimersByTimeAsync(50);
+    h.sessions = [];
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await p).toMatch(/ended before/);
+    expect(h.of("write")).toEqual([]);
+  });
+  it("refuses what is not one plain line", async () => {
+    for (const bad of [null, {}, { command: " " }, { command: "a\nb" }, { command: "a\x03" }, { command: "a", cwd: "" }, { command: "a", other: 1 }, { command: "a", sessionId: 3 }]) expect(parseTask(bad).ok).toBe(false);
+  });
+});
+
+describe("terminal.task.follow.v1", () => {
+  it("waits for the end and hands over this command's output and exit code only", async () => {
+    vi.useFakeTimers();
+    const h = host([{ ...free, commandRunning: true, commandsEnded: 3 }]);
+    const p = follow({ sessionId: "pty_1", mark: "3:100" }, h.ctx);
+    await vi.advanceTimersByTimeAsync(1_000);
+    h.sessions = [{ ...free, commandsEnded: 4, lastExitCode: 2 }]; h.text = "$ npm test\nboom\n"; h.bytes = 160;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await p).toEqual({ state: "finished", exitCode: 2, output: "$ npm test\nboom", truncated: false });
+    expect(h.of("snapshot").at(-1)).toEqual({ id: "pty_1", maxBytes: 60 });
+  });
+  it("says it still runs when the wait is over, having looked less and less often", async () => {
+    vi.useFakeTimers();
+    const h = host([{ ...free, commandRunning: true }]);
+    const p = follow({ sessionId: "pty_1", mark: "3:100", waitSeconds: 55 }, h.ctx);
+    await vi.advanceTimersByTimeAsync(56_000);
+    expect(await p).toMatchObject({ state: "running", exitCode: null });
+    expect(h.of("list").length).toBeLessThan(95);
+  });
+  it("says the session is closed", async () => {
+    expect(await follow({ sessionId: "pty_1", mark: "3:100" }, host([]).ctx)).toMatchObject({ state: "closed" });
+    expect(await follow({ sessionId: "pty_1", mark: "3:100" }, host([{ ...free, status: "exited" }]).ctx)).toMatchObject({ state: "closed" });
+  });
+  it("does not pass off a later command's exit code", async () => {
+    expect(await follow({ sessionId: "pty_1", mark: "1:100" }, host([{ ...free, lastExitCode: 0 }]).ctx)).toMatchObject({ state: "finished", exitCode: null });
+  });
+  it("finds the start by the typed line once older output is gone", async () => {
+    const h = host([{ ...free, commandsEnded: 4, lastExitCode: 1 }]);
+    h.bytes = SCROLLBACK_MAX; h.text = "old\n$ npm test\nnew\n$ ";
+    expect(await follow({ sessionId: "pty_1", mark: `3:${SCROLLBACK_MAX}` }, h.ctx)).toMatchObject({ output: "new\n$", truncated: false });
+    expect(h.of("snapshot").at(-1)?.maxBytes).toBe(TASK_OUTPUT_BYTES);
+  });
+  it("refuses a mark it did not make", async () => {
+    await expect(follow({ sessionId: "pty_1", mark: "x" }, host([{ ...free }]).ctx)).rejects.toThrow(/mark/);
+    expect(parseMark("3:4")).toEqual({ ended: 3, bytes: 4 });
+    for (const bad of [null, {}, { sessionId: "a" }, { sessionId: "a", mark: "1:1", waitSeconds: "2" }, { sessionId: "a", mark: "1:1", x: 1 }]) expect(parseFollow(bad).ok).toBe(false);
+  });
+});
+
+it("the output of a cut log", () => {
+  expect(afterCommand("half a line\nmore\nend", "npm test", true)).toEqual({ text: "more\nend", truncated: true });
+  expect(taskName("x".repeat(200))).toHaveLength(80);
+  expect(afterCommand(`a\n$ ${"x".repeat(200)}\nout`, taskName("x".repeat(200)), true)).toEqual({ text: "out", truncated: false });
+});
+
+it("terminal.session.open.v1 opens its own view at the session, and says when it is closed", async () => {
+  const h = host([{ ...free }]);
+  expect(await show({ sessionId: "pty_1" }, h.ctx)).toEqual({ shown: true });
+  expect(h.of("open")).toEqual([{ viewId: "main", params: { sessionId: "pty_1" } }]);
+  await expect(show({ sessionId: "pty_2" }, h.ctx)).rejects.toThrow("That terminal session is closed.");
+});
+
+it("the manifest says what each one does", () => {
+  const of = (id: string) => manifest.actions.find((a) => a.id === id) as { sideEffect: string; handler: string; input: unknown; preview?: unknown };
+  expect(of("terminal.task.run.v1")).toMatchObject({ sideEffect: "external", handler: "worker" });
+  expect(of("terminal.task.follow.v1")).toMatchObject({ sideEffect: "none", handler: "worker" });
+  expect(of("terminal.session.open.v1")).toMatchObject({ sideEffect: "local", handler: "worker" });
+  for (const id of ["terminal.task.run.v1", "terminal.session.open.v1"]) expect(checkActionPreview(of(id).preview, of(id).input).ok).toBe(true);
+});

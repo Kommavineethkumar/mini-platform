@@ -11,6 +11,7 @@ import { callFrame, frameById, handleCentrally, post, type FrameCtx } from "../f
 import type { AppMessage } from "./bridgeMsg";
 import { wireTalkPoint } from "./talkPointLive";
 import { wireSayIt } from "./sayItStore";
+import { wireReminderTimers } from "./reminderTimers";
 
 /** What the shell's built-in presenter can do; the Island app advertises its own list. */
 export const BUILTIN_PRESENTER = { link: "island.activities", version: "1.0.0", features: ["actions", "compact", "expanded"] };
@@ -73,6 +74,7 @@ export function wireIsland() {
   effect(() => { void apps.value; untracked(() => broker.appsChanged()); });
   watchIslandSwitch();
   wireTalkPoint(broker); // Talk and point (Labs): follows Voice's session to know when it listens
+  wireReminderTimers(); // A reminder that is close counts down in the band
   wireSayIt(broker); // Say it, see it (Labs): follows Voice's session for the command bar's spoken mode
 }
 

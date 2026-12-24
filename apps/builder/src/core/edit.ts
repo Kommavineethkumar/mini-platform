@@ -4,6 +4,8 @@ import { readIcon } from "./draw/iconArt";
 import { reviveVisual } from "./visual";
 import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";
+import { reviveSent } from "./published";
+import { readBase } from "./teamBase";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
 import { reviveIntro } from "./intro";
@@ -48,11 +50,6 @@ export function parseHosts(text: string): string[] {
 }
 
 /** A draft from storage that may be old or damaged: anything missing comes from the blueprint, so the studio always opens. */
-/** Sent packages kept with a draft: enough to tell which one is installed after a few that were not accepted. */
-export const MAX_SENT = 5;
-const isSent = (v: unknown): v is NonNullable<Draft["sent"]>[number] =>
-  Boolean(v) && typeof (v as { version?: unknown }).version === "string" && typeof (v as { turn?: unknown }).turn === "string";
-
 export function revive(raw: unknown, fallback: string): Draft {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Draft>;
   const base = draftOf(typeof r.blueprint === "string" ? r.blueprint : fallback);
@@ -69,7 +66,8 @@ export function revive(raw: unknown, fallback: string): Draft {
   const notes = reviveNotes(r.notes);
   const icon = reviveIcon(r.icon);
   const drawn = r.drawn === undefined ? undefined : readIcon(r.drawn);
-  const sent = (Array.isArray(r.sent) ? r.sent : [r.sent]).filter(isSent).slice(0, MAX_SENT).map((x) => ({ version: x.version, turn: x.turn, ...(typeof x.key === "string" ? { key: x.key } : {}), ...(typeof x.look === "string" ? { look: x.look } : {}) }));
+  const sent = reviveSent(r.sent);
+  const fromTeam = readBase(r.fromTeam);
   // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
   const app = reviveApp(r.app);
   const visual = app ? undefined : reviveVisual(r.visual);
@@ -77,6 +75,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     blueprint: base.blueprint,
     ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
     ...(typeof r.copyOf === "string" && r.copyOf ? { copyOf: r.copyOf } : {}),
+    ...(fromTeam ? { fromTeam } : {}),
     ...(visual ? { visual } : {}),
     ...(app ? { app } : {}),
     ...(typeof r.asked === "string" && r.asked ? { asked: r.asked } : {}),

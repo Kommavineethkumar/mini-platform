@@ -98,6 +98,10 @@ describe("capabilitySummary", () => {
     expect(programs({ id: "host.fs", reason: "r", mode: "r" })).toMatch(/does not ask for .*a terminal or programs/i);
     expect(programs({ id: "storage.kv", reason: "r" })).toMatch(/does not ask for .*a terminal or programs/i);
   });
+  it("does not rule out the network for git that may fetch and push", () => {
+    expect(capabilitySummary([{ id: "host.git", reason: "r", mode: "rw" }])).toBe("Asks to use git (read and change).");
+    expect(capabilitySummary([{ id: "host.git", reason: "r", mode: "r" }])).toBe("Asks to use git (read). It does not ask for network access.");
+  });
   it("classifies every id the platform knows, and reads as a sentence", () => {
     expect(Object.keys(CAPABILITY_REACH).sort()).toEqual([...CAPABILITY_IDS].sort());
     for (const id of CAPABILITY_IDS) expect(capabilitySummary([{ id, reason: "r" }]), id).toMatch(/^Asks to use [a-zA-Z]/);

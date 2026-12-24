@@ -150,8 +150,11 @@ const APP_LINES: Record<string, string> = {
   editor: "Code and text files", terminal: "Command line, kept open", files: "Your folders", sysmon: "What Mini is using", recipes: "Tasks to run again",
   teamboard: "Tasks, yours or shared", vault: "Passwords and keys", builder: "Make your own app", platform: "Lets the Agent use Mini",
   canvas: "Sketch together", capital: "Plan your hours", checkin: "Project check-ins", creative: "Brainstorm and vote", focus: "A quiet timer",
-  island: "What is running, up top", moldable: "Look inside a system", testing: "Check that web APIs answer right", portal: "Your organisations", reader: "Read PDFs", remote: "Controls for the app you use",
+  island: "What is running, up top", people: "Your own contacts, on this device", moldable: "Look inside a system", testing: "Check that web APIs answer right", portal: "Your organisations", reader: "Read PDFs", remote: "Controls for the app you use",
   schedule: "Your team's week", "theme-dusk": "A plum theme", voice: "Talk to Mini",
+  habits: "Tick what you do regularly", chores: "When you last did a job, and what is due", spending: "Where the month's money goes", flashcards: "Learn words, names and facts",
+  bills: "What is due, and what it costs a year", cookbook: "Dishes, the week and one shopping list", keepintouch: "Birthdays, and who to say hello to", belongings: "Warranties, serial numbers, who has it",
+  trips: "Plan, bookings and packing in one place", sharedcosts: "Who paid, and who owes whom",
 };
 /** An app's one line on the apps step. One Mini has no words for (an organisation's own) gives the first sentence of its description. */
 export function appLine(e: Pick<CatalogEntry, "packageId" | "name" | "description">): string {

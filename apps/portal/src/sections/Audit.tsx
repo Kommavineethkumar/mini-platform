@@ -1,12 +1,13 @@
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, Pill, Select, Sheet, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, Who, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
 import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
 import { bare, fmtTime, hourlyBuckets, plural } from "../util";
-import { auditAbout, auditWords, byDay, dayWords, timeWords, type AuditNames } from "../adminWords";
+import { auditAbout, auditBeyond, auditPackage, auditRuns, auditWords, byDay, dayWords, runAbout, runWords, timeWords, type AuditNames, type AuditRun } from "../adminWords";
 import { AUDIT_GROUPS, auditGroup, auditGroupCounts, matchesAction, serverAction, serverTarget, type AuditGroup } from "../auditFilter";
 import { usePackageNames } from "./common";
 import type { AuditRow } from "../types";
@@ -16,6 +17,11 @@ const RANGES = [{ value: "1h", label: "Last hour", ms: 3_600_000 }, { value: "24
 
 /** The recorded target ("task tsk_01a2…"), for the tooltip and Technical details: the table itself says names, not ids. */
 const targetText = (r: AuditRow): string => [r.targetKind, r.targetId].filter(Boolean).join(" ");
+
+/** A line of the table: one event, or the head of a run of equal ones. `within` marks an event shown under its run. */
+type Line = AuditRun & { within?: boolean };
+/** Under this width "What" has no column of its own and goes under "Did". */
+const NARROW = 600;
 
 export function Audit() {
   const s = useSession();
@@ -68,7 +74,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   };
   const current = !settling && !res.loading && !res.error && res.data !== undefined;
   const loaded = res.data ?? [];
-  const appName = usePackageNames(loaded.flatMap((r) => typeof r.detail?.packageId === "string" && r.targetKind === "listing" ? [r.detail.packageId] : []));
+  const appName = usePackageNames(loaded.map(auditPackage));
   // The portal records people, workspaces and projects by id alone; the session knows their names.
   const known: AuditNames = (kind, id) => {
     if (!id) return "";
@@ -79,6 +85,34 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
     return "";
   };
   const about = (r: AuditRow) => auditAbout(r, appName, known);
+  const whoWords = (r: AuditRow) => r.actorKind === "agent" ? "Agent" : r.actorKind === "user" && r.actorUserId ? r.actor?.name ?? s.nameOf(r.actorUserId) : "System";
+  const beyond = (r: AuditRow) => auditBeyond(r, appName, known);
+  const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
+  const toggleRun = (key: string) => setOpenRuns((was) => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; });
+  const lines = (day: AuditRow[]): Line[] => auditRuns(day).flatMap((run): Line[] =>
+    run.rows.length > 1 && openRuns.has(run.key) ? [run, ...run.rows.map((r) => ({ key: r.id, first: r, rows: [r], within: true }))] : [run]);
+  const lineAbout = (l: Line) => runAbout(l.rows.map(beyond));
+  const press = (l: Line) => (l.rows.length > 1 ? toggleRun(l.key) : setOpen(l.first));
+  const [log, logWidth] = useWidth<HTMLDivElement>();
+  const narrow = logWidth > 0 && logWidth <= NARROW;
+  const lineWhat = (l: Line, cls: string) => { const what = lineAbout(l); return what && <span class={cls} title={l.rows.length > 1 ? what : `${what} · ${targetText(l.first)}`}>{what}</span>; };
+  const lineOpener = (l: Line) => {
+    const isOpen = openRuns.has(l.key);
+    return l.rows.length > 1
+      ? <IconButton icon={isOpen ? "down" : "right"} label={`${isOpen ? "Hide" : "Show"} the ${l.rows.length} events in “${runWords(l)}”`} expanded={isOpen} onClick={(e) => { e.stopPropagation(); press(l); }} />
+      : <IconButton icon="right" label={`Details of ${auditWords(l.first.action)} at ${fmtTime(l.first.at)}`} onClick={(e) => { e.stopPropagation(); press(l); }} />;
+  };
+  const columns: { key: string; title: ComponentChildren; width?: number; render: (l: Line) => ComponentChildren }[] = [
+    { key: "t", title: "Time", width: narrow ? 92 : 130, render: (l) => <span class={`num muted${l.within ? " adm-run-in" : ""}`} title={fmtTime(l.first.at)}>{timeWords(l.first.at)}</span> },
+    { key: "a", title: "Who", width: narrow ? Math.round(logWidth * 0.32) : 190, render: ({ first: r, within }) => {
+      // Under an open run the person is on its line; the name stays for a screen reader.
+      if (within) return <span class="sr-only">{whoWords(r)}</span>;
+      return r.actorKind === "user" && r.actorUserId ? <Who name={whoWords(r)} size={22} /> : <Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{whoWords(r)}</Pill>;
+    } },
+    { key: "d", title: "Did", render: (l) => <><span title={l.first.action}>{runWords(l)}</span>{narrow && lineWhat(l, "muted adm-about")}</> },
+    ...(narrow ? [] : [{ key: "w", title: "What", render: (l: Line) => lineWhat(l, "muted") }]),
+    { key: "o", title: <span class="sr-only">Details</span>, width: 44, render: lineOpener },
+  ];
   // Older portals ignore `target`, so the rows are always checked against it here as well.
   const matched = loaded.filter((r) => (!!askAction || matchesAction(r.action, dAction)) && auditMatchesTarget(r, dTarget, dTarget.trim() ? about(r) : ""));
   // The chips keep their last counts while a changed filter loads, so the row under the pointer does not jump away.
@@ -130,7 +164,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
           <Button icon="download" disabled={!current || !rows.length || exporting} onClick={exportCsv} title={shownOnly ? "Saves the events shown" : `Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button></>} />
       <div class="portal-toolbar" role="search" aria-label="Filter activity">
         <Select ariaLabel="Who" width={150} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
-        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" />
+        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" page />
         <SearchBox value={target} onInput={changeFilter(setTarget)} placeholder="Filter by name or email" />
         <Select ariaLabel="Time range" width={140} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
       </div>
@@ -146,31 +180,26 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       {cutOff && <Note icon="info">{searching
         ? <>Looked through the latest <span class="num">{limit.toLocaleString()}</span> events. There may be older ones: pick a person or a shorter time range to reach them.</>
         : <>Showing the latest <span class="num">{limit}</span> events. Older ones match too: narrow the time range or the filters to reach them.</>}</Note>}
-      <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub={filtered ? "Widen the time range or clear the filters." : "Widen the time range to see older ones."} action={clearButton} />}>
+      <Steady busy={res.data === undefined}><Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub={filtered ? "Widen the time range or clear the filters." : "Widen the time range to see older ones."} action={clearButton} />}>
         {() => rows.length === 0 && matched.length > 0 ? <EmptyState icon="filter" title="No events of this kind" sub="The time range and filters above still match events of other kinds." action={<Button onClick={() => pickGroup("all")}>Show all kinds</Button>} />
           : rows.length === 0 ? <EmptyState icon="filter" title="No events match" sub={`None of the ${loaded.length.toLocaleString()} events loaded mention “${[dAction, dTarget].map((t) => t.trim()).filter(Boolean).join("” and “")}”.`} action={clearButton} /> : (
-          <div class="portal-table portal-audit">
+          <div ref={log} class={`portal-table portal-audit${narrow ? " narrow" : ""}`}>
           <div class="muted adm-table-note" aria-live="polite"><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
           {byDay(rows).map((d, i) => <section key={d.day} class="adm-day" aria-label={dayWords(d.day)}>
           <h2 class="adm-day-head">{dayWords(d.day)} <span class="num muted">{plural(d.rows.length, "event")}</span></h2>
           {/* The first table names the columns; the others line up under it and keep theirs for a screen reader. */}
-          <div class={i ? "adm-day-more" : undefined}><Table label={`Audit events, ${dayWords(d.day)}`} rows={d.rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
-            { key: "t", title: "Time", width: 130, render: (r) => <span class="num muted" title={fmtTime(r.at)}>{timeWords(r.at)}</span> },
-            { key: "a", title: "Who", width: 190, render: (r) => r.actorKind === "user" && r.actorUserId ? <Who name={r.actor?.name ?? s.nameOf(r.actorUserId)} size={22} /> : <Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{r.actorKind === "agent" ? "Agent" : "System"}</Pill> },
-            { key: "d", title: "Did", render: (r) => <span title={r.action}>{auditWords(r.action)}</span> },
-            { key: "w", title: "What", render: (r) => <span class="muted" title={`${about(r)} · ${targetText(r)}`}>{about(r)}</span> },
-            { key: "o", title: <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Details</span>, width: 44, render: (r) => <IconButton icon="right" label={`Details of ${auditWords(r.action)} at ${fmtTime(r.at)}`} onClick={(e) => { e.stopPropagation(); setOpen(r); }} /> },
-          ]} /></div>
+          <div class={i ? "adm-day-more" : undefined}><Table label={`Audit events, ${dayWords(d.day)}`} rows={lines(d.rows)} rowKey={(l) => l.key}
+            onRowClick={press} selected={(l) => l.rows.length === 1 && l.first.id === open?.id} columns={columns} /></div>
           </section>)}
           </div>
         )}
-      </Async>
+      </Async></Steady>
       {open && (
         <Sheet title={auditWords(open.action)} sub="Activity" onClose={() => setOpen(null)}
           footer={<CopyButton text={JSON.stringify(open, null, 2)} label="Copy details" />}>
           <KV keyWidth={80} rows={[
-            ["Who", open.actorKind === "user" ? <Who name={open.actor?.name ?? s.nameOf(open.actorUserId)} size={20} /> : open.actorKind === "agent" ? "Agent" : "System"],
-            ["What", about(open)],
+            ["Who", open.actorKind === "user" ? <Who name={whoWords(open)} size={20} /> : whoWords(open)],
+            ["What", beyond(open) || "Their own account"],
             ["When", `${fmtTime(open.at)} (${ago(open.at)})`],
           ]} />
           <details class="adm-tech">

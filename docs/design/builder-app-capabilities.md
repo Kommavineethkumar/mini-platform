@@ -8,7 +8,7 @@ internet and the AI model live in `apps/builder/src/core/app/reach.ts`.
 
 | In the app's script | Capability | Asked? |
 | --- | --- | --- |
-| `localStorage` (keys under `app:`) | `storage.kv` | No, Mini grants it |
+| `localStorage` (keys under `app:`, up to 1 MB each) | `storage.kv` | No, Mini grants it |
 | `mini.notify("text")` | `notify` | No, Mini grants it |
 | `await mini.fetch("https://api.example.com/path", { method, headers, body })` | `net.fetch` | Yes, each site by name |
 | `await mini.ask("question", { system })` | `model` | Yes |

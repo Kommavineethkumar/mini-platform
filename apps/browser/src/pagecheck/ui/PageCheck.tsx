@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Radio } from "@mini/kit";
-import { countSteps, isCheck, stepLine, type Choice } from "../core/steps";
+import { countSteps, isCheck, stepLine, type Choice, type PointedAt } from "../core/steps";
 import { blanksFor, type PageCheck } from "../core/store";
 import { change, checkById, newCheckId, openChecks, panel, runView, watchChecks } from "../checks";
-import { addCheck, backToPage, draft, dropDraft, pointAtPart, recording, startRecording, stopRecording, whyNot, type Recording } from "../record";
+import { addCheck, backToPage, draft, dropDraft, pointAtPart, recording, startRecording, stopRecording, whyNot, type Draft, type Recording } from "../record";
 import { CheckPanel, ListPanel, RunPanel } from "./CheckViews";
 import { PlainSteps } from "./StepList";
 import { quietToast } from "../../live";
@@ -44,8 +44,8 @@ export function PageCheckSurface() {
     {p?.view === "list" && <ListPanel />}
     {p?.view === "check" && <CheckPanel key={p.id} id={p.id} />}
     {p?.view === "run" && runView.value && <RunPanel run={runView.value} />}
-    {p?.view === "choose" && r?.pointed && <ChoosePanel r={r} />}
-    {p?.view === "draft" && draft.value && <DraftPanel />}
+    {p?.view === "choose" && r?.pointed && <ChoosePanel pointed={r.pointed} />}
+    {p?.view === "draft" && draft.value && <DraftPanel d={draft.value} />}
   </>;
 }
 
@@ -58,7 +58,7 @@ export function Dock({ title, sub, onBack, onClose, actions, children, foot, lab
       <header class="pc-head" data-back={onBack ? "" : undefined}>
         {onBack && <IconButton icon="left" label="All page checks" onClick={onBack} />}
         <div class="pc-title"><h2 ref={head} tabIndex={-1}>{title}</h2>{sub && <span>{sub}</span>}</div>
-        {actions}
+        {actions && <div class="pc-head-acts">{actions}</div>}
         {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
       </header>
       <div class="pc-body">{children}</div>
@@ -73,7 +73,7 @@ function RecordingBar({ r }: { r: Recording }) {
   const pointing = r.phase === "pointing", choosing = r.phase === "choosing";
   const line = !here ? "In another tab" : pointing ? "Click the part to check on the page" : r.typing ? `Typing in ${r.typing}` : last ? stepLine(last) : "";
   return (
-    <div class="pc-bar" role="region" aria-label="Recording a page check" data-mini-region="page-check-bar" data-mini-region-label="Recording">
+    <section class="pc-bar" aria-label="Recording a page check" data-mini-region="page-check-bar" data-mini-region-label="Recording">
       <span class="pc-rec"><span class="pc-dot" aria-hidden="true" />Recording</span>
       <span class="pc-now">
         <span class="pc-count num">{n} {n === 1 ? "step" : "steps"}</span>
@@ -85,17 +85,16 @@ function RecordingBar({ r }: { r: Recording }) {
           : !choosing && <Button size="sm" icon="check" onClick={() => void pointAtPart().catch(sorry)}>Check something here</Button>}
         <Button size="sm" kind="primary" icon="stop" disabled={ending} onClick={() => { setEnding(true); void stopRecording().catch(sorry).finally(() => setEnding(false)); }}>Stop</Button>
       </span>
-    </div>
+    </section>
   );
 }
 
 /** What must be true about the part that was pointed at. */
-function ChoosePanel({ r }: { r: Recording }) {
-  const { target, choices } = r.pointed!;
-  const [id, setId] = useState<Choice["id"]>(choices[0]!.id);
+function ChoosePanel({ pointed: { target, choices } }: { pointed: PointedAt }) {
+  const [id, setId] = useState<Choice["id"]>(choices[0]?.id ?? "visible");
   const [texts, setTexts] = useState<Partial<Record<Choice["id"], string>>>({});
   const [error, setError] = useState("");
-  const chosen = choices.find((c) => c.id === id)!, text = texts[id] ?? chosen.text ?? "";
+  const chosen = choices.find((c) => c.id === id), text = texts[id] ?? chosen?.text ?? "";
   const add = () => { const no = addCheck(id, text); if (no) setError(no); };
   return (
     <Dock label="Check something" title={target.name ? `What must be true about “${target.name.length > 50 ? `${target.name.slice(0, 49)}…` : target.name}”?` : "What must be true about this part?"}
@@ -114,11 +113,10 @@ function ChoosePanel({ r }: { r: Recording }) {
 }
 
 /** What was recorded, to look through before it is kept. */
-function DraftPanel() {
-  const d = draft.value!;
+function DraftPanel({ d }: { d: Draft }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [blanks, setBlanks] = useState<PageCheck["blanks"]>([]);
+  const blanks = d.blanks ?? [];
   const [suggest, setSuggest] = useState(true);
   const steps = [...d.steps, ...(d.suggestion && suggest ? [d.suggestion] : [])];
   const save = async () => {
@@ -137,7 +135,7 @@ function DraftPanel() {
       <div class="pc-name"><Field label="Name" value={d.name} error={error} onInput={(name) => { draft.value = { ...d, name }; setError(""); }} /></div>
       {d.left.map((l) => <p key={l} class="pc-note"><Icon name="info" size={12} /> {l}</p>)}
       <PlainSteps steps={d.steps} blanks={blanks} edits={{
-        change: (next, more) => { draft.value = { ...draft.peek()!, steps: next }; setBlanks(more); },
+        change: (next, more) => { const now = draft.peek(); if (now) draft.value = { ...now, steps: next, blanks: more }; },
         removed: (line, undo) => quietToast(line, { label: "Undo", run: () => { if (draft.peek()) undo(); } }),
       }} />
       {d.suggestion && !d.steps.some(isCheck) && (

@@ -54,12 +54,13 @@ export function rowMenuOrder(items: readonly RowMenuItem[]): (RowMenuItem | "sep
   return safe.length && danger.length ? [...safe, "sep", ...danger] : [...safe, ...danger];
 }
 /** "..." menu for a table row. `items` may be a function, worked out only while the menu is open (round two hundred and eighty-three: a
- *  list of hundreds of rows need not build every row's menu on every draw). Destructive rows are drawn last (`rowMenuOrder`). */
-export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] | (() => RowMenuItem[]) }) {
+ *  list of hundreds of rows need not build every row's menu on every draw). Destructive rows are drawn last (`rowMenuOrder`).
+ *  `disabled` is for while one of its actions runs. */
+export function RowMenu({ label, items, disabled }: { label: string; items: RowMenuItem[] | (() => RowMenuItem[]); disabled?: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | undefined>();
   return (
     <>
-      <IconButton icon="more" label={label} haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, r.right - 180), y: r.bottom + 4 }); }} />
+      <IconButton icon="more" label={label} haspopup="menu" expanded={!!at} disabled={disabled} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, r.right - 180), y: r.bottom + 4 }); }} />
       {at && (
         <Popover x={at.x} y={at.y} width={180} label={label} onClose={() => setAt(undefined)}>
           {rowMenuOrder(typeof items === "function" ? items() : items).map((i) => i === "sep" ? <MenuSep key="sep" /> : <MenuItem key={i.text} icon={i.icon} danger={i.danger} onClick={() => { setAt(undefined); i.run(); }}>{i.text}</MenuItem>)}

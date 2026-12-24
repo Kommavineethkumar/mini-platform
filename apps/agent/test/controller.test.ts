@@ -716,6 +716,19 @@ describe("Terminal hand-off (SA8)", () => {
     await done();
   });
 
+  it("keeps the command that failed with the message, and does not say it to the model a second time", async () => {
+    const { c, requests, done } = await make();
+    const ran = { command: "npm run typecheck", cwd: "/w", session: "sess-7" };
+    c.applyLaunch(parseLaunch({ intent: "ask.agent", data: { prompt: "Fix it", attachments: [{ kind: "terminal", title: "typecheck", text: "error TS1", ran }] } }));
+    await c.send("Fix it");
+    await c.session.idle();
+    expect(JSON.stringify(requests)).not.toContain("sess-7");
+    const [listed] = await c.store.listConversations();
+    const saved = listed && await c.store.getConversation(listed.id);
+    expect(saved?.items.find((i) => i.kind === "user")).toMatchObject({ attachments: [{ kind: "terminal", label: "typecheck", ran }] });
+    await done();
+  });
+
   it("consumePrefill clears only the hand-off it was given, and a second hand-off replaces the first", async () => {
     const { c, done } = await make();
     c.applyLaunch(parseLaunch({ prefill: "one" }));
@@ -2896,8 +2909,9 @@ describe("opening run history", () => {
       expect(await c.open(chat)).toBe(true);
       expect(c.state.conv?.id).toBe(chat);
       expect(c.state.runs.good?.id).toBe("good");
-      expect(toast).toHaveBeenCalledOnce();
-      expect(toast).toHaveBeenCalledWith(expect.stringContaining("Some run history could not be read"));
+      // The reply says so in the thread, with a way to try again (chat-reply-unread.ui.test.tsx): no message over the page.
+      expect(toast).not.toHaveBeenCalled();
+      expect(c.state.error).toBeUndefined();
     } finally { read.mockRestore(); await done(); }
   });
 

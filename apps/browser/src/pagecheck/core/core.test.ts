@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { cleanTarget, insteadLine, likeness, nearest, pickMatch, rankLocators } from "./locate";
-import { hasCard, keepUrl, looksSecret, mustNotKeep, safeLine } from "./redact";
+import { hasCard, holdsCode, keepUrl, looksSecret, mustNotKeep, safeLine } from "./redact";
 import { addMove, addStep, blankName, blanksUsed, choicesFor, cleanStep, countSteps, fillBlanks, openUrl, stepFrom, stepLine, suggestCheck, withText, type Step } from "./steps";
-import { addRun, blanksFor, fileName, fromFile, listedFrom, mayUseChecks, parseCheck, parsePicture, parseRuns, reportText, startHost, toFile, valuesFor, type LastRun, type PageCheck } from "./store";
+import { addRun, blanksFor, fileName, fromFile, listedFrom, mayUseChecks, parseCheck, parsePicture, parseRuns, reportText, startHost, suggestName, toFile, valuesFor, type LastRun, type PageCheck } from "./store";
 import type { Facts, Hit, Locator, Target } from "./wire";
 
 const loc = (by: Locator["by"], value: string, more: Record<string, unknown> = {}): Locator => ({ by, value, of: 1, n: 0, ...(by === "role" ? { role: "button" } : {}), ...(by === "text" ? { tag: "button" } : {}), ...(by === "testid" ? { attr: "data-testid" } : {}), ...more }) as Locator;
@@ -11,6 +11,9 @@ const field = (name: string): Target => ({ role: "textbox", tag: "input", name, 
 const facts = (name: string, more: Partial<Facts> = {}): Facts => ({ key: 1, name, role: "button", tag: "button", box: { x: 0, y: 0, w: 10, h: 10 }, ...more });
 const none: Hit = { all: 0, seen: 0, at: null };
 const hit = (at: Facts, seen = 1): Hit => ({ all: seen, seen, at });
+
+/** The value, or a failed test. */
+const sure = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
 
 describe("what may be kept", () => {
   it("an address loses its sign-in part and token-like values, and keeps the rest", () => {
@@ -74,7 +77,7 @@ describe("ways to find an element", () => {
 describe("steps", () => {
   const click = (name: string): Step => ({ id: "a", do: "click", target: button(name) });
   it("reads as sentences", () => {
-    const say = (s: unknown) => stepLine(cleanStep(s, "s")!);
+    const say = (s: unknown) => stepLine(sure(cleanStep(s, "s")));
     expect(stepLine(click("Sign in"))).toBe("Click “Sign in”");
     expect(say({ do: "type", target: field("Email"), value: "ada@example.com" })).toBe("Type “ada@example.com” in Email");
     expect(say({ do: "type", target: field("Email"), value: "{{email}}" })).toBe("Type your email in Email");
@@ -120,13 +123,13 @@ describe("steps", () => {
   });
   it("offers the checks that make sense for a part, never the text of a secret one", () => {
     const heading = { t: { ...button("Welcome, Ada"), role: "heading", tag: "h1" }, text: "Welcome, Ada" };
-    const c = choicesFor(heading, "https://a.example/home?x=1")!;
+    const c = sure(choicesFor(heading, "https://a.example/home?x=1"));
     expect(c.choices.map((x) => x.id)).toEqual(["text", "visible", "gone", "url", "keep"]);
     expect(c.build("text", "Welcome")).toMatchObject({ is: "text", text: "Welcome" });
     expect(c.build("count", "3")).toMatch(/whole number/);
-    const secret = choicesFor({ t: field("Password"), value: "hunter2", secret: "password" }, "https://a.example/")!;
+    const secret = sure(choicesFor({ t: field("Password"), value: "hunter2", secret: "password" }, "https://a.example/"));
     expect(JSON.stringify(secret.choices)).not.toContain("hunter2");
-    const rows = choicesFor({ ...heading, rows: { t: { ...button(""), role: "list", tag: "ul" }, tag: "li", n: 4 } }, "https://a.example/")!;
+    const rows = sure(choicesFor({ ...heading, rows: { t: { ...button(""), role: "list", tag: "ul" }, tag: "li", n: 4 } }, "https://a.example/"));
     expect(stepLine({ id: "x", do: "check", must: rows.build("count", "4") as never })).toBe("Check that there are 4 rows");
   });
   it("suggests the main heading, else where it ended", () => {
@@ -170,7 +173,7 @@ describe("keeping checks", () => {
     let r = parseRuns(null);
     for (let i = 0; i < 25; i++) r = addRun(r, o, { at: i, errors: ["boom sk-live_abcdefghijklmnop"], url: "https://a.example/x?token=1", hasPicture: true });
     expect(r.facts).toHaveLength(20);
-    expect(r.facts[0]!.at).toBe(24);
+    expect(r.facts[0]?.at).toBe(24);
     expect(JSON.stringify(r)).not.toMatch(/sk-live|token|"order"/);
     expect(parseRuns(JSON.parse(JSON.stringify(r)))).toEqual(r);
     expect(listedFrom(check(), "c1", r)).toEqual({ id: "c1", name: "Sign up", startHost: "shop.example", steps: 4, inputs: check().blanks, last: { ok: false, at: 24, ms: 10, said: o.said } });
@@ -209,5 +212,34 @@ describe("keeping checks", () => {
     expect(mayUseChecks({ actor: { kind: "app", appId: "dev.mini.tests" } })).toBe(true);
     for (const c of [{ actor: { kind: "agent", appId: "dev.mini.agent" } }, { actor: { kind: "external" } }, { actor: { kind: "system" } }, { actor: { kind: "app", appId: "com.example.x" } }, { actor: { kind: "app", appId: "dev.mini.agent" } }, { actor: { kind: "user" }, task: "run_1" }, {}]) expect(mayUseChecks(c), JSON.stringify(c)).toBe(false);
     expect(mustNotKeep("plain words")).toBe(false);
+  });
+});
+
+describe("what a page may not smuggle into a check", () => {
+  const LINK = "x8Kd02mQp4Zt7Lr1Vb9N";
+  it("an address that lets someone in is not kept; a document's own id is", () => {
+    for (const u of [`https://a.example/reset/${LINK}`, `https://a.example/auth/magic-link/${LINK}`, `https://a.example/verify-email/7f3a9c1e5b7d9f1a3c5e/done`]) expect(keepUrl(u)).toBeUndefined();
+    expect(keepUrl(`https://docs.example/document/d/${LINK}/edit`)).toBe(`https://docs.example/document/d/${LINK}/edit`);
+    expect(keepUrl("https://a.example/login/help-signing-in-2024")).toBe("https://a.example/login/help-signing-in-2024");
+    expect(keepUrl("https://a.example/x?ref=eyJhbGciOiJIUzI1.eyJzdWIiOi&page=2")).toBe("https://a.example/x?page=2");
+  });
+  it("a one-time code in a title, a heading or a question is left out", () => {
+    for (const s of ["482913 is your code", "Your verification code: 48 29 13", "G-482913 is your Google verification code", "OTP 4829"]) expect(holdsCode(s), s).toBe(true);
+    for (const s of ["Order 482913", "Post code 560001", "Discount code 2024", "Enter your code"]) expect(holdsCode(s), s).toBe(false);
+    expect(suggestName("482913 is your code", "mail.example")).toBe("mail.example");
+    expect(suggestCheck({ t: { role: "heading", tag: "h1", name: "Your code 482913", locators: [{ by: "css", value: "h1", of: 1, n: 0 }] }, text: "Your code 482913" }, "https://a.example/done")).toEqual({ is: "url", text: "/done" });
+    expect(stepFrom({ k: "answer", ask: "alert", says: "Your code is 482913", yes: true }, "s1")).toMatchObject({ says: "" });
+  });
+  it("a console line loses what is named a token, not what a fault is called", () => {
+    expect(safeLine('POST /api?token=abc123 {"password":"hunter22","user":"ada"} Authorization: Bearer abc.def')).toBe('POST /api?token=(left out) {"password":"(left out)","user":"ada"} Authorization: Bearer (left out)');
+    expect(safeLine("Payment script failed to load: 503, code: 1, session: expired")).toBe("Payment script failed to load: 503, code: 1, session: expired");
+    expect(safeLine(`GET https://a.example/reset/${LINK} 404`)).toBe("GET https://a.example/… 404");
+  });
+  it("a step keeps its id when a check is read again, and two never share one", () => {
+    const open = { do: "open", url: "https://a.example/" };
+    expect(parseCheck({ v: 1, id: "c", name: "x", steps: [{ ...open, id: "s4" }, { ...open, id: "s4" }, { ...open, id: "s2" }, { ...open, id: "<b>" }] })?.steps.map((s) => s.id)).toEqual(["s4", "s2", "s3", "s100003"]);
+  });
+  it("a value given for a run is named in a sentence, never printed", () => {
+    expect(stepLine({ id: "s", do: "check", must: { is: "text", target: { role: "", tag: "h1", name: "", locators: [] }, text: "Welcome, {{first_name}}" } })).toBe("Check that the page shows “Welcome, your first name”");
   });
 });

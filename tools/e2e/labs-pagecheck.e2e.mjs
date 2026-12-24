@@ -1,6 +1,6 @@
 // Page checks (Labs, the Browser's `labsPageChecks`) against the real host with the Chromium engine: a person records a sign-up on a
-// small site, with real mouse and keyboard on the engine's own page, and the check is run again, made to fail, repaired, and called
-// the way another app calls it. Not in gate-list.txt: it needs the built shell, the packed apps and a Chrome:
+// small site, with real mouse and keyboard on the engine's own page, and the check is run again, made to fail, repaired, called the
+// way another app calls it, edited, renamed, copied, deleted and brought back, saved to a file and opened, and all run at once. Not in gate-list.txt: it needs the built shell, the packed apps and a Chrome:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_ENGINE_NO_SANDBOX=1 CHROME=/path/to/chrome [MINI_SHOTS=dir] \
 //   node tools/e2e/labs-pagecheck.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
@@ -214,6 +214,7 @@ try {
     await typePassword();
     await until("a result", async () => /^Passed in/.test(await said()), 40000);
     await dock.getByText("The button is now called “Join now”, still found by its id").first().waitFor();
+    await dock.getByText("“Create account” is now called “Join now”. Look for that name from now on?").waitFor();
     await shot("09-repair-offer");
     await dock.getByRole("button", { name: "Update the check" }).click();
     await until("the offer goes", async () => (await dock.getByRole("button", { name: "Update the check" }).count()) === 0);
@@ -230,6 +231,7 @@ try {
     await shot("10-failed");
     assert.equal(await said(), "Failed at step 5: could not find a button named “Join now”");
     assert.match(await dock.textContent(), /There is a button “Start free trial”/);
+    assert.match(await dock.textContent(), /“Join now” is gone. “Start free trial” is in the same place: use it from now on\?/);
     assert.match(await dock.textContent(), /Payment script failed to load: 503/);
     assert.equal(signups.length, before, "the other button was never pressed");
     await frame.locator(".pc-shot").click(); await frame.waitForTimeout(500); await shot("11-picture");
@@ -255,7 +257,7 @@ try {
   await step("a list with a question of the page's own: Remove, Continue, one row fewer; recorded and run without the person", async () => {
     await dock.getByRole("button", { name: "Close", exact: true }).click();
     await go(`${base}/people`);
-    await more("Record a page check"); await bar.waitFor(); await frame.waitForTimeout(500);
+    await more("Record a page check"); await bar.waitFor(); await frame.waitForTimeout(1500); // the page has its new height
     await press("/people", (p) => p.locator("li button").nth(1));
     await frame.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
     await until("the answer is a step", async () => /Remove Bob\?/.test(await bar.textContent()));
@@ -277,17 +279,130 @@ try {
     assert.match(await said(), /^Passed in .*, 4 steps$/);
   });
 
+  const rowMenu = async (name, item) => {
+    await dock.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+    await frame.getByRole("menuitem", { name: item }).click(); await frame.waitForTimeout(300);
+  };
+  const names = () => frame.locator(".pc-open b").allTextContents();
+  const passed = () => until("a result", async () => /^(Passed|Failed|Stopped)/.test(await said()) && !(await dock.getByRole("button", { name: "Stop" }).count()), 60000);
+  const back = async () => { await dock.getByRole("button", { name: "All page checks" }).click(); await frame.waitForTimeout(300); };
+
+  await step("run in this tab: the page in front is used, and stays", async () => {
+    await back();
+    const before = await frame.locator("[role=tab]").count();
+    await rowMenu("People", "Run in this tab");
+    await frame.waitForTimeout(600);
+    assert.equal(await frame.locator("[role=tab]").count(), before, "no tab was opened");
+    await passed();
+    await shot("17-this-tab");
+    assert.match(await said(), /^Passed in .*, 4 steps$/);
+    assert.equal(await frame.locator("[role=tab]").count(), before, "and none was closed");
+  });
+
+  await step("a second value gets a name, both are asked for, and a run uses both", async () => {
+    await back();
+    await rowMenu("Join Harbour Books", "Edit steps");
+    await dock.getByRole("button", { name: "Change step 6" }).click();
+    await dock.getByRole("textbox", { name: "What it must show" }).fill("Welcome, {{first_name}}");
+    await shot("18-edit-step");
+    await dock.getByRole("button", { name: "Save step" }).click(); await frame.waitForTimeout(400);
+    assert.equal((await steps())[5], "Check that the page shows “Welcome, your first name”");
+    await dock.getByRole("textbox", { name: "First name" }).fill("ada"); await dock.getByRole("textbox", { name: "Email" }).click(); await frame.waitForTimeout(300);
+    await shot("19-usual-values");
+    await dock.getByRole("button", { name: "Done" }).click();
+    if (!(await dock.getByRole("textbox", { name: "First name" }).isVisible().catch(() => false))) await dock.getByRole("button", { name: /Values for the next run/ }).click();
+    assert.equal(await dock.getByRole("textbox", { name: "First name" }).inputValue(), "ada");
+    await dock.getByRole("textbox", { name: "Email" }).fill("bo@example.com"); await dock.getByRole("textbox", { name: "First name" }).fill("bo");
+    await shot("20-two-values");
+    await dock.getByRole("button", { name: "Run", exact: true }).click();
+    await typePassword(); await passed();
+    assert.match(await said(), /^Passed in .*, 6 steps$/);
+    assert.equal(signups.at(-1).email, "bo@example.com");
+    assert.doesNotMatch(await frame.locator(".pc-steps").first().textContent(), /bo@example/);
+  });
+
+  await step("a step is deleted and comes back", async () => {
+    await dock.getByRole("button", { name: "More", exact: true }).click(); await frame.getByRole("menuitem", { name: "Edit steps" }).click();
+    const was = await steps();
+    await dock.getByRole("button", { name: "Delete step 4" }).click();
+    await until("the step goes", async () => (await steps()).length === was.length - 1);
+    await shot("21-step-deleted");
+    await frame.getByRole("button", { name: "Undo" }).last().click();
+    await until("the step is back", async () => JSON.stringify(await steps()) === JSON.stringify(was));
+    await dock.getByRole("button", { name: "Done" }).click();
+  });
+
+  await step("rename, duplicate, delete and undo", async () => {
+    await back();
+    await rowMenu("People", "Rename…");
+    await shot("22-rename");
+    await frame.getByRole("dialog").getByLabel("Name").fill("Remove a person"); await page.keyboard.press("Enter");
+    await until("the new name", async () => (await names()).includes("Remove a person"));
+    await rowMenu("Remove a person", "Duplicate");
+    await until("the copy", async () => (await names()).includes("Remove a person copy"));
+    await shot("23-duplicated");
+    const facts = () => frame.locator(".pc-item", { hasText: "Join Harbour Books" }).locator(".pc-sub").textContent();
+    const had = await facts();
+    await rowMenu("Join Harbour Books", "Delete page check");
+    await until("it goes", async () => !(await names()).includes("Join Harbour Books"));
+    await shot("24-deleted");
+    await frame.getByRole("button", { name: "Undo" }).last().click();
+    await until("it is back", async () => (await names()).includes("Join Harbour Books"));
+    assert.equal((await facts()).split(" ")[0], had.split(" ")[0], "with its results");
+  });
+
+  let saved = "";
+  await step("saved as a file, opened again as a new check; a file that is no check says so", async () => {
+    const [file] = await Promise.all([page.waitForEvent("download", { timeout: 8000 }), rowMenu("Join Harbour Books", "Save as a file")]);
+    saved = join(packageDir, "saved.json"); await file.saveAs(saved);
+    assert.match(file.suggestedFilename(), /^[\w .-]+\.json$/);
+    const text = readFileSync(saved, "utf8");
+    assert.doesNotMatch(text, /correct-horse|"last"|project-/);
+    await frame.locator(".pc-file").setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from('{"a":1}') });
+    await dock.getByRole("alert").waitFor();
+    await shot("25-not-a-check");
+    await frame.locator(".pc-file").setInputFiles(saved);
+    await until("it opens on its steps", async () => (await steps()).length === 6);
+    await shot("26-opened");
+    await back();
+    assert.equal((await names()).filter((n) => /^Join Harbour Books/.test(n)).length, 2);
+    await rowMenu("Join Harbour Books", "Delete page check").catch(async () => { await dock.getByRole("button", { name: "More for Join Harbour Books", exact: true }).first().click(); await frame.getByRole("menuitem", { name: "Delete page check" }).click(); });
+    await until("one is left", async () => (await names()).filter((n) => /^Join Harbour Books/.test(n)).length === 1);
+  });
+
+  await step("Run all goes through every check and says how many passed", async () => {
+    await dock.getByRole("button", { name: "Run all" }).click(); await frame.waitForTimeout(700);
+    await shot("27-run-all");
+    const typed = (async () => { await typePassword().catch(() => {}); })();
+    await until("the list with results", async () => (await names()).length === 3, 90000);
+    await typed;
+    await shot("28-ran-all");
+    assert.equal(await frame.getByText("All 3 passed.").count() > 0, true, "said once, for all");
+  });
+
+  await step("the switch turned off while recording: no bar, and nothing left on the page", async () => {
+    await dock.getByRole("button", { name: "Record a page check" }).click(); await bar.waitFor();
+    await set(false);
+    await until("the bar goes", async () => (await bar.count()) === 0);
+    await set(true);
+    await more("Page checks"); await dock.waitFor();
+    assert.equal((await names()).length, 3);
+  });
+
   await step("the list, dark, narrow", async () => {
-    await dock.getByRole("button", { name: "All page checks" }).click(); await frame.waitForTimeout(300);
     await shot("13-list");
     await page.emulateMedia({ colorScheme: "dark" }); await page.waitForTimeout(900);
     const lum = await dock.evaluate((el) => { const c = document.createElement("canvas").getContext("2d"); c.fillStyle = getComputedStyle(el).backgroundColor; c.fillRect(0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data[0]; });
     assert.ok(lum < 80, `the panel is dark (${lum})`);
     await shot("14-list-dark");
     await dock.getByRole("button", { name: /Join Harbour Books/ }).first().click(); await frame.waitForTimeout(700);
-    await shot("15-failed-dark");
+    await shot("15-result-dark");
     await page.setViewportSize({ width: 620, height: 900 }); await page.waitForTimeout(900);
-    await shot("16-failed-narrow");
+    await shot("16-result-narrow");
+    await page.setViewportSize({ width: 360, height: 800 }); await page.waitForTimeout(900);
+    await shot("29-result-360");
+    await dock.getByRole("button", { name: "All page checks" }).click(); await frame.waitForTimeout(300);
+    await shot("30-list-360");
   });
 } catch (e) { console.log(`       ${e.message}`); } finally {
   const mine = t.errors.filter((e) => !/Failed to load resource|Permissions policy violation/.test(e));

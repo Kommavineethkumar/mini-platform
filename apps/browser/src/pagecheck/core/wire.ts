@@ -1,5 +1,5 @@
 // What the page side (page/agent.js) and the app say to each other. A page can change any answer, so every reply that is kept or
-// acted on goes through a cleaner first (locate.ts `cleanTarget`, steps.ts `cleanEvent`).
+// acted on goes through a cleaner first (locate.ts `cleanTarget`, steps.ts `stepFrom`).
 export type PageOp =
   | "hello" | "record" | "drain" | "stop" | "pick" | "picked" | "unpick" | "look" | "on" | "has" | "near" | "heading" | "masks" | "mark" | "ours" | "done";
 

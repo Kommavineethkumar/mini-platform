@@ -6,9 +6,9 @@ const check = { v: 1, id: "c1", name: "Join", at: 2, blanks: [{ name: "email", d
 const store: Record<string, unknown> = { [`${CHECK_PREFIX}c1`]: check, [`${CHECK_PREFIX}bad`]: { v: 1, name: "" }, [`${RUNS_PREFIX}c1`]: { facts: [{ ok: false, at: 9, ms: 4, said: "Failed at step 1: x" }] } };
 const ctx = (over: Record<string, unknown> = {}) => ({
   actor: { kind: "user" }, settings: { labsPageChecks: true },
-  cap: vi.fn(async (_c: string, op: string, a: any) => (op === "list" ? { keys: Object.keys(store).filter((k) => k.startsWith(a.prefix)) } : { value: store[a.key] ?? null })), ...over,
+  cap: vi.fn(async (_c: string, op: string, a: { prefix: string; key: string }) => (op === "list" ? { keys: Object.keys(store).filter((k) => k.startsWith(a.prefix)) } : { value: store[a.key] ?? null })), ...over,
 });
-const list = (c: ReturnType<typeof ctx>) => (worker as any)["browser.checks.list.v1"]({}, c);
+const list = (c: ReturnType<typeof ctx>) => (worker as unknown as Record<string, (input: unknown, c: unknown) => Promise<unknown>>)["browser.checks.list.v1"]?.({}, c);
 afterEach(() => vi.unstubAllGlobals());
 
 describe("browser.checks.list.v1", () => {

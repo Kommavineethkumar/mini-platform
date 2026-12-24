@@ -33,7 +33,7 @@ const entries: SbEntry[] = [
 
 describe("layouts and lenses", () => {
   it("offers Thread first, Rooms next, and keeps the old layouts", () => {
-    expect(LAYOUTS.map((l) => l.id)).toEqual(["thread", "rooms", "browser", "day", "stacks", "zero", "sites"]);
+    expect(LAYOUTS.map((l) => l.id)).toEqual(["thread", "rooms", "browser", "day", "stacks", "zero"]);
     expect(LAYOUTS[0]!.label).toBe("Classic");
     // The old names stay as search words.
     expect(LAYOUTS[0]!.aka).toEqual(["Thread + Lens", "Lens"]);
@@ -228,6 +228,12 @@ describe("Stacks lens", () => {
       "Notes", "Quiet interface essay", "Mini 0.9 release", "Trip to San Francisco", "Chats and runs",
     ]);
     expect(buildLensStacks(entries, NOW, name, ctx).groups.map((g) => g.forward)).toEqual([true, true, true, true, false]);
+  });
+  it("opens the focused app's own list though none of it is on screen, and never a group of tabs for that alone", () => {
+    const quiet = entries.map((e) => ({ ...e, selected: false, state: undefined }));
+    const open = (appId: string) => buildLensStacks(quiet, NOW, name, appContext(appId, [], quiet)).groups.filter((g) => g.active).map((g) => g.pile.title);
+    expect(open(NOTES)).toEqual(["Notes"]);
+    expect(open(BROWSER)).toEqual([]);
   });
   it("leaves out favourites, and counts a selected loose tab", () => {
     const s = buildLensStacks([...entries, tab("Pinned", { pinned: true }), tab("Here", { selected: true })], NOW, name);

@@ -5,7 +5,7 @@
 // names nothing that app did not hand over itself: its own task ids, the event's id and its times.
 import { localStamp } from "./agentEvents";
 import { newDraft, type Draft, type Visibility } from "./form";
-import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type Stored } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, expandEvents, isAbout, startOfDay, type EventAbout, type ScheduleEvent, type Stored } from "./model";
 import { clean } from "./reminders";
 
 export const ABOUT_LIST_ACTION = "schedule.about.list.v1";
@@ -49,22 +49,28 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
 // ------------------------------------------------------------------ in the event's dialog
 
 /** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */
-const APPS: Record<string, string> = { "dev.mini.teamboard": "Board" };
+export const BOARD_APP = "dev.mini.teamboard";
+const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
 
 export const aboutSaid = (about: EventAbout | undefined): string | null => {
   const app = about && APPS[about.app];
   return app ? `For a task on ${app}:` : null;
 };
 
+/** The Board task a block of time is for, or null. */
+export const boardTaskOf = (e: ScheduleEvent): string | null => (e.about?.app === BOARD_APP ? e.about.task : null);
+/** Whether a value can name a Board task: what `about` can hold. */
+export const isTaskId = (x: unknown): x is string => isAbout({ app: BOARD_APP, task: x, title: "Task" });
+
 // ------------------------------------------------------------------ what another app opens Schedule with
 
 /** View params come back with a restored window: what was asked for this long ago is not asked for again. */
 const ASK_LASTS = 2 * MINUTE;
-const fresh = (at: unknown, now: number): boolean => typeof at === "number" && Math.abs(now - at) <= ASK_LASTS;
+export const askedNow = (at: unknown, now: number): boolean => typeof at === "number" && Math.abs(now - at) <= ASK_LASTS;
 
 /** `{ day: "YYYY-MM-DD", at }`: show that day. */
 export function dayAsked(params: unknown, now: number): number | null {
-  return isRecord(params) && typeof params.day === "string" && fresh(params.at, now) ? dayFromKey(params.day) : null;
+  return isRecord(params) && typeof params.day === "string" && askedNow(params.at, now) ? dayFromKey(params.day) : null;
 }
 
 export interface PlanAsk { about: EventAbout; start: number; minutes: number }
@@ -74,7 +80,7 @@ export interface PlanAsk { about: EventAbout; start: number; minutes: number }
  * `start` is a local time (`YYYY-MM-DDTHH:mm`); without one the form starts at the next half hour, like any new event.
  */
 export function planAsked(params: unknown, now: number): PlanAsk | null {
-  if (!isRecord(params) || !isRecord(params.planFor) || !fresh(params.at, now)) return null;
+  if (!isRecord(params) || !isRecord(params.planFor) || !askedNow(params.at, now)) return null;
   const p = params.planFor;
   const about = { app: p.app, task: p.task, title: clean(p.title, LIMITS.title) };
   if (!isAbout(about)) return null;

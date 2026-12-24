@@ -433,9 +433,17 @@ export interface CalcOptions {
   zone?: string;
 }
 
+/** The question around what can be worked out: "what's 15% of 240?", "convert 5 km to miles", "what time is it in Tokyo". */
+function plainAsk(s: string): string {
+  const t = s.replace(/\s*[?=]+$/, "");
+  const clock = /^(?:what(?:['’]?s|\s+is)\s+the\s+(?:current\s+)?time|what\s+time\s+is\s+it|(?:the\s+|current\s+)?time)(?:\s+(?:right\s+)?now)?\s+(?:in|at)\s+(.+)$/i.exec(t) ?? /^(.+?)\s+time(?:\s+(?:right\s+)?now)?$/i.exec(t);
+  if (clock && resolveZone(clock[1]!)) return `now in ${clock[1]}`;
+  return t.replace(/^(?:what(?:['’]?s|\s+is)|how\s+much\s+is|calculate|convert)\s+/i, "");
+}
+
 /** The palette's calculator row for `q`, or null when `q` is not a calculation, a conversion, a time or a date. */
 export function calculate(q: string, opts: CalcOptions = {}): CalcResult | null {
-  const s = q.trim().replace(/^=\s*/, "");
+  const s = plainAsk(q.trim().replace(/^=\s*/, ""));
   if (!s || s.length > 200) return null;
   const base = parseBase(s);
   if (base) return base;

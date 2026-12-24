@@ -34,17 +34,24 @@ async function read(prefix: string): Promise<{ key: string; value: unknown }[]> 
     : Promise.all((await kv.list(prefix, ws)).slice(0, CHECKS_MAX).map(async (key) => ({ key, value: await kv.get<unknown>(key, ws) })));
 }
 
-let reading = 0;
-/** Read every check and its results. A read that a newer one overtook, or that ends in another workspace, changes nothing. */
-export async function loadChecks(): Promise<void> {
+let reading = 0, flying = 0;
+/** A read under way began before the change just made and would put the old state back: read once more instead. */
+const again = (): void => { if (flying) void loadChecks(); };
+/** Read every check and its results. A read that ends in another workspace changes nothing; one that a newer read overtook ends with that one, so whoever waits finds the checks. */
+export const loadChecks = (): Promise<void> => (latest = readChecks());
+let latest: Promise<void> = Promise.resolve();
+async function readChecks(): Promise<void> {
   const mine = ++reading, ws = workspace();
+  flying++;
   try {
     const [items, facts] = await Promise.all([read(CHECK_PREFIX), read(RUNS_PREFIX)]);
-    if (mine !== reading || ws !== workspace()) return;
+    if (mine !== reading) return await latest;
+    if (ws !== workspace()) return;
     checks.value = items.map((r) => parseCheck(r.value, r.key.slice(CHECK_PREFIX.length))).filter((c): c is PageCheck => !!c).sort(byAge);
     runs.value = Object.fromEntries(facts.map((r) => [r.key.slice(RUNS_PREFIX.length), parseRuns(r.value)]));
     loaded.value = "ready";
   } catch { if (mine === reading && loaded.peek() !== "ready") loaded.value = "unavailable"; }
+  finally { flying--; }
 }
 
 /** Keep a check, new or changed. Rejects when it could not be stored. */
@@ -52,6 +59,7 @@ export async function saveCheck(c: PageCheck): Promise<void> {
   if (!checks.peek().some((x) => x.id === c.id) && checks.peek().length >= CHECKS_MAX) throw new Error(`Mini keeps up to ${CHECKS_MAX} page checks. Delete one first.`);
   await mini.kv.set(CHECK_PREFIX + c.id, c, workspace());
   checks.value = [...checks.peek().filter((x) => x.id !== c.id), c].sort(byAge);
+  again();
 }
 export const newCheckId = (): string => uid("check");
 export const checkById = (id: string): PageCheck | undefined => checks.peek().find((c) => c.id === id);
@@ -67,20 +75,21 @@ export async function duplicate(c: PageCheck): Promise<void> {
 /** Take a check away, with Undo. Its results and picture go with it and come back with it. */
 export async function remove(c: PageCheck): Promise<void> {
   const ws = workspace(), had = runs.peek()[c.id], shot = await picture(c.id);
-  const keys = [CHECK_PREFIX + c.id, RUNS_PREFIX + c.id, PICTURE_PREFIX + c.id];
-  try { await mini.kv.delete(keys[0]!, ws); } catch { mini.ui.toastError("The page check couldn't be deleted."); return; }
-  await Promise.allSettled(keys.slice(1).map((k) => mini.kv.delete(k, ws)));
+  const runsKey = RUNS_PREFIX + c.id, shotKey = PICTURE_PREFIX + c.id;
+  try { await mini.kv.delete(CHECK_PREFIX + c.id, ws); } catch { mini.ui.toastError("The page check couldn't be deleted."); return; }
+  await Promise.allSettled([runsKey, shotKey].map((k) => mini.kv.delete(k, ws)));
   checks.value = checks.peek().filter((x) => x.id !== c.id);
   const { [c.id]: _gone, ...rest } = runs.peek();
   runs.value = rest;
+  again();
   const p = panel.peek();
   if (p?.view === "check" && p.id === c.id) panel.value = { view: "list" };
   quietToast(`Deleted “${c.name}”.`, {
     label: "Undo",
     run: () => void (async () => {
       if (workspace() !== ws || !(await change(c))) return;
-      if (had) { runs.value = { ...runs.peek(), [c.id]: had }; await mini.kv.set(keys[1]!, had, ws).catch(() => {}); }
-      if (shot) await mini.kv.set(keys[2]!, shot, ws).catch(() => {});
+      if (had) { runs.value = { ...runs.peek(), [c.id]: had }; await mini.kv.set(runsKey, had, ws).catch(() => {}); }
+      if (shot) await mini.kv.set(shotKey, shot, ws).catch(() => {});
     })(),
   }, 10_000);
 }
@@ -124,11 +133,11 @@ export const runView = signal<RunView | null>(null);
 
 /** Read again when another Browser view (or another workspace) changes what is kept. Returns the way to stop. */
 export function watchChecks(): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const again = () => { clearTimeout(timer); timer = setTimeout(() => void loadChecks(), 250); };
+  let timer: ReturnType<typeof setTimeout> | undefined, shown = workspace();
+  const soon = () => { clearTimeout(timer); timer = setTimeout(() => void loadChecks(), 250); };
   const offs = [
-    mini.on("storage.changed", (e) => { if (e.appId === mini.app.id && e.workspace === workspace() && typeof e.key === "string" && (e.key.startsWith(CHECK_PREFIX) || e.key.startsWith(RUNS_PREFIX))) again(); }),
-    mini.on("context", () => { checks.value = []; runs.value = {}; loaded.value = "loading"; again(); }),
+    mini.on("storage.changed", (e) => { if (e.appId === mini.app.id && e.workspace === workspace() && typeof e.key === "string" && (e.key.startsWith(CHECK_PREFIX) || e.key.startsWith(RUNS_PREFIX))) soon(); }),
+    mini.on("context", () => { if (workspace() === shown) return; shown = workspace(); checks.value = []; runs.value = {}; loaded.value = "loading"; soon(); }),
   ];
   void loadChecks();
   return () => { clearTimeout(timer); offs.forEach((f) => { f(); }); };

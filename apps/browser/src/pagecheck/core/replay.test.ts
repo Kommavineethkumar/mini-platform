@@ -9,6 +9,7 @@ class Page {
   t = 0; url = "https://shop.example/start"; doc = 1; did: string[] = []; pictures = 0; marks: string[] = []; stop = false; person = false; dialog: { says: string } | null = null;
   asks: PersonAsk[] = []; reply: "go" | "stop" | "late" = "go"; onAsk?: (a: PersonAsk) => void; trusted = true; quiet = 10_000;
   constructor(public els: El[]) {}
+  at(i: number): El { const e = this.els[i]; if (!e) throw new Error(`no element ${i}`); return e; }
   live() { return this.els.map((e, i) => ({ e, key: i + 1 })).filter(({ e }) => this.t >= (e.from ?? 0) && this.t < (e.until ?? Infinity)); }
   facts({ e, key }: { e: El; key: number }): Facts { return { key, name: e.name, role: e.role ?? "button", tag: e.tag ?? "button", box: { x: e.x?.(this.t) ?? 0, y: 0, w: 10, h: 10 }, off: e.off?.(this.t) ?? false }; }
   hits(l: Locator): Hit {
@@ -17,7 +18,7 @@ class Page {
     return { all: all.length, seen: seen.length, at: one ? this.facts(one) : null };
   }
   get driver(): Driver {
-    const el = (k: number) => this.els[k - 1]!;
+    const el = (k: number) => this.at(k - 1);
     const act = async (what: string, k: number) => { this.did.push(what); el(k).press?.(); };
     return {
       now: () => this.t, sleep: async (ms) => { this.t += ms; }, stopped: () => this.stop,
@@ -100,28 +101,28 @@ describe("replaying a check", () => {
     expect(p.pictures).toBe(1);
     expect(p.marks.at(-1)).toBe("bad This step failed here");
     // The likely replacement is offered, never pressed.
-    expect(o.repairs).toEqual([expect.objectContaining({ instead: true, say: "Use “Pay £20” for this step", target: expect.objectContaining({ name: "Pay £20" }) })]);
+    expect(o.repairs).toEqual([expect.objectContaining({ instead: true, say: "“Pay now” is gone. “Pay £20” is in the same place: use it from now on?", target: expect.objectContaining({ name: "Pay £20" }) })]);
   });
   it("goes on when a lower way still finds it, says so, and offers the better way", async () => {
     const p = new Page([{ name: "Continue to payment", id: "next", css: "x" }]);
     const o = await run(p, [click(btn("Next", by("id", "next")))]);
     expect(o.ok).toBe(true);
-    expect(o.steps[0]!.note).toBe("The button is now called “Continue to payment”, still found by its id");
+    expect(o.steps[0]?.note).toBe("The button is now called “Continue to payment”, still found by its id");
     expect(o.repairs).toHaveLength(1);
-    expect(o.repairs[0]!.target.locators[0]).toMatchObject({ by: "role", value: "Continue to payment" });
+    expect(o.repairs[0]?.target.locators[0]).toMatchObject({ by: "role", value: "Continue to payment" });
   });
   it("does not press on the old page while the next one is coming", async () => {
     let go = Infinity;
     const p = new Page([{ name: "Next" }]), d = p.driver;
     // The first press starts a slow load; the page that comes has a button of the same name.
-    p.els[0]!.press = () => { if (go === Infinity && p.doc === 1) go = p.t + 2000; else p.did.push(p.doc === 2 ? "second page" : "too early"); };
+    p.at(0).press = () => { if (go === Infinity && p.doc === 1) go = p.t + 2000; else p.did.push(p.doc === 2 ? "second page" : "too early"); };
     const o = await runSteps([click(btn("Next"), { moves: true }), click(btn("Next"))], {}, { ...d, sleep: async (ms) => { p.t += ms; if (p.t >= go) { p.doc = 2; p.url = "https://shop.example/2"; } } });
     expect(o.ok).toBe(true);
     expect(p.did).toEqual(["press Next", "press Next", "second page"]);
   });
   it("a password is the person's: the run waits, and the wait is not counted", async () => {
     const p = new Page([{ name: "Password", role: "textbox", tag: "input", secret: true }]);
-    p.onAsk = () => { p.els[0]!.value = "x"; };
+    p.onAsk = () => { p.at(0).value = "x"; };
     const o = await run(p, [step({ do: "secret", what: "password", target: box("Password") })]);
     expect(p.asks).toEqual([{ why: "secret", what: "password", field: "Password" }]);
     expect(o.ok).toBe(true);
@@ -156,7 +157,7 @@ describe("replaying a check", () => {
     const all = [must({ is: "text", target: h, text: "Welcome, Ada" }), must({ is: "visible", target: h }), must({ is: "gone", target: btn("Saving") }), must({ is: "value", target: box("Email"), text: "ada@example.com" }), must({ is: "ticked", target: at("checkbox", "input", "News"), on: true }), must({ is: "count", target: at("list", "ul", "People"), tag: "li", n: 3 }), must({ is: "url", text: "/start" })];
     expect((await run(p, all)).steps.map((s) => s.state)).toEqual(Array(7).fill("passed"));
     const said = async (m: Record<string, unknown>) => { const o = await run(p, [must(m)]); return [o.said.replace("Failed at step 1: ", ""), o.instead]; };
-    p.els[0]!.name = "Welcome, Bob";
+    p.at(0).name = "Welcome, Bob";
     expect(await said({ is: "text", target: h, text: "Welcome, Ada" })).toEqual(["the page does not show “Welcome, Ada”", "That place says “Welcome, Bob”."]);
     expect(await said({ is: "value", target: box("Email"), text: "x" })).toEqual(["“Email” does not hold “x”", "It holds “ada@example.com”."]);
     expect(await said({ is: "count", target: at("list", "ul", "People"), tag: "li", n: 5 })).toEqual(["there are 3 rows, not 5", undefined]);

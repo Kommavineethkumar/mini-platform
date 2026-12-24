@@ -100,9 +100,37 @@ Look at and change git repositories inside folders you name, without a shell. It
 { "id": "host.git", "roots": ["${workspace}"], "mode": "rw", "reason": "Show what the agent changed and keep each task on its own branch" }
 ```
 
-Every call takes `repo` (a folder in the repository; default: the first root). Reading ops: `status` (branch, upstream, ahead/behind, files with their index and work-tree state), `diff` (unstaged by default, `staged: true`, or against `base`; `includeUntracked`, `paths`, `context`, `stat`), `branches` (`remote: true` adds remote branches), `worktrees`, `log` (`limit`, `ref`, `since` for "what this branch added"). Writing ops need `mode: "rw"`: `stage`, `unstage` (`paths` or `all`), `discard` (`paths`, and `untracked: true` to delete new files), `commit` (`message`, `all`, `paths`), `merge` (`branch`, optional `message`: merges that local branch into the branch checked out in `repo`; a merge that clashes is undone, leaving the checkout as it was, and fails with a conflict that names the files), `worktreeAdd` (`branch`, `base`, `newBranch`, `path`; default under `.mini/worktrees/`, which is kept out of the main checkout's status; optional `share` and `copy`, below) and `worktreeRemove` (`path`, `force`, `deleteBranch`; never the main checkout). Paths are relative pathspecs checked against the roots and refs are checked against a strict character set, so nothing an app sends is read as a git option; git runs with no prompts, pager, external diff drivers or hooks that read the environment. Mobile hosts refuse it with `unsupported_role`.
+Every call takes `repo` (a folder in the repository; default: the first root). Reading ops: `status` (branch, upstream, ahead/behind, files with their index and work-tree state), `diff` (unstaged by default, `staged: true`, against `base`, between `base` and `to`, or of one `commit`; `includeUntracked`, `paths`, `context`, `stat`), `branches` (`remote: true` adds remote branches), `worktrees`, `log` (`limit`, `skip`, `ref`, `since` for "what this branch added", `search`, `author`, `follow`), and `show`, `commitInfo`, `blame`, `conflicts` and `mergeState`, below. Writing ops need `mode: "rw"`: `stage`, `unstage` (`paths` or `all`), `discard` (`paths`, and `untracked: true` to delete new files), `commit` (`message`, `all`, `paths`), `merge` (`branch`, optional `message`: merges that local branch into the branch checked out in `repo`; a merge that clashes is undone, leaving the checkout as it was, and fails with a conflict that names the files), `worktreeAdd` (`branch`, `base`, `newBranch`, `path`; default under `.mini/worktrees/`, which is kept out of the main checkout's status; optional `share` and `copy`, below) and `worktreeRemove` (`path`, `force`, `deleteBranch`; never the main checkout). Paths are relative pathspecs checked against the roots and refs are checked against a strict character set, so nothing an app sends is read as a git option; git runs with no prompts, pager, external diff drivers or hooks that read the environment. Mobile hosts refuse it with `unsupported_role`.
 
 `worktreeAdd` can start the new worktree with things git does not track. `share` is a list of folders (at most 32) that are linked from the main checkout, such as `node_modules`: the link points at the one real folder, so a change inside it reaches the main checkout too. `copy` is a list of files (at most 64, 1 MiB each) that are copied, such as `.env.local`. Both take plain relative paths, and only paths git ignores in the main checkout are taken. An entry that cannot be applied never fails the call: the result's `seeded` has one `{ path, kind, done, reason? }` per entry, in the order given, with `reason` one of `missing`, `symlink`, `not_directory`, `not_file`, `too_large`, `not_ignored`, `exists` or `failed`. `worktreeRemove` takes the link away and leaves the shared folder alone.
+
+**A file's past.** What a person can run into here is an answer, not an error.
+
+- `log` with `follow: true` and one path goes on through renames; each commit then has `path` (what the file was called in it) and `oldPath` where it was renamed. `search` and `author` are matched as text, in any case. Ask for the next page with `skip`.
+- `show` (`path`, and `rev` or `index: true`) gives `{ kind, text, size, sha }`. `kind` is `text`, `binary`, `too_large` (over 2 MiB), `missing`, `folder`, `submodule` or `conflicted`; only `text` has a text.
+- `commitInfo` (`rev`) gives the subject and `body`, author and committer with times, `parents`, `refs` (branches and tags exactly there) and `files` with `status` and line counts, against the first parent. `diff` with `commit` gives the patch of the same change.
+- `blame` (`path`, optional `rev`, `startLine`, `endLine`, `ignoreWhitespace`) gives `ranges` of `{ start, count, sha, origStart, path? }` and a `commits` table with author, time, subject and `previous` (where to look for the lines before that commit). `sha: null` means not committed yet. Pass `text` to blame what is typed but not saved, so the lines match the editor. `state` is `ok`, `untracked`, `missing`, `binary` or `too_large` (over 4 MiB). A `blame.ignoreRevsFile` the repository names is honoured.
+
+**Branches and changes put aside** (`mode: "rw"`). Neither writes over anything that is only on disk, files git ignores included: such a call changes nothing and fails with `conflict`, `detail.reason: "would_overwrite"` and `detail.files`.
+
+- `switchBranch` (`branch`; `create` with an optional `from`) carries along changes that do not clash. A branch created from a remote's one (`from: "origin/fix"`) follows it. Other reasons it refuses: `no_such_branch` (`remotes` lists where it exists), `branch_exists`, `in_other_worktree`, `in_progress`, `unresolved`, and `commits_not_on_branch` when leaving would lose commits made on no branch.
+- `stash` takes `action`: `save` (`message`; new files included, ignored ones not; `stash: null` when there was nothing), `list`, `restore` (`ref`, `keep`) and `drop` (`ref`). Name an entry by its `sha`, since the `stash@{n}` numbers move. When restored changes clash, the files get conflict markers, `restored.conflicts` lists them and the entry is kept. A dropped entry can be restored by its `sha` for as long as git keeps the commit.
+
+**Remotes** (`mode: "rw"`, side effect `external`). They use the sign-in the person's git already has and never ask for one.
+
+- `fetch` (`remote`, `prune`) says which branches and tags moved. `pull` fetches and moves the branch forward; it never merges, and fails with `diverged`, `ahead` and `behind` when both sides have commits.
+- `pushBranch` (`branch`, `remote`, `setUpstream`) pushes a branch to its own name on any remote, never forced: `behind` when the remote has commits that are not here, `refused_by_remote` when a rule there says no. `push` stays as it is, for a GitHub `origin` only.
+- Failures come as `upstream_error` with `detail.reason` `sign_in_needed`, `unknown_host_key`, `offline`, `repository_not_found` or `remote_failed`. Addresses may be https, http, ssh or git; a remote that is a folder must lie inside the roots.
+
+**A merge that stopped.** `mergeState` says whether a `merge`, `rebase`, `cherryPick` or `revert` is in progress, on which branch, what is coming in, names for the two sides and the files left to settle. `conflicts` (`path`) gives the `base`, `ours` and `theirs` versions in the shape of `show`, and the lines of the file that still are markers. `resolve` (`path`) marks the file settled as it is on disk, or as deleted if it is gone, and refuses with `markers_left` while markers are in it, unless `force: true`. `mergeContinue` (`message`, for a merge only) finishes, or answers `done: false` with the next conflict of a rebase. `mergeAbort` goes back to before it started and loses what was settled so far.
+
+```ts
+const { ranges, commits } = await mini.git.blame({ path: "src/app.ts", text: draft });
+await mini.git.switchBranch({ branch: "fix-login" }).catch((e) => {
+  if (e.detail?.reason === "would_overwrite") return askToPutAside(e.detail.files);
+  throw e;
+});
+```
 
 ## host.pty
 
@@ -240,7 +268,7 @@ With no provider configured the call fails with `not_found` and a message tellin
 
 ## condense
 
-Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening is all you need.
+Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening or translating is all you need.
 
 ```json
 { "id": "condense", "reason": "Shorten long messages on screen when you pinch" }
@@ -253,6 +281,15 @@ view.textContent = r.text; // r.unchanged is true when the source was kept as it
 ```
 
 `level` is `short` (about a fifth of the words, in the text's own words) or `line` (one sentence). `kind` is `reply`, `article`, `mail`, `message`, `trace` or `text`. `keep` lists passages that must survive `short` word for word (a quote, a highlight, a code block; at most 20 of at most 600 characters, each found in the text); the host puts back any the model dropped. One call takes at most 100,000 characters (`invalid_input` with `detail.maxChars` beyond that). `mini.condense` keeps answers in memory by text and level and shares one call among everyone asking for the same text. For the shrink and expand itself, `@mini/kit` has `ZoomRegion`, `Condensed` and `ZoomControl` (docs/design/semantic-zoom.md). Ask before shortening anything the person marked private: `Condensed` does that with `locked`. The call is `external` like `model`.
+
+`mini.condense.translate` puts passages into another language on the same terms: you give the passages and a language, the host writes the prompt.
+
+```ts
+const { texts } = await mini.condense.translate({ texts: ["Bonjour", "À bientôt"], to: "en", from: "fr" });
+texts.forEach((t, i) => { if (t !== null) rows[i].textContent = t; }); // null: the model lost that passage, keep the original
+```
+
+`to` and `from` are codes from `TRANSLATE_LANGUAGES` in `@mini/types`; anything else is `invalid_input`. One call takes 1 to 40 passages, each at most 4,000 characters and 12,000 together. Markers such as `⟦1⟧word⟦/1⟧` and `⟦2/⟧` are copied through so you can find your links and bold words again; check them, and the numbers, before you show the answer.
 
 ## actions.invoke
 
@@ -478,11 +515,11 @@ Today this works only for Mini's own apps: Notes (collection `notes`) and the Ag
 
 ## storage.person
 
-Key-value storage that follows the person into every workspace, namespaced per app only. It has the same `get`, `set`, `delete` and `list` as `storage.kv`, plus `contexts`. Not granted automatically: the person approves it. Only your own app can use it.
+Key-value storage that follows the person into every workspace, namespaced per app only. It has the same `get`, `getMany`, `set`, `delete` and `list` as `storage.kv`, plus `contexts`. Not granted automatically: the person approves it. Only your own app can use it.
 
 | Op | Args | Result |
 | --- | --- | --- |
-| `get`, `set`, `delete`, `list` | as `storage.kv` (`set` also takes `aboutMe?`) | as `storage.kv` |
+| `get`, `getMany`, `set`, `delete`, `list` | as `storage.kv` (`set` also takes `aboutMe?`) | as `storage.kv` |
 | `contexts` | none | `{active, workspaces}` (ids and names only) |
 
 A key is 1 to 512 bytes and a value is up to 1 MiB. Data from an organisation's workspace stays there: a `set` made in one is refused unless you pass `aboutMe: true`, meaning the person said "remember this about me". Reads and deletes always work.

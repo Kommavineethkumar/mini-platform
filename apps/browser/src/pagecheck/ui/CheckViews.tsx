@@ -1,8 +1,9 @@
 // The panel's lasting views: every page check, one check with its last result, and a run as it goes.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Skeleton, wgAgo } from "@mini/kit";
+import { mustNotKeep } from "../core/redact";
 import { blankName, blanksUsed, countSteps, type Step } from "../core/steps";
-import { blanksFor, reportText, startHost, type CheckRuns, type PageCheck, type Picture, type RunFact } from "../core/store";
+import { blanksFor, reportText, startHost, type CheckRuns, type LastRun, type PageCheck, type Picture, type RunFact } from "../core/store";
 import type { SecretKind } from "../core/steps";
 import { change, checkById, checks, duplicate, loadChecks, loaded, openFile, panel, picture, remove, rename, runs, saveFile, type RunView } from "../checks";
 import { asking, offers, putAway, runAll, runCheck, stopRun, takeRepair, type Asking } from "../run";
@@ -24,6 +25,8 @@ const sorry = (e: unknown) => mini.ui.toastError((e as Error)?.message || "That 
 const close = () => { panel.value = null; };
 const toList = () => { panel.value = { view: "list" }; };
 const run = (id: string, how: Parameters<typeof runCheck>[1] = {}) => { void runCheck(id, how).catch(sorry); };
+/** A value's name as a label: "First name" for `first_name`. */
+const blankSaid = (n: string) => { const s = n.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
 const stepsSaid = (c: PageCheck) => { const n = countSteps(c.steps); return `${n} ${n === 1 ? "step" : "steps"}`; };
 
 type MarkState = "passed" | "failed" | "none";
@@ -54,7 +57,7 @@ export function ListPanel() {
         {list.length > 0 && <Button size="sm" kind="primary" disabled={!!no || busy} title={no ?? undefined} onClick={beginRecording}>Record a page check</Button>}
         <IconButton icon="more" label="More" haspopup="menu" active={!!menu && !m} onClick={(e) => setMenu(anchorBelow(e.currentTarget as Element, 220))} />
       </>}>
-      <ErrorNote error={fileError} />
+      {fileError && <div class="pc-wrong"><ErrorNote error={fileError} /></div>}
       {state === "loading" && !list.length ? <div role="status" aria-busy="true" aria-label="Loading page checks">{[0, 1, 2].map((i) => <div key={i} style={{ padding: "var(--sp-2)" }}><Skeleton height={32} /></div>)}</div>
         : state === "unavailable" && !list.length ? <Empty icon="warn" title="Page checks couldn't be read" sub="They are still kept on this device." action={<Button onClick={() => void loadChecks()}>Try again</Button>} />
         : !list.length ? <Empty icon="list" title="No page checks yet" sub={no ?? "Do something on this page once, like signing up or searching. Mini can then do it again whenever you like, and say if it still works."}
@@ -115,7 +118,7 @@ function NameDialog({ check: c, onClose }: { check: PageCheck; onClose(): void }
   const save = () => { if (name.trim()) void rename(c, name).then((ok) => { if (ok) onClose(); }); };
   return (
     <Dialog title="Rename page check" width={380} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!name.trim()} onClick={save}>Rename</Button></>}>
-      <div ref={box} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } }}><Field label="Name" value={name} onInput={setName} /></div>
+      <div ref={box}><Field label="Name" value={name} onInput={setName} onEnter={save} /></div>
     </Dialog>
   );
 }
@@ -147,16 +150,16 @@ export function CheckPanel({ id }: { id: string }) {
       <div class={showRan || (edit && c.blanks.length) ? "pc-two" : undefined}>
         <div>
           {!edit && c.blanks.length > 0 && (
-            <Disclosure title="Values for the next run" sub={c.blanks.map((b) => b.name.replace(/_/g, " ")).join(", ")} defaultOpen={c.blanks.some((b) => b.default === undefined)}>
-              <div class="pc-values">{c.blanks.map((b) => <Field key={b.name} label={b.name.replace(/_/g, " ")} value={values[b.name] ?? b.default ?? ""} onInput={(v) => setValues({ ...values, [b.name]: v })} />)}</div>
+            <Disclosure title="Values for the next run" sub={c.blanks.map((b) => blankSaid(b.name)).join(", ")} defaultOpen={c.blanks.some((b) => b.default === undefined)}>
+              <div class="pc-values">{c.blanks.map((b) => <Field key={b.name} label={blankSaid(b.name)} value={values[b.name] ?? b.default ?? ""} onInput={(v) => setValues({ ...values, [b.name]: v })} />)}</div>
             </Disclosure>
           )}
           {showRan ? <RanSteps steps={last.steps} /> : <PlainSteps steps={c.steps} blanks={c.blanks} edits={edit ? {
-            change: (steps, blanks) => { if (!steps.length) { mini.ui.toastError("A page check needs at least one step."); return; } void change({ ...c, steps, blanks: blanksFor(steps, blanks) }); },
+            change: (steps, blanks) => { if (!steps.length) { mini.ui.toastError("A page check needs at least one step."); return; } const now = checkById(id); if (now) void change({ ...now, steps, blanks: blanksFor(steps, blanks) }); },
             removed: (line, undo) => { if (c.steps.length > 1) quietToast(line, { label: "Undo", run: undo }); },
           } : undefined} />}
         </div>
-        {showRan && <Result id={id} runs={r} />}
+        {r && last && !edit && <Result id={id} runs={r} last={last} />}
         {edit && c.blanks.length > 0 && <BlankDefaults check={c} />}
       </div>
       {menu && <Popup label={`More for ${c.name}`} x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}><CheckItems check={c} put={put} onName={() => setNaming(true)} onEdit={() => setEdit(true)} /></Popup>}
@@ -167,31 +170,36 @@ export function CheckPanel({ id }: { id: string }) {
 
 function BlankDefaults({ check: c }: { check: PageCheck }) {
   const [draft, setDraft] = useState<Record<string, string>>({});
-  const used = blanksUsed(c.steps);
-  const save = (name: string) => { const v = draft[name]; if (v !== undefined && v !== (c.blanks.find((b) => b.name === name)?.default ?? "")) void change({ ...c, blanks: blanksFor(c.steps, [...c.blanks.filter((b) => b.name !== name), { name, default: v }]) }); };
+  const used = blanksUsed(c.steps), usual = (n: string) => c.blanks.find((b) => b.name === n)?.default ?? "";
+  // Kept when the person leaves a field; one that may not be kept stays in the field with the reason under it.
+  const save = () => {
+    const changed = used.filter((n) => draft[n] !== undefined && draft[n] !== usual(n) && !mustNotKeep(draft[n]));
+    if (changed.length) void change({ ...c, blanks: blanksFor(c.steps, [...c.blanks.filter((b) => !changed.includes(b.name)), ...changed.map((name) => ({ name, default: draft[name] }))]) });
+  };
   return (
-    <div class="pc-side">
-      <h3 class="pc-h">Usual values</h3>
-      {used.map((n) => <div key={n} onFocusOut={() => save(n)}><Field label={n.replace(/_/g, " ")} value={draft[n] ?? c.blanks.find((b) => b.name === n)?.default ?? ""} onInput={(v) => setDraft({ ...draft, [n]: v })} hint={`In a step it is written {{${blankName(n)}}}`} /></div>)}
-    </div>
+    <fieldset class="pc-side pc-set" onFocusOut={save}>
+      <legend class="pc-h">Usual values</legend>
+      {used.map((n) => <Field key={n} label={blankSaid(n)} value={draft[n] ?? usual(n)} onInput={(v) => setDraft({ ...draft, [n]: v })} hint={`In a step it is written {{${blankName(n)}}}`}
+        error={mustNotKeep(draft[n] ?? "") ? "That looks like a card number or a key. A page check never keeps one." : undefined} />)}
+    </fieldset>
   );
 }
 
 /** Better ways to find an element from the last run, one at a time. Taking one changes the check; nothing changes by itself. */
 function Offers({ id, steps }: { id: string; steps: readonly Step[] }) {
-  const list = offers.value[id] ?? [], o = list[0];
+  const list = (offers.value[id] ?? []).filter((x) => steps.some((s) => s.id === x.stepId)), o = list[0];
   if (!o) return null;
   const at = steps.findIndex((s) => s.id === o.stepId) + 1;
+  if (!at) return null;
   return (
     <Banner tone="info" icon="wand" title={`Step ${at}.`} onDismiss={() => putAway(id, o)} dismissLabel="Leave the step as it is"
       action={<Button size="sm" onClick={() => void takeRepair(id, o).then((ok) => { if (ok) quietToast(`Step ${at} updated.`); })}>Update the check</Button>}>
-      {o.say}.{list.length > 1 ? ` ${list.length - 1} more after this.` : ""}
+      {o.say}{list.length > 1 ? ` ${list.length - 1} more after this.` : ""}
     </Banner>
   );
 }
 
-function Result({ id, runs: r }: { id: string; runs: CheckRuns }) {
-  const last = r.last!;
+function Result({ id, runs: r, last }: { id: string; runs: CheckRuns; last: LastRun }) {
   const [shot, setShot] = useState<Picture | null>(null);
   const [big, setBig] = useState(false);
   useEffect(() => { let live = true; setShot(null); if (last.hasPicture) void picture(id).then((p) => { if (live) setShot(p); }); return () => { live = false; }; }, [id, last.at, last.hasPicture]);
@@ -222,7 +230,8 @@ const SECRET_ASK: Record<SecretKind, string> = { password: "Type your password",
 
 export function RunPanel({ run: r }: { run: RunView }) {
   const at = r.steps.findIndex((s) => s.state === "running"), a = asking.value;
-  const now = useMemo(() => (at < 0 ? "Opening the page" : `Step ${at + 1} of ${r.steps.length}`), [at, r.steps.length]);
+  const begun = r.steps.some((s) => s.state === "passed" || s.state === "failed");
+  const now = at >= 0 ? `Step ${at + 1} of ${r.steps.length}` : begun ? "Finishing" : "Opening the page";
   const body = useRef<HTMLDivElement>(null);
   // The step under way stays in sight as the list goes on.
   useEffect(() => { body.current?.querySelector('[data-state="running"]')?.scrollIntoView?.({ block: "nearest" }); }, [at]);

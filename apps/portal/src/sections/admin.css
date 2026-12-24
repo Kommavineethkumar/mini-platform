@@ -6,6 +6,8 @@
 
 /* Overview: every count in one row while it fits, in equal cards after that. */
 .adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); gap: var(--sp-3); }
+/* Two and two in a narrow pane, rather than three and one. */
+@container (max-width: 560px) { .adm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .adm-stat { display: block; width: 100%; border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--r-lg); }
 .adm-stat .card { transition: background-color var(--dur-fast) var(--ease); }
 button.adm-stat:hover .card { background: var(--hover); }
@@ -60,7 +62,12 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-day-head { margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .adm-day-head > .num { margin-left: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .portal-audit .adm-day-more .tbl th { position: static; height: 0; padding-block: 0; border: 0; font-size: 0; line-height: 0; }
-@container (min-width: 601px) { .portal-audit .tbl { table-layout: fixed; } }
+.portal-audit .tbl { table-layout: fixed; }
+/* The events of an open run sit in from its line. */
+.adm-run-in { padding-left: var(--sp-3); }
+/* Narrow: what it was about is a second line under what they did, and both take the room they need instead of being cut. */
+.portal-audit.narrow .tbl td { white-space: normal; overflow-wrap: anywhere; }
+.adm-about { display: block; font-size: var(--fs-sm); }
 
 /* Server health: what a service does wraps under its name instead of being cut. */
 .adm-wrap { white-space: normal; min-width: 130px; }

@@ -28,7 +28,7 @@ export function BotSimulator({ draft }: { draft: Draft }) {
     run(input);
   };
   return (
-    <div class="stage pad">
+    <div class="stage pad bs">
       {bot && (
         <header>
           <BotAvatar seed={bot.identity?.look?.seed || bot.id || bot.title} hue={bot.identity?.look?.hue} glyph={bot.identity?.look?.glyph} size="lg" label={bot.title} />
@@ -54,6 +54,7 @@ export function BotSimulator({ draft }: { draft: Draft }) {
         </ul>
       </section>
       <div
+        class="bs-log"
         role="log"
         aria-label="Bot conversation"
         style={{ maxHeight: 340, overflow: "auto" }}
@@ -87,6 +88,7 @@ export function BotSimulator({ draft }: { draft: Draft }) {
         ))}
       </div>
       <form
+        class="bs-form"
         onSubmit={(event) => {
           event.preventDefault();
           send();

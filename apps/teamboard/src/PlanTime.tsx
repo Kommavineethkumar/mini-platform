@@ -15,12 +15,12 @@ import {
 
 const WIDTH = 288;
 const LENGTH_ITEMS = LENGTHS.map((l) => ({ value: l, label: LENGTH_LABEL[l] }));
-const WAITS = "It waits for your approval in Mini.";
-const NOT_ADDED = "That time was not added. Try again.";
-const place = () => { const c = mini.context; return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]); };
+export const WAITS = "It waits for your approval in Mini.";
+export const NOT_ADDED = "That time was not added. Try again.";
+export const place = () => { const c = mini.context; return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]); };
 
 /** Another app's action, or null when it is refused, waits for an approval or fails: this part of Board just goes without. */
-async function ask(action: string, input: unknown): Promise<unknown> {
+export async function ask(action: string, input: unknown): Promise<unknown> {
   try {
     const r = await mini.invoke(action, input);
     return r.status === "ok" ? r.output ?? {} : null;

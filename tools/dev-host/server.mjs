@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, existsSync, realpathSync, renameSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -50,6 +50,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   const apps = new Map(); // id -> {manifest, dir, token}
   const tokens = new Map(); // token -> appId
   const kv = new Map(); // appId -> Map
+  const settings = new Map(); // appId -> what the person saved
   const sockets = new Set();
   const uiWaiters = new Map();
   const ptys = new Map();
@@ -200,10 +201,24 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       return { status: r.status, url, headers: Object.fromEntries(r.headers), ...(isUtf8(bytes) ? { body: bytes.toString("utf8") } : { bodyBase64: bytes.toString("base64") }), elapsedMs: Date.now() - started, size: bytes.length, redirects };
     }
   }
+  /** The keys a storage.kv write changed, for `storage.changed` (the real host sends one for each successful write). */
+  const changedKeys = (op, a, r) => (r?.swapped === false ? [] : op === "compareExchangeMany" ? [...Object.keys(a.entries ?? {}), ...(a.deleteKeys ?? [])] : ["set", "delete", "compareExchange"].includes(op) ? [a.key] : []);
 
   async function cap(app, capability, op, a) {
+    const result = await runCap(app, capability, op, a);
+    if (capability === "storage.kv") for (const key of changedKeys(op, a, result)) broadcast({ type: "storage.changed", appId: app.manifest.id, workspace: DEV_WORKSPACE, key });
+    return result;
+  }
+
+  async function runCap(app, capability, op, a) {
     const decl = app.manifest.capabilities.find((c) => c.id === capability);
     if (!decl) throw new CapError(403, "capability_not_declared", `${app.manifest.id} did not declare ${capability}`);
+    // The guarded ops (crates/mini-caps/src/kv.rs) are the plain ones, refused when the workspace they name is not the open one.
+    if (capability === "storage.kv" && op.endsWith("Guarded")) {
+      if (a.expectedWorkspace === undefined) throw invalid("storage.kv requires expectedWorkspace");
+      if (a.expectedWorkspace !== DEV_WORKSPACE) throw invalid("storage.kv workspace changed; retry in the original workspace");
+      op = op.slice(0, -"Guarded".length);
+    }
     switch (`${capability}/${op}`) {
       case "storage.kv/get": { const m = kv.get(app.manifest.id); return { value: m.has(a.key) ? m.get(a.key) : null }; }
       case "storage.kv/set": kv.get(app.manifest.id).set(a.key, JSON.parse(JSON.stringify(a.value))); return {};
@@ -275,9 +290,28 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         const data = bytes.toString(a.encoding === "base64" ? "base64" : "utf8");
         return ranged ? { size: st.size, offset, length: actual, eof: offset + actual >= st.size, content: data, data, encoding: a.encoding === "base64" ? "base64" : "utf8" } : { content: data };
       }
-      case "host.fs/write": { const p = confine(app, a.path, true); if (a.createDirs) mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, a.content, a.encoding === "base64" ? "base64" : "utf8"); return {}; }
+      // As crates/mini-caps/src/fs.rs: `create` never writes over a file, `append` adds to one, and `rename` replaces a file only with `overwrite`.
+      case "host.fs/write": case "host.fs/create": {
+        const p = confine(app, a.path, true);
+        if (a.createDirs) mkdirSync(dirname(p), { recursive: true });
+        if (op === "create" && existsSync(p)) throw new CapError(409, "conflict", "a file with that name already exists");
+        writeFileSync(p, a.content, { encoding: a.encoding === "base64" ? "base64" : "utf8", flag: op === "create" ? "wx" : a.append ? "a" : "w" });
+        return {};
+      }
+      case "host.fs/rename": {
+        const from = confine(app, a.from ?? a.path, true), to = confine(app, a.to, true);
+        if (!existsSync(from)) throw new CapError(404, "not_found", "nothing to rename at that path");
+        if (from !== to && existsSync(to) && (!a.overwrite || statSync(from).isDirectory() || statSync(to).isDirectory())) throw new CapError(409, "conflict", "something already exists at the destination (pass overwrite to replace a file)");
+        renameSync(from, to);
+        return { ok: true };
+      }
       case "host.fs/list": { const p = confine(app, a.path); return { entries: readdirSync(p, { withFileTypes: true }).map((d) => { const st = statSync(join(p, d.name)); return { name: d.name, kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }) }; }
-      case "host.fs/stat": { const st = statSync(confine(app, a.path)); return { kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }
+      case "host.fs/stat": {
+        const p = confine(app, a.path);
+        if (!existsSync(p)) return { exists: false };
+        const st = statSync(p);
+        return { exists: true, kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs), readonly: !(st.mode & 0o222) };
+      }
       case "host.fs/mkdir": mkdirSync(confine(app, a.path, true), { recursive: true }); return {};
       case "host.fs/remove": rmSync(confine(app, a.path, true), { recursive: !!a.recursive, force: false }); return {};
       case "host.pty/spawn": {
@@ -340,7 +374,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       const file = join(app.dir, "worker.js");
       let mod = workerCache.get(file);
       if (!mod) workerCache.set(file, (mod = await import(pathToFileURL(file).href)));
-      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: {}, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async () => { throw new Error("not supported in dev host"); }, widgets: { update: async () => ({ accepted: false, reason: "hidden" }) }, log: (...a) => console.log(`[${appId}]`, ...a) };
+      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: { ...Object.fromEntries((app.manifest.settings ?? []).map((d) => [d.key, d.default])), ...settings.get(appId) }, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async () => { throw new Error("not supported in dev host"); }, widgets: { update: async () => ({ accepted: false, reason: "hidden" }) }, log: (...a) => console.log(`[${appId}]`, ...a) };
       return [200, { status: "ok", output: await mod.default[body.action](body.input ?? {}, ctx), invocation }];
     } catch (e) {
       const c = e instanceof CapError ? e : typeof e?.code === "string" ? new CapError(e.code === "forbidden" ? 403 : 409, e.code, e.message) : new CapError(500, "worker_error", e?.message ?? String(e));
@@ -386,7 +420,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         const ext = file.slice(file.lastIndexOf("."));
         const hosts = (app.manifest.capabilities.find((c) => c.id === "net.fetch")?.hosts ?? []).filter((h) => !h.includes("::")).map((h) => `https://${h}`).join(" ");
         const pnum = server.address().port;
-        res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "content-security-policy": `default-src 'self' 'unsafe-inline' data: blob:; font-src 'self' data: blob: http://127.0.0.1:${pnum}/shared/v1/fonts/ http://localhost:${pnum}/shared/v1/fonts/; connect-src http://127.0.0.1:${pnum} ws://127.0.0.1:${pnum} ${hosts}`, ...cors });
+        res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "content-security-policy": `default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:${pnum}/apps/ http://127.0.0.1:${pnum}/shared/v1/ http://localhost:${pnum}/apps/ http://localhost:${pnum}/shared/v1/; font-src 'self' data: blob: http://127.0.0.1:${pnum}/shared/v1/fonts/ http://localhost:${pnum}/shared/v1/fonts/; connect-src http://127.0.0.1:${pnum} ws://127.0.0.1:${pnum} ${hosts}`, ...cors });
         return res.end(readFileSync(file));
       }
       if (p === "/api/v1/dev/shell-token") return json(res, 200, { token: shellToken });
@@ -462,7 +496,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       if (p === "/api/v1/actions/ui-result" && req.method === "POST") { const b = await readBody(req); const w = uiWaiters.get(b.invocation); if (w) { uiWaiters.delete(b.invocation); b.error ? w.no(new CapError(500, b.error.code ?? "worker_error", b.error.message)) : w.ok(b.output); } return json(res, 200, {}); }
       if (p === "/api/v1/actions") return json(res, 200, [...apps.values()].flatMap((a) => a.manifest.actions.map((x) => ({ ...x, appId: a.manifest.id, appName: a.manifest.name }))));
       if (p === "/api/v1/views/open" && req.method === "POST") { broadcast({ type: "view.open", ...(await readBody(req)) }); return json(res, 200, {}); }
-      if ((m = p.match(/^\/api\/v1\/apps\/([^/]+)\/settings$/))) return json(res, 200, req.method === "PUT" ? await readBody(req) : {});
+      if ((m = p.match(/^\/api\/v1\/apps\/([^/]+)\/settings$/))) { if (req.method === "PUT") settings.set(m[1], { ...settings.get(m[1]), ...(await readBody(req)) }); return json(res, 200, settings.get(m[1]) ?? {}); }
       err(res, 404, "not_found", `${req.method} ${p} is not implemented by the dev host`);
     } catch (e) { err(res, 500, "internal", e?.message ?? String(e)); }
   });

@@ -87,7 +87,7 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 | Terminal | Real shells with tabs, split panes and profiles. |
 | Editor | A small code editor for your workspace folder. |
 | Notes | Markdown notes with checklists, #tags and [[links]]. |
-| Files, Reader, Vault | Browse and preview files, read PDFs, manage vault items and 2FA codes. |
+| Files, Reader, Tables, Vault | Browse and preview files, read PDFs, open and change CSV and Excel files, manage vault items and 2FA codes. |
 | Recipes, Voice, Builder | Reusable tasks, talking to the agent with a shortcut, making your own app from a blueprint. |
 | Portal, Board, Schedule, Check-ins, Canvas, Creative | Team tools: organisations, a shared task board, the team week, project check-ins, a sketch board and brainstorm sessions. |
 | Dashboard, Island, Remote, System Monitor | Your start page, a live activity strip at the top of the window, a remote control, and how much memory, CPU and disk Mini uses. |
@@ -197,7 +197,7 @@ crates/     Rust workspace (12): mini (the one binary) · mini-host · mini-desk
             · mini-assets (embedded shell and bundled apps) · mini-seal (data at rest) · mini-trust (release verification)
 ui/         kit (tokens, components) · shell (the core UI) · genui
 sdk/        js (@mini/sdk) · types (@mini/types)
-apps/       26 apps: agent, browser, terminal, editor, notes, portal, … (each with a manifest.json)
+apps/       Mini's own apps: agent, browser, terminal, editor, notes, portal, … (each with a manifest.json)
 packages/   catalog.json; built .minipkg files go in packages/.local (not in git) and are embedded into the binary
 developer/  docs for people building apps for Mini
 docs/       ARCHITECTURE · CONTRACT · HOST_API · PORTAL_API · APPS · EXTERNAL_AGENTS · research/ · dev/ (contributor guides)

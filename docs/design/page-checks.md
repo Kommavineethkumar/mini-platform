@@ -7,7 +7,11 @@ Do something on a page once, and Mini can do it again and say whether it still w
 
 - **Recording** (`apps/browser/src/pagecheck/record.ts`). The page has no way to call Mini, so the script (`page/agent.js`) keeps
   what happened in the page's `sessionStorage` and the Browser asks for it on a short timer. A click that leaves for another page
-  of the same site is read there; one that leaves for another site can be lost, and an "Open" step stands in for it.
+  of the same site is read there; one that leaves for another site can be lost, and an "Open" step stands in for it. A note stays
+  in the page until the Browser says it has it, so an answer lost to a page that moves on loses no step.
+- **Ending**. Stop, throwing it away, closing the tab and turning the switch off all take the script, its listeners and what waits in
+  `sessionStorage` off the page. A page that is left stops listening at once, also when the browser keeps it for Back. When nobody
+  asks for five minutes (the Browser was closed), the script ends by itself.
 - **Steps** (`core/steps.ts`, `core/locate.ts`). Each element is kept with several ways to find it: test id, role and name, label,
   placeholder, id, text, path. Ids that look generated are left out.
 - **Running** (`core/replay.ts`, `run.ts`). A step waits until its element is there, visible, enabled and still. Clicks and keys go
@@ -18,8 +22,12 @@ Do something on a page once, and Mini can do it again and say whether it still w
 ## What is never kept
 
 Passwords, card fields, one-time codes and fields that look secret become "Your password goes here". On a run the person types it
-(or takes it from the Vault where the Browser can fill), and Mini does not read it. Query values that look like tokens are dropped.
-In a picture those fields and frames of other sites are covered; when the page can't say where they are, no picture is kept.
+(or takes it from the Vault where the Browser can fill), and Mini does not read it. A row of one-letter boxes and a
+short number field called "Code" count as a one-time code; a typed card number counts as one whatever the field is called.
+Query values that look like tokens are dropped, and an address that lets someone in (`/reset/…`, `/magic-link/…`) is not kept.
+Titles, headings and messages that hold a code are left out. In console errors, what is named a token or a password is left out.
+In a picture those fields and frames of other sites are covered; when the page can't say where they are, no picture is kept. The same
+when the page moved while it was photographed. A value given for one run is named in the results, never printed.
 Private tabs and agents' tabs can't be recorded.
 
 ## Who may ask

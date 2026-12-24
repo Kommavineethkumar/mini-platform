@@ -1,0 +1,248 @@
+// The app's one screen: the entry line, a month (its numbers and its entries), and search in place of the month. App holds
+// what is on screen; every change goes through the worker's actions, and what the worker answers is what is shown.
+import { mini } from "@mini/sdk";
+import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack } from "@mini/kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type EntryOut, type MonthOut, nameOf } from "./answers";
+import { MONTH_MAX } from "./book";
+import { CategoriesDialog, CurrencyDialog, LimitsDialog } from "./BookDialogs";
+import { currencyOf, guessCurrency } from "./currencies";
+import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
+import { EntryForm } from "./EntryForm";
+import { EntryLine } from "./EntryLine";
+import { EntryList } from "./EntryList";
+import { ImportDialog } from "./ImportDialog";
+import { entriesWord } from "./importPlan";
+import { MonthSide } from "./MonthSide";
+import { Figures, useSettled } from "./motion";
+import { SearchView } from "./SearchView";
+import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
+import { starters } from "./money";
+import { moneyIn } from "./viewMoney";
+
+/** How long a message with a way back stays. */
+const TOAST_MS = 8000;
+/** How long the entry just added stays marked. */
+const MARK_MS = 4000;
+/** Several stored values change together: they are read once. */
+const SETTLE_MS = 120;
+
+interface Told { id: number; text: string; bad?: boolean; undo?: Undo; show?: { label: string; run: () => void } }
+type Panel = "limits" | "categories" | "currency" | "import";
+
+/** The person's languages with their likely country ("ja" is "ja-Jpan-JP"). */
+function languages(): string[] {
+  return (navigator.languages ?? [navigator.language]).map((l) => { try { return new Intl.Locale(l).maximize().toString(); } catch { return l; } });
+}
+function timeZone(): string | undefined {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; }
+}
+
+/** Today, also past midnight while the app stays open and after the computer slept. */
+function useToday(): string {
+  const [today, setToday] = useState(() => dayOf(new Date()));
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const look = (): void => {
+      const now = new Date();
+      setToday(dayOf(now));
+      clearTimeout(timer);
+      timer = setTimeout(look, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime() + 500);
+    };
+    look();
+    const off = mini.on("visibility", (visible) => { if (visible) look(); });
+    return () => { clearTimeout(timer); off(); };
+  }, []);
+  return today;
+}
+
+export function App() {
+  const today = useToday();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [setup, setSetup] = useState<SetupOut | null>(null);
+  const [data, setData] = useState<MonthOut | null>(null);
+  const [version, setVersion] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [filter, setFilter] = useState<string | null>(null);
+  const [newest, setNewest] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [editing, setEditing] = useState<EntryOut | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [told, setTold] = useState<Told | null>(null);
+  const messages = useRef(0);
+  const line = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLSpanElement>(null);
+
+  const thisMonth = monthOf(today);
+  const month = chosen ?? thisMonth;
+  const wanted = useRef(month);
+  wanted.current = month;
+  const turn = useRef(0);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    const mine = ++turn.current;
+    const read = () => Promise.all([spending.call("spending.setup.v1", {}), spending.call("spending.month.v1", { month: wanted.current, limit: MONTH_MAX })]);
+    try {
+      let [s, m] = await read();
+      const guess = guessCurrency(languages(), timeZone());
+      if (!s.currency.decided && s.currency.code !== guess) {
+        await spending.call("spending.currency.set.v1", { currency: guess });
+        [s, m] = await read();
+      }
+      if (mine !== turn.current) return;
+      setSetup(s);
+      setData(m);
+      setVersion((v) => v + 1);
+      setError(null);
+    } catch (e) {
+      if (mine === turn.current) setError(messageOf(e));
+    }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [month, today, refresh]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const soon = (): void => { clearTimeout(timer); timer = setTimeout(() => void refresh(), SETTLE_MS); };
+    const offs = [mini.on("storage.changed", soon), mini.on("visibility", (visible) => { if (visible) soon(); }), mini.on("context", soon)];
+    return () => { clearTimeout(timer); for (const off of offs) off(); };
+  }, [refresh]);
+
+  // Opened from the launcher or the widget: a month, one of its categories, or one of its entries.
+  useEffect(() => mini.onViewParams((p) => {
+    if (isMonth(p.month)) setChosen(p.month === monthOf(dayOf(new Date())) ? null : p.month);
+    if (typeof p.category === "string") setFilter(p.category);
+    if (typeof p.entry === "string") setAsked(p.entry);
+    if (p.month !== undefined) setSearching(false);
+  }), []);
+  useEffect(() => {
+    const entry = data?.entries.find((e) => e.id === asked);
+    if (entry) { setEditing(entry); setAsked(null); }
+  }, [data, asked]);
+
+  useEffect(() => {
+    if (!newest) return;
+    const t = setTimeout(() => setNewest(null), MARK_MS);
+    return () => clearTimeout(t);
+  }, [newest]);
+
+  const money = useMemo(() => setup && moneyIn({ code: setup.currency.code, scale: setup.currency.keptDecimals }), [setup?.currency.code, setup?.currency.keptDecimals]);
+  const total = data && money ? money.say(minorOf(data.total, money)) : null;
+  useEffect(() => { mini.ui.setTitle("Spending", total && data?.count ? `${total} in ${monthName(data.month, today)}` : undefined); }, [total, data?.count, data?.month, today]);
+
+  const blank = setup?.months.length === 0;
+  const only = filter !== null && data?.byCategory.some((c) => c.name === filter && c.count > 0) ? filter : null;
+  const whole = useRef<HTMLDivElement>(null), monthBox = useRef<HTMLDivElement>(null), entriesBox = useRef<HTMLDivElement>(null);
+  useSettled({ mode: !setup || !data ? "" : searching ? "search" : blank ? "first" : "month", month: data ? `${data.month} ${data.count > 0}` : "", filter: only ?? "" }, whole, monthBox, entriesBox);
+
+  if (!setup || !data || !money) {
+    return (
+      <main class="page mini-root" aria-busy={!error}><div class="column">
+        <h1 class="sr-only">Spending</h1>
+        {error ? <EmptyPanel kind="error" title="Your spending could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton height={34} /><Skeleton width="40%" height={24} /><Skeleton width="82%" /><Skeleton width="68%" /></div>}
+      </div></main>
+    );
+  }
+
+  const tell: Desk["tell"] = (message, undo, show) => setTold({ id: ++messages.current, text: message, undo, show });
+  const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
+  const showMonth = (m: string): void => { setChosen(m === thisMonth ? null : m); setFilter(null); setNewest(null); };
+  const amountOf = (e: EntryOut): string => money.say(minorOf(e.amount, money));
+  const desk: Desk = {
+    setup, money, today, tell, fail, refresh, edit: setEditing,
+    remove: (e) => {
+      spending.call("spending.delete.v1", { id: e.id }).then((r) => { tell(`Deleted ${amountOf(e)}${e.what ? ` for ${e.what}` : ` in ${e.category}`}.`, r.undo); return refresh(); }, fail);
+    },
+    again: (e) => {
+      spending.call("spending.add.v1", { amount: e.amount, what: e.what, category: e.category, moneyBack: e.moneyBack, ...(e.note ? { note: e.note } : {}) }).then((r) => {
+        tell(`Added ${amountOf(e)} for ${nameOf(e)} again, today.`, r.undo, month === thisMonth ? undefined : { label: "Show this month", run: () => showMonth(thisMonth) });
+        setNewest(r.entry.id);
+        return refresh();
+      }, fail);
+    },
+  };
+
+  async function takeBack(undo: Undo): Promise<void> {
+    setTold(null);
+    try {
+      await mini.call(undo.action, undo.input);
+      tell("Undone.");
+      await refresh();
+    } catch (e) { fail(e); }
+  }
+  async function download(only?: string): Promise<void> {
+    try {
+      const f = await spending.call("spending.export.v1", only ? { month: only } : {});
+      if (saveFile(f.name, f.csv)) tell(`Saved ${entriesWord(f.rows)} as ${f.name}.`); else fail(new Error("The file could not be saved from this window."));
+    } catch (e) { fail(e); }
+  }
+  const closeSearch = (): void => { setSearching(false); setTimeout(() => searchButton.current?.querySelector("button")?.focus(), 0); };
+  const pick = (run: () => void) => (): void => { setMenu(null); run(); };
+
+  const oldest = setup.months[setup.months.length - 1] ?? thisMonth, latest = setup.months[0] && setup.months[0] > thisMonth ? setup.months[0] : thisMonth;
+  const entries = only ? data.entries.filter((e) => e.category === only) : data.entries;
+  const onlySum = only ? money.say(entries.reduce((n, e) => n + signedOf(e, money), 0)) : "";
+
+  const more = <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 4 }); }} />;
+  return (
+    <main class="page mini-root"><div class="column">
+      <h1 class="sr-only">Spending</h1>
+      <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} showMonth={showMonth} onAdded={setNewest} />
+      <ErrorNote error={error} />
+      <div ref={whole}>
+      {searching ? <SearchView desk={desk} version={version} onClose={closeSearch} /> : blank ? (
+        <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
+          actions={starters(setup.currency.code).map((s) => <Chip key={s} onClick={() => { setText(s); line.current?.focus(); }}>{s}</Chip>)}>
+          <p class="first-note muted">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" onClick={() => setPanel("currency")}>Change currency</LinkButton></p>
+          <p class="first-note muted">Have a file from your bank? <LinkButton size="inline" onClick={() => setPanel("import")}>Import it</LinkButton></p>
+        </EmptyPanel>
+      ) : (
+        <>
+          <div class="month-bar">
+            <IconButton icon="left" label="Previous month" disabled={month <= oldest} onClick={() => showMonth(addMonths(month, -1))} />
+            <h2 aria-live="polite">{monthTitle(month)}</h2>
+            <IconButton icon="right" label="Next month" disabled={month >= latest} onClick={() => showMonth(addMonths(month, 1))} />
+            {month !== thisMonth && <Button size="sm" kind="ghost" onClick={() => showMonth(thisMonth)}>This month</Button>}
+            <span class="grow" />
+            <span ref={searchButton}><IconButton icon="search" label="Search all months" onClick={() => setSearching(true)} /></span>
+            {more}
+          </div>
+          <div ref={monthBox} class="month">
+            {(data.count > 0 || (data.limit !== null && month === thisMonth)) && <MonthSide desk={desk} data={data} filter={only} setFilter={setFilter} />}
+            <div ref={entriesBox} class="list">
+              {only && <p class="filter-line"><Chip pressed onRemove={() => setFilter(null)} removeLabel="Show all categories">{only}</Chip> <span class="muted num"><Figures key={`${data.month} ${only}`} text={`${entriesWord(entries.length)}, ${onlySum}`} /></span></p>}
+              {data.count > 0
+                ? <EntryList key={`${data.month} ${only ?? ""}`} desk={desk} entries={entries} newest={newest} plainCategory={only !== null} />
+                : <EmptyPanel size="compact" icon="note" title={`Nothing written down in ${monthName(month, today)}`} body={month === thisMonth ? "Type an amount and what it was for in the line at the top." : undefined} />}
+            </div>
+          </div>
+        </>
+      )}
+      </div>
+
+      {menu && (
+        <Popover label="More" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
+          <MenuItem icon="chart" onClick={pick(() => setPanel("limits"))}>Monthly limit</MenuItem>
+          <MenuItem icon="tag" onClick={pick(() => setPanel("categories"))}>Categories</MenuItem>
+          <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={pick(() => setPanel("currency"))}>Currency</MenuItem>
+          <MenuSep />
+          <MenuItem icon="upload" onClick={pick(() => setPanel("import"))}>Import a file</MenuItem>
+          {data.count > 0 && <MenuItem icon="download" onClick={pick(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
+          <MenuItem icon="download" onClick={pick(() => void download())}>Export everything</MenuItem>
+        </Popover>
+      )}
+      {panel === "limits" && <LimitsDialog desk={desk} onClose={() => setPanel(null)} />}
+      {panel === "categories" && <CategoriesDialog desk={desk} onClose={() => setPanel(null)} />}
+      {panel === "currency" && <CurrencyDialog desk={desk} onClose={() => setPanel(null)} />}
+      {panel === "import" && <ImportDialog desk={desk} onClose={() => setPanel(null)} />}
+      {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onClose={() => setEditing(null)} />}
+      <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
+        id: told.id, text: told.text, duration: TOAST_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : {}),
+        actions: [...(told.show ? [{ label: told.show.label, run: told.show.run }] : []), ...(told.undo ? [{ label: "Undo", run: () => takeBack(told.undo as Undo) }] : [])],
+      }] : []} />
+    </div></main>
+  );
+}
+

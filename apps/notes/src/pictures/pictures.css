@@ -1,0 +1,73 @@
+/* "Pictures in notes" (labs). Kit tokens only. */
+
+/* In the text: neighbours share a row by their shape (--ratio, set by the picture), so they stand equally tall. */
+.notes .md .md-pics { margin: 0 0 var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
+.notes .md > .md-pics:first-child { margin-top: var(--sp-1); }
+.md-pics-row { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.md-pic { flex: var(--ratio) 1 0; min-width: 0; max-width: var(--widest); display: block; }
+.of-1 > .md-pic { flex: 0 1 var(--widest); }
+.md-pic-open { display: block; width: 100%; min-height: 0; min-width: 0; padding: 0; border: 0; background: none; border-radius: var(--r-md); cursor: zoom-in; }
+.md-pic-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* The edge is drawn over the picture: a white screenshot still ends somewhere on a white page. */
+.md-pic-open { position: relative; }
+.md-pic-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
+.md-pic-open:hover::after { box-shadow: inset 0 0 0 1px var(--hair3); }
+.md-pic-open img { display: block; width: 100%; height: auto; border-radius: inherit; }
+.md-pic-frame {
+  box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 132px; padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--muted); font-size: var(--fs-sm); text-align: center;
+}
+/* Most pictures are about this shape, so the words under one move little when it arrives. */
+.md-pic.waiting .md-pic-frame { min-height: 0; aspect-ratio: 3 / 2; }
+.of-1 > .md-pic:not(.ready) { flex-basis: 420px; }
+.md-pic-name { max-width: 100%; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-pic-frame .btn { margin-top: var(--sp-1); }
+.md-pic-small { display: inline-flex; align-items: center; justify-content: center; vertical-align: top; min-width: 28px; min-height: 28px; height: 44px; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--muted); overflow: hidden; box-shadow: 0 0 0 1px var(--hair); cursor: zoom-in; }
+.md-pic-small:not(.ready) { width: 44px; }
+.md-pic-small img { display: block; height: 100%; width: auto; max-width: 120px; object-fit: cover; }
+:is(.md-pic-small, .note-pic):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* On the "Save to Notes" sheet: what goes above the text. */
+.capture-picture { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-1) 0 0; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.capture-picture.ready { flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.capture-picture img { display: block; max-width: 100%; max-height: 180px; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--hair); }
+.capture-picture figcaption { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; color: var(--ink2); }
+.capture-picture > svg { flex: none; }
+
+/* Under the text while writing. */
+.note-pics { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+.note-pics-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); overflow-x: auto; padding: var(--sp-2) var(--sp-35); }
+.note-pic { flex: none; display: flex; align-items: center; justify-content: center; width: 60px; height: 44px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--muted); overflow: hidden; box-shadow: 0 0 0 1px var(--hair); cursor: zoom-in; }
+.note-pic:hover { box-shadow: 0 0 0 1px var(--hair3); }
+.note-pic.lit { box-shadow: 0 0 0 var(--bw-md) var(--ink2); }
+.note-pic:not(.ready), .md-pic-small:not(.ready) { cursor: default; }
+.note-pic img { width: 100%; height: 100%; object-fit: cover; }
+.note-pics-shared { flex: none; padding-left: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.note-pics-job { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: var(--sp-1) var(--sp-35); font-size: var(--fs-sm); color: var(--ink2); }
+.note-pics-row + .note-pics-job, .note-pics-job + .note-pics-job { border-top: 1px solid var(--hair-0); }
+.note-pics-job > svg { flex: none; }
+.note-pics-job.failed > svg { color: var(--danger-ink); }
+.note-pics-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note-pics-job .btn { flex: none; }
+.notes.compact .note-pics :is(.note-pics-row, .note-pics-job) { padding-inline: var(--sp-4); }
+/* In a very low pane the words need the room more. */
+@media (max-height: 400px) { .note-pics-row { display: none; } }
+
+/* While a file is dragged over the text. */
+.notes .panes:has(> .pic-drop) { position: relative; }
+.pic-drop { position: absolute; inset: var(--sp-2); display: flex; align-items: flex-end; justify-content: center; padding: var(--sp-4); border: 1px dashed var(--a-drop-edge); border-radius: var(--r-lg); background: var(--a-drop-rest); pointer-events: none; }
+.pic-drop span { padding: var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); box-shadow: 0 0 0 1px var(--hair2); }
+
+/* The large view: the picture gets the window, less the title and the row of buttons. */
+.mini-dialog.pic-large { --dlg-top: max(var(--sp-6), var(--traffic-clear)); max-height: calc(var(--vvh) - var(--dlg-top) - var(--sp-6)); }
+.pic-large > .db { padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+.pic-stage { flex: 1; min-height: 160px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--r-md); }
+.pic-stage img { display: block; max-width: 100%; max-height: calc(var(--vvh) - 220px); border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--hair); }
+.pic-stage.larger img { cursor: zoom-in; }
+.pic-stage.full { display: block; overflow: auto; max-height: calc(var(--vvh) - 220px); }
+.pic-stage.full img { max-width: none; max-height: none; cursor: zoom-out; }
+.pic-stage-gone { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); text-align: center; }
+.pic-large-space { flex: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .md-pic-open img { animation: mini-fade var(--dur-base) var(--ease); }
+}

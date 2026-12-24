@@ -91,6 +91,17 @@ const pointer = async (type: string, x: number, y: number, o: MouseEventInit = {
 const label = () => stage().getAttribute("aria-label");
 const boxes = async () => [...(await shapes()).values()].map((s) => [s.x, s.y, s.text ?? ""]);
 
+it("shows the move cursor while a shape is dragged, and the plain one before and after", async () => {
+  await mount();
+  await pointer("pointerdown", 250, 50);
+  await pointer("pointermove", 251, 50);
+  expect(stage().style.cursor).toBe("");
+  await pointer("pointermove", 250, 150);
+  expect(stage().style.cursor).toBe("move");
+  await pointer("pointerup", 250, 150);
+  expect(stage().style.cursor).toBe("");
+});
+
 it("leaves a copy where the drag ends, as one undo step", async () => {
   await mount();
   await pointer("pointerdown", 250, 50);
@@ -120,6 +131,37 @@ it("is one undo step too when Alt went down part way, after the drag had been wr
   expect(await boxes()).toHaveLength(3);
   await key("z", { metaKey: true });
   expect(await boxes()).toEqual([[0, 0, ""], [200, 0, "Second"]]);
+});
+
+it("Duplicate goes on from an Alt-drag copy by the same step, until something else is selected", async () => {
+  await mount();
+  await pointer("pointerdown", 250, 50);
+  await pointer("pointermove", 250, 150, { altKey: true, shiftKey: true });
+  await pointer("pointerup", 250, 150, { altKey: true, shiftKey: true });
+  const second = async () => (await boxes()).filter((b) => b[2] === "Second").map((b) => b[1]).sort((a, b) => Number(a) - Number(b));
+  const [, first] = await second(), step = Number(first);
+  expect(step).toBeGreaterThan(90);
+  await key("d", { metaKey: true });
+  await key("d", { metaKey: true });
+  expect(await second()).toEqual([0, step, step * 2, step * 3]);
+  // One press, one undo step.
+  await key("z", { metaKey: true });
+  expect(await second()).toEqual([0, step, step * 2]);
+  await pointer("pointerdown", 50, 50);
+  await pointer("pointerup", 50, 50);
+  await key("d", { metaKey: true });
+  expect(await boxes()).toContainEqual([24, 24, ""]);
+});
+
+it("Duplicate goes on from a duplicate that was moved", async () => {
+  await mount();
+  await pointer("pointerdown", 250, 50);
+  await pointer("pointerup", 250, 50);
+  await key("d", { metaKey: true });
+  expect(await boxes()).toContainEqual([224, 24, "Second"]);
+  await key("ArrowRight", { shiftKey: true });
+  await key("d", { metaKey: true });
+  expect(await boxes()).toContainEqual([268, 48, "Second"]);
 });
 
 it("leaves nothing on Escape", async () => {

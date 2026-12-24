@@ -44,6 +44,8 @@ export * from "./collab";
 export * from "./workspace";
 // Semantic zoom: levels, `condense/text` shapes and kept-word marking shared by the SDK, the kit and apps (./condense).
 export * from "./condense";
+// Translate a page: `condense/translate` shapes and the fixed list of languages (./translate).
+export * from "./translate";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
@@ -244,7 +246,20 @@ export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "s
 }
 export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WidgetOpen { app: string; view?: string; params?: unknown }
-export interface WidgetAction { id: string; input?: unknown; label: string }
+export interface WidgetAction {
+  id: string; input?: unknown; label: string;
+  /** A kit icon name. On an item, `check` draws the button as a tick box at the start of the row ("Done" for a task). */
+  icon?: string;
+  /** Said once it worked ("Marked done"), at most 80 characters. With `undo`, the notice also offers Undo. */
+  done?: string;
+  /** What takes the press back: another action of the same app. */
+  undo?: { id: string; input?: unknown };
+}
+/**
+ * A one-line box in the widget: what the person types is sent as `field` of the action's input, with `input` beside it.
+ * It is the way to capture something without opening the app ("Add a task").
+ */
+export interface WidgetAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
  * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.
@@ -268,7 +283,7 @@ export interface WidgetItem {
 export interface WidgetData {
   kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
   title?: string; subtitle?: string; updatedAt?: number;
-  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. */
+  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"). */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
   items?: WidgetItem[];
@@ -281,6 +296,10 @@ export interface WidgetData {
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: WidgetOpen };
   empty?: { text: string; action?: WidgetAction };
+  /** Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. */
+  actions?: WidgetAction[];
+  /** A box to type one line into, any kind. */
+  add?: WidgetAdd;
   /** `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). */
   private?: boolean;
   /** What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). */
@@ -289,16 +308,23 @@ export interface WidgetData {
 
 // ---------------------------------------------------------------- intents (CONTRACT § 3.8)
 
-export type StandardIntent = "share.text" | "share.url" | "share.file" | "open.url" | "open.file" | "create.note" | "create.task" | "ask.agent";
+export type StandardIntent = "share.text" | "share.url" | "share.file" | "open.url" | "open.file" | "create.note" | "create.task" | "create.event" | "ask.agent";
+/**
+ * The way back to what was sent: view params that open the thing again IN THE SENDING APP. At most 4 KB of JSON, ids only, never
+ * content. It names no app on purpose: the app it belongs to is always the host-told `from`. Read one with `parseIntentBack` (`@mini/sdk`).
+ */
+export interface IntentBack { view: string; params: Record<string, unknown> }
 export interface IntentDataMap {
-  "share.text": { text: string; title?: string };
-  "share.url": { url: string; title?: string; excerpt?: string };
+  "share.text": { text: string; title?: string; back?: IntentBack };
+  "share.url": { url: string; title?: string; excerpt?: string; back?: IntentBack };
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
-  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string };
-  "create.task": { title: string; notes?: string; due?: string | number };
-  "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
+  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string; back?: IntentBack };
+  "create.task": { title: string; notes?: string; due?: string | number; back?: IntentBack };
+  /** `start` and `end`: unix ms, or a local ISO string (`2026-12-28`, `2026-12-28T10:00`). `url` is http(s). */
+  "create.event": { title: string; notes?: string; start?: string | number; end?: string | number; url?: string; back?: IntentBack };
+  "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[]; back?: IntentBack };
 }
 export interface IntentDef {
   intent: StandardIntent | (string & {});
@@ -309,6 +335,8 @@ export interface IntentDef {
   view?: string;
   /** Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. */
   map?: Record<string, unknown>;
+  /** Only with action: which own view shows what the action made. `params` values are "$.path" or templates into the action's OUTPUT. After a send the shell then offers "Open". */
+  result?: { view: string; params?: Record<string, unknown> };
   /** Only for data with a url: the URL schemes taken (["file"]). Empty: any. */
   schemes?: string[];
   types?: string[];
@@ -1021,9 +1049,10 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. An older shell ignores the first two.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: SharedItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
+  | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
@@ -1058,6 +1087,10 @@ export type BridgeMessage =
   // Projects (labs, core setting `labs.projects`): the person pressed on an environment the Agent proposed in its answer. The shell reads
   // it only from an Agent frame with the lab on, and only opens that project's environment filled in with it: saving is the person's.
   | ({ mini: 1; type: "project.environment"; project: string } & ProjectEnv)
+  // Projects (labs, core setting `labs.projects`): the Agent asks for the names of the person's projects, or of the things in the one named
+  // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
+  // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
+  | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

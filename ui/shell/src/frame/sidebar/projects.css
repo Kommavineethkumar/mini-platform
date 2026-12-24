@@ -20,7 +20,7 @@
 .pj-apps { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: .85; }
 .pj-plus { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 30%; background: var(--sb-fill2); color: var(--sb-label2); /* style-ok: the same proportional corner as the tile beside it */ }
 :is(.pj-row, .pj-first)[data-drop="into"] { background: color-mix(in srgb, var(--sb-accent) 16%, var(--sb-fill2)); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
-.pj-new[data-drop="into"] { opacity: 1; background: var(--sb-accent); color: var(--sb-on-accent, #fff); } /* style-ok: the ink on the accent, as in rooms.css */
+.pj-new[data-drop="into"] { opacity: 1; background: var(--accent-fill); color: var(--on-accent); }
 .pj-link { display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
 .pj-shelf > .pj-link { margin-left: var(--sp-3); }
 .pj-link:hover { color: var(--sb-label); background: var(--sb-fill); }
@@ -73,7 +73,9 @@
 .pj-start { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .pj-ask-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .pj-env-form { display: flex; flex-direction: column; gap: var(--sp-35); }
-.pj-env-more { align-self: flex-start; color: var(--accent); }
+/* In a dialog, outside the sidebar, so its hover is the page's and not --sb-*. */
+.pj-env-more { align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-1)); color: var(--accent-text); }
+.pj-env-more:hover { background: var(--hover); color: var(--accent-text); }
 
 /* ---- its things */
 .pj-list { animation: pj-in var(--dur-med, 220ms) var(--ease); }
@@ -81,6 +83,20 @@
 @keyframes pj-in { from { opacity: 0; transform: translateY(6px); } }
 .pj-site { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-xs); background: var(--sb-fill3); color: var(--sb-label2); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
 .pj-kept .sb-fw { opacity: .75; }
+
+
+/* ---- shared with the team */
+.pj-shared { position: relative; }
+.pj-shared-mark { position: absolute; left: calc(var(--sp-2) + 16px); bottom: var(--sp-05); display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--sb-accent); color: var(--sb-on-accent, #fff); pointer-events: none; } /* style-ok: the ink on the accent, as in rooms.css */
+.pj-team { margin-top: var(--sp-1); }
+.pj-give { overflow: hidden; border-radius: var(--r-lg); background: var(--fill); padding: var(--sp-3); }
+.pj-give-h { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-medium); }
+.pj-give-h .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-give-url { margin: var(--sp-1) 0 0; color: var(--ink2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.pj-give-text { max-height: 200px; overflow: auto; margin: var(--sp-2) 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
+.pj-read { max-height: calc(60 * var(--dvh)); margin: 0; color: var(--ink); user-select: text; }
+.pj-give-who { display: flex; gap: var(--sp-2); margin: 0; color: var(--ink2); font-size: var(--fs-meta); }
+.pj-give-who > svg { flex: none; margin-top: var(--sp-05); }
 
 .pj-offer { margin: var(--sp-3) var(--sp-2) var(--sp-2); padding: var(--sp-1) 0; border-radius: var(--r-lg); outline: 1px dashed var(--sb-sep); outline-offset: -1px; }
 .pj-offer-h { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1) 0 var(--sp-25); color: var(--sb-dim); font-size: var(--fs-meta); }
@@ -90,15 +106,16 @@
 .pj-acts { position: absolute; right: var(--sp-05); top: 50%; transform: translateY(-50%); display: flex; align-items: center; }
 .pj-acts .sb-x { opacity: var(--sb-actions-opacity, 0); }
 .pj-put { min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--sb-fill2); color: var(--sb-label); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
-.pj-put:hover { background: var(--sb-accent); color: var(--sb-on-accent, #fff); } /* style-ok: the ink on the accent, as in rooms.css */
+.pj-put:hover { background: var(--accent-fill); color: var(--on-accent); }
 
 .pj-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-3) var(--sp-4); color: var(--sb-label2); font-size: var(--fs-meta); }
 .pj-empty p { margin: 0; }
 .pj-empty .lead { color: var(--sb-label); font-size: var(--fs-body); font-weight: var(--fw-medium); }
-.pj-go { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit, 28px); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--sb-accent); color: var(--sb-on-accent, #fff); font-weight: var(--fw-medium); } /* style-ok: the ink on the accent, as in rooms.css */
+.pj-go { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit, 28px); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-medium); }
+.pj-go:hover { filter: brightness(1.07); }
 
 /* ---- pop-ups */
-.pj-mi { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.pj-mi { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; } /* the name in it is a .t, cut by the menu row's own rule */
 .pj-cant { margin: 0; padding: var(--sp-1) var(--sp-25) var(--sp-2); color: var(--ink2); font-size: var(--fs-meta); }
 .pj-colors { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-05); margin: 0; padding: var(--sp-1) var(--sp-2); border: 0; }
 .pj-colors button { display: grid; place-items: center; min-height: var(--hit, 28px); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; }

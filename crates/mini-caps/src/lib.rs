@@ -32,6 +32,7 @@ pub mod shell_integration;
 pub mod speech;
 pub mod vault;
 pub mod totp;
+pub mod translate;
 mod vault_cap;
 mod veil;
 

@@ -68,7 +68,7 @@ function EditStep({ step, text, blanks, onDone }: { step: Step; text: string; bl
   const target = "target" in step ? step.target.name : "";
   const blankable = (step.do === "type" || step.do === "choose") && !blanksIn(v).length;
   // Focus goes to the field by hand: a frame's `autofocus` is refused by some engines.
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLFieldSetElement>(null);
   useEffect(() => { const el = box.current?.querySelector("input"); el?.focus(); el?.select(); }, [asking === null]);
   const save = () => { const next = withText(step, v); if (typeof next === "string") setError(next); else onDone(next); };
   const makeBlank = () => {
@@ -82,18 +82,18 @@ function EditStep({ step, text, blanks, onDone }: { step: Step; text: string; bl
   };
   const keys = (go: () => void) => (e: KeyboardEvent) => { if (e.isComposing) return; if (e.key === "Enter") { e.preventDefault(); go(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDone(null); } };
   if (asking !== null) return (
-    <div ref={box} class="pc-edit" onKeyDown={keys(makeBlank)}>
+    <fieldset ref={box} class="pc-edit pc-set" aria-label="Name this value" onKeyDown={keys(makeBlank)}>
       <Field label="Name for this value" value={asking} onInput={(x) => { setAsking(x); setError(""); }} error={error} />
       <Button size="sm" onClick={makeBlank}>Use this name</Button>
       <Button size="sm" kind="ghost" onClick={() => { setAsking(null); setError(""); }}>Back</Button>
       <p class="pc-note">Each run can then be given another value. This one stays the usual one.</p>
-    </div>
+    </fieldset>
   );
   return (
-    <div ref={box} class="pc-edit" onKeyDown={keys(save)}>
+    <fieldset ref={box} class="pc-edit pc-set" aria-label="Change this step" onKeyDown={keys(save)}>
       <Field label={step.do === "check" && step.must.is === "count" ? "How many rows" : FIELD_NAME[step.do] ?? "Text"} value={v} onInput={(x) => { setV(x); setError(""); }} error={error} />
       <Button size="sm" onClick={save}>Save step</Button>
       {blankable && <Button size="sm" kind="ghost" onClick={() => setAsking(blankName(target) || "value")}>Use a different value each run…</Button>}
-    </div>
+    </fieldset>
   );
 }

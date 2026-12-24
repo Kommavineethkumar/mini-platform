@@ -35,10 +35,10 @@
     ]
   },
   "summary": {
-    "components": 437,
+    "components": 457,
     "byEcosystem": {
       "rust": 393,
-      "js": 39,
+      "js": 59,
       "native": 5
     },
     "byLicenceRelied": {
@@ -55,7 +55,7 @@
       "ISC": 2,
       "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 385,
+      "MIT": 405,
       "MIT AND Unicode-3.0": 2,
       "MPL-2.0": 1,
       "OFL-1.1": 2,
@@ -85,7 +85,7 @@
       "ISC": 2,
       "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 130,
+      "MIT": 150,
       "MIT AND BSD-3-Clause": 1,
       "MIT OR Apache-2.0": 171,
       "MIT OR Apache-2.0 OR Zlib": 3,
@@ -8592,6 +8592,31 @@
     },
     {
       "kind": "js",
+      "name": "@codemirror/lang-cpp",
+      "version": "6.0.3",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/codemirror/lang-cpp",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
       "name": "@codemirror/lang-css",
       "version": "6.3.1",
       "declaredLicense": "MIT",
@@ -8617,6 +8642,31 @@
     },
     {
       "kind": "js",
+      "name": "@codemirror/lang-go",
+      "version": "6.0.1",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/codemirror/lang-go",
+      "copyright": [
+        "Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
       "name": "@codemirror/lang-html",
       "version": "6.4.12",
       "declaredLicense": "MIT",
@@ -8633,6 +8683,31 @@
       ],
       "source": "npm",
       "repository": "https://code.haverbeke.berlin/codemirror/lang-html",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@codemirror/lang-java",
+      "version": "6.0.3",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/codemirror/lang-java",
       "copyright": [
         "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
       ],
@@ -8692,6 +8767,31 @@
     },
     {
       "kind": "js",
+      "name": "@codemirror/lang-less",
+      "version": "6.0.2",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/codemirror/lang-less",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
       "name": "@codemirror/lang-markdown",
       "version": "6.5.2",
       "declaredLicense": "MIT",
@@ -8708,6 +8808,56 @@
       ],
       "source": "npm",
       "repository": "https://code.haverbeke.berlin/codemirror/lang-markdown",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@codemirror/lang-php",
+      "version": "6.0.2",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/codemirror/lang-php",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@codemirror/lang-python",
+      "version": "6.2.1",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/codemirror/lang-python",
       "copyright": [
         "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
       ],
@@ -8742,6 +8892,131 @@
     },
     {
       "kind": "js",
+      "name": "@codemirror/lang-sass",
+      "version": "6.0.2",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/codemirror/lang-sass",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@codemirror/lang-sql",
+      "version": "6.10.0",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/codemirror/lang-sql",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@codemirror/lang-vue",
+      "version": "0.1.3",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/codemirror/lang-vue",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@codemirror/lang-xml",
+      "version": "6.1.0",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/codemirror/lang-xml",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@codemirror/lang-yaml",
+      "version": "6.1.4",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/codemirror/lang-yaml",
+      "copyright": [
+        "Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
       "name": "@codemirror/language",
       "version": "6.13.1",
       "declaredLicense": "MIT",
@@ -8758,6 +9033,31 @@
       ],
       "source": "npm",
       "repository": "https://code.haverbeke.berlin/codemirror/language",
+      "copyright": [
+        "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@codemirror/legacy-modes",
+      "version": "6.5.5",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/codemirror/legacy-modes",
       "copyright": [
         "Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
       ],
@@ -8917,6 +9217,31 @@
     },
     {
       "kind": "js",
+      "name": "@lezer/cpp",
+      "version": "1.1.6",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/lezer/cpp",
+      "copyright": [
+        "Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
       "name": "@lezer/css",
       "version": "1.3.9",
       "declaredLicense": "MIT",
@@ -8935,6 +9260,31 @@
       "repository": "https://code.haverbeke.berlin/lezer/css",
       "copyright": [
         "Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@lezer/go",
+      "version": "1.0.3",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/lezer/go",
+      "copyright": [
+        "Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
       ],
       "texts": [
         "56959050891f"
@@ -8985,6 +9335,31 @@
       "repository": "https://github.com/lezer-parser/html",
       "copyright": [
         "Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@lezer/java",
+      "version": "1.2.4",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/lezer/java",
+      "copyright": [
+        "Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
       ],
       "texts": [
         "56959050891f"
@@ -9092,6 +9467,56 @@
     },
     {
       "kind": "js",
+      "name": "@lezer/php",
+      "version": "1.0.6",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/lezer/php",
+      "copyright": [
+        "Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@lezer/python",
+      "version": "1.1.22",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/lezer/python",
+      "copyright": [
+        "Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
       "name": "@lezer/rust",
       "version": "1.0.3",
       "declaredLicense": "MIT",
@@ -9110,6 +9535,81 @@
       "repository": "https://code.haverbeke.berlin/lezer/rust",
       "copyright": [
         "Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@lezer/sass",
+      "version": "1.1.0",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/lezer-parser/sass",
+      "copyright": [
+        "Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@lezer/xml",
+      "version": "1.0.7",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/lezer/xml",
+      "copyright": [
+        "Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "@lezer/yaml",
+      "version": "1.1.0",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/editor"
+      ],
+      "source": "npm",
+      "repository": "https://code.haverbeke.berlin/lezer/yaml",
+      "copyright": [
+        "Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others"
       ],
       "texts": [
         "56959050891f"
@@ -9156,35 +9656,49 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
+        "apps/belongings",
+        "apps/bills",
         "apps/browser",
         "apps/browser-chromium",
         "apps/builder",
         "apps/canvas",
         "apps/capital",
         "apps/checkin",
+        "apps/chores",
+        "apps/cookbook",
         "apps/creative",
         "apps/dashboard",
         "apps/editor",
         "apps/files",
+        "apps/flashcards",
         "apps/focus",
+        "apps/habits",
         "apps/island",
+        "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
         "apps/remote",
         "apps/schedule",
+        "apps/sharedcosts",
+        "apps/spending",
         "apps/sysmon",
+        "apps/tables",
         "apps/teamboard",
         "apps/terminal",
         "apps/testing",
+        "apps/trips",
         "apps/vault",
         "apps/voice",
         "ui/briefs",
         "ui/genui",
         "ui/kit",
-        "ui/shell"
+        "ui/shell",
+        "ui/tables"
       ],
       "source": "npm",
       "repository": "https://github.com/preactjs/signals",
@@ -9211,35 +9725,49 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
+        "apps/belongings",
+        "apps/bills",
         "apps/browser",
         "apps/browser-chromium",
         "apps/builder",
         "apps/canvas",
         "apps/capital",
         "apps/checkin",
+        "apps/chores",
+        "apps/cookbook",
         "apps/creative",
         "apps/dashboard",
         "apps/editor",
         "apps/files",
+        "apps/flashcards",
         "apps/focus",
+        "apps/habits",
         "apps/island",
+        "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
         "apps/remote",
         "apps/schedule",
+        "apps/sharedcosts",
+        "apps/spending",
         "apps/sysmon",
+        "apps/tables",
         "apps/teamboard",
         "apps/terminal",
         "apps/testing",
+        "apps/trips",
         "apps/vault",
         "apps/voice",
         "ui/briefs",
         "ui/genui",
         "ui/kit",
-        "ui/shell"
+        "ui/shell",
+        "ui/tables"
       ],
       "source": "npm",
       "repository": "https://github.com/preactjs/signals",
@@ -9497,35 +10025,49 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
+        "apps/belongings",
+        "apps/bills",
         "apps/browser",
         "apps/browser-chromium",
         "apps/builder",
         "apps/canvas",
         "apps/capital",
         "apps/checkin",
+        "apps/chores",
+        "apps/cookbook",
         "apps/creative",
         "apps/dashboard",
         "apps/editor",
         "apps/files",
+        "apps/flashcards",
         "apps/focus",
+        "apps/habits",
         "apps/island",
+        "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
         "apps/remote",
         "apps/schedule",
+        "apps/sharedcosts",
+        "apps/spending",
         "apps/sysmon",
+        "apps/tables",
         "apps/teamboard",
         "apps/terminal",
         "apps/testing",
+        "apps/trips",
         "apps/vault",
         "apps/voice",
         "ui/briefs",
         "ui/genui",
         "ui/kit",
-        "ui/shell"
+        "ui/shell",
+        "ui/tables"
       ],
       "source": "npm",
       "repository": "preactjs/preact",
@@ -10011,6 +10553,10 @@
     }
   ],
   "vendoredFiles": [
+    {
+      "file": "apps/browser/test-pages/player/film.webm",
+      "kind": "binary asset"
+    },
     {
       "file": "apps/reader/vendor/pdfjs/pdf.min.mjs",
       "kind": "vendored library"

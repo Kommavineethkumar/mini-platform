@@ -6,8 +6,8 @@ import { capabilitiesFor } from "@mini/types";
 type Value = any;
 type Entry = { id: string; value: Value; seq: number; by: string; at: number };
 type Op = { op: "set"; id: string; value: Value } | { op: "del"; id: string };
-/** Focus's rooms, each apart: who is in focus, and the notes. */
-type Name = "in-focus" | "focus-notes";
+/** Focus's rooms, each apart: who is in focus, the notes, and the plans. */
+type Name = "in-focus" | "focus-notes" | "focus-plans";
 const roomKey = (key: string, name: string) => (name === "in-focus" ? key : `${key}#${name}`);
 
 export function createTeam() {
@@ -63,6 +63,11 @@ export function createTeam() {
     put: (by: string, value: unknown, id = by, key = "w:acc/org/ws") => apply(key, { op: "set", id, value }, by),
     note: (by: string, to: string, text: string, o: { id?: string; name?: string; toName?: string; at?: number } = {}) =>
       apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: o.id ?? `${by}:${++seq}`, value: { to, toName: o.toName ?? "", name: o.name ?? "", text } }, by, undefined, o.at),
+    /** `who` is in the plan `tag`. */
+    plan: (who: string, tag: string, v: { start: number; minutes?: number; words?: string; name?: string }, o: { id?: string; at?: number } = {}) =>
+      apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id: o.id ?? `${tag}:${who}`, value: { minutes: 45, words: "", name: "", ...v } }, who, undefined, o.at),
+    /** Any entry of the plans' room, as `by` wrote it: a plan that repeats, or what someone says of one. */
+    entry: (by: string, id: string, value: unknown, at?: number) => apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id, value }, by, undefined, at),
     drop: (id: string, key = "w:acc/org/ws", name: Name = "in-focus") => apply(roomKey(key, name), { op: "del", id }, id),
     setStatus: (s: string) => { state.status = s; for (const r of [...rooms]) r.emit("status", { status: s }); },
     reset: () => { places.clear(); rooms.clear(); heard.clear(); Object.assign(state, { scope: undefined, opened: 0, writes: [], refuse: undefined, gate: undefined, status: "live", unreachable: false }); },

@@ -13,6 +13,7 @@ import "./notifications.css";
 import { AgentSound } from "./AgentSound";
 import { LongList } from "./LongList";
 import type { ListFilter } from "./longListModel";
+import { switchApps, switchBack, switchedLine, toChange } from "./notificationsBulk";
 import { TopbarAlerts } from "./TopbarAlerts";
 import { activeOrgName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
@@ -42,6 +43,23 @@ export function Notifications(props: PageProps) {
     const ok = await act.run(() => api.saveCoreSettings(patch));
     await load.reload();
     if (ok !== undefined && done) props.toast(done);
+  };
+  // Several apps at once, over the choices as the host has them now, so one changed elsewhere since is not written over.
+  const appsNow = async () => notificationsOf(await api.notifications()).apps;
+  const turnAll = async (kept: readonly AppRow[], on: boolean) => {
+    const ids = toChange(kept, on);
+    if (!ids.length || act.busy) return;
+    const was = await act.run(async () => {
+      const apps = await appsNow();
+      await api.saveCoreSettings({ [APPS_KEY]: switchApps(apps, ids, on) });
+      return apps;
+    });
+    await load.reload();
+    if (!was) return;
+    props.toast(switchedLine(ids.length, on), { label: "Undo", run: () => void act.run(async () => {
+      await api.saveCoreSettings({ [APPS_KEY]: switchBack(await appsNow(), was, ids) });
+      await load.reload();
+    }) });
   };
   const test = async () => {
     const ok = await act.run(() => api.notificationsTest());
@@ -88,7 +106,11 @@ export function Notifications(props: PageProps) {
       {info?.supported && rows.length > 0 && (
         <SettingGroup id="notification-apps" title="Notifications from each app"
           sub={info.enabled ? "Mini's own apps are on; others stay off until you allow them. Requests are always included." : "Notifications are off for this computer, so none of these show yet. Your choices here are kept."}>
-          <LongList rows={rows} idOf={(r) => r.appId} words={(r) => r.name} noun={["app", "apps"]} filters={APP_FILTERS}>{(r) => (
+          <LongList rows={rows} idOf={(r) => r.appId} words={(r) => r.name} noun={["app", "apps"]} filters={APP_FILTERS}
+            bulk={(kept) => [false, true].filter((on) => toChange(kept, on).length > 0).map((on, place) => (
+              // Keyed by its place, so the keyboard stays on the button when its word turns round.
+              <Button key={place} size="sm" kind="ghost" onClick={(e) => { if (e.detail < 2) void turnAll(kept, on); }}>{on ? "Turn all on" : "Turn all off"}</Button>
+            ))}>{(r) => (
             <div class="set-row set-app-row">
               <AppIcon appId={r.appId} name={r.name} category={r.category} size={28} />
               <div class="tx">
@@ -108,7 +130,7 @@ export function Notifications(props: PageProps) {
       )}
       </>}
       <AgentSound />
-      <TopbarAlerts />
+      <TopbarAlerts toast={props.toast} />
       <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
     </>
   );

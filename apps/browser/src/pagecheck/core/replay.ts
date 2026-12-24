@@ -4,7 +4,7 @@
 // against a pretend page. Pure.
 import { cleanTarget, foundBy, insteadLine, kindOf, longNameFor, nameFor, nearest, pickMatch, quoted, type Match } from "./locate";
 import { clean, keepUrl, mustNotKeep } from "./redact";
-import { fillBlanks, stepLine, type Must, type SecretKind, type Step } from "./steps";
+import { blanksIn, blanksNamed, fillBlanks, stepLine, type Must, type SecretKind, type Step } from "./steps";
 import type { Box, Facts, LookReply, NearName, Target } from "./wire";
 
 export const STEP_LIMIT_MS = 10_000;
@@ -48,6 +48,8 @@ export interface StepResult { id: string; say: string; state: StepState; ms: num
 export interface Repair { stepId: string; target: Target; say: string; /** The step failed, and this is what stood in its place. */ instead?: true }
 export interface Outcome { ok: boolean; stopped?: true; said: string; ms: number; steps: StepResult[]; failed?: number; instead?: string; repairs: Repair[]; kept: Record<string, string> }
 
+const addressLine = (url: string): string | undefined => { if (!url) return undefined; const kept = keepUrl(url)?.replace(/\?.*$/, ""); return kept ? `The address is ${kept}.` : "The address now is one Mini doesn't keep."; };
+
 class Fail extends Error { constructor(message: string, readonly place?: Facts, readonly instead?: string) { super(message); } }
 class Stop extends Error {}
 
@@ -63,7 +65,7 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
   const values: Record<string, string> = { ...given }, kept: Record<string, string> = {}, repairs: Repair[] = [];
   const results: StepResult[] = steps.map((s) => ({ id: s.id, say: stepLine(s), state: "waiting", ms: 0 }));
   let waited = 0, index = 0;
-  const change = (i: number, patch: Partial<StepResult>) => { results[i] = { ...results[i]!, ...patch }; opts.onChange?.(results.map((r) => ({ ...r }))); };
+  const change = (i: number, patch: Partial<StepResult>) => { const was = results[i]; if (!was) return; results[i] = { ...was, ...patch }; opts.onChange?.(results.map((r) => ({ ...r }))); };
 
   const alive = () => {
     if (d.stopped()) throw new Stop();
@@ -129,12 +131,14 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
     }, (m) => (block ? new Fail(block, m.state === "found" ? m.at : undefined) : notFound(t)(m)));
     const { m } = got;
     if (m.moved) {
-      const kind = kindOf(t), say = m.renamed && m.at.name ? `The ${kind} is now called ${quoted(m.at.name)}, still found by ${foundBy(m.via.by)}` : `The ${kind} moved, still found by ${foundBy(m.via.by)}`;
+      const kind = kindOf(t), step = steps[i], say = m.renamed && m.at.name ? `The ${kind} is now called ${quoted(m.at.name)}, still found by ${foundBy(m.via.by)}` : `The ${kind} moved, still found by ${foundBy(m.via.by)}`;
       change(i, { note: say });
       const fresh = await describe(m.at.key);
-      if (fresh) repairs.push({ stepId: steps[i]!.id, target: fresh, say });
+      if (fresh && step) repairs.push({ stepId: step.id, target: fresh, say: m.renamed && m.at.name
+        ? `${nameFor(t)} is now called ${quoted(m.at.name)}. Look for that name from now on?`
+        : `${t.name ? quoted(t.name) : `The ${kind}`} was only found by ${foundBy(m.via.by)} this time. Remember where it is now?` });
     }
-    await d.mark(m.at.key, results[i]!.say).catch(() => {});
+    await d.mark(m.at.key, results[i]?.say ?? "").catch(() => {});
     return { at: m.at, x: got.x, y: got.y };
   }
   const describe = async (key: number): Promise<Target | null> => { try { return cleanTarget((await d.on<{ t?: unknown }>(key, "describe")).t); } catch { return null; } };
@@ -152,6 +156,9 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
     change(i, { note: "The page did not move on this time" });
   }
 
+  /** The wanted text as a result may say it: a value given for this run is named, never printed. */
+  const wanted = (raw: string, filled: string) => (blanksIn(raw).length ? quoted(blanksNamed(raw)) : quoted(filled));
+
   async function must(m: Must): Promise<string | undefined> {
     if (m.is === "url") {
       const want = fill(m.text), from = d.now();
@@ -163,7 +170,7 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
         let plain = url;
         try { plain = decodeURI(url); } catch { /* as it is */ }
         if (url.includes(want) || plain.includes(want)) return undefined;
-        if (d.now() - from >= limit) throw new Fail(`the page address does not contain ${quoted(want)}`, undefined, url ? `The address is ${keepUrl(url)?.replace(/\?.*$/, "") ?? "not a web page"}.` : undefined);
+        if (d.now() - from >= limit) throw new Fail(`the page address does not contain ${wanted(m.text, want)}`, undefined, addressLine(url));
         await d.sleep(LOOK_MS);
       }
     }
@@ -182,9 +189,9 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
       return until<{ note?: string }>(place, async (match, settle) => {
         at = match.state === "found" ? match.at : match.state === "missing" ? match.place : undefined;
         says = at ? norm((await d.on<{ v?: string }>(at.key, "text")).v ?? "") : "";
-        if (at && says.includes(want)) { await d.mark(at.key, results[index]!.say).catch(() => {}); return {}; }
+        if (at && says.includes(want)) { await d.mark(at.key, results[index]?.say ?? "").catch(() => {}); return {}; }
         return settle && (await d.has(want)) ? { note: "The text is on the page, in another place than before" } : undefined;
-      }, () => new Fail(`the page does not show ${quoted(want)}`, at, says && !mustNotKeep(says) ? `That place says ${quoted(says, 120)}.` : undefined)).then((r) => r.note);
+      }, () => new Fail(`the page does not show ${wanted(m.text, want)}`, at, says && !mustNotKeep(says) ? `That place says ${quoted(says, 120)}.` : undefined)).then((r) => r.note);
     }
     if (m.is === "count") {
       let n = -1, at: Facts | undefined;
@@ -206,7 +213,7 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
       if (r.secret) throw new Fail(`${nameFor(t)} is a private field now, so its value can't be checked`, at);
       has = norm(r.v ?? "");
       return has === want ? true : undefined;
-    }, (match) => (match.state !== "found" ? notFound(t)(match) : m.is === "ticked" ? new Fail(`${nameFor(t)} is ${m.on ? "not ticked" : "ticked"}`, at) : new Fail(`${nameFor(t)} does not hold ${quoted(want)}`, at, has && !mustNotKeep(has) ? `It holds ${quoted(has, 120)}.` : "It is empty.")));
+    }, (match) => (match.state !== "found" ? notFound(t)(match) : m.is === "ticked" ? new Fail(`${nameFor(t)} is ${m.on ? "not ticked" : "ticked"}`, at) : new Fail(`${nameFor(t)} does not hold ${m.is === "value" ? wanted(m.text, want) : ""}`, at, has && !mustNotKeep(has) ? `It holds ${quoted(has, 120)}.` : "It is empty.")));
     return undefined;
   }
 
@@ -254,7 +261,7 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
         for (;;) {
           const r = await d.on<{ ok?: boolean; missing?: string; have?: string[] }>(e.at.key, "choose", { v: want });
           if (r.ok) return undefined;
-          if (d.now() - from >= limit) throw new Fail(`${s.target.name || "the list"} has no option ${quoted(clean(r.missing ?? want[0] ?? "", 80))}`, e.at, r.have?.length ? `It offers ${r.have.map((h) => quoted(clean(h, 40))).join(", ")}.` : undefined);
+          if (d.now() - from >= limit) throw new Fail(`${s.target.name || "the list"} has no option ${wanted(s.values.find((v) => fill(v) === r.missing) ?? s.values[0] ?? "", clean(r.missing ?? want[0] ?? "", 80))}`, e.at, r.have?.length ? `It offers ${r.have.map((h) => quoted(clean(h, 40))).join(", ")}.` : undefined);
           alive();
           await d.sleep(LOOK_MS);
         }
@@ -269,10 +276,12 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
       }
       case "secret": {
         const e = await element(i, s.target, {});
+        // The page side takes it for a private field from here on, whatever it is called: covered in a picture, never read.
+        await d.on(e.at.key, "private").catch(() => {});
         await d.on(e.at.key, "focus").catch(() => {});
         await hand({ why: "secret", what: s.what, field: s.target.name });
-        const r = await d.on<{ filled?: boolean; v?: string }>(e.at.key, "value").catch(() => null);
-        return r && !r.filled && !r.v ? "The field was left empty" : undefined;
+        const r = await d.on<{ on?: boolean }>(e.at.key, "filled").catch(() => null);
+        return r && r.on === false ? "The field was left empty" : undefined;
       }
       case "answer": {
         const from = d.now();
@@ -298,7 +307,8 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
 
   const end = (o: Pick<Outcome, "ok" | "said"> & Partial<Outcome>): Outcome => ({ ms: d.now() - began - waited, steps: results.map((r) => (r.state === "waiting" || r.state === "running" ? { ...r, state: "skipped" } : r)), repairs, kept, ...o });
   for (; index < steps.length; index++) {
-    const s = steps[index]!, at = d.now(), paused = waited;
+    const s = steps[index], at = d.now(), paused = waited;
+    if (!s) break;
     if (s.do === "blind") { change(index, { state: "skipped", note: "Passed over" }); continue; }
     change(index, { state: "running" });
     const spent = () => Math.max(0, d.now() - at - (waited - paused));
@@ -319,7 +329,7 @@ export async function runSteps(steps: readonly Step[], given: Readonly<Record<st
       }
       if (why.place && target && why.message.startsWith("could not find")) {
         const fresh = await describe(why.place.key);
-        if (fresh?.name) repairs.push({ stepId: s.id, target: fresh, say: `Use ${quoted(fresh.name)} for this step`, instead: true });
+        if (fresh?.name) repairs.push({ stepId: s.id, target: fresh, say: target.name && target.name !== fresh.name ? `${quoted(target.name)} is gone. ${quoted(fresh.name)} is in the same place: use it from now on?` : `The page changed around ${quoted(fresh.name)}. Use this one from now on?`, instead: true });
       }
       await d.mark(why.place?.key ?? null, "This step failed here", true).catch(() => {});
       await d.picture().catch(() => {});

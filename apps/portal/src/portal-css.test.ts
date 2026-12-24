@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 const css = readFileSync(new URL("./portal.css", import.meta.url), "utf8");
@@ -6,11 +6,18 @@ const css = readFileSync(new URL("./portal.css", import.meta.url), "utf8");
 it("sizes Portal buttons to the vision with named properties, not bare literals", () => {
   expect(css).toMatch(/--pt-btn-radius:\s*9px/);
   expect(css).toMatch(/--pt-btn-weight:\s*550/);
-  const rule = css.match(/\.portal-page \.btn:not\(\.sm\):not\(\.lg\)\s*\{([^}]*)\}/)?.[1] ?? "";
+  const rule = css.match(/\.portal-page \.btn:not\(\.sm, \.lg, \.mini-linkbtn\)\s*\{([^}]*)\}/)?.[1] ?? "";
   expect(rule).toContain("min-height: var(--hit-lg)");
   expect(rule).toContain("border: var(--bw) solid var(--hair2)");
   expect(rule).toContain("border-radius: var(--c-btn-r, var(--pt-btn-radius))");
   expect(rule).toContain("font-weight: var(--pt-btn-weight)");
+});
+
+it("marks the chosen card and the open page with the neutral wash and ink, not with the accent", () => {
+  const card = css.match(/\.portal-cardbtn\[aria-current="true"\], [^{]*\{([^}]*)\}/)?.[1] ?? "";
+  expect(card).toContain("var(--sel)");
+  expect(card).not.toContain("--accent");
+  expect(css.match(/\.portal-shell > nav \.row\[aria-current="page"\] \{([^}]*)\}/)?.[1]).toContain("--accent-text: var(--ink)");
 });
 
 it("keeps primary and danger buttons borderless-looking", () => {
@@ -100,4 +107,17 @@ it("shows the words under a progress bar, and draws no field inside a field", ()
   expect(worded).toContain("overflow: visible");
   const inner = css.match(/\.portal-shell :is\(\.msg-chips, \.net-search\) input, \.portal-shell #invite-emails\s*\{([^}]*)\}/)?.[1] ?? "";
   expect(inner).toContain("box-shadow: none");
+});
+
+it("lines up what sits side by side on Home and Overview", () => {
+  expect(css).toMatch(/\.portal-home-columns > section > :first-child \{ min-height: var\(--hit-sm\)/);
+  // Four counts in a narrow pane are two and two, not three and one.
+  const admin = readFileSync(new URL("./sections/admin.css", import.meta.url), "utf8");
+  expect(admin).toMatch(/@container \(max-width: 560px\) \{ \.adm-stats \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+});
+
+it("sizes text on every page from the four steps: only a figure has a size of its own", () => {
+  const dir = new URL("./sections/", import.meta.url);
+  const own = readdirSync(dir).filter((f) => f.endsWith(".tsx")).flatMap((f) => [...readFileSync(new URL(f, dir), "utf8").matchAll(/textPx\(([\d.]+)\)/g)].map((m) => `${f} ${m[1]}`));
+  expect(own).toEqual(["Gateway.tsx 26", "Gateway.tsx 18"]);
 });
