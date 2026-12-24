@@ -35,6 +35,8 @@ export interface SharedDinners {
   dish: (dinner: string, servings?: number) => { dish: DishOut; date: string; short: boolean } | null;
   /** Puts dinners of the person's own week on this one, and answers with the way back. */
   take: (meals: readonly { date: string; name: string; dish: string | null; servings: number | null }[]) => Promise<() => Promise<void>>;
+  /** Plans one of the team's dishes on each of these days. */
+  fill: (list: readonly { date: string; dish: string; servings: number }[]) => Promise<Done>;
   /** Keeps the dish of a dinner among the person's own. */
   keep: (dinner: string) => Promise<Done>;
 }
@@ -81,6 +83,16 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         return { date: m.date, at: Date.now() + i, name: m.name, ...(dish ? { serves: m.servings ?? dish.serves, dish } : {}), ...(of ? { from: of } : {}) };
       }));
       return (await add(fresh)).back;
+    },
+    async fill(list) {
+      const fresh = list.map(({ date, dish: id, servings }, i): NewDinner => {
+        const dish = pot?.value(id);
+        if (!dish) throw problem("One of these is not among the shared dishes any more. Look at them again.", "not_found");
+        return { date, at: Date.now() + i, name: dish.name, serves: servings, dish, from: id };
+      });
+      const { back } = await add(fresh), [one] = fresh;
+      told({ dinners: fresh.length === 1 ? "planned a dinner" : `planned ${fresh.length} dinners` });
+      return { message: one && fresh.length === 1 ? `Planned ${one.name} for ${one.serves}, ${dayInWords(one.date, today)}.` : `Planned ${counted(fresh.length, "dinner")}.`, undo: back };
     },
     async keep(id) {
       const { dish } = now(id);

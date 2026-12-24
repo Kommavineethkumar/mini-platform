@@ -3,11 +3,13 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
-import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
+import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
 import { remindersWidget } from "./remindersWidget";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
 import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
+import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
+import { answerQuestion, askQuestion, closeQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
@@ -75,13 +77,19 @@ export type Actions = {
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
   "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number }; output: { changed: boolean; seq?: number; note?: string } };
   "platform.team.discussion.undecide.v1": { input: ItemInput & { text: string; seq: number }; output: { changed: boolean; note?: string } };
+  "platform.team.questions.v1": { input: { show?: string; limit?: number }; output: TeamQuestions };
+  "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean }; output: { asked: true; seq: number; note?: string } };
+  "platform.team.question.answer.v1": { input: ItemInput & { seq: number; text: string; pick: string[] }; output: { changed: boolean; question: TeamQuestion; note?: string } };
+  "platform.team.question.close.v1": { input: ItemInput & { seq: number; text: string }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
   "platform.team.item.done.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.discussion.resolve.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.shelf.keep.v1": { input: ItemInput & { note?: string }; output: { kept: boolean; note?: string } };
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
+  "platform.team.words.read.v1": { input: { about?: string; limit?: number }; output: TeamKnows };
+  "platform.team.words.explain.v1": { input: { title: string; text: string }; output: Explained };
   "platform.team.status.set.v1": { input: { text: string; until: string }; output: StatusSet };
-  "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; workspaces: string[]; notReached?: string[] } };
+  "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] } };
 };
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
@@ -334,6 +342,8 @@ export default defineWorker<Actions>({
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
   "platform.team.item.v1": (input, ctx) => teamItem(ctx, input),
   "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
+  "platform.team.words.read.v1": (input, ctx) => teamKnows(ctx, input),
+  "platform.team.words.explain.v1": (input, ctx) => explainWord(ctx, input),
   "platform.team.recap.v1": (input, ctx) => recap(ctx, input),
   "platform.team.search.v1": (input, ctx) => searchTeam(ctx, input),
   "platform.team.screen.v1": (input, ctx) => teamScreen(ctx, input),
@@ -342,6 +352,10 @@ export default defineWorker<Actions>({
   "platform.team.discussion.reply.v1": (input, ctx) => reply(ctx, input),
   "platform.team.discussion.decide.v1": (input, ctx) => decide(ctx, input),
   "platform.team.discussion.undecide.v1": (input, ctx) => undecide(ctx, input),
+  "platform.team.questions.v1": (input, ctx) => teamQuestions(ctx, input),
+  "platform.team.question.ask.v1": (input, ctx) => askQuestion(ctx, input),
+  "platform.team.question.answer.v1": (input, ctx) => answerQuestion(ctx, input),
+  "platform.team.question.close.v1": (input, ctx) => closeQuestion(ctx, input),
   "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
   "platform.team.item.done.v1": (input, ctx) => finish(ctx, "done", input),
   "platform.team.discussion.resolve.v1": (input, ctx) => finish(ctx, "resolve", input),
