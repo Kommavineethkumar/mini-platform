@@ -6,7 +6,8 @@
 // kind of thing leads (state/intentLast.ts, on this device, ids only), and text or a link can be copied instead. "Always use this" is
 // remembered per intent in the core setting `intents.defaults` (a link sent with `open.url` per kind of link: web, mail, file; flow BRW-24,
 // changeable in Settings › General; a file sent with `open.file` per kind of file); what only one app can open or show goes there without asking. A remembered handler is used without asking
-// (unless the sender passed `choose: true`), and the toast after it offers "Change". Delivery is the host's
+// (unless the sender passed `choose: true`), and the toast after it offers "Change". An app that did not come with Mini is always
+// asked about a website it opens (`asksForSite`), and "Always use this" is not offered there. Delivery is the host's
 // (POST /api/v1/intents/deliver): an action runs as the sending app, so the receiver's rules apply; a view is
 // opened with `params: {intent, data}`. The sender only learns the chosen handler's id.
 import { signal } from "@preact/signals";
@@ -16,7 +17,7 @@ import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { appById, openView, readSetting, failToast, toast } from "../state/store";
-import { DEFAULTS_KEY, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, sentPreview, summarize, withDefault } from "../state/intents";
+import { DEFAULTS_KEY, asksForSite, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, sentPreview, summarize, withDefault } from "../state/intents";
 import { lastHandler, noteHandler } from "../state/intentLast";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
@@ -33,6 +34,8 @@ interface Ask {
   last?: string;
   /** What "Always use this for …" names (`choiceNoun`). */
   noun: string;
+  /** Mini asks every time for this one, so there is no "Always use this" to turn on. */
+  everyTime?: boolean;
   done: (choice: { handler: IntentHandler; always: boolean } | null) => void;
 }
 
@@ -94,9 +97,10 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
 /**
  * Send `intent` as app `appId`: the handlers that fit, a remembered choice, else the chooser. `only` limits it to one handler (a Lasso
  * shortcut that names one). `fromItem` is the sending pane's layout item, when known (the Living seams log), and `place` where in
- * that app the send was made (`mini.seam.place`, ids only), kept on the seam's log only with the lab on. Never throws.
+ * that app the send was made (`mini.seam.place`, ids only), kept on the seam's log only with the lab on. `everyTime`: ask whatever was
+ * remembered, and remember nothing. Never throws.
  */
-export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace): Promise<Result> {
+export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, everyTime = false): Promise<Result> {
   const name = appById.value.get(appId)?.manifest.name ?? appId;
   let handlers: IntentHandler[];
   try {
@@ -108,7 +112,7 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     toast(noAppWords(intent, data), { icon: "warn" });
     return fail("not_found", "No installed app handles this.", "none");
   }
-  if (!choose) {
+  if (!choose && !everyTime) {
     // A link or file only one app can open: there, at once (flow BRW-24; the chooser is for a real choice). So is a shortcut that names
     // its handler when that handler opens a view (Lasso's "Save to Notes" opens Notes' sheet): the person chose it, and the view
     // shows them everything before anything is done. One that names an action still goes through the choice.
@@ -118,7 +122,7 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place);
   }
   if (queue.length >= MAX_QUEUED) return fail("conflict", "Too many requests are waiting for a choice.");
-  const handler = await askWhich(name, intent, data, handlers);
+  const handler = await askWhich(name, intent, data, handlers, everyTime);
   if (!handler) return fail("not_found", "Nothing was chosen.", "cancelled");
   const r = await deliver(appId, intent, data, handler, false, fromItem, place);
   if (r.ok || r.status === "pending") noteHandler(defaultKey(intent, data), handler.id);
@@ -126,10 +130,10 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
 }
 
 /** Ask the person which app, and keep "Always use this" when they turned it on. Null when they chose none. */
-async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[]): Promise<IntentHandler | null> {
-  const last = lastHandler(defaultKey(intent, data));
+async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[], everyTime = false): Promise<IntentHandler | null> {
+  const last = (everyTime ? rememberedChoice(await readDefaults(), intent, data, handlers)?.id : undefined) ?? lastHandler(defaultKey(intent, data));
   const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) =>
-    show({ intent, data, from, handlers: lastFirst(handlers, last), last, noun: choiceNoun(intent, data), done }));
+    show({ intent, data, from, handlers: lastFirst(handlers, last), last, noun: choiceNoun(intent, data), everyTime, done }));
   if (choice?.always) await saveDefault(defaultKey(intent, data), choice.handler.id);
   return choice?.handler ?? null;
 }
@@ -160,7 +164,7 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
 
 /** Handle `intent.send` from a frame. */
 export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; place?: SeamPlace }) {
-  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place));
+  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, asksForSite(appById.value.get(ctx.appId), msg.intent, msg.data)));
 }
 
 let installed = false;
@@ -277,7 +281,7 @@ function ChooserDialog({ ask }: { ask: Ask }) {
         </div>
         <div class="ic-none" role="status">{shown.length ? "" : `No app here matches “${q.trim()}”.`}</div>
         <div class="ic-foot">
-          <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.noun}`} />{`Always use this for ${ask.noun}`}</label>
+          {!ask.everyTime && <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.noun}`} />{`Always use this for ${ask.noun}`}</label>}
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
           <Button size="sm" kind="primary" disabled={!cur} onClick={() => { if (cur) finish(cur); }}>{intentPress(ask.intent)}</Button>

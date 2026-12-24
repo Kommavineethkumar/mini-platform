@@ -63,7 +63,7 @@ tools/            pack-apps.mjs, create-app.mjs, e2e-demo.py, shell-shots.mjs, e
 ## Apps
 
 * A package (`.minipkg`, zip) has `manifest.json`, `ui/` (static web bundle), optional `worker.js`, `icon.svg`, `README.md`.
-* **UI** runs in a sandboxed iframe in the shell (`sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"`, no same-origin). It talks to the shell through `postMessage` and to the host through HTTP with its own **app token** (CORS allowed for the opaque origin). See CONTRACT.md § Bridge.
+* **UI** runs in a sandboxed iframe in the shell (`sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"`, no same-origin; no `allow-popups` for an app that did not come with Mini). It talks to the shell through `postMessage` and to the host through HTTP with its own **app token** (CORS allowed for the opaque origin). See CONTRACT.md § Bridge.
 * **Worker** (`worker.js`) runs headless in the host (QuickJS) to implement actions, so agents, the CLI and external agents can call app actions without any window.
 * **Actions** are typed, versioned (`notes.create.v1`) and carry a side-effect class. People, the built-in agent, external agents and the CLI all call the same actions through one dispatcher, which checks grants and raises **requests** when needed (A3).
 * **Capabilities** are host services an app may use only after it declares them in its manifest and they are granted (install review L2, runtime requests A3).

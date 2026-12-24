@@ -136,7 +136,7 @@ The host already checks `data` against the shape of the standard intents (`creat
 | `share.text` | `{text, title?}` |
 | `share.url` | `{url, title?, excerpt?}` |
 | `share.file` | `{path}` (a `host.fs` path) or `{name, mime, base64}` (up to 2 MB) |
-| `open.url` | `{url}` |
+| `open.url` | `{url}`. For a website, Mini shows the whole address and asks the person each time. `window.open` and `target="_blank"` open nothing in an app you add to Mini |
 | `create.note` | `{text, title?}` |
 | `create.task` | `{title, notes?, due?}` |
 | `ask.agent` | `{prompt, attachments?: [{kind, title, text?, url?}]}` |
