@@ -3,7 +3,7 @@
 // draws the words at the one size it has. Pure: the choice (ColourBar.tsx, BoardContextMenu.tsx, a command) is one list of ops.
 import { cardOf } from "./cards";
 import { isLocked } from "./layerFlags";
-import { isBox, type BoxShape, type Doc, type DocOp, type ShapeId } from "./model";
+import { isBox, isConnector, type BoxShape, type Connector, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 import { pictureOf } from "./pictures";
 import { heightFor, grows, type Measure } from "./textFit";
 import { thingOf } from "./things";
@@ -16,9 +16,21 @@ export type SizeChoice = (typeof TEXT_SIZES)[number][0];
 /** What the shape's words are drawn at now; a size this build does not know reads as Normal. */
 export const sizeOf = (s: { textSize?: unknown }): SizeChoice => (s.textSize === "small" || s.textSize === "large" ? s.textSize : "normal");
 
-/** Whether a size can be chosen for this shape: it has words, and they are its own. A frame's name, a caption and a card's words have a size of their own. */
-export const sizable = (s: Parameters<typeof isBox>[0]): s is BoxShape =>
-  isBox(s) && s.kind !== "frame" && !!s.text?.trim() && !cardOf(s) && !thingOf(s, false) && !pictureOf(s);
+/** Whether a size can be chosen for this shape: it has words, a line's label too, and they are its own. A frame's name, a caption, a card's words and a cable's have a size of their own. */
+export const sizable = (s: Shape | undefined): s is BoxShape | Connector =>
+  isConnector(s) ? !!s.text?.trim() && s.cable === undefined
+    : isBox(s) && s.kind !== "frame" && !!s.text?.trim() && !cardOf(s) && !thingOf(s, false) && !pictureOf(s);
+
+/** The size one step larger or smaller than what these are all drawn at; of several sizes, a step from the largest (or the smallest). Null at the end, or with no words. */
+export function sizeStep(doc: Doc, ids: readonly ShapeId[], by: 1 | -1): SizeChoice | null {
+  const at = ids.map((id) => doc.get(id)).filter(sizable).map((s) => TEXT_SIZES.findIndex(([size]) => size === sizeOf(s)));
+  if (!at.length) return null;
+  const last = TEXT_SIZES.length - 1, low = Math.min(...at), high = Math.max(...at);
+  if (by > 0 ? low === last : high === 0) return null;
+  return TEXT_SIZES[by > 0 ? Math.min(last, low === high ? high + 1 : high) : Math.max(0, low === high ? low - 1 : low)]?.[0] ?? null;
+}
+/** The keys that make the words of the selection larger and smaller: what the key types, wherever a keyboard has it. */
+export const SIZE_KEYS = { larger: ">", smaller: "<" } as const;
 
 /** The selected shapes a choice of size is for: those with words that are not locked. */
 export const sizableIn = (doc: Doc, ids: readonly ShapeId[]): ShapeId[] => ids.filter((id) => sizable(doc.get(id)) && !isLocked(doc.get(id)));
@@ -42,7 +54,7 @@ export function textSizeOps(doc: Doc, ids: readonly ShapeId[], size: SizeChoice,
     const s = doc.get(id);
     if (!sizable(s) || isLocked(s) || sizeOf(s) === size) continue;
     const patch: Partial<BoxShape> = { textSize } as Partial<BoxShape>;
-    if (grows(s.kind)) {
+    if (isBox(s) && grows(s.kind)) {
       const tall = (px: number, least: number) => heightFor(s.kind, s.text ?? "", s.w, least, measure(px), px);
       const least = tall(textPx(s), 0) === s.h ? Math.min(s.h, LEAST[s.kind as "sticky" | "text"](s)) : s.h, h = tall(textPx({ textSize }), least);
       if (h !== s.h) patch.h = h;

@@ -251,9 +251,9 @@ function connectorSvg(c: Connector, id: ShapeId, cx: SvgContext): string {
     if (barbs && tip) out.push(`<polygon points="${[tip, ...barbs].map(at).join(" ")}" ${paint("fill", stroke)} ${paint("stroke", stroke)} stroke-width="${num(width)}" stroke-linejoin="round"/>`);
   }
   if (c.text) {
-    const w = cx.text.width(c.text, TEXT_SIZE) + 8, h = TEXT_SIZE * LINE, ground = shown(cx.palette.ground);
+    const px = textPx(c), w = cx.text.width(c.text, px) + 8, h = px * LINE, ground = shown(cx.palette.ground);
     if (ground) out.push(`<rect ${boxAttrs({ x: line.mid.x - w / 2, y: line.mid.y - h / 2, w, h })} ${paint("fill", ground)}/>`);
-    out.push(centred([c.text], line.mid.x, line.mid.y, cx));
+    out.push(centred([c.text], line.mid.x, line.mid.y, cx, undefined, px));
   }
   return out.join("\n");
 }

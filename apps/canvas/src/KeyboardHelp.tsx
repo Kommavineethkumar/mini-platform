@@ -11,6 +11,7 @@ import { commands } from "./commands";
 import type { ToolEntry } from "./kinds";
 import { FLAG_KEYS } from "./layerFlags";
 import { MENU_SHORTCUT, isTyping } from "./navigation";
+import { SIZE_KEYS } from "./textSize";
 import { TIDY_ITEMS, TIDY_UP_KEY } from "./Tidy";
 
 /** The key that opens the sheet. */
@@ -61,6 +62,8 @@ export function shortcutGroups({ tools, readOnly, comment, vote, dates }: { tool
       { label: "Move further", keys: [`Shift+${ARROWS}`] },
       { label: "Make wider, narrower, taller or shorter", keys: [`Mod+Shift+${ARROWS}`] },
       { label: "Add a connected shape", keys: [`Alt+${ARROWS}`] },
+      { label: "Make the text larger", keys: [SIZE_KEYS.larger] },
+      { label: "Make the text smaller", keys: [SIZE_KEYS.smaller] },
       { label: "Put in a new frame", keys: ["Mod+G"] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
