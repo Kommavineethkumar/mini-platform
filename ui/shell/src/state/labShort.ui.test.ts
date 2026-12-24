@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The one plain line each lab's row opens with.
 import { describe, expect, it } from "vitest";
+import { SETTINGS_NAV } from "../pages/settings/nav";
 import { LABS } from "./labs";
 import { LAB_SHORT, firstSentence, labShort } from "./labShort";
 
@@ -17,6 +18,16 @@ describe("a lab's short line", () => {
   it("keeps out the names we use while building (docs/dev/SIMPLE_FIRST.md, Words to retire)", () => {
     const retired = /\b(kin|lasso|rail|tab zero|relay|mcp|harness|ensemble|worktree|packet|reflow|tokens?|sub-agents?|yanked|probation)\b/i;
     for (const [id, line] of Object.entries(LAB_SHORT)) expect(line, id).not.toMatch(retired);
+  });
+
+  it("says where with the names on the screen: the command bar, and Settings pages that exist", () => {
+    const names = new Set(SETTINGS_NAV.flatMap((i) => [i.label, ...i.tabs.map((t) => t.label)]));
+    for (const l of LABS) {
+      expect(l.where, l.id).not.toMatch(/\bpalette\b|\btop band\b|\btoasts?\b/i);
+      for (const [, name = ""] of l.where.matchAll(/Settings › ([^›,:()]+?)(?= ›|[,:()]| and |$)/g)) {
+        expect([...names].some((n) => n === name || n.startsWith(`${name} and`) || name.startsWith(n)), `${l.id}: Settings › ${name}`).toBe(true);
+      }
+    }
   });
 
   it("falls back to the first sentence of the lab's own words", () => {
