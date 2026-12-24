@@ -3,7 +3,7 @@
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
 import type { ComponentChildren } from "preact";
 import { useId, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, type WgData } from "@mini/kit";
+import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -62,7 +62,7 @@ export function PreviewCard({ w, size, width = 272, look = "glass" }: { w: Galle
     <div class="wg-pv" data-look={look} style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="wg-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
         <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={16} />}
-          preset={widgetPreset("glass")} data={(w.preview ?? null) as WgData | null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
+          preset={widgetPreset("glass")} data={w.preview ? sampleNow(w.preview as WgData) : null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
       </div>
     </div>
   );

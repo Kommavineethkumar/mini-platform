@@ -137,6 +137,18 @@ export function plainLines(md: string, max: number): string[] {
   return md.split(/\r?\n/).map((l) => l.replace(/^\s*(#{1,6}|[-*+]|\d+\.)\s+/, "").replace(/[*_`>]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim()).filter(Boolean).slice(0, max);
 }
 
+/**
+ * A manifest's static preview with its times moved to today: the sample's own `updatedAt` is now, or else its newest row; a timeline
+ * starts as many minutes from now as its figure says. A gallery card then reads "8 min to go" beside a time that is 8 minutes away.
+ */
+export function sampleNow(d: WgData, now = Date.now()): WgData {
+  const times = (d.items ?? []).flatMap((it) => (typeof it.time === "number" ? [it.time] : []));
+  if (!times.length) return d;
+  const lead = d.kind === "timeline" ? (typeof d.value === "number" ? d.value : 10) * 60_000 : 0;
+  const by = now - (d.updatedAt ?? (d.kind === "timeline" ? Math.min(...times) - lead : Math.max(...times) + 5 * 60_000));
+  return { ...d, ...(d.updatedAt !== undefined ? { updatedAt: now } : {}), items: d.items?.map((it) => (typeof it.time === "number" ? { ...it, time: it.time + by } : it)) };
+}
+
 /** Points of the first series as an SVG path scaled to a 100 x 28 box. */
 export function sparkPath(points: [number | string, number][] | undefined): string {
   const ys = (points ?? []).map((p) => p[1]).filter((n) => Number.isFinite(n));
@@ -264,8 +276,8 @@ export function Ring({ value, max, label, size = 56, stroke = 6, center = true }
     <span class="wv-ring" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} aria-label={label ?? "Progress"} style={{ width: `${size}px`, height: `${size}px` }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle class="wv-ring-track" cx={size / 2} cy={size / 2} r={r} fill="none" stroke-width={stroke} />
-        <circle class="wv-ring-arc" cx={size / 2} cy={size / 2} r={r} fill="none" stroke-width={stroke} stroke-linecap="round"
-          stroke-dasharray={`${(c * frac).toFixed(2)} ${c.toFixed(2)}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+        {frac > 0 && <circle class="wv-ring-arc" cx={size / 2} cy={size / 2} r={r} fill="none" stroke-width={stroke} stroke-linecap="round"
+          stroke-dasharray={`${(c * frac).toFixed(2)} ${c.toFixed(2)}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
       </svg>
       {center && <span class="wv-ring-c num">{Math.round(frac * 100)}%</span>}
     </span>
