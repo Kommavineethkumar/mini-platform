@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.3.1",
+  "version": "0.4.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it. In a team, also what you share and who has it.",
+  "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it. In a team, also what you share, who has it and who booked it.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
