@@ -1122,7 +1122,7 @@
           },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. After an add it takes out only the lines that were added; a new note goes to Trash. Left out after a replace when no earlier version was kept.",
             "properties": {
               "action": {
                 "type": "string"
@@ -1146,6 +1146,124 @@
       "preview": {
         "kind": "text",
         "template": "Adds to a note: “{text}”"
+      }
+    },
+    {
+      "id": "notes.append.undo.v1",
+      "title": "Take back what was added to a note",
+      "description": "Takes out the lines that one Add to a note put in, with the undo that it answered with, and leaves the rest of the note as it is now. When those lines were edited, taken out or are there twice, or the note is in Trash, nothing changes and it says why.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many lines were added"
+          },
+          "chars": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Their characters in all"
+          },
+          "mark": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "A mark made from the lines, to know them by. It does not hold their words"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Where the first one was put, counted from 0"
+          },
+          "above": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Blank lines above them then"
+          },
+          "below": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Blank lines below them then"
+          },
+          "gap": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Blank lines there before them"
+          },
+          "last": {
+            "type": "boolean",
+            "description": "true when nothing came after them"
+          },
+          "head": {
+            "type": "boolean",
+            "description": "true when the first one is a heading made for the others"
+          },
+          "twice": {
+            "type": "boolean",
+            "description": "true when the same lines were in the note already"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When the note was saved with them"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "lines",
+          "chars",
+          "mark",
+          "line",
+          "above",
+          "below",
+          "gap",
+          "updatedAt"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "true when the lines were taken out"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "note",
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes back out of note {id} the lines that were added to it, if they are still as they were added"
       }
     },
     {
@@ -1453,6 +1571,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "Leave the note alone if it changed after this time (an undo's guard)"
+          },
+          "expectedMark": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "With expectedUpdatedAt, for a note that adding to a note made: also move it when it was changed since but reads exactly as it was made and is not pinned"
           }
         },
         "required": [

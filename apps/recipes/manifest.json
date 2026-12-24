@@ -349,6 +349,11 @@
               "n",
               "name"
             ]
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The id of an earlier run of this recipe that left out part of a long list: this run does the ones that one did not come to (taken only from the person or Recipes' own view)"
           }
         },
         "required": [

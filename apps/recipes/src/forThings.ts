@@ -5,13 +5,13 @@
 //   each      it takes one: it runs once for each, one after another, as "Run for a list" does (runList.ts), whose rules hold.
 //
 // Each thing is checked as one alone is (forThing.ts), and what can't be used is counted, never dropped in silence. Pure.
-import { SEVERAL_MAX, WHY_LEFT, type LeftOut, type WhyLeft } from "@mini/sdk/run-on-several";
+import { SEVERAL_MAX, SEVERAL_MORE, WHY_LEFT, type LeftOut, type WhyLeft } from "@mini/sdk/run-on-several";
 import { type Recipe, type RecipeInput, resolveInputs, stepName } from "./core";
 import { type ForThing, INPUT_FOR, THING_WORD, type ThingKind, inputFor, inputsWith, readForThing } from "./forThing";
 import { type ListItem, listOffer } from "./runList";
 import type { RecipeForm } from "./ui/Editor";
 
-export interface Picked { things: ForThing[]; /** What the sending app, or the check here, left out. */ left: LeftOut[] }
+export interface Picked { things: ForThing[]; /** The next ones, for a recipe that runs once for each: offered when those are done. */ more?: ForThing[]; /** What the sending app, or the check here, left out. */ left: LeftOut[] }
 
 const LEFT_MOST = 100_000;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -32,7 +32,12 @@ export function readForThings(raw: unknown): Picked | null {
     seen.add(thingKey(thing));
     if (things.length < SEVERAL_MAX) things.push(thing); else more("over", 1);
   }
-  return things.length ? { things, left: WHY_LEFT.flatMap((why) => { const n = counts.get(why); return n ? [{ why, n }] : []; }) } : null;
+  const after: ForThing[] = [];
+  for (const r of Array.isArray(raw.more) ? raw.more.slice(0, SEVERAL_MORE) : []) {
+    const thing = readForThing(r);
+    if (thing && !/[\r\n]/.test(thing.value) && !seen.has(thingKey(thing))) { seen.add(thingKey(thing)); after.push(thing); }
+  }
+  return things.length ? { things, ...(after.length ? { more: after } : {}), left: WHY_LEFT.flatMap((why) => { const n = counts.get(why); return n ? [{ why, n }] : []; }) } : null;
 }
 export const thingKey = (t: ForThing): string => `${t.kind} ${t.value}`;
 export const kindsOf = (things: readonly ForThing[]): ThingKind[] => [...new Set(things.map((t) => t.kind))];
@@ -81,13 +86,13 @@ export const thingItems = (recipe: Recipe, same: Readonly<Record<string, string>
 export const linesOf = (things: readonly ForThing[]): string => things.map((t) => t.value).join("\n");
 
 /**
- * The step that adds to one and the same note at every run, or undefined. Notes takes back a change only while the note is as
- * that change left it, so of fifty runs that add to one note most can't be undone: that is said before they run.
+ * The step that puts the same words into one and the same note at every run, or undefined. Notes takes the lines of one run
+ * out again only while it can tell which they are, so of fifty runs most can't be undone: that is said before they run.
  */
 export function addsToOneNote(recipe: Recipe, things: readonly ForThing[]): string | undefined {
   const own = [...filledBy(recipe, things)];
   const varies = (v: unknown) => typeof v === "string" && (/\{\{\s*steps\b/.test(v) || own.some((n) => new RegExp(`\\{\\{\\s*(?:inputs\\.)?${n}\\s*\\}\\}`).test(v)));
-  const step = things.length > 1 ? recipe.steps.find((s) => s.action === "notes.append.v1" && !varies(s.input?.title) && !varies(s.input?.id)) : undefined;
+  const step = things.length > 1 ? recipe.steps.find((s) => s.action === "notes.append.v1" && !varies(s.input?.title) && !varies(s.input?.id) && (s.input?.replace === true || !varies(s.input?.text))) : undefined;
   return step && stepName(step);
 }
 
@@ -106,8 +111,14 @@ const LEFT_WORDS: Record<WhyLeft, readonly [one: string, many: string]> = {
   runs: ["1 is a recipe or a notebook with a Run of its own.", "are recipes or notebooks with a Run of their own."],
   elsewhere: ["1 is not where a recipe can read it.", "are not where a recipe can read them."],
   unsaved: ["1 has no web address.", "have no web address."],
-  over: [`You picked 1 more. A recipe takes up to ${SEVERAL_MAX} at a time, so run it again for that one.`, `more were picked. A recipe takes up to ${SEVERAL_MAX} at a time, so run it again for those.`],
+  over: [`You picked 1 more. A recipe takes up to ${SEVERAL_MAX} at a time, so pick that one again after this.`, `more were picked. A recipe takes up to ${SEVERAL_MAX} at a time, so pick those again after this.`],
 };
+/** For runs one for each: the next ones that `recipe` takes, which are run after the first (`more`), the line about those, and what is still left out. */
+export function leftAfter({ left, more: all }: Pick<Picked, "left" | "more">, recipe: Recipe): { left: LeftOut[]; more?: ForThing[]; next?: string } {
+  const more = (all ?? []).filter((t) => inputFor(recipe, t)), n = more.length;
+  if (!n) return { left };
+  return { more, left: left.flatMap((l) => (l.why !== "over" ? [l] : l.n > n ? [{ ...l, n: l.n - n }] : [])), next: `You picked ${n} more. ${n === 1 ? "It can" : "They can"} be run after these.` };
+}
 /** What was left out and why, a sentence for each reason. */
 export const leftLine = (left: readonly LeftOut[]): string => left.map(({ why, n }) => { const [one, many] = LEFT_WORDS[why]; return n === 1 ? one : `${n.toLocaleString("en-US")} ${many}`; }).join(" ");
 

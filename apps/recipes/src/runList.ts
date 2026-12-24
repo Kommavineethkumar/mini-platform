@@ -11,6 +11,8 @@ import { readable } from "./readable";
 
 /** The most runs one list makes. */
 export const LIST_MAX = 50;
+/** The most a list holds: the ones past the first runs wait, and are offered when those are done. */
+export const LIST_ALL = LIST_MAX * 2;
 /** `resolveInputs` cuts a value here; a list says so instead. */
 const MAX_VALUE = 4000;
 const MAX_TEXT = 200_000;
@@ -77,7 +79,7 @@ function sameAs(input: RecipeInput, value: string): string {
 /** Read the pasted text as one value per line, checked the way a run checks its inputs. */
 export function planList(input: RecipeInput, text: string): Omit<ListPlan, "items"> & { values: string[] } {
   const plan: ReturnType<typeof planList> = { values: [], blank: 0, repeated: 0, bad: [] };
-  if (text.length > MAX_TEXT) return { ...plan, problem: `That is more than a list can hold. Paste up to ${LIST_MAX} values.` };
+  if (text.length > MAX_TEXT) return { ...plan, problem: `That is more than a list can hold. Paste up to ${LIST_ALL} values.` };
   // A copied column ends with an empty line: blank lines are counted only between values.
   const lines = text.replace(/\r\n?/g, "\n").replace(/^(?:[^\S\n]*\n)+/, "").trimEnd().split("\n");
   const filled = lines.filter((l) => l.trim());
@@ -121,17 +123,25 @@ export function planLine(p: Pick<ListPlan, "blank" | "repeated" | "bad"> & { val
   const n = p.values.length;
   const out = [p.repeated ? `${p.repeated} repeated` : "", p.blank ? count(p.blank, "blank line") : "", p.bad.length ? `${p.bad.length} that can’t be used` : ""].filter(Boolean);
   if (!n && !out.length) return "";
-  const runs = n > LIST_MAX ? `${n} values are too many: a list can make up to ${LIST_MAX} runs. Take ${n - LIST_MAX} out.` : n > 1 ? `${n} runs, one after another.` : n ? "1 run." : "Nothing to run.";
+  const runs = n > LIST_ALL ? `${n} values are too many: a list can hold up to ${LIST_ALL}. Take ${n - LIST_ALL} out.` : n > LIST_MAX ? `${n} values. It runs for the first ${LIST_MAX}, then you can go on with the other ${n - LIST_MAX}.` : n > 1 ? `${n} runs, one after another.` : n ? "1 run." : "Nothing to run.";
   return `${runs}${out.length ? ` Left out: ${out.join(", ")}.` : ""}`;
 }
 
 // ---------------------------------------------------------------- the runs
 
-/** `left`: not run, because the list was stopped before it. */
-export type RowState = "waiting" | "running" | "done" | "partly" | "failed" | "left";
+/** `left`: not run, because the list was stopped before it. `next`: not run yet, because a list makes only so many runs at a time. */
+export type RowState = "waiting" | "running" | "done" | "partly" | "failed" | "left" | "next";
 export interface ListRow extends ListItem { state: RowState; run?: RunRecord; why?: string }
 
-export const ROW_WORD: Record<RowState, string> = { waiting: "Waiting", running: "Running", done: "Done", partly: "Partly done", failed: "Failed", left: "Not run" };
+export const ROW_WORD: Record<RowState, string> = { waiting: "Waiting", running: "Running", done: "Done", partly: "Partly done", failed: "Failed", left: "Not run", next: "Not run yet" };
+
+/** A list as it starts: the first ones wait for their run, the others for the next time. */
+export const firstRows = (items: readonly ListItem[]): ListRow[] => items.map((x, i) => ({ ...x, state: i < LIST_MAX ? "waiting" : "next" }));
+/** The rows of `state` waiting to run (again), as many as a list runs at a time. The others stay as they are. */
+export function rowsAgain(rows: readonly ListRow[], state: RowState): ListRow[] {
+  let room = LIST_MAX;
+  return rows.map((r) => (r.state === state && room-- > 0 ? { value: r.value, ...(r.name ? { name: r.name } : {}), inputs: r.inputs, state: "waiting" } : r));
+}
 
 /** A row after its run. Partly done: a step was left out on purpose (the recipe's mode, say), so trying again changes nothing. */
 export function rowAfter(row: ListItem, run: RunRecord): ListRow {
@@ -143,7 +153,7 @@ export const rowsIn = (rows: readonly ListRow[], ...states: RowState[]): number 
 
 /** "8 done, 2 failed". */
 export function listLine(rows: readonly ListRow[]): string {
-  const parts = ([["done", "done"], ["partly", "partly done"], ["failed", "failed"], ["left", "not run"]] as const).flatMap(([s, w]) => { const n = rowsIn(rows, s); return n ? [`${n} ${w}`] : []; });
+  const parts = ([["done", "done"], ["partly", "partly done"], ["failed", "failed"], ["left", "not run"], ["next", "not run yet"]] as const).flatMap(([s, w]) => { const n = rowsIn(rows, s); return n ? [`${n} ${w}`] : []; });
   return parts.join(", ") || "Nothing ran";
 }
 

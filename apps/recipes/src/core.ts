@@ -218,7 +218,7 @@ export interface StepResult {
   /** What it made or changed, by name, and where it opens (runHints.ts). */
   made?: StepMade;
   /** A step that goes through a list (`each`): how many of its things were done. `error` with `done` over 0: it stopped partway. */
-  times?: { done: number; of: number; failed?: number };
+  times?: { done: number; of: number; failed?: number; /** Not tried, as a run does only so many, and marks of the ones that were (eachRest.ts). */ left?: number; seen?: string[] };
   /** Its ways back, one for each thing done and in that order, bounded (runHints.ts). `takenBack`: how many were used. */
   undos?: StepUndo[];
   takenBack?: number;
@@ -1255,6 +1255,8 @@ export interface RunInput {
   confirmed?: number[];
   /** The list this run is one of, from Recipes' own view (listRuns.ts). */
   list?: ListPart;
+  /** Go on from this kept run: what its steps tried of their lists is left out (eachRest.ts). From the person or Recipes' own view. */
+  next?: string;
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
 }

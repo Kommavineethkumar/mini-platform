@@ -8,10 +8,12 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { changesSomething } from "../previewWords";
 import { needsModel } from "../needs";
+import { MAX_EACH } from "../stepEach";
+import { restOf } from "../eachRest";
 import { doesWithout } from "../stepFail";
 import { BeforeRun, Leaves } from "./Before";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
-import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
+import { AppTiles, type CatalogueStatus, RunNext, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 import { ThenLines } from "./After";
 import { EarlierRuns } from "./EarlierRuns";
@@ -19,7 +21,7 @@ import { useHeld } from "./drafts";
 import { useLastAnswers, workspaceNow } from "./LastAnswers";
 import { LastListLine, RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
 import { PickedList, useTicks } from "./PickedList";
-import { type Picked, linesOf, wayFor } from "../forThings";
+import { type Picked, leftAfter, linesOf, wayFor } from "../forThings";
 import { watchesPage } from "../watchPage";
 import { bringIntoView, focusFell } from "./focus";
 import { Question } from "./Question";
@@ -149,7 +151,7 @@ export function Detail({ recipe, presetInputs, picked, onOther, names, routines 
   const last = useLastAnswers(recipe, values, editValues, busy !== null || inputComposing, place);
   // "Run for a list": the same recipe once for each pasted value, in place of the single run while it is open.
   const list = useRunList(recipe, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null || practiceNow.current,
-    actions, picked && way?.how === "each" ? { ticks, left: picked.left, onOther } : undefined);
+    actions, picked && way?.how === "each" ? { ticks, ...leftAfter(picked, recipe), onOther } : undefined);
   // A run going on is lost with this panel as typed inputs are, and an answer being read should not be swapped for something else.
   useHeld(busy !== null || list.held || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
@@ -172,21 +174,25 @@ export function Detail({ recipe, presetInputs, picked, onOther, names, routines 
   // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
   const asking = askSteps(recipe);
   const [review, setReview] = useState<symbol | null>(null);
-  const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean; context: number } | null>(null);
+  const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean; context: number; next?: string } | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
   // "Preview": go through the steps without changing anything. A run and a preview never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
   practiceNow.current = practice.running;
   const sharing = useSharing(recipe, team, routines, (key, suggest) => onShared?.(key, suggest)); // with a team: rows in More, and a line at the top
   const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
+  /** The inputs of the run on screen: "Run the next 10" is for the same ones. */
+  const ranWith = useRef<Record<string, string> | null>(null);
+  const rest = result && ranWith.current && recipe.inputs.every((i) => (ranWith.current?.[i.name] ?? "") === (values[i.name] ?? "")) ? restOf(result, MAX_EACH) : 0;
   const share = (r: RunRecord) => <ShareResultButton run={r} team={team} onShare={onShareResult && ((x) => onShareResult(recipe, x))} />;
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
     visible.current = false;
     onRoutine(draft.current);
   };
-  const run = async (confirmed?: number[], token?: symbol) => {
-    const pending = activeReview.current;
+  /** `from`: the run on screen, to go on from (../eachRest.ts). */
+  const run = async (confirmed?: number[], token?: symbol, from?: string) => {
+    const pending = activeReview.current, next = from ?? pending?.next, before = result;
     if (!visible.current || currentRecipe.current !== recipe || composing.current.size > 0 || running.current || practice.running || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
     setError(null); setResult(null); retireBoardUpdate();
     const attempt = boardAttempt.current;
@@ -203,7 +209,7 @@ export function Detail({ recipe, presetInputs, picked, onOther, names, routines 
     try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
     if (asking.length && !confirmed) {
       const token = Symbol();
-      activeReview.current = { token, recipe, inputs: reviewed, background, context };
+      activeReview.current = { token, recipe, inputs: reviewed, background, context, ...(next ? { next } : {}) };
       setReview(token);
       return;
     }
@@ -225,9 +231,10 @@ export function Detail({ recipe, presetInputs, picked, onOther, names, routines 
         if (missing) { setError(`“${missing.name}” isn’t available in this workspace. No steps ran.`); return; }
         setBusy("running");
       }
-      const out = confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
+      const out = next ? await api.run(recipe.id, reviewed, background, confirmed ?? [], undefined, next) : confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
       if (!runFailed(out)) last.ran(recipe, reviewed, workspace);
       if (!visible.current) return;
+      ranWith.current = reviewed;
       setResult(out);
       // The same project view that started this foreground call must still own the exact result.
       if (scope && mini.visible && attempt === boardAttempt.current && scope === projectKey() && currentRecipe.current === recipe) {
@@ -235,8 +242,9 @@ export function Detail({ recipe, presetInputs, picked, onOther, names, routines 
         if (text) paintBoardUpdate({ scope, attempt, recipe, text });
       }
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
-      else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
-    } catch (e) { if (visible.current) setError(explain(e)); }
+      // Its result shows here: only someone who looks elsewhere meanwhile is told.
+      else if (out.status === "ok" && !mini.visible) mini.ui.toast(`${recipe.title}: ${out.summary}`);
+    } catch (e) { if (visible.current) { setError(explain(e)); if (next) setResult(before); } }
     finally { running.current = false; if (visible.current) setBusy(null); }
   };
 
@@ -386,7 +394,7 @@ export function Detail({ recipe, presetInputs, picked, onOther, names, routines 
       {!list.on && (error || result) && (
         <section ref={outcome} class="rc-outcome" tabIndex={-1} aria-label={result ? "What the run gave" : "What went wrong"}>
           {error && <div class="rc-err" role="alert">{error}</div>}
-          {result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} />}
+          {result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} next={rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />} />}
         </section>
       )}
       {!list.on && boardUpdate && currentUpdate(boardUpdate) &&

@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, formatWhen, deviceTzOffset, newId } from "../core";
 import { planSteps } from "../barPreview";
-import { LIST_MAX, type ListItem, type ListRow, ROW_WORD, type RowState, gave, likelyInput, listInputs, listItems, listLine, listOffer, planLine, planList, resultsTable, rowAfter, rowsIn } from "../runList";
+import { LIST_ALL, LIST_MAX, type ListItem, type ListRow, ROW_WORD, type RowState, gave, likelyInput, listInputs, listItems, listLine, listOffer, planLine, planList, resultsTable, firstRows, rowAfter, rowsAgain, rowsIn } from "../runList";
 import { type ActionInfo, api, explain } from "./api";
 import { InputsForm } from "./Detail";
 import { focusFell } from "./focus";
@@ -26,7 +26,7 @@ const times = (n: number) => `${n} ${n === 1 ? "time" : "times"}`;
 type Going = "checking" | "running" | "stopping" | null;
 
 /** What another app handed over, for a recipe that runs once for each of them (../forThings.ts). */
-export interface GivenThings { ticks: Ticks; left: Picked["left"]; /** Choose another recipe for them. */ onOther?: () => void }
+export interface GivenThings { ticks: Ticks; left: Picked["left"]; /** The next ones, offered when these are done, and the line that says so. */ more?: Picked["more"]; next?: string; /** Choose another recipe for them. */ onOther?: () => void }
 
 /** `same`: the inputs as typed right now. `blocked`: a single run, a question or a practice is going on. `given`: run on these, not on a pasted list. */
 export function useRunList(recipe: Recipe, same: () => Record<string, string>, blocked: () => boolean, actions: readonly ActionInfo[] = [], given?: GivenThings) {
@@ -102,17 +102,17 @@ export function useRunList(recipe: Recipe, same: () => Record<string, string>, b
 
   /** The ticked things as runs, with the other inputs as they are typed. */
   const ofGiven = () => (given ? thingItems(recipe, same(), given.ticks.ticked) : []);
-  const begin = (items: ListItem[]) => { const list = newId("list"); preview.clear(); setPast(null); setId(list); void go(items.map((x) => ({ ...x, state: "waiting" })), null, list); };
+  const begin = (items: ListItem[]) => { const list = newId("list"); preview.clear(); setPast(null); setId(list); void go(firstRows(items), null, list); };
   const start = () => {
     if (blocked()) return;
-    if (given) { try { if (given.ticks.ticked.length) begin(ofGiven()); } catch (e) { setError((e as Error).message); } return; }
-    if (!input || !plan || plan.problem || !plan.values.length || plan.values.length > LIST_MAX) return;
+    if (given) { try { if (given.ticks.ticked.length) begin([...ofGiven(), ...thingItems(recipe, same(), given.more ?? [])]); } catch (e) { setError((e as Error).message); } return; }
+    if (!input || !plan || plan.problem || !plan.values.length || plan.values.length > LIST_ALL) return;
     try { begin(listItems(recipe, input.name, same(), plan.values)); } catch (e) { setError((e as Error).message); }
   };
   /** Run the rows in this state again. The others stay as they are. */
   const again = (state: RowState) => {
     if (!rows || job.current || !id || past !== null) return;
-    void go(rows.map((r) => (r.state === state ? { value: r.value, ...(r.name ? { name: r.name } : {}), inputs: r.inputs, state: "waiting" } : r)), rows, id);
+    void go(rowsAgain(rows, state), rows, id);
   };
 
   return {
@@ -143,7 +143,7 @@ export function useRunList(recipe: Recipe, same: () => Record<string, string>, b
     keepOpen(): boolean { if (!job.current || job.current.stop) return false; setClosing(true); return true; },
     goOn() { setClosing(false); },
     stopAndClose(close: () => void) {
-      const left = rowsIn(rowsNow.current ?? [], "waiting");
+      const left = rowsIn(rowsNow.current ?? [], "waiting", "next");
       if (job.current) job.current.stop = true;
       close();
       mini.ui.toast(left ? `Stopped the list. ${left} did not run.` : "The last run of the list is finishing.");
@@ -167,7 +167,7 @@ export function RunListEntry({ list, disabled }: { list: RunListApi; disabled: b
   return <div ref={box}><Button size="sm" kind="ghost" icon="list" disabled={disabled} title="Run this recipe once for each address or name you paste" onClick={list.open}>Run for a list…</Button></div>;
 }
 
-const ICON: Record<RowState, string> = { waiting: "clock", running: "clock", done: "check", partly: "minus", failed: "warn", left: "minus" };
+const ICON: Record<RowState, string> = { waiting: "clock", running: "clock", done: "check", partly: "minus", failed: "warn", left: "minus", next: "clock" };
 
 /** "How the last list went", for a list that ran before this sheet was opened: its results and its undo. */
 export function LastListLine({ list, recipeId, place }: { list: RunListApi; recipeId: string; /** Counts up when the workspace changes. */ place: number }) {
@@ -233,15 +233,15 @@ export function RunListPanel({ list, recipe, values, actions = [], onChange, onC
 
   if (rows) {
     // How far it is stays in sight beside Stop, in the sheet's footer.
-    const line = going === "checking" ? "Checking steps…" : going ? `Running ${times(rows.length)}` : `${listLine(rows)}${undoneLine(rows)}${list.past === null ? "" : `, ${formatWhen(list.past, deviceTzOffset(), Date.now())}`}`;
+    const line = going === "checking" ? "Checking steps…" : going ? `Running ${times(rows.length - rowsIn(rows, "next"))}` : `${listLine(rows)}${undoneLine(rows)}${list.past === null ? "" : `, ${formatWhen(list.past, deviceTzOffset(), Date.now())}`}`;
     return (
       <section ref={box} class="rlist" aria-label={given ? "Run on these" : "Run for a list"}>
         <div ref={head} tabIndex={-1} class="rlist-line">{line}</div>
         {/* Said at the start, when stopping and at the end, not after every run. */}
-        <div class="sr-only" role="status">{going === "stopping" ? "Stopping after this run" : going ? `Running ${times(rows.length)}` : `Finished. ${listLine(rows)}${undoneLine(rows)}`}</div>
+        <div class="sr-only" role="status">{going === "stopping" ? "Stopping after this run" : going ? `Running ${times(rows.length - rowsIn(rows, "next"))}` : `Finished. ${listLine(rows)}${undoneLine(rows)}`}</div>
         {list.closing && (
           <Question box={ask} title="Stop the list and close?" onNo={list.goOn}>
-            <div class="rc-sub">The run going on now finishes. {rowsIn(rows, "waiting")} would not run. You can see how the others went, or undo them, in this recipe later.</div>
+            <div class="rc-sub">The run going on now finishes. {rowsIn(rows, "waiting", "next")} would not run. You can see how the others went, or undo them, in this recipe later.</div>
             <div class="rlist-acts">
               <Button kind="primary" onClick={list.goOn}>Keep going</Button>
               <Button onClick={() => list.stopAndClose(onClose)}>Stop and close</Button>
@@ -269,7 +269,8 @@ export function RunListPanel({ list, recipe, values, actions = [], onChange, onC
       {(preview.line || preview.error) && (preview.error ? <div class="rc-err" role="alert">{preview.error}</div> : <div class="pr-line" role="status">{preview.line}</div>)}
       <PickedList ticks={given.ticks} left={given.left} disabled={preview.running} says={(t) => preview.says(thingKey(t))} onChange={preview.clear} />
       {same}
-      {oneNote && <div class="rc-sub">“{oneNote}” adds to the same note each time, so undo may not take all of it back.</div>}
+      {given.next && <div class="rc-sub">{given.next}</div>}
+      {oneNote && <div class="rc-sub">“{oneNote}” writes the same words to one note each time, so undo may not take all of it back.</div>}
       {list.error && <div class="rc-err" role="alert">{list.error}</div>}
     </section>
   );
@@ -298,8 +299,8 @@ export function RunListPanel({ list, recipe, values, actions = [], onChange, onC
 
 /** "6 of 14 run, 3 failed". */
 function farLine(rows: ListRow[]): string {
-  const ran = rows.length - rowsIn(rows, "waiting", "running"), failed = rowsIn(rows, "failed");
-  return `${ran} of ${rows.length} run${failed ? `, ${failed} failed` : ""}`;
+  const all = rows.length - rowsIn(rows, "next"), ran = all - rowsIn(rows, "waiting", "running"), failed = rowsIn(rows, "failed");
+  return `${ran} of ${all} run${failed ? `, ${failed} failed` : ""}`;
 }
 
 /** The sheet's buttons while the list is open. Every button has its key, so a press held down never lands on the next one. */
@@ -321,21 +322,22 @@ export function RunListFooter({ list, disabled }: { list: RunListApi; disabled: 
     return <>
       <Button key="back" kind="ghost" icon="left" onClick={list.back}>Run once</Button>
       <span style={{ flex: 1 }} />
-      <Button key="start" kind="primary" icon="play" disabled={disabled || n === 0 || n > LIST_MAX} onClick={list.start}>{n > 0 && n <= LIST_MAX ? `Run ${times(n)}` : "Run"}</Button>
+      <Button key="start" kind="primary" icon="play" disabled={disabled || n === 0 || n > LIST_ALL} onClick={list.start}>{n > LIST_MAX && n <= LIST_ALL ? `Run the first ${LIST_MAX}` : n > 0 && n <= LIST_MAX ? `Run ${times(n)}` : "Run"}</Button>
     </>;
   }
   if (going) return <><span class="rlist-at">{farLine(rows)}</span><Button key="stop" icon="stop" onClick={list.stop}>{going === "stopping" ? "Stopping…" : "Stop after this one"}</Button></>;
   const busy = list.undo.going !== null, again = !busy && list.past === null;
-  const failed = again ? rowsIn(rows, "failed") : 0, left = again ? rowsIn(rows, "left") : 0;
+  const failed = again ? rowsIn(rows, "failed") : 0, left = again ? rowsIn(rows, "left") : 0, next = again ? Math.min(LIST_MAX, rowsIn(rows, "next")) : 0;
   return (
     <div class="rc-foot">
       <div>
         <Button key="fresh" kind="ghost" icon="left" disabled={busy} onClick={list.fresh}>{list.past === null ? "Back to the list" : "Back"}</Button>
         <Button key="copy" icon="copy" title="Copy the results as a table, to paste into a spreadsheet" onClick={() => copyText(resultsTable(given ? "Name" : input?.label ?? "Value", rows), "Results copied")}>Copy results</Button>
       </div>
-      {failed + left > 0 && <div>
-        {failed > 0 && <Button key="failed" kind={left ? undefined : "primary"} icon="refresh" disabled={disabled} onClick={() => list.again("failed")}>{failed === 1 ? "Try the one that failed again" : `Try the ${failed} that failed again`}</Button>}
+      {failed + left + next > 0 && <div>
+        {failed > 0 && <Button key="failed" kind={left || next ? undefined : "primary"} icon="refresh" disabled={disabled} onClick={() => list.again("failed")}>{failed === 1 ? "Try the one that failed again" : `Try the ${failed} that failed again`}</Button>}
         {left > 0 && <Button key="left" kind="primary" icon="play" disabled={disabled} onClick={() => list.again("left")}>{left === 1 ? "Run the one left" : `Run the ${left} left`}</Button>}
+        {!left && next > 0 && <Button key="next" kind="primary" icon="play" disabled={disabled} onClick={() => list.again("next")}>{next === 1 ? "Run the last one" : `Run the next ${next}`}</Button>}
       </div>}
     </div>
   );

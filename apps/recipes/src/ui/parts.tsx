@@ -226,8 +226,13 @@ function stepLine(s: StepResult) {
   );
 }
 
+/** After a run whose step did only the first part of a long list. Focus lands on the run's result, so it is reached next. */
+export const RunNext = ({ n, disabled, onRun }: { n: number; disabled: boolean; onRun: () => void }) => (
+  <div class="rdid-undo"><Button size="sm" icon="play" disabled={disabled} onClick={onRun}>{n === 1 ? "Run the last one" : `Run the next ${n}`}</Button><span class="rc-sub rdid-plan">Runs the recipe again for the ones it did not come to.</span></div>
+);
+
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
-export function RunResult({ run, actions = [], onUndone, share }: { run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
+export function RunResult({ run, actions = [], onUndone, share, next }: { /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
   const did = actions.length > 0;
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" ? "" : "bad";
   return (<>
@@ -238,6 +243,7 @@ export function RunResult({ run, actions = [], onUndone, share }: { run: RunReco
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
       </div>
       {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" ? null : <div key={i}>{stepLine(s)}</div>))}
+      {next}
       {run.started?.length ? <div class="rc-sub">Started {namesOf(run.started.map((t) => `“${t.label}”`))}, which {run.started.length === 1 ? "runs" : "run"} after this.</div> : null}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
       {(run.text?.trim() || share) && <div class="rs-acts">{run.text?.trim() && <Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button>}{share}</div>}

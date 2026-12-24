@@ -126,6 +126,8 @@ import { textList } from "./textList";
 import { watchAsSaved, watchSaid } from "./watchPage";
 import { diskWhy, plainWhy } from "./whyFailed";
 import { textJoin, textLines } from "./textParts";
+import { madeBefore, notSeen, withRest } from "./eachRest";
+import { SHOWING, isShowing } from "./showing";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, recipeEntries } from "./sidebar";
@@ -1071,6 +1073,8 @@ interface ExecOpts {
   untrusted?: boolean;
   /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
   confirmed?: ReadonlySet<number>;
+  /** The run it goes on from: a step that goes through a list leaves out what that one tried (eachRest.ts). */
+  next?: RunRecord;
   /** Something happened and started it: what a step may use, the same quoted for the agent, and the answers taken from it. */
   event?: Happened & { answers: EventAnswers };
   /** The run's key: the person's Stop (`recipes.note.stop.v1`, `recipes.run.stop.v1`) is read before each step. */
@@ -1147,7 +1151,7 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
   try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
   if (marked) await publishSidebar(ctx);
   try {
-    return await withHints(await shown(ctx, recipe, { ...o, ...(marked ? { stopKey: mark.runId } : {}) }, (x) => runSteps(ctx, recipe, values, x)), () => hostActions(ctx));
+    return await withHints(withRest(await shown(ctx, recipe, { ...o, ...(marked ? { stopKey: mark.runId } : {}) }, (x) => runSteps(ctx, recipe, values, x))), () => hostActions(ctx));
   } finally {
     if (marked) {
       await kv.del(ctx, KEY.running + mark.runId).catch((e: unknown) => ctx.log("running mark not removed", errText(e)));
@@ -1272,6 +1276,12 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       else { quiet.add(index); done.push({ error: "skipped" }); }
       continue;
     }
+    const before = side !== "none" ? madeBefore(o.next, index, step) : undefined;
+    if (before) {
+      steps.push({ ...base, status: "skipped", quiet: true, error: "the run before this one did it", ms: 0 });
+      done.push({ output: before.value });
+      continue;
+    }
     if (eachAsks(step, side)) {
       steps.push({ ...base, status: "skipped", error: EACH_ASKS, ms: 0 });
       done.push({ error: "skipped" });
@@ -1305,7 +1315,15 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
         steps.push(r);
         break;
       }
-      const e = await runEach(step.action, gate.list, {
+      const seen = o.next?.steps[index]?.action === step.action ? o.next.steps[index]?.times?.seen : undefined, list = notSeen(gate.list, seen);
+      if (!list.length) {
+        steps.push({ ...base, status: "skipped", quiet: true, error: "there was nothing left of its list", ms: 0 });
+        quiet.add(index);
+        done.push({ error: "skipped" });
+        continue;
+      }
+      const e = await runEach(step.action, list, {
+        ...(seen ? { seen } : {}),
         call: (item, n) => doOnce({ ...vars, item, itemNumber: n }),
         stop: () => stopAsked(ctx, o.stopKey), deadline, carry: rule === "carry",
         refused: (x) => refused(errCode(x), errDetail(x)), explain: errText,
@@ -1421,6 +1439,8 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
   // A run that went on without a step, as it was told to, did finish.
   const finished = ok || (rec.status === "partial" && !runFailed(rec) && rec.steps.some((s) => s.passedOver || s.times));
   if (!tells(how, rec, finished, news)) return;
+  // Run by hand with its own sheet open: the result is there already (showing.ts).
+  if (rec.routineId && isShowing(await kv.get<number>(ctx, SHOWING + rec.routineId).catch(() => null), Date.now())) return;
   const text = maskSecrets(finished ? `${label}: ${rec.summary}` : `${label} did not finish: ${rec.summary.replace(/^Failed: /, "")}`);
   try {
     // Its button opens the routine's history at this run ("What this run did", ui/RunDid.tsx).
@@ -1561,8 +1581,11 @@ export default withWholeText(defineWorker<RecipesActions>({
     // A yes to a step that asks first counts only from the person, or from Recipes' own view, which asked them.
     const mayConfirm = ctx.actor.kind === "user" || (ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID);
     const confirmed = mayConfirm && Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
+    const goesOn = mayConfirm && typeof input?.next === "string" ? input.next : undefined;
+    const next = goesOn ? (await kv.get<RunRecord[]>(ctx, KEY.recent))?.find((r) => r.id === goesOn && r.recipeId === recipe.id) : undefined;
+    if (goesOn && !next) throw Object.assign(new Error("That run is no longer kept, so it can’t go on from there. Run the recipe with only the ones that are left."), { code: "not_found" });
     try {
-      const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}) });
+      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}) });
       const started = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? await startNext(nextDeps(ctx), out, recipe, values, { by: "you" }) : [];
       if (started.length) out.started = started;
       const part = mayConfirm ? readListPart(input?.list) : undefined;

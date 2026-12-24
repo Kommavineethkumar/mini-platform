@@ -192,7 +192,8 @@ export const TIDY: Recipe[] = [
       { name: "name", label: "Name of the folder", type: "text", required: true, default: "Copies" },
     ],
     steps: [
-      { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{files}}" } },
+      // All of them, so that a run says how many it did not come to and the next one can go on (../eachRest.ts).
+      { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{files}}", limit: 1000 } },
       { label: "Make the folder", action: "files.folder.create.v1", input: { path: "{{name}} {{today}}", ifTaken: "number" }, ...IF_ANY },
       { label: "Copy the files", action: "files.copy.v1", input: { path: "{{item}}", to: "{{steps.1.output.path}}" }, each: "{{steps.0.output.items}}", onFail: "carry" },
     ],

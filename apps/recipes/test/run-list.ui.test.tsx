@@ -187,9 +187,9 @@ it("nothing runs when a step's app is not there, an input is missing or the list
   await show({ ...RECIPE, inputs: [PAGE, { name: "tag", label: "Tag", type: "text", required: true }] });
   await press("Run for a list…");
   expect(must(button("Run")).disabled).toBe(true);
-  await type(area(), Array.from({ length: 51 }, (_, i) => `https://a.test/${i}`).join("\n"));
+  await type(area(), Array.from({ length: 101 }, (_, i) => `https://a.test/${i}`).join("\n"));
   expect(must(button("Run")).disabled).toBe(true);
-  expect(root.textContent).toContain("up to 50 runs. Take 1 out.");
+  expect(root.textContent).toContain("up to 100. Take 1 out.");
   await type(area(), "https://a.test");
   await press("Run 1 time");
   expect(root.querySelector('[role="alert"]')?.textContent).toBe("Tag is required.");

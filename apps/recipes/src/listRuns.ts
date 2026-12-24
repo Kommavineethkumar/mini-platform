@@ -6,7 +6,7 @@ import { LIST_MAX, type ListRow, rowAfter } from "./runList";
 /** How much of what a step gave is kept, in characters: enough for the line that says it. */
 export const LIST_OUTPUT_MAX = 400;
 const NAME_MAX = 200;
-/** The most kept of one list: every value once, and as many that were tried again. */
+/** The most kept of one list: every value once, or as many that were tried again. */
 const KEEP = LIST_MAX * 2;
 
 /** The list a run says it is one of, checked. */
