@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -156,7 +156,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -276,7 +276,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
