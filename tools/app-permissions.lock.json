@@ -258,7 +258,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.18.0",
+    "version": "1.18.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -393,7 +393,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.14.0",
+    "version": "0.14.2",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -423,7 +423,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.10.0",
+    "version": "1.10.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
