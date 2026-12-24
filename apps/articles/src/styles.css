@@ -17,11 +17,11 @@ body { overflow: hidden; }
 
 /* ------------------------------------------------------------------ frame */
 .side { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.articles[data-layout="beside"] .side { flex: none; width: clamp(340px, 36%, 440px); box-shadow: inset -1px 0 0 var(--hair-0); }
+.articles[data-layout="beside"] .side { flex: none; box-sizing: border-box; width: clamp(340px, 36%, 440px); border-right: 1px solid var(--hair-0); }
 /* Under the article on a narrow screen: kept as it was, scroll place and all, but not drawn (the ground may be glass). */
 .side[data-under] { visibility: hidden; }
 .pane, .front { display: flex; flex-direction: column; flex: 1; min-width: 0; position: relative; }
-.pane { --step: 1; }
+.pane { --step: 1; border-radius: 0; box-shadow: none; } /* the kit's .pane is a card; this one fills its side of the window */
 .articles[data-layout="over"] .pane { position: absolute; inset: 0; }
 .scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding-bottom: var(--bottom-inset); outline-offset: -2px; }
 
