@@ -238,7 +238,8 @@ export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, 
         const marks = room.entries().filter((e) => markOf(e.id, e.by)?.book === bookId(key)), begun = marks.filter((e) => markIn(e.value)?.kind === "start");
         const since = begun.filter((e) => markIn(e.value)?.run !== run && e.seq > (before?.seq ?? 0)), runs = new Set(since.map((e) => markIn(e.value)?.run));
         if (!since.length) return; // somebody's Undo was first
-        if (marks.some((e) => e.by !== me && !since.includes(e) && runs.has((markIn(e.value) ?? noteIn(e.value))?.run))) throw new Error("A teammate has gone on with the new run-through, so it stays. The one before is under Earlier run-throughs.");
+        // A record of one of them: it had ticks, and somebody started that one over too.
+        if (marks.some((e) => e.by !== me && !since.includes(e) && runs.has((markIn(e.value) ?? noteIn(e.value))?.run)) || kept(key).some((r) => runs.has(r.run))) throw new Error("A teammate has gone on with the new run-through, so it stays. The one before is under Earlier run-throughs.");
         const left = begun.filter((e) => !since.includes(e)).reduce<(typeof begun)[number] | null>((a, e) => (a && a.seq > e.seq ? a : e), null);
         /** The start of the one before is gone, or was mine and written over. */
         const again = run && markIn(left?.value)?.run !== run ? was ?? mark("start", run) : null;
