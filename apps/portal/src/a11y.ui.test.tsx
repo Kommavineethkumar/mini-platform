@@ -19,7 +19,7 @@ const found = (re: RegExp, ok: (tag: string) => boolean) => sources.flatMap(({ f
 it("names every control and column of the high-risk rules table", async () => {
   const rule = { action: "terminal.run", appliesTo: "everyone", decision: "admin", routeTo: "owner", slaMinutes: 30 };
   await act(() => render(<FieldRow area={"agents" as never} f={{ kind: "rules", key: "rules", title: "High-risk actions", sub: "" } as never} first value={[rule] as never} onChange={() => {}} disabled={false} />, host));
-  expect([...host.querySelectorAll("select, input")].map((s) => s.getAttribute("aria-label"))).toEqual(["Action, rule 1", "Applies to, rule 1", "Decision, rule 1", "Goes to, rule 1", "SLA in minutes, rule 1"]);
+  expect([...host.querySelectorAll("select, input")].map((s) => s.getAttribute("aria-label"))).toEqual(["Action, rule 1", "Applies to, rule 1", "Decision, rule 1", "Goes to, rule 1", "Answer within, in minutes, rule 1"]);
   expect([...host.querySelectorAll("th")].map((h) => h.textContent)).toEqual(["Action", "Applies to", "Decision", "Goes to", "Answer within (min)", "Remove"]);
 });
 

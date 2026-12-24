@@ -79,9 +79,9 @@ it("says which rule of the high-risk table is wrong, on the field that is", asyn
   expect(saidWith(control("Action, rule 2"))).toBe("Every rule needs an action, for example terminal.run git push.");
   expect(live()).toContain("High-risk actions, rule 2: Every rule needs an action");
   await type(control("Action, rule 2"), "terminal.run");
-  await type(control("SLA in minutes, rule 1"), "0");
-  expect(invalid()).toEqual(["SLA in minutes, rule 1"]);
-  expect(saidWith(control("SLA in minutes, rule 1"))).toBe("The SLA must be between 1 minute and 7 days.");
+  await type(control("Answer within, in minutes, rule 1"), "0");
+  expect(invalid()).toEqual(["Answer within, in minutes, rule 1"]);
+  expect(saidWith(control("Answer within, in minutes, rule 1"))).toBe("The time to answer must be between 1 minute and 7 days.");
 });
 
 it("ties a list, a switch and a set of boxes in a policy to their error", async () => {
