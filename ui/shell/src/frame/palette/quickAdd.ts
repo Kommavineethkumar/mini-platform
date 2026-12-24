@@ -2,6 +2,7 @@
 // in full what was understood, and only an app that is installed gets one. Pure: the palette runs the row through its own `verb`
 // path (an action that shares or deletes asks first), and `quickAddMade.ts` says afterwards what was made.
 import type { ActionInfo } from "@mini/types";
+import { daysSaid } from "@mini/types/reminderDays";
 import { readByTime, readingAt } from "../../state/byTime";
 import type { PaletteItem } from "../../state/rank";
 import { titleMatch } from "../../state/rank";
@@ -75,7 +76,7 @@ const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0,
 const UNIT: Record<string, string> = { m: "minute", h: "hour", d: "day" };
 function repeatSaid(r: QuickReminder, now: number): string {
   if (!r.repeat) return "";
-  if ("daily" in r.repeat) { const [h, m] = r.repeat.daily.split(":").map(Number); const d = new Date(now); return `Every day at ${timeSaid(new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime())}`; }
+  if ("daily" in r.repeat) { const [h, m] = r.repeat.daily.split(":").map(Number); const d = new Date(now); return `Every ${daysSaid(r.repeat.days)} at ${timeSaid(new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime())}`; }
   const [, n = "1", u = "m"] = /^(\d+)([mhd])$/.exec(r.repeat.every) ?? [];
   return Number(n) === 1 ? `Every ${UNIT[u]}` : `Every ${n} ${UNIT[u]}s`;
 }
@@ -117,7 +118,7 @@ function reminderRow(q: QuickReminder, find: Find, now: number): PaletteItem | n
   }
   if (own) {
     const input = !q.repeat ? { text: q.title, at: new Date(q.at).toISOString() }
-      : "every" in q.repeat ? { text: q.title, every: q.repeat.every } : { text: q.title, daily: q.repeat.daily, tzOffsetMinutes: -new Date(now).getTimezoneOffset() };
+      : "every" in q.repeat ? { text: q.title, every: q.repeat.every } : { text: q.title, daily: q.repeat.daily, ...(q.repeat.days ? { days: q.repeat.days } : {}), tzOffsetMinutes: -new Date(now).getTimezoneOffset() };
     return row("reminder", `Remind me: ${clip(q.title, 48)} · ${when}`, "bell", {
       ...base, action: own, input, made: `Mini will remind you ${low(when)}: ${clip(q.title, 60)}`,
       lines: [...q.notes, "Mini shows the reminder while it is open."],
@@ -215,7 +216,7 @@ export function quickForm(q: QuickAdd): { fields: Field[]; values: FormValues } 
     case "reminder": {
       if (q.minutes) return { fields: [what, field("minutes", "Minutes", { type: "integer", min: 1, max: 1440 })], values: { what: q.title, minutes: String(q.minutes) } };
       if (q.repeat && "every" in q.repeat) return { fields: [what, field("every", "How often", { description: "A number and m, h or d: 30m, 2h or 1d." })], values: { what: q.title, every: q.repeat.every } };
-      if (q.repeat) return { fields: [what, field("time", "Every day at", TIME)], values: { what: q.title, time: q.repeat.daily } };
+      if (q.repeat) return { fields: [what, field("time", `Every ${daysSaid(q.repeat.days)} at`, TIME)], values: { what: q.title, time: q.repeat.daily } };
       return { fields: [what, field("day", "Day", DAY), field("time", "Time", TIME)], values: { what: q.title, ...at(q.at, q.needsTime) } };
     }
     case "task": return { fields: [what, field("due", "Due", { ...DAY, required: false })], values: { what: q.title, due: q.due === null ? "" : dateValue(q.due) } };
@@ -236,7 +237,7 @@ export function quickFromForm(q: QuickAdd, v: Record<string, unknown>, now: numb
     case "reminder": {
       if (q.minutes) { const minutes = Number(v.minutes); return { ...q, title, notes, minutes, at: now + minutes * MINUTE }; }
       if (q.repeat && "every" in q.repeat) { const every = String(v.every).trim().toLowerCase(); return /^[1-9]\d{0,3}[mhd]$/.test(every) ? { ...q, title, notes, repeat: { every } } : "Say how often as a number and m, h or d, such as 30m or 2h."; }
-      if (q.repeat) return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v.time)) ? { ...q, title, notes, repeat: { daily: String(v.time) } } : "Choose a time.";
+      if (q.repeat) return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v.time)) ? { ...q, title, notes, repeat: { ...q.repeat, daily: String(v.time) } } : "Choose a time.";
       const t = moment();
       return typeof t === "string" ? t : { ...q, title, notes, at: t, needsTime: false };
     }

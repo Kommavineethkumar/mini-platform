@@ -22,6 +22,7 @@ import { Gallery, type GalleryHandle } from "./Gallery";
 import { GroupsButton } from "./GroupsButton";
 import { NoMatch } from "./NoMatch";
 import { RunsToTell } from "./Runners";
+import { useReady } from "./Ready";
 import { SharedTab, TeamSheet, sharingNote } from "./Team";
 import { useSharedItem, useSharedOpen } from "./sharedItem";
 import { isResultKey } from "../teamResults";
@@ -41,6 +42,7 @@ import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
 import { isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
 import { nextRunOf, skipping } from "../skip";
+import { isOnce, onceLine, onceOver } from "../once";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
 import { NEAR_MAX, findRecipes } from "../find";
 import { searchRecipes } from "../gallery";
@@ -117,6 +119,7 @@ export function App() {
   const held = useRef((): boolean => false);
   held.current = () => panelHeld.current || !!sharingNow;
   const shareResult = (recipe: Recipe, run: RunRecord) => { if (team) setSharing({ team: team.id, recipe, run }); };
+  const ready = useReady(team, d.recipes, d.routineError ? null : d.routines);
   const [asking, setAsking] = useState(false);
   const onShow = panel.kind === "shared" ? team?.items.find((t) => t.key === panel.key) : panel.kind === "detail" ? team?.own(panel.id) : undefined;
   const result = panel.kind === "result" ? team?.results.find((r) => r.key === panel.key) : undefined;
@@ -397,7 +400,7 @@ export function App() {
 
           <div ref={tabPanel} class="rc-tab">
           {tab === "shared" && team ? (
-            <SharedTab team={team} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} compact={compact} bar={barRef} onOpen={openShared} onMine={() => { setQ(""); setTab("recipes"); }} />
+            <SharedTab team={team} ready={ready} onShareRun={shareResult} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} compact={compact} bar={barRef} onOpen={openShared} onMine={() => { setQ(""); setTab("recipes"); }} />
           ) : tab === "recipes" ? (
             <>
               {d.error && <ErrorNote error={d.error} />}
@@ -453,7 +456,7 @@ export function App() {
           onMake={() => setPanel({ kind: "edit", key: newDraftKey(), draft: starterFor(panel.thing), thing: panel.thing })} />
       )}
       {panel.kind === "shared" && team && d.recipes && (
-        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} suggest={panel.suggest} team={team} discuss={discuss} recipes={d.recipes} routines={d.routineError ? null : d.routines} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })} onResult={openShared}
+        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} suggest={panel.suggest} team={team} discuss={discuss} recipes={d.recipes} routines={d.routineError ? null : d.routines} ready={ready} onShareRun={shareResult} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })} onResult={openShared}
           onHeld={onHeld} onChanged={d.refresh} onSay={(text, back) => { undo.current = back ? () => undoSaid(back) : null; mini.ui.toast(text, back && UNDO); void d.refresh(); }}
           onAdded={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }}
           onUpdated={(r, back) => {
@@ -463,7 +466,7 @@ export function App() {
             setPanel((current) => (current === panel ? { kind: "detail", id: r.id } : current));
           }} />
       )}
-      {panel.kind === "result" && team && <ResultSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} team={team} discuss={discuss} onOpen={openShared} onClose={close} />}
+      {panel.kind === "result" && team && <ResultSheet key={team.id} itemKey={panel.key} team={team} discuss={discuss} onOpen={openShared} onClose={close} />}
       {panel.kind === "edit" && (!panel.id || d.recipes) && (
         <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing || panel.starter} actions={d.actions} routines={d.routines ?? []}
           onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
@@ -583,6 +586,8 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
   };
   const toggle = async (r: RoutineRow, on: boolean) => {
     if (deleting.current === r.id || toggling.current.has(r.id)) return;
+    // A one-time routine whose day is over takes a new date first.
+    if (on && onceOver(r, Date.now())) { onEdit(r); return; }
     toggling.current.add(r.id);
     setTogglePending(new Set(toggling.current));
     setErr(null);
@@ -657,7 +662,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
                   <span class="t">{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
                     <span title={r.when ? undefined : r.host?.describe ?? undefined}><Icon name="clock" size={11} />{r.after?.gone ? <span class="rc-err">{startWords(r)}</span> : startWords(r)}</span>
-                    {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : r.enabled ? (next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>}
+                    {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : r.enabled ? (isOnce(r) && next ? "" : next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : onceLine(r) ?? (paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused")}</span>}
                     {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                       : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={11} />A recipe note in Notes</span>
                       : recipe ? recipe.title !== r.label && <span>{recipe.title}</span> : <span class="rc-err">Recipe deleted</span>}
@@ -680,9 +685,9 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
               <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${r.label}`} onClose={() => setMenu(null)}>
                 {!waits && <MenuItem icon={again ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r, on); }}>{runLabel}</MenuItem>}
                 {did && last && <MenuItem icon="history" onClick={() => { setMenu(null); showLast(r.id, last.id); }}>{canUndo(did).length ? "Undo last run…" : "What the last run did"}</MenuItem>}
-                <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
+                <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : onceOver(r, Date.now()) ? "Choose a new date" : "Resume"}</MenuItem>
                 {skipped !== undefined ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); void stopSkipping(r); }}>Stop skipping runs</MenuItem>
-                  : r.enabled && next ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); setSkipFor(r); }}>Skip runs…</MenuItem> : null}
+                  : r.enabled && next && !isOnce(r) ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); setSkipFor(r); }}>Skip runs…</MenuItem> : null}
                 <MenuItem icon={note ? "note" : "edit"} disabled={!editable} onClick={() => { setMenu(null); onEdit(r); }}>{note ? "Open the note" : "Edit"}</MenuItem>
                 <MenuSep />
                 <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (running.current.has(r.id) || toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>

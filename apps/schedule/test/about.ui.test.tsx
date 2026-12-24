@@ -59,6 +59,16 @@ it("keeps it through an edit, and a press opens the task on Board", async () => 
   expect(lab.mine.update).toHaveBeenCalledExactlyOnceWith("p1", expect.objectContaining({ title: "Launch post, draft", about }), { ifSeq: 1 });
 });
 
+it("says an event is for words in Reader, and a press opens Reader at them", async () => {
+  const words = { app: "dev.mini.reader", task: "pass:p0123456789", title: "Send the report" };
+  lab.mine.rows = [row("p1", { title: "Send the report", kind: "build", start: on(8, 14), end: on(8, 15), about: words })];
+  await start();
+  await click(body("Send the report"), "the event");
+  expect(line()?.textContent).toBe("For words in Reader: Send the report");
+  await click(line()?.querySelector("button"), "the words");
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.reader", view: "main", params: { task: "pass:p0123456789" } });
+});
+
 it("leads back to a shape on a Canvas board, with what Canvas handed over and nothing else", async () => {
   const shape = { app: "dev.mini.canvas", task: "go=ab12:3&ws=acc/ws1", title: "Launch ideas" };
   lab.mine.rows = [row("p2", { title: "Launch ideas", kind: "build", start: on(8, 14), end: on(8, 15), about: shape })];

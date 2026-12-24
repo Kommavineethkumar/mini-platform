@@ -99,7 +99,7 @@ describe("the app's Library page opened at an area the map does not draw", () =>
     expect(document.activeElement?.closest("[data-areas-note]") ?? null).toBeNull();
     expect(revoke).not.toHaveBeenCalled();
     expect(openLedger).not.toHaveBeenCalled();
-    const btn = [...(note()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Open the Trust ledger");
+    const btn = [...(note()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "See what you've allowed");
     expect(btn).toBeTruthy();
     act(() => { btn?.click(); });
     expect(openLedger).toHaveBeenCalledTimes(1);
@@ -265,7 +265,7 @@ describe("Restore access on the app's Library page", () => {
     await settle();
     // Opening the page restores nothing; the button is there beside Open the Trust ledger.
     expect(restoreBtn()).toBeTruthy();
-    expect(note()?.textContent).toContain("Open the Trust ledger");
+    expect(note()?.textContent).toContain("See what you've allowed");
     expect(restore).not.toHaveBeenCalled();
     appSpy.mockResolvedValue(fixture([{ id: "g1", capability: "channels.read", decision: "allow", grantedBy: "request" }]));
     act(() => { restoreBtn()?.click(); });
@@ -324,7 +324,7 @@ describe("Restore access on the app's Library page", () => {
     expect(restore.mock.calls.map((c) => c[0])).toEqual(["grant:g1", "grant:g2"]);
     expect(toasts).toEqual(["Chat Watch can reach Connected chats again"]);
     const alert = note()?.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain("Chat Watch can reach Connected chats again. The rest was not restored: This yes reached its end while it was struck");
+    expect(alert?.textContent).toContain("Chat Watch can reach Connected chats again. The rest was not restored: This permission reached its end after you removed it");
     expect(alert?.textContent).not.toContain("expired_while_struck");
     expect(alert?.textContent).not.toContain("brand.new.area");
   });
@@ -382,7 +382,7 @@ describe("the words about a restore that stopped part-way", () => {
     // The line now names only what did not come back, and still says why.
     expect(note()?.textContent).toContain("The widget stopped for an area this version of Mini can't name");
     expect(note()?.textContent).not.toContain("Connected chats, which");
-    expect(alert()?.textContent).toContain("Chat Watch can reach Connected chats again. The rest was not restored: This yes reached its end while it was struck");
+    expect(alert()?.textContent).toContain("Chat Watch can reach Connected chats again. The rest was not restored: This permission reached its end after you removed it");
     expect(alert()?.textContent).not.toContain("expired_while_struck");
     expect(alert()?.textContent).not.toContain("brand.new.area");
     // Nothing more is restored or taken back by reading again, and nothing is left to restore.
