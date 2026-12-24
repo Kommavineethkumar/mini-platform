@@ -178,10 +178,10 @@ export function sentenceOf(s: Pick<Snapshot, "roomName" | "panes">): string {
     return `${s.roomName} with ${what}${cols.length > 1 ? " side by side" : ""}${below}`;
   }
   if (cols.length === 1) {
-    const p = cols[0]!;
+    const p = cols[0];
     return `${p.title && p.title !== p.appName ? `${clip(p.title, 80)} in ${p.appName}` : `Opened ${p.appName}`}${below}`;
   }
-  if (cols.length === 2) return `${label(cols[0]!)} beside ${label(cols[1]!)}${below}`;
+  if (cols.length === 2) return `${label(cols[0])} beside ${label(cols[1])}${below}`;
   if (cols.length > 2) return `${listWords(cols.map(label))} side by side${below}`;
   return dock ? `Opened ${dock.appName} below` : "";
 }
@@ -205,7 +205,7 @@ function cap(entries: JournalEntry[]): JournalEntry[] {
   while (out.length > MAX_ENTRIES) {
     // Entries are newest first: drop the oldest draft or gap, else the oldest kept one.
     let at = -1;
-    for (let k = out.length - 1; k >= 0; k--) if (out[k]!.state === "draft") { at = k; break; }
+    for (let k = out.length - 1; k >= 0; k--) if (out[k].state === "draft") { at = k; break; }
     out.splice(at >= 0 ? at : out.length - 1, 1);
   }
   return out;
@@ -298,7 +298,7 @@ export const quietName = (e: Pick<JournalEntry, "roomName" | "panes">) => e.room
 export function notThis(s: JournalState, id: string, now: number): { state: JournalState; removed: JournalEntry | null; index: number; rule: QuietRule | null } {
   const index = s.entries.findIndex((e) => e.id === id);
   if (index < 0) return { state: s, removed: null, index: -1, rule: null };
-  const removed = s.entries[index]!;
+  const removed = s.entries[index];
   const entries = s.entries.filter((e) => e.id !== id);
   if (removed.kind === "gap") return { state: { ...s, entries }, removed, index, rule: null };
   const key = quietKeyOf(removed);

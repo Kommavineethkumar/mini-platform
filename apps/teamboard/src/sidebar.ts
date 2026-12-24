@@ -11,7 +11,7 @@ import type { PressAnswer } from "./openTasks";
 /** Noon of a `YYYY-MM-DD` day in local time, in ms: what the Day layout places the entry at. */
 export function dueTime(due: string): number {
   const [y, m, d] = due.split("-").map(Number);
-  return new Date(y!, m! - 1, d!, 12).getTime();
+  return new Date(y, m - 1, d, 12).getTime();
 }
 
 /** The entries for the tasks that are mine, open, and in this workspace (so picking one can open it here). */

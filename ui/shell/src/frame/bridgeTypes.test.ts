@@ -60,7 +60,7 @@ function posted(): Map<string, string> {
   const re = /\b(?:post|broadcast)\(([^;]{0,400}?)\btype:\s*"([a-zA-Z][\w.]*)"/g;
   for (const f of files) {
     const text = readFileSync(f, "utf8");
-    for (const m of text.matchAll(re)) found.set(m[2]!, f.slice(src.length + 1));
+    for (const m of text.matchAll(re)) found.set(m[2], f.slice(src.length + 1));
   }
   return found;
 }
@@ -76,7 +76,7 @@ describe("BridgeMessage covers the bridge", () => {
   it("names every message the shell accepts from a frame", () => {
     const text = readFileSync(join(src, "state", "bridgeMsg.ts"), "utf8");
     const body = text.slice(text.indexOf("switch (d.type)") >= 0 ? text.indexOf("switch (d.type)") : text.indexOf("switch ("));
-    const cases = [...body.matchAll(/case "([\w.]+)"/g)].map((m) => m[1]!);
+    const cases = [...body.matchAll(/case "([\w.]+)"/g)].map((m) => m[1]);
     expect(cases.length).toBeGreaterThan(10);
     expect(cases.filter((t) => !known(t))).toEqual([]);
   });

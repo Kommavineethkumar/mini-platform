@@ -12,7 +12,7 @@ const rgb = (hex: string): Rgb => {
 const paper = (name: string) => {
   const m = new RegExp(`^\\.reader\\.${name} \\{ background: (#\\w+); color: (#\\w+); \\}`, "m").exec(css);
   if (!m) throw new Error(`no paper: ${name}`);
-  return { ground: rgb(m[1]!.length === 4 ? "#ffffff" : m[1]!), ink: rgb(m[2]!) };
+  return { ground: rgb(m[1].length === 4 ? "#ffffff" : m[1]), ink: rgb(m[2]) };
 };
 
 describe("Browser text reads", () => {

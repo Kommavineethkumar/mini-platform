@@ -161,7 +161,7 @@ export function withRemoteSteer(current: RemoteCommand | undefined, s: RemoteSte
   const steers = remoteSteers(current);
   if (current && steers.some(item => remoteSteerKey(item) === remoteSteerKey(s))) return current;
   const keep = current && typeof current === "object" && current.cmd && current.cmd !== "steer" && current.cmd !== "steered";
-  const head: RemoteCommand = keep ? { cmd: current!.cmd, ...(current!.at !== undefined ? { at: current!.at } : {}) } : { cmd: "steer", ...(s.at !== undefined ? { at: s.at } : {}), text: s.text, ...(s.id ? { id: s.id } : {}) };
+  const head: RemoteCommand = keep ? { cmd: current.cmd, ...(current.at !== undefined ? { at: current.at } : {}) } : { cmd: "steer", ...(s.at !== undefined ? { at: s.at } : {}), text: s.text, ...(s.id ? { id: s.id } : {}) };
   return { ...head, steers: [...steers, s].slice(-MAX_REMOTE_STEERS) };
 }
 

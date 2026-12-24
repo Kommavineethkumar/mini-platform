@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Shared chats as Amy and Ben meet them: the Agent's own page for each, with one team's real shared rooms between them.
+import { withQuestion } from "../src/ui/team/ShareChat";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -144,6 +145,68 @@ describe("sharing a chat", () => {
   });
 });
 
+describe("sharing one answer", () => {
+  const ticks = () => [...(dialog()?.querySelectorAll<HTMLInputElement>(".tc-choice input[type=checkbox]") ?? [])].map((i) => i.checked);
+  const menuShare = async (nth: number) => {
+    const all = [...document.querySelectorAll<HTMLElement>(".ag-msg-more button")].filter((b) => b.getAttribute("aria-label") === "More actions for this answer");
+    await act(async () => { all.at(nth)?.click(); });
+    const row = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.startsWith("Share with Design…"));
+    await until(row);
+    await act(async () => { row()?.click(); });
+  };
+
+  it("starts from the answer and what was asked for it, and keeps the rest folded away", async () => {
+    const amy = await agent(team.person("usr_amy", "Amy"), PLAN, RUNS);
+    await menuShare(-1);
+    await until(() => ticks().length === 2);
+    expect(dialog()?.textContent).toContain("Share an answer with Design");
+    expect(dialog()?.textContent).toContain("2 other messages stay with you.");
+    expect(ticks()).toEqual([true, true]);
+    expect(team.names()).toEqual([]);
+
+    await press("Show them", dialog());
+    expect(ticks()).toEqual([false, false, true, true]);
+    await press("Share answer", dialog());
+    await until(() => !dialog());
+    expect(list()).toMatchObject([{ turns: 2, by: { id: "usr_amy" } }]);
+    expect((await amy.c.store.getConversation("c1"))?.items).toHaveLength(4);
+  });
+
+  it("folds the checklist away as well, and says so", async () => {
+    const todo = [{ id: "1", text: "Book the hall", status: "pending" }] as Conversation["todo"];
+    await agent(team.person("usr_amy", "Amy"), chatOf(PLAN.items, { todo }), RUNS);
+    await menuShare(-1);
+    await until(() => ticks().length === 2);
+    expect(dialog()?.querySelector(".tc-stands")).toBeNull();
+    expect(dialog()?.textContent).toContain("2 other messages and the checklist stay with you.");
+    await press("Show them", dialog());
+    expect(dialog()?.querySelector(".tc-stands")).not.toBeNull();
+    expect(dialog()?.querySelector<HTMLInputElement>("[aria-label='Where it stands'] input")?.checked).toBe(false);
+  });
+
+  it("adds to what is shared already, and takes nothing of it back", async () => {
+    await agent(team.person("usr_amy", "Amy"), PLAN, RUNS);
+    await menuShare(0);
+    await until(() => ticks().length === 2);
+    await press("Share answer", dialog());
+    await until(() => !dialog());
+    expect(list()).toMatchObject([{ turns: 2 }]);
+    await menuShare(-1);
+    await until(() => ticks().length === 4);
+    expect(ticks()).toEqual([true, true, true, true]);
+    await press("Update shared chat", dialog());
+    await until(() => !dialog());
+    expect(list()).toMatchObject([{ turns: 4 }]);
+  });
+
+  it("takes every message of the person's right before the answer, and nothing for one that is not there", () => {
+    const turns = [{ id: "u1", who: "person" as const }, { id: "a1", who: "agent" as const }, { id: "u2", who: "person" as const }, { id: "u3", who: "person" as const }, { id: "a2", who: "agent" as const }];
+    expect(withQuestion(turns, "a2")).toEqual(["u2", "u3", "a2"]);
+    expect(withQuestion(turns, "u2")).toEqual([]);
+    expect(withQuestion(turns, "gone")).toEqual([]);
+  });
+});
+
 describe("sharing a chat for a while", () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
@@ -260,6 +323,60 @@ describe("going on with a teammate's chat", () => {
     await press("Clear", pane());
     await until(() => !pane()?.querySelector(".tc-part"));
     expect(team.held(PARTS_ROOM) as { value: unknown }[]).toEqual([] satisfies { value: Part }[]);
+  });
+
+  it("lets Ben say what isn't right about an answer, shows everyone, tells Amy, and goes along when Vi reads it", async () => {
+    const amy = await shareWith();
+    await opens();
+    await until(() => button("It's right", pane())?.disabled === false);
+    // Her own chat: she can check it as well, and nothing goes to herself.
+    await press("Not right…", pane());
+    expect(dialog()?.textContent).toContain("Your agent hears of it only if you tell it");
+    expect(button("Add", dialog())?.disabled).toBe(true);
+    await press("Cancel", dialog());
+    await amy.hide();
+
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    const under = (n: number) => pane()?.querySelectorAll(".tc-under")[n];
+    await opens();
+    await until(() => button("It's right", pane())?.disabled === false);
+    button("It's right", under(1))?.focus();
+    await press("It's right", under(1));
+    await until(() => under(1)?.textContent?.includes("You checked this, and it's right"));
+    expect(document.activeElement?.textContent).toBe("Take back");
+    expect(button("Not right…", under(1))).toBeUndefined();
+    await press("Take back", under(1));
+    await until(() => button("It's right", under(1)) && !under(1)?.querySelector(".tc-checks"));
+    expect(document.activeElement).toBe(button("It's right", under(1)));
+    expect(pane()?.textContent).not.toContain("isn't right");
+
+    await press("Not right…", under(0));
+    expect(dialog()?.textContent).toContain("“Yes Tuesday is free");
+    const area = dialog()?.querySelector("textarea");
+    await act(() => { if (!area) throw new Error("no box"); area.value = "Tuesday is a holiday."; area.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Add", dialog());
+    await until(() => !dialog() && under(0)?.textContent?.includes("You say this isn't right"));
+    expect(pane()?.textContent).toContain("You say an answer here isn't right.");
+    // It stands under the answer, which is where the keyboard is now, and not a second time as a suggestion.
+    expect((document.activeElement as HTMLElement | null)?.dataset.turn).toBe("1");
+    expect(pane()?.querySelector("[aria-label='Suggested messages']")).toBeNull();
+    await ben.hide();
+
+    await amy.show();
+    await until(() => document.querySelector(".tc-tipline")?.textContent?.includes("Ben suggests: Your answer that begins “Yes Tuesday is free.” isn't right. Tuesday is a holiday."));
+    await amy.hide();
+
+    // Someone who may only look sees it, goes to it, and takes it along; there is nothing to press under an answer.
+    const vi = await agent(team.person("usr_vi", "Vi", "viewer"));
+    await opens();
+    await until(() => pane()?.textContent?.includes("Ben says an answer here isn't right."));
+    expect(button("It's right", pane())).toBeUndefined();
+    expect(button("Take back", pane())).toBeUndefined();
+    await press("Show it", pane());
+    expect((document.activeElement as HTMLElement | null)?.dataset.turn).toBe("1");
+    await press("Continue in my own chat", pane());
+    await until(() => vi.c.state.attachments.length === 1);
+    expect(vi.c.state.attachments[0]?.text).toContain("[Ben says this answer isn't right: Tuesday is a holiday.]");
   });
 
   it("shows Amy, on the checklist over her message box, which line Ben is on, and puts words for her agent in the box", async () => {
@@ -562,6 +679,18 @@ describe("how far a team can read in the owner's own chat", () => {
     await press("Update shared chat", dialog());
     await until(() => !dialog() && !line());
     expect(list()[0]?.version).toBe(2);
+  });
+
+  it("doesn't speak of the chat as shared when most of it stayed", async () => {
+    const amy = await agent(team.person("usr_amy", "Amy"), PLAN, RUNS);
+    await pickMore("Share with Design…");
+    await until(() => dialog()?.querySelectorAll(".tc-choice input").length === 4);
+    await act(() => { for (const box of [...(dialog()?.querySelectorAll<HTMLInputElement>(".tc-choice input") ?? [])].slice(1)) box.click(); });
+    await press("Share chat", dialog());
+    await until(() => !dialog());
+    await more(amy.c);
+    await until(line);
+    expect(line()?.textContent).toBe("Only one message up to here is shared with DesignUpdate…");
   });
 
   it("is not there once the chat is no longer shared, whoever stopped it", async () => {

@@ -23,8 +23,8 @@ export function withSetting(s: Obj | undefined, key: string, value: unknown): Ob
   const out: Obj = { ...(s ?? {}) };
   if (key in out) return { ...out, [key]: value };
   const parts = key.split(".");
-  if (parts.length > 1 && isObj(out[parts[0]!])) {
-    const set = (o: Obj, ps: string[]): Obj => (ps.length === 1 ? { ...o, [ps[0]!]: value } : { ...o, [ps[0]!]: set(isObj(o[ps[0]!]) ? (o[ps[0]!] as Obj) : {}, ps.slice(1)) });
+  if (parts.length > 1 && isObj(out[parts[0]])) {
+    const set = (o: Obj, ps: string[]): Obj => (ps.length === 1 ? { ...o, [ps[0]]: value } : { ...o, [ps[0]]: set(isObj(o[ps[0]]) ? (o[ps[0]] as Obj) : {}, ps.slice(1)) });
     return set(out, parts);
   }
   return { ...out, [key]: value };
@@ -37,7 +37,7 @@ export function useCoreSettings() {
     // Read-modify-write on the latest copy from the host so concurrent edits elsewhere are not lost.
     const cur = await api.coreSettings().catch(() => l.data ?? {});
     const next = withSetting(cur, key, value);
-    const top = key in cur ? key : key.split(".")[0]! in cur && isObj(cur[key.split(".")[0]!]) ? key.split(".")[0]! : key;
+    const top = key in cur ? key : key.split(".")[0] in cur && isObj(cur[key.split(".")[0]]) ? key.split(".")[0] : key;
     await api.saveCoreSettings({ [top]: next[top] });
     l.set(next);
   }, [l.data]);
@@ -56,6 +56,6 @@ export const asMode = (v: unknown): AgentMode => (v === "full" || v === "read" ?
 export async function saveSetting(key: string, value: unknown): Promise<void> {
   const cur = await api.coreSettings().catch(() => ({} as Obj));
   const next = withSetting(cur, key, value);
-  const top = key in cur ? key : key.split(".")[0]! in cur && isObj(cur[key.split(".")[0]!]) ? key.split(".")[0]! : key;
+  const top = key in cur ? key : key.split(".")[0] in cur && isObj(cur[key.split(".")[0]]) ? key.split(".")[0] : key;
   await api.saveCoreSettings({ [top]: next[top] });
 }

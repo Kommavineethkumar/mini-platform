@@ -130,7 +130,7 @@ export function storyOf(s: Sources, now: number): Story {
   // A board keeps no list of when each task was finished: a finished one stands where it was last changed, and says so.
   let done = 0;
   for (const t of board.tasks) {
-    const raw = said.get(t.id), title = oneLine(t.title, TITLE), has = oneLine(raw?.assigneeLabel, 60) || (t.assignee?.startsWith("user:") ? who(t.assignee.slice(5)) : ""), goes = { app: STARTER_APPS.task.id, key: t.id };
+    const raw = said.get(t.id), title = oneLine(t.title, TITLE), has = oneLine(raw?.assigneeLabel, 60) || (t.assignee?.startsWith("user:") ? who(t.assignee.slice(5)) : ""), goes = { app: STARTER_APPS.task.id, key: `task:${t.id}` };
     if (!title) continue;
     if (t.column === board.done) {
       done++;

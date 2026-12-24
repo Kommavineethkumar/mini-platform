@@ -53,7 +53,7 @@ export function liftNamed(groups: PaletteGroup[], query: string, picked = false)
   }
   if (!lifted.length) return groups;
   lifted.sort((a, b) => b.best - a.best);
-  const best = lifted[0]!.best, up = lifted.map((x) => x.group), gone = new Set(up.flatMap((g) => g.items));
+  const best = lifted[0].best, up = lifted.map((x) => x.group), gone = new Set(up.flatMap((g) => g.items));
   const rest = groups.map((g) => (LIFTED.has(g.kind) ? { ...g, items: g.items.filter((i) => !gone.has(i)) } : g)).filter((g) => g.items.length);
   const at = rest.findIndex((g) => !FIRST.has(g.kind));
   const head = rest[at], first = head?.items[0];

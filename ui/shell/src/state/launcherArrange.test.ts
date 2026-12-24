@@ -17,18 +17,18 @@ describe("arrange options", () => {
   });
   it("attach replaces the focused pane when the window is full", () => {
     expect(by({ paneCount: 3, maxPanes: 3 })["attach-right"]).toMatchObject({ label: "Replace focused", enabled: true });
-    expect(by({ paneCount: 2, maxPanes: 3 })["attach-right"]!.label).toBe("Open beside");
+    expect(by({ paneCount: 2, maxPanes: 3 })["attach-right"].label).toBe("Open beside");
   });
   it("split needs room for two panes", () => {
     expect(by({ maxPanes: 1 }).split).toMatchObject({ enabled: false, reason: "This window is too narrow for two panes." });
-    expect(by({ maxPanes: 2 }).split!.enabled).toBe(true);
+    expect(by({ maxPanes: 2 }).split.enabled).toBe(true);
   });
   it("dock needs a view that offers the dock", () => {
     expect(by({ slots: ["pane"] })["dock-bottom"]).toMatchObject({ enabled: false, reason: "Agent cannot be shown in the dock." });
   });
   it("a separate window needs window support", () => {
-    expect(by({ windows: false }).window!.enabled).toBe(false);
-    expect(by({ windows: false }).window!.reason).toMatch(/extra windows/);
+    expect(by({ windows: false }).window.enabled).toBe(false);
+    expect(by({ windows: false }).window.reason).toMatch(/extra windows/);
   });
   it("reads an app's slots from its views", () => {
     expect(appSlotsOf(agent).sort()).toEqual(["dock", "pane"]);

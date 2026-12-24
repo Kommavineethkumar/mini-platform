@@ -129,6 +129,28 @@ it("the canvas: a block keeps the keyboard while it is moved, and a removed bloc
   expect(at()).toBe(blocks()[Math.min(2, n - 2)]);
 });
 
+it("the canvas: adding, moving and removing a block is said, and a block says which keys move it", async () => {
+  const Host = () => { const [d, set] = useState<Draft>(draftOf("focus")); return <VisualStudio draft={d} set={set} store={new Store(null)} onPreview={() => {}} />; };
+  await act(async () => { render(<Host />, root); });
+  await settle();
+  const said = () => root.querySelector('.visual-studio > [role="status"]')?.textContent;
+  const blocks = () => [...root.querySelectorAll<HTMLElement>(".canvas-block")];
+  await press(button("Team dashboard"));
+  expect(said()).toBe("Team dashboard is on the canvas, 3 blocks");
+  await press(button("Chart"));
+  expect(said()).toBe("Chart added, 4 of 4");
+  const last = must(blocks()[3]);
+  expect(document.getElementById(last.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Alt");
+  last.focus();
+  await key("ArrowUp", { altKey: true });
+  expect(said()).toBe("Chart is now 3 of 4");
+  await key("ArrowDown", { altKey: true });
+  await key("ArrowDown", { altKey: true });
+  expect(said()).toBe("Chart is now 4 of 4");
+  await press(button("Remove block"));
+  expect(said()).toBe("Chart removed");
+});
+
 it("Fan out: a tile whose words change keeps the keyboard, and so does the note tucked away", async () => {
   await act(async () => { render(h(FanOut, { draft: draftOf("focus"), onApply: vi.fn(async () => true), newId: () => "n", onKeep: vi.fn(async () => true), onUsed: () => {}, onClose: () => {}, start: { lines: [{ text: "a habit tracker" }, { text: "a reading list" }], more: 0 } } as never), root); });
   await settle();

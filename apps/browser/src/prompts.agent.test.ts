@@ -191,22 +191,22 @@ for (const engine of ["webkit", "chromium"] as const) {
     it("a prompt() answer carries its text; declining sends none", async () => {
       H().openDialog({ kind: "prompt", message: "Your name?", defaultText: "Grace" });
       await wait(5);
-      const id = Live.prompts.value[0]!.requestId;
+      const id = Live.prompts.value[0].requestId;
       await call("browser.prompt.answer.v1", { tabId: agentTab().id, promptId: id, accept: true, text: "Zed" });
       expect(H().st.pageSaw).toEqual(["prompt:Zed"]);
       H().openDialog({ kind: "prompt", message: "Again?" });
       await wait(5);
-      await call("browser.prompt.answer.v1", { tabId: agentTab().id, promptId: Live.prompts.value[0]!.requestId, accept: false });
+      await call("browser.prompt.answer.v1", { tabId: agentTab().id, promptId: Live.prompts.value[0].requestId, accept: false });
       expect(H().st.pageSaw).toEqual(["prompt:Zed", "prompt:null"]);
     });
 
     it("an alert is closed with dismiss (no approval path); a confirm is refused there", async () => {
       H().openDialog({ kind: "alert", message: "Saved" });
       await wait(5);
-      expect(await call("browser.prompt.dismiss.v1", { tabId: agentTab().id, promptId: Live.prompts.value[0]!.requestId })).toMatchObject({ ok: true, result: "accepted" });
+      expect(await call("browser.prompt.dismiss.v1", { tabId: agentTab().id, promptId: Live.prompts.value[0].requestId })).toMatchObject({ ok: true, result: "accepted" });
       H().openDialog({ kind: "confirm", message: "Pay now?" });
       await wait(5);
-      const e = await rejects("browser.prompt.dismiss.v1", { tabId: agentTab().id, promptId: Live.prompts.value[0]!.requestId });
+      const e = await rejects("browser.prompt.dismiss.v1", { tabId: agentTab().id, promptId: Live.prompts.value[0].requestId });
       expect(e).toMatchObject({ code: "forbidden", message: expect.stringContaining("browser.prompt.answer.v1") });
       expect(H().st.dialog).not.toBeNull(); // still waiting
     });
@@ -214,7 +214,7 @@ for (const engine of ["webkit", "chromium"] as const) {
     it("a dialog's text from the approval card must match the dialog it is applied to", async () => {
       H().openDialog({ kind: "confirm", message: "Delete everything?" });
       await wait(5);
-      const e = await rejects("browser.prompt.answer.v1", { tabId: agentTab().id, promptId: Live.prompts.value[0]!.requestId, accept: true, dialogText: "Something else" });
+      const e = await rejects("browser.prompt.answer.v1", { tabId: agentTab().id, promptId: Live.prompts.value[0].requestId, accept: true, dialogText: "Something else" });
       expect(e).toMatchObject({ code: "conflict" });
       expect(H().st.answers).toEqual([]);
     });
@@ -222,7 +222,7 @@ for (const engine of ["webkit", "chromium"] as const) {
     it("answering twice, or after the page gave up, says so", async () => {
       H().openDialog({ kind: "alert", message: "x" });
       await wait(5);
-      const id = Live.prompts.value[0]!.requestId;
+      const id = Live.prompts.value[0].requestId;
       await call("browser.prompt.dismiss.v1", { tabId: agentTab().id, promptId: id });
       expect(await rejects("browser.prompt.dismiss.v1", { tabId: agentTab().id, promptId: id })).toMatchObject({ code: "not_found" });
     });
@@ -264,7 +264,7 @@ describe("permission, sign-in and file prompts never block ops", () => {
     expect(e).toMatchObject({ code: "forbidden", message: expect.stringContaining("ask_user") });
     expect(e.message).toContain(`waitFor {kind: "other", tabId: "${agentTab().id}"}`);
     expect(wv.answerPermission).not.toHaveBeenCalled();
-    expect(Live.prompts.value[0]!.waiting).toMatchObject({ run: "run_7", label: "Book the flight" });
+    expect(Live.prompts.value[0].waiting).toMatchObject({ run: "run_7", label: "Book the flight" });
     expect(cap).toHaveBeenCalledWith("notify", "toast", { text: expect.stringContaining("Book the flight") });
     // re-armed: still there after the engine's 60 s backstop, gone after the 30 minutes a question lives
     P.sweepPrompts(Date.now() + 61_000);
@@ -334,7 +334,7 @@ describe("permission, sign-in and file prompts never block ops", () => {
     const e = await rejects("browser.prompt.answer.v1", { tabId: agentTab().id, promptId: "f1", runName: "Upload task" });
     expect(e).toMatchObject({ code: "forbidden", message: expect.stringContaining("never chooses files") });
     expect(wv.answerFileChooser).not.toHaveBeenCalled();
-    expect(Live.prompts.value[0]!.waiting?.label).toBe("Upload task");
+    expect(Live.prompts.value[0].waiting?.label).toBe("Upload task");
     const h = await call("browser.prompt.dismiss.v1", { tabId: agentTab().id, promptId: "f1", handOff: true });
     expect(h).toMatchObject({ ok: true, handedOff: true });
     expect(h.prompts[0]).toMatchObject({ kind: "file", waitingForPerson: true });
@@ -358,7 +358,7 @@ describe("the person's own tabs keep today's behaviour", () => {
     await S.dispatch({ type: "open", id: "mine", url: "https://news.example/", now: Date.now() } as any);
     await P.ensurePage(S.tabs.value.tabs.find((t) => t.id === "mine")!);
     await wait(20);
-    const wid = P.pages.value["mine"]!.wvId!;
+    const wid = P.pages.value["mine"].wvId!;
     H().emit({ id: wid, event: "dialog", requestId: "pd1", kind: "confirm", message: "Leave?" });
     H().emit({ id: wid, event: "permission", requestId: "pp1", permission: "geolocation", origin: "https://news.example" });
     expect(Live.prompts.value.map((p) => [p.requestId, !!p.agent, !!p.waiting])).toEqual([["pd1", false, false], ["pp1", false, false]]);

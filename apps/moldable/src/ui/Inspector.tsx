@@ -53,7 +53,7 @@ export function Inspector({ dock, setDock, services, rev, layout, onHide }: Prop
   const inspectFrom = (index: number, value: unknown, label: string) =>
     setDock((d) => {
       const next = pushPane(d.panes, value, label, index);
-      return { ...d, panes: next, grab: { id: next[next.length - 1]!.id } };
+      return { ...d, panes: next, grab: { id: next[next.length - 1].id } };
     });
   const pin = (id: number) => setDock((d) => ({ ...d, panes: d.panes.map((p) => (p.id === id ? { ...p, pinned: !p.pinned } : p)) }));
   const keepOnly = (id: number) => setDock((d) => ({ ...d, panes: d.panes.filter((p) => p.id === id), grab: { id } }));
@@ -62,7 +62,7 @@ export function Inspector({ dock, setDock, services, rev, layout, onHide }: Prop
     const rest = panes.filter((p) => p.id !== id);
     if (!rest.length) onHide();
     // Focus moves to the left neighbour.
-    setDock((d) => ({ ...d, panes: rest, grab: rest.length ? { id: rest[Math.max(0, at - 1)]!.id } : null }));
+    setDock((d) => ({ ...d, panes: rest, grab: rest.length ? { id: rest[Math.max(0, at - 1)].id } : null }));
   };
 
   const onKeyDown = (e: KeyboardEvent) => {

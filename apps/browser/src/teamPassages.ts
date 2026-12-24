@@ -7,12 +7,13 @@
 import { computed, effect, signal } from "@preact/signals";
 import { PAGE_PASSAGES_MAX, TEAM_PASSAGES_MAX, cleanQuote, cleanSay, orphans, pageOfPassage, passageEntryId, type TeamPassage, type TeamPassageRow } from "./core/teamPassages";
 import { findTeamPage, isNew, teamOffer, type Offer, type TeamRow } from "./core/teamPages";
+import { TEAM_REPLIES_MAX, repliesToMe, type TeamReplyRow } from "./core/teamReplies";
 import type { Tab } from "./core/types";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, readPageSelection, type PageActionSource } from "./integrations";
 import { sayOverPage } from "./pageNotice";
 import { mini } from "./mini";
 import { tabs, uid } from "./state";
-import { REFUSED, TEAM_CLOSED, askOfTeam, frontTeamPage, hideNote, markTeamPage, putTeamPage, said, teamHere, teamNoteFor, teamPages, teamPagesStatus, teamPassages, teamPlace, teamRowOf, teamWhy } from "./teamPages";
+import { REFUSED, TEAM_CLOSED, askOfTeam, frontTeamPage, hideNote, markTeamPage, putTeamPage, said, teamHere, teamNoteFor, teamPages, teamPagesStatus, teamPassages, teamPlace, teamReplies, teamRowOf, teamWhy } from "./teamPages";
 
 export { POINT_OUT_LABEL } from "./core/teamPassages";
 /** What the dialog is asked to share. */
@@ -58,8 +59,8 @@ export async function removeTeamPassage(id: string): Promise<string | null> {
 
 // ---------------------------------------------------------------- what is new, kept on this computer
 
-const SEEN_KEY = "browser.teamPassagesSeen", SEEN_MAX = TEAM_PASSAGES_MAX * 2;
-/** The passages the person has dealt with. Null until it was read, so nothing is called new before that is known. */
+const SEEN_KEY = "browser.teamPassagesSeen", SEEN_MAX = (TEAM_PASSAGES_MAX + TEAM_REPLIES_MAX) * 2;
+/** The passages and replies the person has dealt with. Null until it was read, so nothing is called new before that is known. */
 const seen = signal<ReadonlySet<string> | null>(null);
 const keep = (next: string[]) => { seen.value = new Set(next); void mini.kv.set(SEEN_KEY, next).catch(() => { /* they show once more after a restart */ }); };
 
@@ -67,20 +68,25 @@ const none: readonly TeamPassageRow[] = [];
 /** Teammates' passages on a page, in order. */
 export const theirPassages = (page: string): readonly TeamPassageRow[] => teamPassages.value[page]?.filter((p) => !p.mine) ?? none;
 export const newPassages = (page: string): readonly TeamPassageRow[] => { const known = seen.value; return known ? theirPassages(page).filter((p) => !known.has(p.id)) : none; };
-/** The pages with something for the person: put there for them, or with a passage they have not dealt with. */
+/** The replies on a page that are for the person, to what they pointed out or replied to, and that they have not dealt with. */
+export const newReplies = (page: string): readonly { passage: TeamPassageRow; reply: TeamReplyRow }[] => {
+  const known = seen.value, all = teamReplies.value;
+  return known ? (teamPassages.value[page] ?? []).flatMap((passage) => repliesToMe(passage, all[passage.id]).filter((r) => !known.has(r.id)).map((reply) => ({ passage, reply }))) : [];
+};
+/** The pages with something for the person: put there for them, or with a passage or a reply they have not dealt with. */
 export const teamNews = computed(() => {
   // Somebody who may only look cannot say they read a page, so a number would never go.
   const rows = teamPlace.value.readOnly ? [] : teamPages.value;
-  return { pages: rows.filter(isNew), passages: rows.filter((r) => !isNew(r)).flatMap((page) => newPassages(page.id).map((passage) => ({ page, passage }))) };
+  return { pages: rows.filter(isNew), passages: rows.filter((r) => !isNew(r)).flatMap((page) => newPassages(page.id).map((passage) => ({ page, passage }))), replies: rows.filter((r) => !isNew(r)).flatMap((page) => newReplies(page.id).map((r) => ({ page, ...r }))) };
 });
-export const teamNewsCount = computed(() => teamNews.value.pages.length + new Set(teamNews.value.passages.map((p) => p.page.id)).size);
+export const teamNewsCount = computed(() => teamNews.value.pages.length + new Set([...teamNews.value.passages, ...teamNews.value.replies].map((p) => p.page.id)).size);
 
 /** Which passage the line over each page is at, by page: a passage opened from the list is the one the line then speaks of. */
 export const lineAt = signal<Readonly<Record<string, string>>>({});
 export const setLineAt = (page: string, passage: string): void => { lineAt.value = { ...lineAt.peek(), [page]: passage }; };
 const startOver = (page: string): void => { const { [page]: _was, ...rest } = lineAt.peek(); lineAt.value = rest; };
 
-const see = (page: string) => { const fresh = newPassages(page).map((p) => p.id); if (fresh.length) keep([...(seen.peek() ?? []), ...fresh].slice(-SEEN_MAX)); return fresh; };
+const see = (page: string) => { const fresh = [...newPassages(page).map((p) => p.id), ...newReplies(page).map((r) => r.reply.id)]; if (fresh.length) keep([...(seen.peek() ?? []), ...fresh].slice(-SEEN_MAX)); return fresh; };
 
 /** The person has read the page and what was pointed out on it. Answers why that was not saved, or the way back. */
 export async function readTeamPage(row: TeamRow): Promise<string | (() => Promise<string | null>)> {
@@ -96,7 +102,7 @@ export async function readTeamPage(row: TeamRow): Promise<string | (() => Promis
 /** The page in front, when a teammate has something to say about it that this person has neither dealt with nor put away. */
 export const teamLineFor = (t: Tab | null | undefined): TeamRow | undefined => {
   const row = teamRowOf(t);
-  return row && (teamNoteFor(t) ?? (newPassages(row.id).length ? row : undefined));
+  return row && (teamNoteFor(t) ?? (newPassages(row.id).length || newReplies(row.id).length ? row : undefined));
 };
 /** Put the line away. It comes back with something new, and with the next start while the page itself is unread. */
 export const hideTeamLine = (row: TeamRow): void => { hideNote(row.id); see(row.id); startOver(row.id); };

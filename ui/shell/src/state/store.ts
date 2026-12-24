@@ -23,6 +23,7 @@ import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forward
 import { createEventClient, eventsUrl } from "./events";
 import { renewFrameTokens } from "./frameTokens";
 import { mini } from "./mini";
+import { REGION_KEY, settleRegion } from "./region";
 import { recordOpen } from "./usage";
 import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
@@ -1025,11 +1026,11 @@ export function openView(req: OpenRequest): string | null {
       ? { ...(p as Record<string, unknown>), routedFallback: true }
       : p;
   if (req.instance) {
-    const pop = findPopInstance(req.instance, req.appId, viewId!);
+    const pop = findPopInstance(req.instance, req.appId, viewId);
     if (pop) {
       if (pop.kind === "desktop") {
         popOut(
-          { appId: req.appId, viewId: viewId!, params: req.params, instance: pop.windowId },
+          { appId: req.appId, viewId: viewId, params: req.params, instance: pop.windowId },
           {
             keep: true,
             onMissing: () => {
@@ -1053,9 +1054,9 @@ export function openView(req: OpenRequest): string | null {
         }
       }
     }
-    if (canProbeWebPop(req.instance, req.appId, viewId!)) {
+    if (canProbeWebPop(req.instance, req.appId, viewId)) {
       const { frameId } = probeWebPop(
-        { instance: req.instance, appId: req.appId, viewId: viewId!, params: req.params },
+        { instance: req.instance, appId: req.appId, viewId: viewId, params: req.params },
         {
           onMissing: () => {
             openView({ ...req, instance: undefined, params: withFallbackFlag(req.params) });
@@ -1074,7 +1075,7 @@ export function openView(req: OpenRequest): string | null {
       req = { ...req, params: withFallbackFlag(req.params) };
     }
   }
-  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
+  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
   if (isRuntimeWindow && slot === "sidebar-panel") slot = "pane";
   // The empty-column picker and Open beside both create a new Browser instance. Without a target
   // it would select the tab already owned by the original pane.
@@ -1082,12 +1083,12 @@ export function openView(req: OpenRequest): string | null {
     req = { ...req, params: { fresh: true } };
   }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
-  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!, req.back) : undefined;
+  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId, req.back) : undefined;
   // One view of several asked for by name comes back as itself, also while another view of the app is on screen.
   const named = !!reuse && reuse === req.back;
   const r = lOpen(
     layout.value,
-    { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
+    { appId: req.appId, viewId: viewId, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
     { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
   );
   if (!r.id) return null;
@@ -1559,16 +1560,16 @@ export function absorbViews(m: AbsorbMsg): number[] {
   batch(() => {
     // The title a view had over there shows until its frame says its own.
     const t = { ...titles.value };
-    r.accepted.forEach((a, n) => { const h = ok[a]!.v.handoff, id = r.ids[n]!; if (h?.title && !t[id]) t[id] = { title: h.title, ...(h.subtitle ? { subtitle: h.subtitle } : {}) }; });
+    r.accepted.forEach((a, n) => { const h = ok[a].v.handoff, id = r.ids[n]; if (h?.title && !t[id]) t[id] = { title: h.title, ...(h.subtitle ? { subtitle: h.subtitle } : {}) }; });
     titles.value = t;
-    runtime.value = absorbHandoff(runtime.value, r.accepted.map((a) => ok[a]!.v));
+    runtime.value = absorbHandoff(runtime.value, r.accepted.map((a) => ok[a].v));
     commit(r.layout, [], r.ids[r.ids.length - 1]);
     const first = findItem(r.layout, r.ids[0] ?? "");
     lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : first?.slot === "sidebar-panel" ? "side" : m.edge === "left" ? "left" : "right" };
     absorbCount.value++;
   });
   viewsCameBack(r.ids);
-  return r.accepted.map((a) => ok[a]!.k);
+  return r.accepted.map((a) => ok[a].k);
 }
 
 /**
@@ -2647,6 +2648,7 @@ export async function init() {
     trackOwnInstalls(api as never);
     await loadContext(false, readSetting<boolean>(settings, "general.reopenWindowsAndTabs", true), tree, prefetched);
     boot.value = { state: "ready" };
+    settleRegion(readSetting<unknown>(settings, REGION_KEY, null), firstRun.peek(), (r) => void api.saveCoreSettings({ [REGION_KEY]: r }).catch(() => {}));
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");

@@ -24,7 +24,7 @@ export function atText(t: Pick<Title, "season" | "episode" | "chapter" | "page" 
 export interface Row extends Omit<Title, "v" | "in"> {
   /** Where the person is, in words. */
   at?: string;
-  /** What is worth knowing beside the title now: "Film · 2023 · MUBI · from Ravi", "Season 2, episode 4 · Disney+", "Book · 12 Mar · Loved it". */
+  /** What is worth knowing beside the title now: "Film · 2023 · MUBI · from Ravi", "Book · by Susanna Clarke", "Season 2, episode 4 · Disney+", "Book · 12 Mar · Loved it". */
   line: string;
 }
 
@@ -32,8 +32,8 @@ export interface Row extends Omit<Title, "v" | "in"> {
 const endText = (t: Pick<Title, "ended" | "stopped">, today: string): string => (!t.ended ? (t.stopped ? "stopped halfway" : "") : `${t.stopped ? "stopped " : ""}${dateText(t.ended, today)}`);
 
 export function rowOf(t: Title, today: string): Row {
-  const { v: _v, in: _in, ...plain } = t, at = atText(t), kind = KIND_WORD[t.kind].one, from = t.from && `from ${t.from}`;
-  const facts = t.state === "waiting" ? [kind, at && small(at), t.year, t.where, from, t.length && small(LENGTH_WORD[t.length])]
+  const { v: _v, in: _in, ...plain } = t, at = atText(t), kind = KIND_WORD[t.kind].one, from = t.from && `from ${t.from}`, by = t.by && `by ${t.by}`;
+  const facts = t.state === "waiting" ? [kind, by, at && small(at), t.year, t.where, from, t.length && small(LENGTH_WORD[t.length])]
     : t.state === "underway" ? [...(at ? [at] : [kind, t.began && `started ${dateText(t.began, today)}`]), t.where]
     : [kind, endText(t, today), t.verdict && VERDICT_WORD[t.verdict]];
   return { ...plain, ...(at ? { at } : {}), line: facts.filter(Boolean).join(DOT) };

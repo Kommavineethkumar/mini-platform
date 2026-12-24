@@ -107,7 +107,7 @@ it.each([1, 2, 3] as const)("marks the retained three-pane layout when the frame
     expect(layout.peek()).toBe(retained);
     expect(s.setMode).not.toHaveBeenCalled();
     if (limit === 2) {
-      act(() => choices[1]!.click());
+      act(() => choices[1].click());
       expect(s.setMode).toHaveBeenCalledExactlyOnceWith(2);
     }
   } finally {
