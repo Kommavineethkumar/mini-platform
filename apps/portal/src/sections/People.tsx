@@ -10,6 +10,8 @@ import type { NetFilter, NetworkData, Selection } from "../network";
 import { buildChart } from "../orgchart";
 import { ORG_ROLES, ROLE_LABEL } from "../perms";
 import { useLive, useSession } from "../session";
+import { statusLine } from "../statuses";
+import { useStatuses } from "../useStatuses";
 import { bare, fmtDate, plural } from "../util";
 import { NetworkCanvas, NetworkToolbar } from "./Network";
 import { NetworkPanel } from "./NetworkPanel";
@@ -108,6 +110,8 @@ export function People() {
   const gone = !!asked && openId === asked && !open && dir.data !== undefined && !!res.data && !dir.loading && !res.loading && !res.data.some((m) => m.userId === asked);
   useEffect(() => { if (gone) { setOpenId(null); toast("That person is not in the organisation any more.", "error"); } }, [gone]);
   const reload = async () => { await Promise.all([dir.reload(), res.reload(), s.reloadPeople(), view === "network" ? netReload() : undefined]); };
+  // What each says of themselves, under their name: an extra that the list never waits for.
+  const { said, now } = useStatuses(s, visible.map((m) => m.userId), view === "list" || !hasChart);
   // In a narrow pane the list keeps the person (with their title) and the role, so nothing scrolls sideways.
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 600;
@@ -215,7 +219,8 @@ export function People() {
                 const sub = addresses?.has(m.email) && addresses.size > 1
                   ? <>{m.title}<span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{m.email}</span></>
                   : narrow ? m.title || m.email : m.email;
-                return <Who name={m.name || m.email} sub={sub} />;
+                const status = said.get(bare(m.userId));
+                return <Who name={m.name || m.email} sub={status ? <>{sub}<span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{statusLine(status, now)}</span></> : sub} />;
               } },
               ...(hasChart && !narrow ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell">{m.title}</span> : <span class="faint">—</span> },
                 { key: "manager", title: "Reports to", width: 150, render: (m: Member) => m.managerUserId ? <span class="ell">{s.nameOf(m.managerUserId)}</span> : <span class="faint">—</span> }] : []),
