@@ -79,28 +79,23 @@ describe("when it is due", () => {
     expect(days([on(TODAY, { done: true }), { id: "x", text: "No day" }])).toEqual([]);
     const team = at(BEN, ASHA, BEN), looks = at(CARA, ASHA, BEN);
     expect(dueNear([on(TODAY), on(TODAY, { who: ASHA }), on(TODAY, { who: BEN }), on(TODAY, { all: true }), on(TODAY, { all: true, did: [BEN] })], team, TODAY))
-      .toEqual([{ text: "Get a visa", day: TODAY, nobody: true }, { text: "Get a visa", day: TODAY }, { text: "Get a visa", day: TODAY }]);
+      .toEqual([{ day: TODAY, nobody: true }, { day: TODAY }, { day: TODAY }]);
     // Who does not go has only what they took on.
     expect(dueNear([on(TODAY), on(TODAY, { all: true })], looks, TODAY)).toEqual([]);
     expect(dueNear([on(TODAY, { who: CARA })], looks, TODAY)).toHaveLength(1);
     expect(leftToDo([on(TODAY)], looks)).toEqual([]);
     expect(leftToDo([on(TODAY, { done: true })], team)).toEqual([]);
   });
-  it("names the first and counts the others", () => {
-    const say = (...all: [string, string, true?][]) => dueText(all.map(([text, day, nobody]) => ({ text, day, ...(nobody ? { nobody } : {}) })), TODAY);
+  it("is counted and never named, since others can see the reminder", () => {
+    const say = (...all: [string, true?][]) => dueText(all.map(([day, nobody]) => ({ day, ...(nobody ? { nobody } : {}) })), TODAY);
     expect(say()).toBe("");
-    expect(say(["Get a visa", "2027-05-04"])).toBe("“Get a visa” was due yesterday");
-    expect(say(["Get a visa", "2027-05-05"], ["Change money", "2027-05-05"])).toBe("“Get a visa” is due today. 1 more thing is due today");
-    expect(say(["Change money", "2027-05-06", true], ["Get a visa", "2027-05-06"], ["Keys", "2027-05-06"])).toBe("“Get a visa” is due tomorrow. 2 more things are due tomorrow");
-    expect(say(["Keys", "2027-05-06"], ["Change money", "2027-05-05"], ["Get a visa", "2027-05-04"])).toBe("“Get a visa” was due yesterday. 2 more things are due by tomorrow");
-    expect(say(["A", "2027-05-04"], ["B", "2027-05-04"], ["C", "2027-05-04"])).toBe("“A” was due yesterday. 2 more things were due yesterday");
-    expect(say(["Change money", "2027-05-06", true])).toBe("“Change money” is due tomorrow and nobody does it yet");
-  });
-  it("names nothing with an amount or a code in it, and cuts what is long", () => {
-    expect(dueText([{ text: "Pay Mia 300 euros", day: TODAY }, { text: "Get a visa", day: TODAY }], TODAY)).toBe("1 thing is due today. 1 more thing is due today");
-    const long = dueText([{ text: "word ".repeat(30).trim(), day: TODAY }], TODAY);
-    expect(long).toMatch(/^“word .*word…” is due today$/);
-    expect(long.length).toBeLessThan(80);
+    expect(say(["2027-05-04"])).toBe("1 thing to do before you go was due yesterday");
+    expect(say(["2027-05-05"], ["2027-05-05"])).toBe("2 things to do before you go are due today");
+    expect(say(["2027-05-06"], ["2027-05-05"])).toBe("1 thing to do before you go is due today. 1 more is due tomorrow");
+    expect(say(["2027-05-06"], ["2027-05-05"], ["2027-05-04"])).toBe("1 thing to do before you go was due yesterday. 2 more are due by tomorrow");
+    expect(say(["2027-05-06", true])).toBe("1 thing to do before you go is due tomorrow and nobody does it yet");
+    expect(say(["2027-05-06", true], ["2027-05-06", true])).toBe("2 things to do before you go are due tomorrow and nobody does them yet");
+    expect(say(["2027-05-06", true], ["2027-05-06"])).toBe("2 things to do before you go are due tomorrow");
   });
   it("is the first thing said once it is due, and a number until then", () => {
     expect(toDoLine([], TODAY)).toBeNull();

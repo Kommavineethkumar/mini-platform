@@ -49,7 +49,7 @@ describe("the morning reminder", () => {
     const id = await add("Tuscany", "2027-05-28", "2027-05-30");
     await into(id, "todo.add", { text: "Get a visa", day: "2027-05-15" });
     for (const day of [13, 14, 15, 16, 17, 18]) { at(day, 9); await fire(); at(day, 10); expect(await fire()).toEqual({ sent: false }); }
-    expect(mini.told.map((t) => t.text)).toEqual(["“Get a visa” is due tomorrow", "“Get a visa” is due today", "“Get a visa” was due yesterday"]);
+    expect(mini.told.map((t) => t.text)).toEqual(["1 thing to do before you go is due tomorrow", "1 thing to do before you go is due today", "1 thing to do before you go was due yesterday"]);
   });
   it("says nothing of what is done, of a trip that is on, over or deleted, or without a day", async () => {
     const id = await add("Tuscany", "2027-05-28", "2027-05-30"), on = await add("Pisa", "2027-05-12", "2027-05-20"), over = await add("Rome", "2027-05-01", "2027-05-12"), gone = await add("Bari", "2027-06-01", "2027-06-02");
@@ -63,7 +63,7 @@ describe("the morning reminder", () => {
     await into(now, "plan.add", { text: "Dinner", day: "2027-05-13" });
     await into(id, "todo.add", { text: "Get a visa", day: "2027-05-13" }); await into(open, "todo.add", { text: "Renew my passport", day: "2027-05-12" });
     await fire();
-    expect(mini.told.map((t) => t.text)).toEqual(["1 thing on your trip's plan today. Your trip starts tomorrow, 1 thing is not done yet. “Renew my passport” was due yesterday. 1 more thing is due today"]);
+    expect(mini.told.map((t) => t.text)).toEqual(["1 thing on your trip's plan today. Your trip starts tomorrow, 1 thing is not done yet. 1 thing to do before you go was due yesterday. 1 more is due today"]);
   });
   it("sends nothing without a trip or when it is off, and waits for its own time after a missed run", async () => {
     expect(await fire()).toEqual({ sent: false });

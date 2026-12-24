@@ -415,15 +415,15 @@ describe("what to do before going", () => {
     };
     const all = async () => { await fresh(asha, ben, vic); return [await morning(asha), await morning(ben), await morning(vic)]; };
     await change(asha, visa, { day });
-    expect(await all()).toEqual(["“Get a visa” is due today", "“Get a visa” is due today", undefined]);
+    expect(await all()).toEqual(["1 thing to do before you go is due today", "1 thing to do before you go is due today", undefined]);
     await ben.trips.finish(lisbon, visa, true);
-    expect(await all()).toEqual(["“Get a visa” is due today", undefined, undefined]);
+    expect(await all()).toEqual(["1 thing to do before you go is due today", undefined, undefined]);
     await asha.trips.finish(lisbon, visa, true);
     await change(asha, money, { day });
-    const nobody = "“Change money” is due today and nobody does it yet";
+    const nobody = "1 thing to do before you go is due today and nobody does it yet";
     expect(await all()).toEqual([nobody, nobody, undefined]);
     await change(vic, money, { who: "me" });
-    expect(await all()).toEqual([undefined, undefined, "“Change money” is due today"]);
+    expect(await all()).toEqual([undefined, undefined, "1 thing to do before you go is due today"]);
     // Nor does a trip of others stand on Vic's widget.
     expect((await vic.run("trips.widget.next.v1", {})).kind).toBe("empty");
   });

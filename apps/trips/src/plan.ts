@@ -118,7 +118,7 @@ export function whenText(b: Booking): string {
 }
 export const isOver = (b: Booking, today: string): boolean => !!b.from && (b.to ?? b.from) < today;
 
-/** The morning reminder for these trips. It can be seen by others, so it says neither where nor what, but for the first of what is `due` before one. */
+/** The morning reminder for these trips. It can be seen by others, so it says neither where nor what. `due`: what the person has to do before one, due about now. */
 export function reminderText(trips: readonly { row: TripRow; contents: Contents; /** How many things the person still has to book. */ toBook?: number; /** And to do before it. */ toDo?: number }[], today: string, due: readonly Due[] = []): string | null {
   const tomorrow = trips.filter((t) => t.row.from === addDays(today, 1));
   const planned = trips.filter((t) => t.row.status === "now").reduce((n, { row, contents }) => n + (layOut(row, contents, today).days.find((d) => d.today)?.entries.length ?? 0), 0);

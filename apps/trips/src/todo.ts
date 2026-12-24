@@ -65,25 +65,21 @@ export function todoOut({ id, text, day, done, who, all, did }: Todo, team: Team
 
 // ---------------------------------------------------------------- when it is due
 
-/** Something for the morning reminder to name. `nobody`: on a shared trip, nobody does it yet. */
-export interface Due { text: string; day: string; nobody?: true }
+/** Something for the morning reminder to count. `nobody`: on a shared trip, nobody does it yet. */
+export interface Due { day: string; nobody?: true }
 /** What of it the reminder speaks of: due tomorrow or today, and once more the day after. */
 export const dueNear = (all: readonly Todo[], team: Team, today: string): Due[] =>
-  leftToDo(all, team).flatMap(({ text, day, who, all: each }) => (day && Math.abs(daysBetween(today, day)) <= 1 ? [{ text, day, ...(team && !who && !each ? { nobody: true as const } : {}) }] : []));
+  leftToDo(all, team).flatMap(({ day, who, all: each }) => (day && Math.abs(daysBetween(today, day)) <= 1 ? [{ day, ...(team && !who && !each ? { nobody: true as const } : {}) }] : []));
 
-const NAMED_MAX = 60;
-/** Others can see the reminder, so words with a figure in them, which can be an amount or a code, are not repeated in it. */
-function named(text: string): string {
-  const letters = [...text];
-  return /\p{N}/u.test(text) ? "1 thing" : `“${letters.length > NAMED_MAX ? `${letters.slice(0, NAMED_MAX - 1).join("").trimEnd()}…` : text}”`;
-}
-/** "“Get a visa” is due today. 2 more things are due by tomorrow": the first by its name, the others counted. Empty when there is none. */
+/** "1 thing to do before you go is due today and nobody does it yet. 2 more are due by tomorrow". Others can see the reminder, so it says no
+ *  more than how many. Empty when there is none. */
 export function dueText(all: readonly Due[], today: string): string {
-  const [first, ...more] = [...all].sort((a, b) => (a.day === b.day ? Number(!!a.nobody) - Number(!!b.nobody) : a.day < b.day ? -1 : 1)), last = more[more.length - 1];
-  if (!first) return "";
-  const due = (n: number, day: string, by = ""): string => (day < today ? `${n === 1 ? "was" : "were"} due yesterday` : `${n === 1 ? "is" : "are"} due ${by}${day === today ? "today" : "tomorrow"}`);
-  const others = last && `${more.length} more ${more.length === 1 ? "thing" : "things"} ${due(more.length, last.day, more[0]?.day === last.day ? "" : "by ")}`;
-  return [`${named(first.text)} ${due(1, first.day)}${first.nobody ? " and nobody does it yet" : ""}`, others].filter(Boolean).join(". ");
+  const days = all.map((d) => d.day).sort(), first = days[0], last = days[days.length - 1];
+  if (!first || !last) return "";
+  const now = all.filter((d) => d.day === first), n = now.length, more = all.length - n;
+  const due = (many: number, day: string, by = ""): string => (day < today ? `${many === 1 ? "was" : "were"} due yesterday` : `${many === 1 ? "is" : "are"} due ${by}${day === today ? "today" : "tomorrow"}`);
+  const others = more && `${more} more ${due(more, last, days[n] === last ? "" : "by ")}`;
+  return [`${toDoText(n)} ${due(n, first)}${now.every((d) => d.nobody) ? ` and nobody does ${n === 1 ? "it" : "them"} yet` : ""}`, others].filter(Boolean).join(". ");
 }
 
 /** What is left to do, `all` in the order of `byDue`, on one line of the widget and the launcher. What is due by now is named, and `urgent`. */
