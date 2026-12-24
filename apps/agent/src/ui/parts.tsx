@@ -33,7 +33,7 @@ import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
-import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
+import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, NO_ANSWER, ranOut, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
 import { FailedPlaces, commandFailed } from "./FailedPlaces";
 import { openFileAt } from "./openPlace";
@@ -830,7 +830,7 @@ export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { s
         {/* Held on the person, it says so. The row keeps no clock of its own: the run's foot and a sub-agent's head hold the time. */}
         {held && !cardBelow && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
         {/* Failure and denial are said in a word, not only in colour. */}
-        {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : "Denied"}</span>}
+        {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : ranOut(step) ? NO_ANSWER : "Not allowed"}</span>}
         {/* A tool's id is not a label: the title says what it did, and the opened step holds the id to copy. */}
         {(compact || fanout || step.virtual) && <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : ""}</span>}
         {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>}
@@ -931,6 +931,9 @@ export function fanHeadTally(kids: readonly Pick<FanoutChild, "status">[]): stri
  * steps", and when that is all there is, just "steps" ("2 steps").
  */
 export function headFamilies(steps: readonly Step[]): string {
+  // A step that was not allowed did nothing: it is counted as that, never as an edit or a command.
+  const refused = steps.filter((s) => s.status === "denied" && !s.virtual).length;
+  if (refused) return [refused < steps.length ? headFamilies(steps.filter((s) => s.status !== "denied" || s.virtual)) : "", `${refused} not done`].filter(Boolean).join(" · ");
   const parts = familySummary(steps).split(", ").filter(Boolean);
   if (parts.length === 1 && /^\d+ other$/.test(parts[0] ?? "")) return `${steps.length} step${steps.length === 1 ? "" : "s"}`;
   const reads = exploreCounts(steps.filter((x) => stepFamily(x) === "read"));
@@ -1309,7 +1312,7 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   const line = (t: string, i: number, own = false) => <div key={i} {...(own ? { ref: hold } : {})} class={own ? "ask-answered" : "ask-answered ask-fold-line"} title={t}>{t}</div>;
   if (lines.length === 1) return line(lines[0] ?? "", 0, true);
   // "Approved" only when every line is one; a refusal or an answer in the row makes it requests answered.
-  const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : `${lines.length} requests answered`;
+  const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : lines.some((l) => l.startsWith(NO_ANSWER)) ? `${lines.length} requests, not all answered` : `${lines.length} requests answered`;
   return (
     <details ref={hold} class="ag-fold ask-fold">
       <summary class="ask-answered ask-fold-head">{head}</summary>

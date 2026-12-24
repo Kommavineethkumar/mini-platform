@@ -84,3 +84,9 @@ describe("exploreCounts for recall tools", () => {
     expect(exploreCounts([rd("a", "agent.conversations.search.v1"), rd("b", "agent.conversations.read.v1"), rd("c", "agent.conversations.read.v1")])).toBe("2 chats, 1 search");
   });
 });
+
+it("counts a change that was not allowed as not done, never as an edit", () => {
+  const edit = (id: string, status: string) => ({ id, kind: "tool", action: "notes.create.v1", title: "Create a note", status, risk: "write_local", startedAt: 0 }) as unknown as Step;
+  expect(headFamilies([edit("a", "denied")])).toBe("1 not done");
+  expect(headFamilies([edit("a", "ok"), edit("b", "denied")])).toBe("1 edit · 1 not done");
+});
