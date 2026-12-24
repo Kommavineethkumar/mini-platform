@@ -343,6 +343,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 /* Empty pages: two even lines rather than one long line and a last word alone. */
 .int .mini-empty .es { text-wrap: balance; }
 /* Clear browsing data: one card, with its groups further apart than the choices in them. */
+/* A page's own buttons beside its heading: in a narrow pane they drop under it together, never one alone. */
+.head-acts { display: flex; align-items: center; gap: var(--sp-15); }
 .clear-data { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
 .clear-data-title { margin: 0 0 calc(-1 * var(--sp-2)); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .clear-data-group { width: 100%; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
