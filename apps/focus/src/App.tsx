@@ -146,9 +146,12 @@ function TimerDial(props: {
     // No ticks while the shell has this frame parked; showing it again redraws at once if a second has passed.
     const deadline = props.deadline;
     const read = () => (coarse ? deadline - stepped((deadline - Date.now()) / 1000) * 1000 : Date.now());
-    const stopTick = mini.activeInterval(() => setNow(read()), 1000);
+    let over = false;
+    const settle = () => { if (over) return; over = true; setNow(Date.now()); props.onExpire(); };
+    // A timeout stands still while the computer sleeps, so a tick that finds the end has passed ends the block as well.
+    const stopTick = mini.activeInterval(() => { setNow(read()); if (Date.now() >= deadline) settle(); }, 1000);
     if (quiet) setNow(read());
-    const settlement = setTimeout(() => { setNow(Date.now()); props.onExpire(); }, Math.max(0, props.deadline - Date.now()));
+    const settlement = setTimeout(settle, Math.max(0, props.deadline - Date.now()));
     return () => { stopTick(); clearTimeout(settlement); };
   }, [props.paused, props.deadline, coarse]);
   const effectiveNow = Math.max(now, props.syncedAt);

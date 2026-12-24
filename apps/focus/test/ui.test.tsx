@@ -281,6 +281,18 @@ it("counts down locally and settles at the deadline without per-second host call
   expect(host.querySelector(".done")?.textContent).toContain("block is complete");
 });
 
+it("ends a block whose end passed while the computer slept as soon as the clock is looked at", async () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+  mocks.status = { status: "active", remainingSeconds: 600, progress: 0, todayCount: 0, session: { title: "Test", status: "active", durationMin: 10, endsAt: new Date(Date.now() + 600_000).toISOString() } };
+  await mount();
+  const initial = statusCalls();
+  mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
+  vi.setSystemTime(new Date("2026-01-01T12:20:00Z"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+  expect(statusCalls()).toBe(initial + 1);
+  expect(host.querySelector(".done")?.textContent).toContain("block is complete");
+});
+
 it("skips hidden countdown redraws while still settling the deadline", async () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
   mocks.status = { status: "active", remainingSeconds: 10, progress: 0, todayCount: 0, session: { title: "Test", status: "active", durationMin: 1 } };
