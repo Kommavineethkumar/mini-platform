@@ -6815,14 +6815,14 @@ describe("Comments on frames", () => {
       await click(button("Resolve"));
       expect(relay.waiting).toBe(1);
       expect(document.body.textContent).toContain("Waiting for Canvas to confirm this thread.");
-      expect(document.body.textContent).not.toContain("Resolved by You");
+      expect(document.body.textContent).not.toContain("Resolved by you");
       expect(button("Reopen")?.disabled).toBe(true);
       await click(button("Reopen"));
       expect(relay.waiting).toBe(1);
     } finally { relay.resume(); }
     await tick(40);
     expect(notes.get(tid)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
-    expect(document.body.textContent).toContain("Resolved by You");
+    expect(document.body.textContent).toContain("Resolved by you");
   });
 
   it("a marker follows its frame when moved; a deleted frame keeps its thread as frame removed, and undo brings it back", async () => {

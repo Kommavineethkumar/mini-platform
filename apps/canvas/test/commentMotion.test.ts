@@ -88,8 +88,8 @@ describe("one-shot motions", () => {
 describe("the comment markers' stylesheet", () => {
   const reducedBlock = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce) {\n  .mini-dialog.canvas-keys"));
 
-  it("fades a resolved marker back with the layout duration, and colours change with the fast one", () => {
-    expect(css).toMatch(/\.fb-pin\[data-resolved\] \{[^}]*opacity: \.4;/);
+  it("quietens a resolved marker on a solid ground, and colours change with the fast duration", () => {
+    expect(css).toMatch(/\.fb-pin\[data-resolved\] \{[^}]*var\(--ground\);[^}]*border-color: color-mix\(in srgb, var\(--ok\) 45%, var\(--ground\)\);/);
     expect(css).toMatch(/\.fb-pin \{ transition: opacity var\(--dur-layout\) var\(--ease\), background-color var\(--dur-fast\) var\(--ease\)/);
   });
 
