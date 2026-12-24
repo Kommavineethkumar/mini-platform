@@ -15,6 +15,8 @@ import { eventTaps, openView, readSetting, failToast, toast } from "./store";
 export const shortcutOs: Os = osOf(platformKind());
 
 export const shortcutPrefs = signal<ShortcutPrefs>(EMPTY_PREFS);
+/** True once the saved keys are in `shortcutPrefs`: before that the defaults there may not be the person's. */
+export const shortcutPrefsRead = signal(false);
 /** True while the Shortcuts page records a chord: no key runs anything then. */
 export const recordingChord = signal(false);
 /** Caps Lock is down in this window (only counted while "Caps Lock is Hyper" is on). */
@@ -38,6 +40,7 @@ export async function loadShortcutPrefs(): Promise<void> {
   if (!s) return;
   const next = parsePrefs(readSetting<unknown>(s as Record<string, unknown>, SHORTCUTS_KEY, null));
   if (JSON.stringify(next) !== JSON.stringify(shortcutPrefs.peek())) shortcutPrefs.value = next;
+  shortcutPrefsRead.value = true;
 }
 
 /** Keep `p` and store it under its own key; on failure the earlier keys come back and a toast says why. */
@@ -150,6 +153,7 @@ export function wireShortcuts(): void {
 /** Test hook. */
 export function resetShortcutsForTest(): void {
   shortcutPrefs.value = EMPTY_PREFS;
+  shortcutPrefsRead.value = false;
   recordingChord.value = false;
   capsDown.value = false;
   mapButtonHeld.value = false;

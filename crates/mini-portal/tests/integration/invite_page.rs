@@ -10,6 +10,8 @@ fn fixture_e_invite_page_enrolls_in_intended_org() {
     let invite = p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op,
         json!({"email":email,"role":"member","workspaceIds":[w.eng]})));
     let token = invite["token"].as_str().unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    p.ok(p.call("PATCH", &format!("/orgs/{}", w.org), Some(&w.op), Some(json!({"color": "#1f4fd1", "logoSvg": svg}))));
     let page = |key: &str| {
         let origin = p.base.strip_suffix("/portal/v1").unwrap();
         let res = p.agent.get(format!("{origin}/invite/{key}")).call().unwrap();
@@ -25,6 +27,7 @@ fn fixture_e_invite_page_enrolls_in_intended_org() {
     assert_eq!(status, 200);
     assert!(html.contains("Join Acme") && html.contains("Engineering") && html.contains(email));
     assert!(!html.contains(token));
+    assert!(html.contains("content=\"#1f4fd1\"") && html.contains("class=\"org-logo\""), "the team's look: {html}");
     let (status, html) = page("invalid");
     assert_eq!(status, 404);
     assert!(html.contains("invalid") && !html.contains("<form"));
@@ -41,7 +44,7 @@ fn fixture_e_invite_page_enrolls_in_intended_org() {
     let (status, html) = page(token);
     assert_eq!(status, 200);
     assert!(html.contains("Sign in to continue") && html.contains("<form"));
-    for secret in [token, email, "Acme", "Engineering"] {
+    for secret in [token, email, "Acme", "Engineering", "org-logo", "#1f4fd1"] {
         assert!(!html.contains(secret));
     }
     assert!(!html.contains("Create account") && !html.contains("id=\"switch\""));

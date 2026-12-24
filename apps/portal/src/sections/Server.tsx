@@ -5,6 +5,7 @@ import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
 import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
 import { Fold } from "../fold";
+import { PortalSettings } from "./PortalSettings";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
 import { fmtDate, fmtTime } from "../util";
@@ -496,6 +497,7 @@ function OperatorServer({ session: s }: { session: Session }) {
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
       <Health account={s.account} />
+      <PortalSettings account={s.account} />
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");

@@ -260,11 +260,11 @@ export function objectWords(o: DeskObject): { title: string; sub: string } {
   }
 }
 
-/** The row's name, for its button: what it is and what a press does. */
+/** The row's name, for its button: what it shows, in the order it is read, so it can be said out loud, and what a press does. */
 export function objectLabel(o: DeskObject): string {
   switch (o.kind) {
     case "pane": return `${o.app}: ${RIM_WORD[o.rim]}. Goes to that pane.`;
-    case "event": return `${o.title}, ${o.when}. Opens Schedule.`;
+    case "event": return `${o.time} ${o.title}${o.when.startsWith("at ") ? "" : `, ${o.when}`}. Opens Schedule.`;
     case "break": return `Take a break, ${o.why === "focus" ? `after ${lengthWords(o.minutes)} of focus` : `after ${lengthWords(o.minutes)} without one`}. Mini counts again from now.`;
     case "stone": return `${o.title}, kept from ${o.app}. Reopens it where you left it.`;
     case "season": return `${o.season}, the season on now. Opens Seasons.`;

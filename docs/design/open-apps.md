@@ -26,7 +26,9 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 | **One row per app, the ones on screen opened out** | Bounded by the number of apps, one press to any app, two to any item. |
 | Most recent first | The row under the pointer would change with every switch. "The last app" has a key instead. |
 
-The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. The icon rail shows the open apps that are not pinned, up to five.
+**The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
+
+The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. Five show there before "More", three in a low window, to leave the room to the list. The icon rail shows the open apps that are not pinned, up to five.
 
 ## Keys
 
@@ -55,7 +57,18 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 **Boards of your own.** Canvas had one board per workspace or project. A new board is a room on this device, the same kind that Copy already made; until now such a copy could not be found again once its pane was closed. Boards have a name, changed in the header or with Rename… in the row's menu. Delete board takes it off the list at once, offers Undo for ten seconds, and then empties it. These boards are not shared with a team; the shared board stays the place for that.
 
-**An app with no row for each thing** (Files, Dashboard, System Monitor and so on) has its one row, which is all it needs to be switched to.
+**One view for each thing open** (`sdk/js/src/openItems.ts`). Files, Reader, Moldable, Recipes and Board share one small module for this. A view shows one thing (a folder, a PDF, a page, a recipe being written, a task) and says so with a row it owns. A press on the row of something else never takes its place: that opens in a view of its own, and the first stays as it was, with what was typed in it. A row stays when its view goes, and opens the thing again. At most 20 are kept, the ones left alone longest go first. An app that lists other rows as well publishes those with `setRest`, because `set` would take the open ones away.
+
+| App | A row for | The plus on its row |
+| --- | --- | --- |
+| Files | Each folder or file the person went to, one per view; going on to another folder renames it | Open another folder |
+| Reader | Each open PDF of the workspace; a pinned one keeps its pin's row only | Open a PDF |
+| Moldable | Each notebook page the person opened | New page |
+| Recipes | A recipe being written or changed and not saved yet, beside the running and recent ones | New recipe |
+| Board | An open task that is not one of the person's own, which have a row already | New task |
+| Terminal | Each session, as before: they all keep running in one view | New session |
+
+**An app with one thing to show** has its one row, which is all it needs to be switched to: Dashboard, Schedule, Capital, Check-ins, Focus, Remote, Voice, Island and System Monitor each show one screen of the workspace. Vault lists nothing on purpose: leaving it hides what it showed. Portal's conversations are its own list.
 
 ## Where it is
 
@@ -66,6 +79,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | The rows | `ui/shell/src/frame/sidebar/OpenApps.tsx` |
 | Items under their app | `rowsByApp` in `ui/shell/src/state/sidebarModel.ts`, `ArcList` in `ui/shell/src/frame/sidebar/Arc.tsx` |
 | Keys and the command bar | `ui/shell/src/frame/openAppsCommands.ts` |
+| The list follows the app in front | `ui/shell/src/frame/sidebar/useFrontReveal.ts` |
 | Another view, a row's own view, the plus | `ui/shell/src/frame/sidebar/commands.ts` |
 | Builder's rows | `apps/builder/src/core/sideRows.ts`, `apps/builder/src/ui/useSideRows.ts` |
 | Canvas's boards | `apps/canvas/src/boards.ts`, `apps/canvas/src/useBoards.ts` |

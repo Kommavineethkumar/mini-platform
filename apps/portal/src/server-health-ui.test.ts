@@ -47,7 +47,7 @@ vi.mock("./session", async (orig) => ({
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
-  getAccount: () => fixture.account, adminHealth: fixture.health, adminStats: fixture.stats, adminHealthExport: fixture.export, recordRestoreReceipt: fixture.record,
+  getAccount: () => fixture.account, adminSettings: async () => { throw new Error("not on this portal"); }, adminHealth: fixture.health, adminStats: fixture.stats, adminHealthExport: fixture.export, recordRestoreReceipt: fixture.record,
 }));
 vi.mock("./kitx", async (orig) => ({
   ...(await orig<typeof import("./kitx")>()), downloadText: fixture.download,

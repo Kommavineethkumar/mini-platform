@@ -35,7 +35,8 @@ import { numbersMasked } from "./stainNumber";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
 import { kinMoves, madeMoved, placesMoved, type KinMove } from "./kinMoves";
-import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
+import { CLOSE_FILE, fileRows } from "./openRows";
+import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
@@ -680,6 +681,14 @@ export function App() {
     openTabs.save(wsRef.current, toSession(openPaths ? openPaths.split("\n") : [], active, { line: cursor.current.line, column: cursor.current.col }));
   }, [openPaths, active, openTabs, restored, cursor]);
 
+  // The open files' rows in Mini's sidebar follow the tabs: which are open, which is in front, and which has edits not saved yet.
+  const tabRows = tabs.map((t) => `${t.dirty ? "*" : ""}${t.path}`).join("\n");
+  useEffect(() => {
+    if (restoring.current) return;
+    const t = setTimeout(() => { void act.current.sendRows().catch(() => { /* the next change publishes again */ }); }, 150);
+    return () => clearTimeout(t);
+  }, [tabRows, active, restored]);
+
   /**
    * Format document (More, Alt+Shift+F): lay the file in front out again (format.ts; JSON only), as one undo step. Text
    * that does not parse is not touched: the notice says why, with the line. Nothing is written to disk; the person saves.
@@ -1240,6 +1249,22 @@ export function App() {
     }).catch(() => {});
   };
 
+  /** The rows in Mini's sidebar: the pinned files as last published (null until they are read), and the open ones (openRows.ts). */
+  const pinRows = useRef<FileEntry[] | null>(null);
+  const sentRows = useRef("");
+  const sendRows = async (force = false) => {
+    const sb = mini.sidebar, pinned = pinRows.current;
+    if (!sb || !pinned) return;
+    let me = "";
+    try { me = mini.view.instance ?? ""; } catch { /* not hosted yet */ }
+    const rows = fileRows(pinned, tabsRef.current.map((t) => ({ path: t.path, name: t.name, dirty: t.dirty })), activeRef.current, me);
+    const text = JSON.stringify(rows);
+    if (!force && text === sentRows.current) return;
+    sentRows.current = text;
+    await sb.set(rows as Parameters<typeof sb.set>[0]);
+  };
+  const setPinRows = (rows: FileEntry[]) => { pinRows.current = rows; return sendRows(true); };
+
   /** Publish every pinned file to Mini's sidebar, saying of each whether its kept spot is still in it. Never fails: the sidebar is a view. */
   const publishPlaces = async (places: Places, seq: number) => {
     const mine = ++publishSeq.current;
@@ -1282,7 +1307,7 @@ export function App() {
     const gone = new Set(places.pins.filter((p) => status.get(p.path) === "missing" && made.has(p.path)).map((p) => p.path));
     if (gone.size) { for (const p of gone) made.delete(p); void forgetMakers(gone, ws); }
     spotMarks.current?.set(fileMarks(places, (path) => (status.get(path) === "missing" ? null : texts.get(path))));
-    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null), (path) => made.get(path))); } catch { /* the next change publishes again */ }
+    try { await setPinRows(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null), (path) => made.get(path))); } catch { /* the next change publishes again */ }
   };
 
   /** Read this workspace's places, show which files are pinned, and publish them (only once something was ever pinned here). */
@@ -1297,7 +1322,7 @@ export function App() {
       if (!live(seq)) return;
       setPins(new Set(r.places.pins.map((p) => p.path)));
       if (r.stored) await publishPlaces(r.places, seq);
-      else spotMarks.current?.set([]);
+      else { spotMarks.current?.set([]); pinRows.current = []; await sendRows().catch(() => { /* the next change publishes again */ }); }
     });
   };
 
@@ -1373,6 +1398,14 @@ export function App() {
   /** The place actions on a pinned file's row (CONTRACT § 3.4), each the person's press in the sidebar. */
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     const seq = contextSeq.current, ws = wsRef.current, name = basename(id);
+    if (action === CLOSE_FILE) {
+      const t = tabsRef.current.find((x) => x.path === id);
+      if (!t) return { done: false };
+      // Closing from the sidebar never gives edits up, and the Editor may be out of sight, so its own question would not be seen.
+      if (t.dirty) refuse(`${name} has edits that are not saved. Save it in the Editor first, or close it there.`);
+      closeTab(id);
+      return { done: true };
+    }
     // Another place in the file (place.ts, "more places"): its own spot, kept with the pin.
     const moreId = /^place:[a-z0-9]{1,40}$/i.test(action) ? action.slice("place:".length) : null;
     if (action === "place" || moreId) {
@@ -1488,8 +1521,8 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove });
-  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove };
+  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows });
+  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -1701,6 +1734,7 @@ export function App() {
     const offVis = mini.on("visibility", (v) => {
       hidden = !v;
       if (!v) { hiddenAt = Date.now(); saver.flush(); openTabs.flush(); return; }
+      void act.current.sendRows(true).catch(() => {}); // with two Editor panes, the sidebar lists the files of the one looked at last
       const parked = hiddenAt === null ? Infinity : Date.now() - hiddenAt;
       hiddenAt = null;
       void checkExternal();
@@ -1747,7 +1781,7 @@ export function App() {
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
-      setPins(new Set()); publishSeq.current++; publishedPlaces.current = null; // the pins of the workspace being left are its own
+      setPins(new Set()); publishSeq.current++; publishedPlaces.current = null; pinRows.current = null; sentRows.current = ""; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
       seamFollow.current.clear(); // nor do its landings and sources
       openedFrom.current.clear(); // so does where its files were opened from

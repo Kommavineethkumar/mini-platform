@@ -22,7 +22,8 @@ export function Sidebar() {
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const tz = deviceTzOffset();
   // A recipe's row in Mini's sidebar opens it in the main view, where its inputs and Run are.
-  useSidebarRows((recipeId) => { Promise.resolve(openMain({ recipeId })).catch(() => undefined); });
+  const show = (params: Record<string, unknown>) => { Promise.resolve(openMain(params)).catch(() => undefined); };
+  useSidebarRows((recipeId) => show({ recipeId }), (draft) => show({ draft }));
 
   const run = async (r: Recipe) => {
     if (!active.current || running.current.has(r.id)) return;
