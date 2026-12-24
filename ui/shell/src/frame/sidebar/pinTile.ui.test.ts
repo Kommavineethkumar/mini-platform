@@ -21,7 +21,7 @@ const Host = () => h(Fragment, null, h(Strip, {}), ...entries.value.filter((e) =
 
 let root: HTMLElement;
 beforeEach(() => {
-  apps.value = [B, "dev.mini.notes"].map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name: id, capabilities: [] } })) as never;
+  apps.value = [B, "dev.mini.notes"].map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name: id, capabilities: [], views: [{ id: "main" }] } })) as never;
   sidebarEntries.value = [tab("P", 0, { pinned: true }), tab("Q", 1, { pinned: true }), tab("A", 2), tab("T", 3, { group: { id: "g1", title: "Trip" } }), tab("C", 4)];
   root = document.createElement("div"); document.body.appendChild(root);
   act(() => render(h(Host, {}), root));
