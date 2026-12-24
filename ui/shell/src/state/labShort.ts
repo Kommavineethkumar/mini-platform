@@ -328,6 +328,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
   branchwork: "Change branch, and the Editor offers the files you had open on it.",
+  seevalue: "Adds a line that prints a variable, and shows its value beside that line when you run it.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   pageafter: "Shows your page before and now under the answer that changed it.",
   yourpage: "Marks the lines behind your page's errors, and looks again after each save.",

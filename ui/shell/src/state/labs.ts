@@ -357,6 +357,7 @@ export type LabId =
   | "cutout"
   | "scripts"
   | "runerrors"
+  | "seevalue"
   | "codeleftoff"
   | "noteconnections"
   | "asknotes"
@@ -3214,6 +3215,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep the page you are building open in Browser. When it has an error, the Editor marks the line it comes from, also when the page is built from many files, and after each save it says whether the page took it in without errors. A plain page is loaded again by itself. Nothing is sent anywhere.",
     get where() { return `Editor status bar: "1 error on your page", or ${formatShortcut("F8")}`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsYourPage" },
+  },
+  {
+    id: "seevalue",
+    name: "See a value when it runs",
+    sentence: "Put the cursor on a variable and the Editor adds one line of code that prints it. Run your program in Terminal and the value stands beside that line, with how often it ran. Take the lines out one by one, or all of them in one press.",
+    get where() { return `Editor: right-click a variable, or ${formatShortcut("Shift+Alt+V")}`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsSeeValue" },
   },
   {
     id: "twofiles",

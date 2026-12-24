@@ -32,6 +32,7 @@ import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
 import { byPerson, lastActions } from "./lastActions";
 import { type LastRunLink, lastRunLink } from "./lastRunLink";
+import { type ShownValuesLink, shownValuesLink } from "./shownValuesLink";
 import { checksLink } from "./checksLink";
 import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
@@ -398,6 +399,8 @@ export function App() {
   const same = useRef(new SameChat({ session: (id) => { const s = live.current.get(id); return s?.last ? s : undefined; }, changed: () => checks.current?.changed() })).current;
   /** The errors of the last run, for the Editor while it asks (lastRunLink.ts). */
   const lastRuns = useRef<LastRunLink | null>(null);
+  /** The values that lines added in the Editor print (shownValuesLink.ts). */
+  const values = useRef<ShownValuesLink | null>(null);
 
   // Coding agents: what each session's agent was last seen doing, which alerts went out, and which finished turns the
   // person has not looked at yet. The rules live in `watchAgents`; this only feeds it and sends what it asks for.
@@ -506,9 +509,10 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); values.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       lastRuns.current?.ended(id);
+      values.current?.ended(id);
       servers.current?.ended(id, exitCode);
       same.ended(id);
       repeat.current?.ended(id, exitCode);
@@ -1674,6 +1678,7 @@ export function App() {
       return { ok: true };
     });
     checks.current = checksLink({ same, session: (id) => live.current.get(id), title: (id) => sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal" });
+    values.current = shownValuesLink(() => live.current);
     lastRuns.current = lastRunLink({
       sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent, asked: () => servers.current?.look(), dismiss: (id) => servers.current?.dismiss(id),
       show: (id) => { select(id); if (chatPanesRef.current.has(id)) setChatRef.current(id, false); mini.ui.openView({ view: "main", params: { sessionId: id } }); },
@@ -1715,7 +1720,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; asks.close(); lastRuns.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
+      dead = true; asks.close(); lastRuns.current?.close(); values.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();

@@ -363,6 +363,18 @@ app, how many files are different since (`null`: not known), and those files as 
 Anything else is answered with `null` (an older Terminal: `{ ok: false }`), and nothing is said.
 `ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
 
+## `coding.values`: a frame link for the values that added lines print
+
+Status: v1.0, 2026-12, part of "See a value when it runs" (Labs, `labsSeeValue` in the Editor). The shapes and parsers are
+`@mini/sdk/shown-values` (`sdk/js/src/shownValues.ts`). Terminal provides it; the Editor consumes it, `optional`, only while its switch is
+on, and Terminal refuses any other consumer. While nobody is there Terminal reads and loads nothing for it.
+A line that the Editor added prints `mini:` with four letters or digits, and a value. Terminal reads finished lines from its own screen
+and publishes `{ v: 1, runs, places }`, at most every 300 ms: the last four commands, and for each mark the newest run that printed it,
+how often it did, and the last value. The marks are the whole address. What a program prints names no file and no line, so all it can do
+is put words beside a line that already holds that mark. At most 200 places, 20 values each, 300 characters a value, shorter where many
+places share the 8 KB of a state. What looks like a secret is covered before it is published. One call, `list` with `{ id, run }`, answers
+`{ ok: true, values }`, newest first. Nothing is kept on disk.
+
 ## `editor.front`: a frame link for the file in front in the Editor
 
 Status: v1.0, 2026-12, part of "From your work" in the Agent's Add menu. The shape and parser are `@mini/sdk/editor-front`
