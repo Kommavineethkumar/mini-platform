@@ -2,6 +2,7 @@
 // What a script returns is drawn as words. A script can build an object shaped like an element of the page; it must never become one.
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { asSpec } from "../src/core/views";
 import { Session } from "../src/core/session";
 import { specToText } from "../src/core/render";
 import { Pane } from "../src/ui/Pane";
@@ -23,6 +24,7 @@ const SPECS: Record<string, string> = {
   tree: `{ kind: "tree", open: 3, roots: [{ label: el, detail: el, note: el, value: 1, children: () => [{ label: el, detail: el, value: 2 }] }] }`,
   graph: `{ kind: "graph", nodes: [{ id: "a", label: el, value: 1 }, { id: "b", label: el, value: 1 }], edges: [{ from: "a", to: "b", kind: el }, { from: "b", to: "a", kind: "x" }] }`,
   bars: `{ kind: "bars", unit: el, items: [{ label: el, n: el, note: el, tone: "ok", value: 1 }] }`,
+  line: `{ kind: "line", unit: el, points: [{ label: el, value: 1 }, { label: el, value: 2 }], series: [{ name: el, values: [1, el] }] }`,
   treemap: `{ kind: "treemap", items: [{ label: el, size: 4, path: el, value: 1 }] }`,
   "a kind of its own": `{ kind: el, text: el }`,
   "a date with words of its own": `(() => { const d = new Date(0); d.toISOString = () => el; return [d]; })()`,
@@ -91,5 +93,11 @@ describe("what a script returns is only ever words on the page", () => {
     await s.examples.runAll();
     const [row] = s.examples.list();
     expect([typeof row?.name, typeof row?.error]).toEqual(["string", "string"]);
+  });
+
+  it("keeps what each builder makes as it is", async () => {
+    const { result } = await session().run(`[text("a"), code("b"), list([1]), table([{ a: 1 }]), tree([1], () => []), bars([2], (x) => x), line([1, 2, 3], { One: (x) => x, Two: (x) => x * 2 }, (x) => "n" + x, "ms"), treemap([3], (x) => x)]`);
+    if (!result.ok) throw new Error(result.error.message);
+    for (const spec of result.value as { kind: string }[]) expect(asSpec(spec), spec.kind).toEqual(spec);
   });
 });

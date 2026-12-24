@@ -194,24 +194,29 @@ const ownNode = (n: Loose): TreeNode => {
  * is given, so an object left where a word belongs could pass for an element of the page and reach past the script's own world.
  * A copy, because a script may still hold the drawing and change it later. Only `value` stays live: it is inspected, never drawn.
  */
+const SPECS: { [K in ViewSpec["kind"]]: (s: Loose) => Extract<ViewSpec, { kind: K }> } = {
+  text: (s) => ({ kind: "text", text: word(s.text) }),
+  code: (s) => ({ kind: "code", source: word(s.source), language: opt(s.language), line: s.line === undefined ? undefined : num(s.line) }),
+  list: (s) => ({ kind: "list", rows: mapped(s.rows, (r) => ({ label: word(r.label), detail: opt(r.detail), value: r.value, ...mark(r) })) }),
+  table: (s) => ({
+    kind: "table", columns: strings(s.columns), ...(s.groupBy === undefined ? {} : { groupBy: word(s.groupBy) }),
+    rows: mapped(s.rows, (r) => ({ cells: strings(r.cells), value: r.value, ...mark(r), ...(r.group === undefined ? {} : { group: word(r.group) }) })),
+  }),
+  tree: (s) => ({ kind: "tree", roots: mapped(s.roots, ownNode), ...(s.open === undefined ? {} : { open: num(s.open) }) }),
+  graph: (s) => ({
+    kind: "graph", nodes: mapped(s.nodes, (n) => ({ id: word(n.id), label: word(n.label), value: n.value })),
+    edges: mapped(s.edges, (e) => ({ from: word(e.from), to: word(e.to), ...(e.kind === undefined ? {} : { kind: word(e.kind) }) })),
+  }),
+  bars: (s) => ({ kind: "bars", unit: opt(s.unit), items: mapped(s.items, (i) => ({ label: word(i.label), n: num(i.n), value: i.value, ...mark(i) })) }),
+  line: (s) => ({
+    kind: "line", ...(s.unit === undefined ? {} : { unit: word(s.unit) }), points: mapped(s.points, (p) => ({ label: word(p.label), value: p.value })),
+    series: mapped(s.series, (x) => ({ name: word(x.name), values: Array.from(Array.isArray(x.values) ? x.values : [], (n) => (typeof n === "number" && Number.isFinite(n) ? n : null)) })),
+  }),
+  treemap: (s) => ({ kind: "treemap", items: mapped(s.items, (i) => ({ label: word(i.label), size: Math.max(0, num(i.size)), value: i.value, ...(i.path === undefined ? {} : { path: word(i.path) }) })) }),
+};
 function ownSpec(s: Loose): ViewSpec | undefined {
-  switch (s.kind) {
-    case "text": return { kind: "text", text: word(s.text) };
-    case "code": return { kind: "code", source: word(s.source), language: opt(s.language), line: s.line === undefined ? undefined : num(s.line) };
-    case "list": return { kind: "list", rows: mapped(s.rows, (r) => ({ label: word(r.label), detail: opt(r.detail), value: r.value, ...mark(r) })) };
-    case "table": return {
-      kind: "table", columns: strings(s.columns), ...(s.groupBy === undefined ? {} : { groupBy: word(s.groupBy) }),
-      rows: mapped(s.rows, (r) => ({ cells: strings(r.cells), value: r.value, ...mark(r), ...(r.group === undefined ? {} : { group: word(r.group) }) })),
-    };
-    case "tree": return { kind: "tree", roots: mapped(s.roots, ownNode), ...(s.open === undefined ? {} : { open: num(s.open) }) };
-    case "graph": return {
-      kind: "graph", nodes: mapped(s.nodes, (n) => ({ id: word(n.id), label: word(n.label), value: n.value })),
-      edges: mapped(s.edges, (e) => ({ from: word(e.from), to: word(e.to), ...(e.kind === undefined ? {} : { kind: word(e.kind) }) })),
-    };
-    case "bars": return { kind: "bars", unit: opt(s.unit), items: mapped(s.items, (i) => ({ label: word(i.label), n: num(i.n), value: i.value, ...mark(i) })) };
-    case "treemap": return { kind: "treemap", items: mapped(s.items, (i) => ({ label: word(i.label), size: Math.max(0, num(i.size)), value: i.value, ...(i.path === undefined ? {} : { path: word(i.path) }) })) };
-  }
-  return undefined;
+  const kind = s.kind;
+  return typeof kind === "string" && Object.hasOwn(SPECS, kind) ? SPECS[kind as ViewSpec["kind"]](s) : undefined;
 }
 
 /** A script may return a spec, a string or a list; anything else is shown as its preview. */
