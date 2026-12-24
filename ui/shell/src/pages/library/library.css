@@ -489,11 +489,15 @@
    awning goes, the summary keeps to one line beside the icon, and what an app can reach stays on its details. */
 .lib-grid.is-list[role="list"] { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .lib-grid.is-list .lib-aw, .lib-grid.is-list .lib-can { display: none; }
-.lib-grid.is-list .lib-card { min-height: 0; gap: var(--sp-1); padding: var(--sp-25); border-radius: var(--r-md); background: transparent; }
+.lib-grid.is-list .lib-card { min-height: 0; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: 0; background: transparent; }
+/* The name and who made it share the first line; a long name gives way last. */
+.lib-grid.is-list .lib-name { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--sp-2); }
+.lib-grid.is-list .lib-open { width: auto; max-width: 100%; }
+.lib-grid.is-list .lib-card > span:not(.lib-aw) { display: none; }
 .lib-grid.is-list .lib-card:not(.sel) { box-shadow: inset 0 -1px 0 var(--hair-0); }
 .lib-grid.is-list .lib-card:not(.sel):has(.lib-open:hover) { background: var(--hover); }
 .lib-grid.is-list .lib-open::after { border-radius: var(--r-md); }
 .lib-grid.is-list .lib-open-t { -webkit-line-clamp: 1; line-clamp: 1; }
 .lib-grid.is-list .lib-sum { -webkit-line-clamp: 1; line-clamp: 1; }
-/* Under the name, past the icon (40px) and the gap after it. */
-.lib-grid.is-list .lib-card > :not(.lib-top, .lib-aw) { margin-inline-start: calc(40px + var(--sp-25)); } /* style-ok: the card's icon size */
+/* Under the name, past the icon (28px) and the gap after it. */
+.lib-grid.is-list .lib-card > :not(.lib-top, .lib-aw) { margin-inline-start: calc(28px + var(--sp-25)); } /* style-ok: the icon size a row is given (index.tsx) */
