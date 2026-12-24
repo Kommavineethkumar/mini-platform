@@ -145,7 +145,7 @@ export const entryFor = async (ctx: WorkerCtx, at: Place, item: Asked): Promise<
 };
 
 /** What a message says, with each mention as a name. */
-const words = (body: string, names: Names): string => segments(body).map((s) => ("mention" in s ? `@${addressLabel(s.mention, names).name}` : s.text)).join("");
+export const words = (body: string, names: Names): string => segments(body).map((s) => ("mention" in s ? `@${addressLabel(s.mention, names).name}` : s.text)).join("");
 
 export function shownMessage(m: Message, names: Names, me: Address | null): TeamMessage {
   return {
