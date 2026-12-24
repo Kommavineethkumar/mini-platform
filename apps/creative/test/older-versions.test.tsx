@@ -143,7 +143,7 @@ describe("Builder's card, taken up in a way an older version cannot see", () => 
   it("is let go of only by who took it up, for each such entry, and once", () => {
     const at = (value: unknown, kept: AppOutline = KEPT) => {
       const rows = [{ id: "app1", value: CARD, seq: 1 }, { id: KEY, value: kept, seq: 2 }, { id: "x", value, seq: 3 }];
-      return { get: (id: string) => rows.find((e) => e.id === id), entries: () => rows } as never as Parameters<typeof letCardGo>[0];
+      return rows as never as Parameters<typeof letCardGo>[0];
     };
     const mine = (o: object) => ({ card: "app1", by: asha, at: 6, ...o });
     for (const t of ["task", "todo", "ink", "sticker", "park", "agree"]) expect(letCardGo(at(mine({ t })), asha.id)?.ifSeq, t).toBe(2);

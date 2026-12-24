@@ -113,11 +113,11 @@ export function takenUp(entries: Iterable<{ id: string; value: unknown }>, card:
  * card. An older version that hears of the next change would take the card as untouched, and write over it or take it away with
  * the task or drawing on it; with no card named it adds a new one, as this version does for one taken up. Null: nothing to say.
  */
-export function letCardGo(room: Pick<TellRoom, "get" | "entries">, me: string): { id: string; value: AppOutline; ifSeq: number } | null {
-  const id = appOutlineId(IN_STEP_APP), entry = room.get(id);
+export function letCardGo(entries: ReturnType<TellRoom["entries"]>, me: string): { id: string; value: AppOutline; ifSeq: number } | null {
+  const id = appOutlineId(IN_STEP_APP), entry = entries.find((e) => e.id === id);
   if (!entry || entry.pending || !isAppOutline(entry.value) || !entry.value.card) return null;
   const { card, said: _said, ...value } = entry.value;
-  const mine = room.entries().some((e) => { const v = rec(e.value); return !!v && TAKES_UP_SINCE.has(v.t) && isOn(v, card) && rec(v.by)?.id === me; });
+  const mine = entries.some((e) => { const v = rec(e.value); return !!v && TAKES_UP_SINCE.has(v.t) && isOn(v, card) && rec(v.by)?.id === me; });
   return mine ? { id, value, ifSeq: entry.seq } : null;
 }
 

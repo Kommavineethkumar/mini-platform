@@ -3224,7 +3224,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Once this person takes up Builder's card in a way older versions cannot see (a task, a sticker, a link), those leave it alone too.
   const letGoOf = useRef(0);
   useEffect(() => {
-    const w = room && !rs.readOnly ? letCardGo(room, me.id) : null;
+    const w = room && !rs.readOnly ? letCardGo(rs.entries, me.id) : null;
     if (!w || w.ifSeq === letGoOf.current) return;
     // Tried once for each time the outline was written: a refused write would else be tried again and again.
     letGoOf.current = w.ifSeq;
