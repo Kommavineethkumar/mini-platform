@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -588,6 +588,14 @@
             "type": "object",
             "description": "The backup for this action."
           },
+          "batch": {
+            "type": "string",
+            "description": "The same id on each part of one import. With it, the whole import can be taken back."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the file, shown beside the way to take the import back."
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "The workspace that must still be active when saving."
@@ -595,6 +603,53 @@
         },
         "required": [
           "backup"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backup.last.v1",
+      "title": "Read the last backup import",
+      "description": "What the last imported backup added and when, or null when there is none to take back.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backup.undo.v1",
+      "title": "Take back an imported backup",
+      "description": "Remove the records that the last imported backup added. Records changed since stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The import, from capital.backup.last.v1."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "id"
         ]
       },
       "output": {

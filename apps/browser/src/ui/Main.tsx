@@ -2,7 +2,7 @@ import { computed, effect, signal, untracked, useComputed } from "@preact/signal
 import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion, useMakeApp } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
 import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
@@ -542,6 +542,7 @@ export function Main() {
   // Live pieces (Labs): parts of other pages in a strip beside this one. Only where pages are drawn by the system, over this document.
   const strips = piecesLabOn.value && web && !!tab && !covered && !stopped && !tab.private && !tab.agent && !tab.peek && mode.value !== "iframe" && piecesOn(pieces.value, tab.url).length > 0;
   const engInfo = activeEngine.value;
+  const makeApp = useMakeApp();
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
   const canTake = !stopped && canCollect(tab, info, engInfo);
   // With the Labs switch for Save what's on this page on, that row does this job (into a folder of its own), so only one of the two shows.
@@ -1461,6 +1462,7 @@ export function Main() {
     pieces: piecesLabOn.value,
     lassoRegion: !!tab && canLassoRegion(tab),
     followSite: canFollow(tab),
+    makeApp,
     openPdf: !!pdfInTab(tab),
     markPage: markupOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     makeGuide: guideOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),

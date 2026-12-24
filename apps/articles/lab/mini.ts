@@ -40,6 +40,7 @@ export let mini = fake.mini;
 /** Starts over with another scene. Whoever calls it draws the app again. */
 export function play(scene: string) { fake = start(scene); mini = fake.mini; }
 
+export { MAKE_APP_LABEL, makeAppRequest } from "../../../sdk/js/src/makeApp";
 export { sourceUrl } from "../../../sdk/js/src/source";
 export const isMiniError = (e: unknown): e is Error & { code: string } => e instanceof Error && "code" in e;
 export class MiniApiError extends Error { constructor(readonly code: string, message: string) { super(message); } }

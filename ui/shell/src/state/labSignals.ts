@@ -191,6 +191,8 @@ export const labTabCards = signal(false);
 export const labSiteCards = signal(false);
 /** Live pieces (labs.pieces): working parts of web pages in a small window, the sidebar or on another site's page (frame/piecesBrowser.ts; docs/design/live-pieces.md). Off: none is offered or opened. */
 export const labPieces = signal(false);
+/** Make an app from this (labs.makeapp): a note, a table, a task, an event, a file or a page opens Builder with what it holds (frame/makeApp.ts; docs/design/cross-app-flow.md). Off: no app offers it and nothing is handed over. */
+export const labMakeApp = signal(false);
 /** Molt (labs.molt): an open app that gets a new version changes in place, under a ripple, without a blank pane. */
 export const labMolt = signal(false);
 /** Unfold (labs.unfold): Mini opens with its glass flower rising to the middle of the screen and unfolding into the window (state/unfold.ts, frame/unfold.css). */
