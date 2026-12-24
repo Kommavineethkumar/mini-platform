@@ -49,6 +49,7 @@ import { boardEdits } from "./edits";
 import { usePins } from "./usePins";
 import { useBoardViews } from "./useBoardViews";
 import { useBoards } from "./useBoards";
+import { useCarry } from "./useCarry";
 import { BoardName } from "./BoardName";
 import { TEXT_SIZE } from "./textLayout";
 import { stickyShape, textOfShape } from "./surface";
@@ -637,7 +638,6 @@ export function App() {
     link: (frame) => encodeLink([frame], copyBoard, placeOf(contextNow())),
     call: (action, input) => mini.call(action, input),
   }, handleAction, rs.entries);
-  makeWay.current = liveboard.makeWay;
 
   // Passing paper's Copy (duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of this
   // board; the copy is a new board on this device that nobody else sees. Only on their second press after Undo does the shell ask
@@ -1671,7 +1671,7 @@ export function App() {
   // More boards (boards.ts): the person's own, beside the shared one, each a row in Mini's sidebar.
   const boards = useBoards({
     room, roomRef, copyBoard, openBoard: setCopyBoard, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
-    kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, explain,
+    kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, explain, emptied: (id) => carry.forget(id),
   });
   // A deleted chat's board that was still open, and written again, goes when Canvas shows another one (chatGone.ts).
   useEffect(() => {
@@ -1832,10 +1832,19 @@ export function App() {
     measure: (text) => measureFor(fontOf(canvasRef.current))(text),
     copyTarget: readableCopyTarget, pasteTarget, tell: sayEdit, say: sayDone,
   });
+  // Copy to another workspace (carry.ts, Labs): the shell's sheet asks where; a copy that came from another one is unpacked as it opens.
+  const carry = useCarry({
+    ready: !!room && roomBoard === copyBoard && rs.status !== "loading" && !past.open && !nav.presenting,
+    doc: () => store.current.doc, selection: () => selRef.current, openBoard: setCopyBoard, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
+    name: () => boards.title, place: () => (isChatBoard(copyBoard) ? "a chat's board" : room?.scope.label.project ?? room?.scope.label.workspace ?? ""),
+    frame: (id) => (textOf(store.current.doc.get(id) as Shape) ?? "").trim() || frameName(id),
+    kv: kvApi, workspace: workspaceNow, say: setToast,
+  });
+  makeWay.current = async (board) => { await liveboard.makeWay(board); await carry.unpack(board); };
   // The dot grid leaves with the board's other furniture while a slide shows, and is back as the show ends.
   useEffect(() => invalidate(), [nav.presenting]);
   // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that says where it came from arrives around what it opens.
-  linkOpen.current = (params) => { nav.openParams(params); const back = backArrived(params, trailRef.current); if (back) setBoardArrival(back); };
+  linkOpen.current = (params) => { nav.openParams(params); carry.show(params); const back = backArrived(params, trailRef.current); if (back) setBoardArrival(back); };
   retirePresentation.current = nav.retirePresentation;
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
@@ -2761,7 +2770,7 @@ export function App() {
           here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
       }}
       boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
-      {...(boards.can ? { newBoard: () => void boards.create() } : {})}
+      {...(boards.can ? { newBoard: () => void boards.create() } : {})} carry={carry.offer}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}

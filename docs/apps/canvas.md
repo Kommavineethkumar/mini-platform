@@ -49,6 +49,8 @@ The layouts stay available after the first shape: `Start from a layout…` in `M
 
 Beside the board of the workspace or project you can have boards of your own: New board in the More menu, or the plus on Canvas's row in Mini's sidebar (`src/boards.ts`, `src/useBoards.ts`). Each has a row there, and a name you change in the header or with Rename… in the row's menu. They are kept on this device and shared with nobody. Delete board offers Undo for ten seconds, then empties the board. A board made with Copy is on the same list. Comments, chat, review and the pin are for the shared board only. At most 100 boards are kept per workspace.
 
+With Labs › Copy to another workspace on, and another workspace to copy to, `Copy to another workspace…` in `More` (behind `More…`) takes the whole board along; in the right-click menu of a selection it takes the frame or shapes picked. Both are in the command menu too (`Copy this board to another workspace`, `Copy selection to another workspace`), and both work on a view-only board. Mini asks which workspace, and says what goes along and what stays. The copy is a board of your own there, on this device; the notice offers `Open it`. How it works and its limits: [workspaces.md](../design/workspaces.md#a-board-copied-to-another-workspace).
+
 ### What view-only members can do
 
 When your access to a canvas is view only, the `Tool` group, `Undo`, `Redo`, `Delete` and `Arrange` are hidden. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only board shows `Nothing on this board yet. Shapes appear here when someone who can edit adds them.`
@@ -1690,6 +1692,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 |---|---|
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
+| Copy to another workspace (Labs) | `apps/canvas/src/carry.ts`, `useCarry.ts`, `worker.ts`; the sheet is Mini's own, `ui/shell/src/frame/CopySheet.tsx` |
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
 | Save to Notes, Ask the Agent about this | `apps/canvas/src/boardWords.ts` |

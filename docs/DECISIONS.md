@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: A board can be copied to another workspace (see [design/workspaces.md](design/workspaces.md))
+
+Builder's calls, made while adding it. Off by default (Labs › Copy to another workspace).
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D160 | Copying a board, a frame or shapes to another workspace | (1) It adds one way across to D103's "nothing is carried across": a copy, on the person's press, that lands as a board of their own on this device. Never on a shared board, never to a portal, and the original is untouched. (2) The shell asks where, in its own sheet; the app never learns which workspaces there are. (3) Only that press copies: apps, agents and runs are refused by the worker. (4) Links to notes, chats and PDFs, comments, votes, chat, history, speaker notes and made-in marks stay; the fields that may go are on a list. (5) An organisation that turned off "Allow export" (`data.allowExport`) keeps its boards in, also between its own workspaces. | `apps/canvas/src/carry.ts`, `ui/shell/src/state/boardCopy.ts`, `frame/CopySheet.tsx`, `sdk/types/boardCopy.ts`. The copy waits beside the board list until Canvas first opens it, so the collaboration store's format is written in one place only. "Allow export" keeps its label "Not enforced yet" in the Portal: exports to a file still do not ask it. |
+
 ## 2026-12-24: Projects hold things from any app (see [design/projects.md](design/projects.md))
 
 | # | Topic | Decision | Consequence |

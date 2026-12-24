@@ -18793,14 +18793,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.12.0",
-    "sha256": "c5328b69a1f2b5656386f2bc054451c7344de7025abdd81aa693b9639784712b",
-    "size": 828124,
+    "version": "0.13.0",
+    "sha256": "bf5a5b67428d190b5528c4af778468a0727054d540985b55e613a57b49354cdb",
+    "size": 839189,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19576,6 +19576,49 @@
             ]
           },
           "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.board.receive.v1",
+          "title": "Copy a board here from another workspace",
+          "description": "Keeps a copy of a board, a frame or some shapes as a board of your own in this workspace. Only you can do it, from Copy to another workspace in Canvas; apps and agents are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "board": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "shapes": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 900000
+              }
+            },
+            "required": [
+              "board",
+              "title",
+              "shapes"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -20404,6 +20447,13 @@
           "type": "boolean",
           "title": "Labs: Liquid selection bar",
           "description": "The bar above a selection becomes liquid glass: it arrives as a drop that names what you picked, splits into its colour, the commands you use most for it, More and Done, and a drop swells into a menu when pressed. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCarry",
+          "type": "boolean",
+          "title": "Labs: Copy to another workspace",
+          "description": "Copy a board, a frame or some shapes to another of your workspaces, where it becomes a board of your own. Nothing is shared, and the one you copy stays as it is. Links to notes, chats and PDFs, comments and history stay behind. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

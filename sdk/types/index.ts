@@ -1096,6 +1096,9 @@ export type BridgeMessage =
   // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
   // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
   | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
+  // Copy to another workspace (labs, Canvas's `labsCarry`): the person pressed it in Canvas. The shell reads it only from a Canvas frame and
+  // only opens its own sheet; the workspaces and the choice never reach the app (`@mini/types/boardCopy`).
+  | { mini: 1; type: "board.copy"; title: string; scope: "board" | "frame" | "selection"; count: number; shapes: string }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

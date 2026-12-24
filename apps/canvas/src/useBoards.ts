@@ -33,6 +33,8 @@ export interface BoardsHost {
   me(): string;
   setToast(text: string | null): void;
   explain(e: unknown): string;
+  /** A deleted board's room was emptied: what else waits for it can go (useCarry.ts). */
+  emptied?(board: string): Promise<void>;
 }
 
 export interface BoardsApi {
@@ -98,6 +100,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
         const ops: CanvasOp[] = [...r.entries().map((e): CanvasOp => ({ op: "del", id: e.id })), ...Object.keys(r.arrangement()).map((key): CanvasOp => ({ op: "arr", key, value: null }))];
         if (ops.length) await r.batch(ops);
       } finally { r.close(); }
+      await h.current.emptied?.(g.id);
     }
     if (gone.length) await change((b) => forgotten(b, gone.map((g) => g.id)));
   };

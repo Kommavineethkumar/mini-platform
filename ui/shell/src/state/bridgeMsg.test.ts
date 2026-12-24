@@ -7,6 +7,13 @@ const ev = (data: unknown, over: Partial<{ source: unknown; origin: string }> = 
 const ok = (data: unknown) => parseAppMessage(ev(data), win, "http://127.0.0.1:7410");
 
 describe("bridge message validation", () => {
+  it("takes a board to copy only whole and in bounds, and keeps its own fields alone", () => {
+    const copy = { mini: 1, type: "board.copy", title: "Roadmap", scope: "board", count: 3, shapes: '{"v":1}' };
+    for (const bad of [{ title: "" }, { title: "\u202e" }, { title: 4 }, { scope: "workspace" }, { scope: undefined }, { count: 0 }, { count: 1.5 }, { count: 2000 }, { count: "3" }, { shapes: "" }, { shapes: {} }, { shapes: "x".repeat(900_001) }, { shapes: "அ".repeat(300_001) }]) expect(ok({ ...copy, ...bad })).toBeNull();
+    // Where it goes is never the app's to say.
+    expect(ok({ ...copy, context: { workspace: "local:ws_2" }, board: "canvas.copy.x" })).toEqual({ type: "board.copy", title: "Roadmap", scope: "board", count: 3, shapes: '{"v":1}' });
+    expect(ok({ ...copy, title: ` Road\nmap \u202e${"x".repeat(200)}` })).toMatchObject({ title: expect.stringMatching(/^Road map x{70}…$/) });
+  });
   it("accepts a forwarded shell shortcut only by its reserved name", () => {
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+K" })).toEqual({ type: "shell.key", combo: "Mod+K" });
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+W" })).toBeNull();

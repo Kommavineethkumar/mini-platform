@@ -8,9 +8,11 @@ import { NOTES_SHOWN_KEY } from "./speakerNotes";
 import { STICKY_COLOUR_KEY } from "./stickyColour";
 import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
+import { watchCarry } from "./useCarry";
 import "./styles.css";
 import "./boardMotion.css";
 
+watchCarry(mini);
 const root = document.getElementById("app")!;
 mini.ready().then(
   () => { void startChoices(mini.kv, [STICKY_COLOUR_KEY, OVERVIEW_KEY, NOTES_SHOWN_KEY]); render(<App />, root); watchSeams(); watchPointParts(); },

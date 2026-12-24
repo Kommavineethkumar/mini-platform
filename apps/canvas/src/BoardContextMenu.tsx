@@ -65,7 +65,7 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * `task` (MakeTask.tsx) makes the shape's task on the team's Board or opens it. It takes the place of Copy link, which the toolbar
  * shows too and which waits behind "More…" then, so the menu keeps its ten rows.
  */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; /** Copy it to another workspace (useCarry.ts); absent where there is none. */ carry?: () => void; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
@@ -75,7 +75,8 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     ...(moreAlike(o.doc, o.order, o.selection, "colour") ? [{ label: "Select all in this colour", run: () => a.selectAlike("colour") }] : []),
   ];
   const task = o.task ? [o.task] : [];
-  if (o.readOnly) return { groups: [task, [copy, link], [...same, zoom]], more: [] };
+  const carry: ContextRow[] = o.carry ? [{ label: "Copy to another workspace…", icon: "copy", run: o.carry }] : [];
+  if (o.readOnly) return { groups: [task, [copy, link, ...carry], [...same, zoom]], more: [] };
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
   const kind = kindOf(o.doc, o.selection);
@@ -88,7 +89,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
   ];
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
-  return { more: [...(o.task ? [link] : []), ...steps, ...change, ...around, ...off, ...same, zoom], groups: [
+  return { more: [...(o.task ? [link] : []), ...steps, ...change, ...around, ...off, ...same, ...carry, zoom], groups: [
     only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },

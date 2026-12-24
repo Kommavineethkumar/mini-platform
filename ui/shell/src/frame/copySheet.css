@@ -1,0 +1,16 @@
+/* Copy a board to another workspace (frame/CopySheet.tsx): the kit's dialog with the workspaces, and what goes along beside what stays. */
+.copy-to { min-width: 0; max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; border: 0; }
+.copy-to legend { padding: 0 0 var(--sp-15); }
+.copy-to legend, .copy-what h3 { margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.copy-to .mini-radio { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); overflow-wrap: anywhere; }
+.copy-to .mini-radio:not(.disabled):hover { background: var(--hover); }
+.copy-to .mini-radio:has(input:checked) { background: var(--sel); }
+.copy-one { display: flex; align-items: center; gap: var(--sp-25); margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); overflow-wrap: anywhere; }
+.copy-one b { font-weight: var(--fw-semibold); }
+.copy-one small { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.copy-none, .copy-meta { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.copy-what { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
+.copy-what ul { display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-15) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.copy-what li { display: flex; gap: var(--sp-2); line-height: 1.4; }
+.copy-what li svg { margin-top: var(--sp-05); color: var(--muted); }
+@media (max-width: 400px) { .copy-what { grid-template-columns: minmax(0, 1fr); } }

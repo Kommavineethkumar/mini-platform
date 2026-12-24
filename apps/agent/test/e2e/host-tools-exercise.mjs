@@ -140,6 +140,7 @@ const PLAN = [
   ["builder.draft.create", { sentence: "A tracker for the books I read" }],
   ["builder.widget.drafts", {}],
   ["canvas.widget.boards", {}],
+  ["canvas.board.receive", { board: "canvas.copy.exercise", title: "Exercise board", shapes: JSON.stringify({ v: 1, top: ["c:1"], shapes: [["c:1", { kind: "text", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 40, rot: 0, fill: "none", stroke: "none", text: "Exercise" }]] }) }],
   // ---- capital
   ["capital.hour.plan", { category: "Learning", date: today, intention: "Exercise the tools", startTime: "09:00", workMode: "human" }],
   ["capital.hour.list", { date: today }],

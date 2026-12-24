@@ -5,12 +5,14 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import type { BoardKit } from "@mini/boardkit";
 import { chatBoard } from "./chatBoard";
 import { chatRooms, goneKey } from "./chatGone";
+import { receiveBoard } from "./carry";
 import { type BrokenKit, type KitStore, listKits, removeKit, saveKit, useKit } from "./kits";
 import { READ_CAP, boardPrefixes, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, type Board, type BoardKind, type CanvasWidget } from "./widgets";
 
 export type CanvasActions = {
   "canvas.widget.boards.v1": { input: Record<string, never> | undefined; output: CanvasWidget };
   "canvas.board.forget.v1": { input: { session: string }; output: { forgotten: boolean } };
+  "canvas.board.receive.v1": { input: { board: string; title: string; shapes: string }; output: { title: string } };
   "canvas.kit.save.v1": { input: { kit: unknown; use?: boolean }; output: { saved: boolean; id?: string; problems?: string[] } };
   "canvas.kit.list.v1": { input: { inUse?: boolean } | undefined; output: { kits: BoardKit[]; using: string | null; broken?: BrokenKit[] } };
   "canvas.kit.use.v1": { input: { id?: string | null } | undefined; output: { using: string | null } };
@@ -82,6 +84,17 @@ export default defineWorker<CanvasActions>({
     const board = chatBoard(input?.session);
     if (!board) throw Object.assign(new Error("session must be a chat's id"), { code: "invalid_input" });
     return { forgotten: await forgetChatBoard(ctx, board) };
+  },
+  /**
+   * A board, a frame or some shapes copied from another workspace (carry.ts), on the person's press in the shell's own sheet. Only the
+   * person: never an app, an agent, a connected assistant or a routine, and never inside a run. It makes a board of their own on this device.
+   */
+  async "canvas.board.receive.v1"(input, ctx) {
+    if ((ctx.actor as { kind?: unknown } | undefined)?.kind !== "user" || ctx.task) throw Object.assign(new Error("Only you can copy a board here, from Canvas in the workspace it is in."), { code: "forbidden" });
+    return receiveBoard({
+      get: async (key) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? undefined,
+      swap: async (key, was, entries) => (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks: { [key]: was === undefined ? { present: false } : { present: true, value: was } }, entries }))?.swapped === true,
+    }, ctx.context.workspace, input, Date.now());
   },
   async "canvas.kit.save.v1"(input, ctx) { return saveKit(kitStore(ctx), input?.kit, input?.use === true); },
   async "canvas.kit.list.v1"(input, ctx) { return listKits(kitStore(ctx), input?.inUse === true); },
