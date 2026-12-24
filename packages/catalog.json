@@ -55578,14 +55578,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.32.0",
+    "version": "0.34.0",
     "sha256": "0ed975127c27969093975ee76bd47d01008d45349f63a3641cf78e9b3c58c826",
     "size": 404676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.32.0",
+      "version": "0.34.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55612,7 +55612,7 @@
       "capabilities": [
         {
           "id": "storage.kv",
-          "reason": "Keep the schedule, who is coming, what to talk about, who takes turns leading, what came of it and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
+          "reason": "Keep the schedule, who is coming, what to talk about, who takes turns leading, what came of it and the busy times people share, your Only me events, which other apps' dates you show, which of your other workspaces you hide, and the changes you make offline, on this device"
         },
         {
           "id": "actions.invoke",
@@ -56482,6 +56482,10 @@
               },
               "incomplete": {
                 "type": "boolean"
+              },
+              "dates": {
+                "type": "boolean",
+                "description": "true while an app may offer to set time aside for its own dates."
               }
             },
             "required": [
@@ -57007,7 +57011,7 @@
           "key": "labsDateTime",
           "type": "boolean",
           "title": "Labs: Time for your dates",
-          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Only you see these events. Off by default; also in Settings › Labs.",
+          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see these events. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
