@@ -61,7 +61,7 @@ const show = async (quiet = false) => { await act(async () => { render(h("div", 
 const again = async () => { await act(async () => { render(null, root); }); resetStepsForTests(); resetNewHereForTests(); await show(); };
 const STEPS: Step[] = [{ id: "a", text: "Read the brief", item: { app: NOTES, key: "n1", title: "Atlas brief" } }, { id: "b", text: "Say hello to Asha" }];
 const put = (id: string, value: unknown, by = "u_asha") => { portal.rooms.starters ??= {}; portal.rooms.starters[id] = { value, seq: ++portal.seq, by, at: Date.now() }; };
-const heard = () => act(async () => { stepsChanged({ type: "portal.collab.ops", target: { id: "core/starters" }, scope: { kind: "workspace", account: "acc", org: "org", workspace: "acc/ws" } } as never); });
+const heard = () => act(async () => { stepsChanged({ type: "portal.collab.ops", target: { id: "core/starters" }, account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" } } as never); });
 const joined = (days: number) => { portal.answers["orgs/org/members"] = { members: [{ userId: "u_me", name: "Ben", joinedAt: Date.now() - days * 864e5 }] }; };
 
 beforeEach(() => {
