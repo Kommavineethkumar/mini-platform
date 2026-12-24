@@ -137,6 +137,16 @@ describe("while a block runs", () => {
     expect(await now()).toEqual({});
   });
 
+  it("wait again when a cancelled block is brought back, and what was kept waits with it", async () => {
+    await start(); await keep("one"); await control("cancel");
+    expect(await now()).toEqual({});
+    await press("Bring back Write the plan");
+    expect(await now()).toMatchObject({ waits: { until: T + 25 * MIN } });
+    expect(root.querySelector(".kept-pages")).toBeNull();
+    await control("complete");
+    expect(root.querySelector(".kept-pages h3")?.textContent).toBe("Kept for you: 1 page");
+  });
+
   it("ended sooner, before the next event, they wait only until the new end", async () => {
     await start(); await flush();
     await as({ kind: "user" }, "focus.session.extend.v1", { endsAt: new Date(T + 20 * MIN).toISOString() }); await flush();

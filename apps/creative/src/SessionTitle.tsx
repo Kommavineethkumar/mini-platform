@@ -1,5 +1,7 @@
 // The session's title at the top of the screen: renamed in place by people who can write, with a quiet word beside it
 // while a change is being saved or could not be saved. Nothing shows beside the title when all is saved.
+import type { ComponentChildren } from "preact";
+import type { MutableRef } from "preact/hooks";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { LIMITS } from "./model";
@@ -64,6 +66,31 @@ export function useSaveState(offline: boolean, waiting: boolean): { state: SaveS
   return { state: saveStateOf({ busy: active, slow, failed, offline, waiting, justSaved: justSaved && !failed }), track };
 }
 
+/** A title being changed: the words so far, and the title they started from. */
+export interface TitleDraft { base: string; text: string }
+
+/** The field a session's title is changed in, at the top of the session and on its row in the list: Enter or Save keeps it, Escape
+ *  or Cancel does not. Saving waits while someone else's new title has not been looked at. */
+export function TitleForm({ draft, title, input, onInput, onSave, onCancel, children }: {
+  draft: TitleDraft; /** The title as it is now. */ title: string; input: MutableRef<HTMLInputElement | null>;
+  onInput: (text: string) => void; onSave: () => void; onCancel: () => void; children?: ComponentChildren;
+}) {
+  const changed = draft.base !== title;
+  return (
+    <form class="title-edit" onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+      {children}
+      <input
+        ref={input} class="inp title-input" aria-label="Session title" value={draft.text} maxLength={LIMITS.title}
+        onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value.slice(0, LIMITS.title))}
+        onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
+      />
+      <Button size="sm" kind="primary" type="submit" disabled={changed || draft.text.trim() === ""}>Save</Button>
+      <Button size="sm" onClick={onCancel}>Cancel</Button>
+      {changed && <p class="title-changed" role="alert">The title changed to {title}. Copy your draft before cancelling.</p>}
+    </form>
+  );
+}
+
 interface TitleProps {
   title: string;
   /** Renames the session; absent for people who cannot write. `base` is the title the edit started from. */
@@ -74,7 +101,7 @@ interface TitleProps {
 }
 
 export function SessionTitle({ title, rename, onError, save }: TitleProps) {
-  const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
+  const [draft, setDraft] = useState<TitleDraft | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   // Focus follows the edit: into the field when it opens, back to the title when it closes.
@@ -128,17 +155,9 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
   if (draft !== null) {
     // The screen keeps its one heading while the title is being edited, for people who move by headings.
     return (
-      <form class="title-edit" onSubmit={(e) => { e.preventDefault(); save_(); }}>
+      <TitleForm draft={draft} title={title} input={input} onInput={(text) => setDraft({ ...draft, text })} onSave={save_} onCancel={cancel}>
         <h1 class="sr-only">{draft.base}</h1>
-        <input
-          ref={input} class="inp title-input" aria-label="Session title" value={draft.text} maxLength={LIMITS.title}
-          onInput={(e) => setDraft({ ...draft, text: (e.currentTarget as HTMLInputElement).value.slice(0, LIMITS.title) })}
-          onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); cancel(); } }}
-        />
-        <Button size="sm" kind="primary" type="submit" disabled={changed || draft.text.trim() === ""}>Save</Button>
-        <Button size="sm" onClick={cancel}>Cancel</Button>
-        {changed && <p class="title-changed" role="alert">The title changed to {title}. Copy your draft before cancelling.</p>}
-      </form>
+      </TitleForm>
     );
   }
   return (

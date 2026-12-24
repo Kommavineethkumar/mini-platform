@@ -42,7 +42,8 @@ describe("Builder with the no-code view on", () => {
   afterEach(() => { act(() => { render(null, root); }); root.remove(); document.body.innerHTML = ""; });
 
   const page = (title: string) => `<!doctype html><html lang="en"><head><title>Tally</title></head><body><h1>${title}</h1></body></html>`;
-  const names = () => [...root.querySelectorAll(".bd-stage-bar button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+  // App first: the ways to work are in the header, their tools and how the app is shown in the row under the app.
+  const names = () => [...root.querySelectorAll(".bd-stage-bar button, .bd-work-mode button, .bd-under-end button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
   const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
   const selected = (name: string) => button(name)?.getAttribute("aria-selected") === "true";
   async function until(check: () => boolean) {
@@ -64,13 +65,16 @@ describe("Builder with the no-code view on", () => {
     await until(() => names().length > 0);
   }
 
-  it("has Try it, Edit and Compare on the bar, and Esc leaves Edit", async () => {
+  it("has Try it and Edit in the header, Compare in the View menu, and Esc leaves Edit", async () => {
     await open({ labsNoCode: true });
-    expect(names().slice(0, 2)).toEqual(["Try it", "Edit"]);
-    expect(names()).toContain("Compare");
+    expect(names()).toEqual(["Try it", "Edit", "View"]);
+    await act(async () => { button("View")?.click(); });
+    const items = () => [...document.querySelectorAll("[role^=menuitem]")].map((m) => m.textContent?.trim());
+    expect(items()).toEqual(expect.arrayContaining(["Full width", "Tablet", "Phone", "With sample data", "Compare versions", "Reload the app"]));
+    await act(async () => { button("View")?.click(); });
     await act(async () => { button("Edit")?.click(); });
     expect(button("Select a part")?.getAttribute("aria-pressed")).toBe("true");
-    expect(names()).not.toContain("Compare");
+    expect(names()).not.toContain("View");
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(selected("Try it")).toBe(true);
     expect(button("Select a part")).toBeUndefined();

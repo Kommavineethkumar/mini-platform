@@ -52,3 +52,17 @@ export function useKeepFocus(root: RefObject<HTMLElement>, busy: boolean): void 
     (there ? was.el : landing(root.current, was))?.focus();
   });
 }
+
+/** Where focus goes inside `root` once what was just asked for is on the page. Never taken from somewhere the person has gone since, unless `always`. */
+export function useFocusNext(root: RefObject<HTMLElement>): { focus: { current: { to: string; always: boolean } | null }; focusOn(to: string, always?: boolean): void } {
+  const focus = useRef<{ to: string; always: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const next = focus.current, now = document.activeElement;
+    if (!next) return;
+    const target = root.current?.querySelector<HTMLElement>(next.to);
+    if (!target) return;
+    focus.current = null;
+    if (next.always || !now || now === document.body || root.current?.contains(now)) target.focus();
+  });
+  return { focus, focusOn: (to, always = false) => { focus.current = { to, always }; } };
+}
