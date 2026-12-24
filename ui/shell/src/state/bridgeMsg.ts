@@ -74,6 +74,9 @@ export type AppMessage =
   | { type: "pages.into"; into: PagesInto | null }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
   | { type: "phone.show"; pad: PhonePad | null }
+  /** This view marks the team's words, and one was pressed (state/teamWordsStore.ts). */
+  | { type: "words.want" }
+  | { type: "words.open"; word: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow"; beside?: true }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
@@ -182,7 +185,7 @@ export type AppMessage =
   /** Where this app's own item went (`mini.links`, labs; CONTRACT § 3.8 "Went to"): by the item's ids, and one opened by its handle. */
   | { type: "links.of"; id: string; ids: string[] }
   | { type: "links.open"; handle: string }
-  | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; /** The app it answers (`answers`, state/intents.ts); "" when what was named is no app id. */ replyTo?: string; place?: SeamPlace }
+  | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; /** The app it answers (`answers`, state/intents.ts); "" when what was named is no app id. */ replyTo?: string; place?: SeamPlace; /** A view this opens comes beside the app, as `openView` has it. */ arrive?: "glow" }
   // The Island app (CONTRACT § 5 "Island takeover"). Only that app's frames are acted on: frame/voice/IslandHost.tsx checks the sender.
   | { type: "island.mode"; id?: string; mode: TakeoverMode }
   | { type: "island.dock"; w: number; h: number }
@@ -418,6 +421,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const into = parsePagesInto(d.into);
       return into || d.into === null ? { type: "pages.into", into } : null;
     }
+    case "words.want": return { type: "words.want" };
+    case "words.open": return typeof d.word === "string" && d.word.trim() && d.word.length <= 200 ? { type: "words.open", word: d.word } : null;
     case "phone.show": {
       const pad = d.pad === null ? null : parsePhonePad(d.pad);
       return pad || d.pad === null ? { type: "phone.show", pad } : null;
@@ -712,7 +717,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (size > INTENT_DATA_MAX) return null;
       // Living seams: where in the app the send was made (`mini.seam.place`, ids only), for the seam's ledger to lead back to.
       const place = parseSeamPlace(d.place);
-      return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(d.replyTo === undefined ? {} : { replyTo: str(d.replyTo, 128) ?? "" }), ...(place ? { place } : {}) };
+      return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(d.replyTo === undefined ? {} : { replyTo: str(d.replyTo, 128) ?? "" }), ...(place ? { place } : {}), ...(d.arrive === "glow" ? { arrive: "glow" as const } : {}) };
     }
     case "links.of": { // CONTRACT § 3.8 "Went to": needs an id (the answer is `links.result {re}`)
       const ask = parseLinksOf(id, d);

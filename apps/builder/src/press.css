@@ -8,7 +8,7 @@
 .bd-press { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-press-slot { order: -1; position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--sp-10); padding: 0 var(--sp-4) 0 var(--sp-35); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); box-shadow: var(--card-lift); }
 .bd-press-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
-.bd-press-count { flex: none; font-size: var(--fs-sm); color: color-mix(in srgb, var(--on-ink) 72%, transparent); }
+.bd-press-count { flex: none; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: color-mix(in srgb, var(--on-ink) 72%, transparent); }
 .bd-press-for { margin: 0; padding: 0 var(--sp-4); overflow-wrap: anywhere; }
 /* The sheet comes out from behind the slot: the window starts under the slot's lower half. The slot comes after it in the
    page (and is drawn first with `order`), so it paints over the sheet without a z-index. */

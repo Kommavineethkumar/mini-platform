@@ -28,7 +28,7 @@ export function MyAiSpend({ org }: { org: string }) {
     <section aria-label="My AI spend"><Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <span class="cap">My AI spend today</span>
       <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-        <span style={{ fontSize: "var(--fs-lead)", fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(view.usage.myTodayMicros)}</span>
+        <span style={{ fontSize: "var(--fs-lead)", fontWeight: "var(--fw-semibold)", fontVariantNumeric: "tabular-nums" }}>{formatUsd(view.usage.myTodayMicros)}</span>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{limit > 0 ? `of ${formatUsd(limit)} a day` : "no daily limit"}</span>
       </div>
       <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${limit > 0 ? `${today.pct}%` : "no limit"}`} />

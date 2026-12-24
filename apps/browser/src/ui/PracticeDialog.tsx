@@ -7,6 +7,7 @@ import { closePractice, practiceCopy, practiceOn, savePractice } from "../practi
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
+import { useFocusBack } from "./focusFell";
 
 /** What to say when a page could not be copied; nothing once the copy is on screen. */
 export function tellPracticeOutcome(outcome: "open" | "unavailable" | "empty"): void {
@@ -41,6 +42,7 @@ function Copy({ page }: { page: PracticePage }) {
   const [reply, setReply] = useState<ReplyKind>("works");
   const [says, setSays] = useState("");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState<string | null>(null);
   const textOf = (key: string) => { const s = steps.find((x) => x.key === key && x.kind !== "press"); return s && s.kind !== "press" ? s.text : ""; };
   const setAsk = (at: number, ask: boolean) => setSteps((all) => all.map((s, i) => (i === at ? { ...s, ask } : s)));

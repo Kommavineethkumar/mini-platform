@@ -13,6 +13,8 @@ import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
+import { isPageLinksActor } from "@mini/sdk/page-links";
+import { notePageLinks } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
@@ -1095,6 +1097,14 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
         each(window.map((key) => got.get(key)));
       }
     });
+  },
+
+  // Which pages the notes name (about/pageLinks.ts), for the Browser alone: the whole library a window at a time, as above.
+  async "notes.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    const found = notePageLinks();
+    await eachWindow(manyReader(ctx), await opening(ctx), (rows) => found.offer(rows.map((row) => row.value)));
+    return found.answer();
   },
 });
 
