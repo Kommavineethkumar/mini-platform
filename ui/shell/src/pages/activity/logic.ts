@@ -213,7 +213,8 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
   switch (e.result) {
     case "ok": return { text: "Done", kind: "ok" };
     case "denied": return { text: "Denied", kind: "danger" };
-    case "pending": return { text: "Waiting", kind: "progress" };
+    // The log says what happened then: a request was asked. Whether it still waits is the Requests page's to say.
+    case "pending": return e.kind === "request.created" ? { text: "Asked", kind: "neutral" } : { text: "Waiting", kind: "progress" };
     default: return { text: "Failed", kind: "danger" };
   }
 }
@@ -280,13 +281,26 @@ export function whyShown<T extends { happened: string; details?: string }>(w: T)
  */
 export const callLineShown = (line: string): string => numbersMasked(line);
 
+/**
+ * An event's line in plain words: the app is named by its name, not its id, and is left out where the Who column says it already
+ * ("dev.mini.browser: Read Dashboard widgets" by Browser reads "Read Dashboard widgets"); where an app was installed is said by
+ * the workspace's name. Only for what is shown: the search and Export JSON keep the log's own line.
+ */
+export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor">, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
+  if (e.kind === "retention.sweep") return "Cleared old records";
+  let s = eventWhatShown(e);
+  s = s.replace(/ \((user|workspace:([^\s)]+))\)$/, (_m, scope: string, ws: string | undefined) => (scope === "user" ? "" : ` for ${(ws && workspaceName(ws)) || "one workspace"}`));
+  return s.replace(/\b(?:[a-z][a-z0-9-]*\.){2,}[a-z][a-z0-9-]*\b/g, (id) => apps[id] ?? id);
+}
+
 /** Plain name for an event kind such as `capability.call`. */
 export function kindLabel(kind: string): string {
   const m: Record<string, string> = {
     "action.invoke": "Action", "capability.call": "Capability", "request.decided": "Decision", "request.created": "Request",
-    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Grant revoked", "rule.changed": "Rule changed",
+    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Permission taken back", "rule.changed": "Rule changed",
+    "account.connected": "Account connected", "retention.sweep": "Clean-up",
   };
-  return m[kind] ?? kind.replace(/[._]/g, " ");
+  return m[kind] ?? kind.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
 /** JSON file name and body for the Export button. */

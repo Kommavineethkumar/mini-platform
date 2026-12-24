@@ -80,6 +80,17 @@ describe("Channels settings", () => {
     expect(button("Save").disabled).toBe(true);
   });
 
+  it("keeps each setup form behind its own row until it is opened, and draws what is set up first", async () => {
+    channels = [slack(), ready()];
+    await mount();
+    const row = found(root.querySelector('[data-setting="channel-slack"] details'), "the Slack row") as HTMLDetailsElement;
+    expect(row.open).toBe(false);
+    expect(row.querySelector("summary")?.textContent).toContain("Set up in 2 steps, most of them in Slack.");
+    expect(root.querySelector('[data-setting="channel-telegram"] details')).toBeNull();
+    const cards = [...root.querySelectorAll("[data-setting]")].map((el) => el.getAttribute("data-setting"));
+    expect(cards.indexOf("channel-telegram")).toBeLessThan(cards.indexOf("channel-slack"));
+  });
+
   it("draws one card per channel and gives an unknown platform a neutral hint", async () => {
     channels = [telegram(), telegram({ id: "signal", name: "Signal", setupHelp: "" })];
     await mount();
@@ -346,7 +357,7 @@ describe("Channels settings", () => {
     await mount();
     const card = found(root.querySelector('[data-setting="channel-imessage"]'), "the iMessage card");
     expect(card.textContent).toContain("iMessage");
-    expect(card.textContent).toContain("Not available on this computer: Needs macOS");
+    expect(card.textContent).toContain("Works only on a Mac.");
     expect(card.querySelectorAll("button, input").length).toBe(0);
     expect(card.textContent).not.toContain("Allow Mini to read Messages");
     // The other channels are untouched by it.

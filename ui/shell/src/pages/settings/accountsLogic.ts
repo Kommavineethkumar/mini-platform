@@ -180,3 +180,6 @@ export const passwordChangedText = (revoked: number): string =>
 /** True when one of the accounts is already signed in to the demo portal (same origin, whatever was typed). */
 export const connectedToDemo = (accounts: readonly { portalUrl: string }[]): boolean =>
   accounts.some((a) => normalisePortalUrl(a.portalUrl) === DEMO_PORTAL_URL);
+
+/** A role as a person reads it beside the organisation's name: "Owner", "Guest". */
+export const roleWord = (role: string): string => role.charAt(0).toUpperCase() + role.slice(1).replace(/_/g, " ");
