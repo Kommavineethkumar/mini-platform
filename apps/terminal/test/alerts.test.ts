@@ -34,7 +34,7 @@ describe("the manifest's activities", () => {
   it("a shell's title is private: locked or Presenting hides it and turns the button off", () => {
     const [failed] = ta.activitiesOf(manifest);
     const card = ta.render(failed, failed.triggers[0], { title: "ssh prod-db", exit: 1, ran: 90 }, 10_000, "high");
-    const seen = ta.present(card, { locked: true, widgetsWhenLocked: "redact" }) as Record<string, any>;
+    const seen = ta.present(card, { locked: true, widgetsWhenLocked: "redact" }) as Record<string, unknown>;
     expect(seen.title).toBe("Details hidden");
     expect(seen.actions).toEqual([{ id: "tab", label: "New tab", disabled: true }]);
     expect(JSON.stringify(seen)).not.toContain("prod-db");
@@ -80,7 +80,7 @@ describe("a coding agent's alerts", () => {
     const acts = ta.activitiesOf(manifest).filter((a) => a.id.startsWith("agent-"));
     expect(acts.map((a) => a.id)).toEqual(["agent-waiting", "agent-failed", "agent-done"]);
     for (const [a, t] of acts.flatMap((x) => x.triggers.map((y) => [x, y] as const))) {
-      const card = ta.render(a, t, { agent: "Claude Code", session: "zsh · work", what: "Fix the build", sessionId: "p1" }, 10_000, "high") as Record<string, any>;
+      const card = ta.render(a, t, { agent: "Claude Code", session: "zsh · work", what: "Fix the build", sessionId: "p1" }, 10_000, "high") as Record<string, unknown>;
       expect(card.subtitle).toBe("zsh · work");
       expect(card.actions).toEqual([{ id: "show", label: "Show", action: "terminal.show.v1", input: { sessionId: "p1" } }]);
     }

@@ -47,18 +47,6 @@ export function usePeople(): State & { reload: () => Promise<void> } {
   return { ...state, reload };
 }
 
-/** Whether the pane has room for a person beside the list. */
-export function useWide(): boolean {
-  const query = "(min-width: 860px)";
-  const [wide, setWide] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
-    const m = matchMedia(query), on = () => setWide(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return wide;
-}
-
 /** Those whose notes or gift ideas hold these words, by the worker, a moment after the person stops typing. */
 export function useInside(query: string, version: number): ReadonlyMap<string, string> {
   const [found, setFound] = useState<ReadonlyMap<string, string>>(new Map());

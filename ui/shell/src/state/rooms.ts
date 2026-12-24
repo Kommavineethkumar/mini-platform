@@ -10,6 +10,7 @@ import { bundleLayout, captureLayout, cleanName, matchesSaved, parseSavedLayout,
 import { checkEntryKin } from "@mini/types";
 import { keyOf, pilesOf, timeOf, type Pile, type SbEntry } from "./sidebarModel";
 import { parseLanes, type RoomLanes } from "./lanes";
+import { mergeList, mergeParts } from "./twoWindows";
 import { parseFork, type ForkInfo } from "./forkMoment";
 import { AGENT_APP, TERMINAL_APP } from "./labs";
 
@@ -1082,6 +1083,17 @@ export function parseRooms(raw: unknown): RoomsState {
   const sa = num(v.suggestedAt);
   if (sa !== undefined) out.suggestedAt = sa;
   return out;
+}
+
+/** The rooms as two windows have them: `was` is what was stored before either change, `mine` this window's, `theirs` stored now. */
+export function mergeRooms(was: RoomsState, mine: RoomsState, theirs: RoomsState): RoomsState {
+  const undone = new Set(was.dismissed.filter((d) => !mine.dismissed.includes(d)));
+  const suggestedAt = Math.max(mine.suggestedAt ?? 0, theirs.suggestedAt ?? 0);
+  return {
+    v: ROOMS_VERSION, rooms: mergeList(was.rooms, mine.rooms, theirs.rooms, (r) => r.id), seen: mergeParts(was.seen, mine.seen, theirs.seen),
+    dismissed: [...new Set([...theirs.dismissed.filter((d) => !undone.has(d)), ...mine.dismissed.filter((d) => !was.dismissed.includes(d))])].slice(-MAX_DISMISSED),
+    ...(suggestedAt ? { suggestedAt } : {}),
+  };
 }
 
 /** JSON for storage, trimmed under the cap: recents go first, then visits, then sightings. */

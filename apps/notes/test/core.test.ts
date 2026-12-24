@@ -115,7 +115,7 @@ describe("validation", () => {
     expect(clampLimit(500, 10, 20)).toBe(20);
     expect(clampLimit(3.7, 10, 20)).toBe(3);
     expect(() => clampLimit(0, 10, 20)).toThrow();
-    expect(() => clampLimit("3" as any, 10, 20)).toThrow();
+    expect(() => clampLimit("3" as unknown, 10, 20)).toThrow();
   });
 });
 

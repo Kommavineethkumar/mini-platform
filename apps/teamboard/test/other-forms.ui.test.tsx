@@ -110,6 +110,14 @@ it("asks another team, whose board gets the task, and follows it there", async (
   expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ params: { task: "new1" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } }));
 });
 
+it("shows what another team did not take on, with the reason", async () => {
+  const put = (id: string, value: unknown, by: string) => { rooms["prj_2/board.requests"] = { ...rooms["prj_2/board.requests"], [id]: { value, by, seq: 3 } }; };
+  put("r:w9", { t: "request", v: 1, task: "w9", person: "ana", form: { id: "form.page-1", name: "New page" }, at: 5 }, "ana");
+  put("no:w9", { t: "no", v: 1, task: "w9", title: "Old prices", why: "The page exists already.", by: PRIYA, at: Date.now() }, "priya");
+  await others();
+  await vi.waitFor(() => expect(said()).toMatch(/Your requests to other teams.*Old prices.*Website · New page.*Priya: “The page exists already.”.*Not taken on/));
+});
+
 it("says so when the task is there but could not be followed", async () => {
   fail.ops = err("unavailable");
   await others(); await vi.waitFor(() => expect(button("New page")).toBeTruthy()); await press(button("New page"));

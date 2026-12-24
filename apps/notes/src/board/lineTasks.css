@@ -6,6 +6,7 @@
 .notes .line-task:hover { background: var(--hover); color: var(--ink); }
 .notes .line-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .notes .line-task[data-late] .line-task-due { color: var(--warn-ink); }
+.notes .line-task-bar .line-task { flex: 0 1 auto; max-width: none; font-size: inherit; }
 /* Beside the words, so that it reads as said of them; a long line keeps its own room and this stays at its first row. */
 .notes .md .md-task > .line-task { align-self: flex-start; }
 /* Offered where it is pointed at or reached with the keyboard. A finger points at nothing before it presses: there it always shows. */
@@ -15,6 +16,5 @@
 /* It keeps its place while it is not seen. In a narrow pane that is its icon's place alone, so the to-do's own words do not wrap for it. */
 .notes.compact .md .line-task-make:not([data-busy]) .line-task-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .notes .line-task-bar { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-1); }
-.notes .line-task-bar .line-task { flex: 0 1 auto; max-width: none; font-size: inherit; }
 .notes .line-task-this { flex: none; }
 @container (max-width: 40em) { .notes .foot .line-task-this { display: none; } }

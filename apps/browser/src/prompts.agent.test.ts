@@ -358,7 +358,7 @@ describe("the person's own tabs keep today's behaviour", () => {
     await S.dispatch({ type: "open", id: "mine", url: "https://news.example/", now: Date.now() } as any);
     await P.ensurePage(S.tabs.value.tabs.find((t) => t.id === "mine")!);
     await wait(20);
-    const wid = P.pages.value["mine"].wvId!;
+    const wid = P.pages.value.mine!.wvId!;
     H().emit({ id: wid, event: "dialog", requestId: "pd1", kind: "confirm", message: "Leave?" });
     H().emit({ id: wid, event: "permission", requestId: "pp1", permission: "geolocation", origin: "https://news.example" });
     expect(Live.prompts.value.map((p) => [p.requestId, !!p.agent, !!p.waiting])).toEqual([["pd1", false, false], ["pp1", false, false]]);

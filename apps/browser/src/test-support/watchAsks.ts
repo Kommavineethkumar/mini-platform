@@ -4,7 +4,7 @@
 // "reader": Mini must not take it for something it can check itself. "bare": an amount or a percentage without a word for money, which
 // is a price only on a page that sells something.
 export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
-  "de": String.raw`
+  "de": `
     change | Sag mir Bescheid, wenn sich auf dieser Seite etwas ändert.
     change | Seite bitte im Auge behalten und bei jeder Änderung melden
     details | Gib mir Bescheid, sobald sich das Gleis oder die Abfahrtszeit ändert
@@ -68,7 +68,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | wenn der blaue rucksack wieder da ist, nicht der schwarze
     reader | meld dich wenn jemand auf meinen Beitrag antwortet
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "fr": String.raw`
+  "fr": `
     change | Préviens-moi si quelque chose change sur cette page
     change | Pouvez-vous surveiller cette page et m'avertir dès qu'elle est modifiée ?
     details | Dis-moi si la porte d'embarquement ou l'heure de départ change
@@ -132,7 +132,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | quand c'est en stock et à moins de 50 €
     reader | c'est quoi le meilleur moment pour acheter ?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "es": String.raw`
+  "es": `
     change | Avísame si cambia algo en esta página
     change | ¿Puedes vigilar esta página y decirme cuando la actualicen?
     details | Avísame si cambia la puerta de embarque o la hora de salida
@@ -196,7 +196,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | Avíseme cuando se agoten las entradas, por favor.
     reader | avísame cuando publiquen un capítulo nuevo
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "it": String.raw`
+  "it": `
     change | Avvisami se cambia qualcosa su questa pagina
     change | Potresti tenere d'occhio questa pagina e dirmi quando viene aggiornata?
     details | Fammi sapere se cambia il binario o l'orario del treno
@@ -259,7 +259,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | avvisa se torna la felpa verde, le altre no
     reader | dimmi quando la spedizione diventa gratuita
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "pt": String.raw`
+  "pt": `
     change | Me avisa se mudar alguma coisa nesta página
     change | Avise-me quando houver alterações nesta página, por favor
     details | Me avisa se mudar o portão ou o horário do voo
@@ -323,7 +323,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | se baixar o preço e tiver frete grátis me avisa
     reader | vale a pena comprar agora?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "nl": String.raw`
+  "nl": `
     change | Laat me weten als er iets verandert op deze pagina
     change | Kun je deze pagina in de gaten houden en het melden als er iets wijzigt?
     details | Geef een seintje als het spoor of de vertrektijd verandert
@@ -387,7 +387,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | alleen als de rode weer leverbaar is, de blauwe hoef ik niet
     reader | laat weten als mijn bestelling verzonden is en hij in Utrecht ligt
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "hi": String.raw`
+  "hi": `
     change | इस पेज पर कुछ भी बदले तो मुझे बता देना
     change | कृपया इस पेज पर नज़र रखें और कोई भी बदलाव होने पर मुझे सूचित करें
     change | इस page पर कोई नया update आए तो बताना
@@ -454,7 +454,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | नीली वाली शर्ट वापस आए तो बताना, बाकी नहीं
     reader | इसको कब खरीदना ठीक रहेगा?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "hi-Latn": String.raw`
+  "hi-Latn": `
     change | is page pe kuch bhi change ho to bata dena
     change | Page par nazar rakhna, koi update aaye to mujhe batao
     details | train ka time ya platform change ho to turant batana
@@ -519,7 +519,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | stock me aaye aur 2000 se kam ho tabhi batana
     reader | koi naya review daale to batana
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "ta": String.raw`
+  "ta": `
     change | இந்தப் பக்கத்தில் ஏதாவது மாற்றம் வந்தால் சொல்லுங்கள்
     change | இந்த page-ல ஏதாவது update வந்தா சொல்லு
     details | ரயில் நேரமோ பிளாட்பார்மோ மாறினால் உடனே சொல்லுங்கள்
@@ -586,7 +586,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | சிவப்பு கலர் மட்டும் திரும்ப வந்தா சொல்லு, மத்தது வேண்டாம்
     reader | இதை இப்போ வாங்கலாமா?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "te": String.raw`
+  "te": `
     change | ఈ పేజీలో ఏదైనా మారితే నాకు చెప్పండి
     change | ఈ page లో ఏమైనా update వస్తే చెప్పు
     details | రైలు టైమ్ గానీ ప్లాట్‌ఫామ్ గానీ మారితే వెంటనే చెప్పండి
@@ -651,7 +651,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | స్టాక్‌లోకి వచ్చి ధర కూడా తగ్గితేనే చెప్పు
     reader | కొత్త ఎపిసోడ్ వస్తే చెప్పు
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "bn": String.raw`
+  "bn": `
     change | এই পেজে কিছু বদলালে আমাকে জানাবেন
     change | পাতাটায় একটু নজর রাখো, কোনো পরিবর্তন হলেই বলো
     change | এই page-এ নতুন কোনো update এলে জানিও
@@ -719,7 +719,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | শুধু লাল শাড়িটা আবার এলে বলবে, অন্যগুলো না
     reader | কেউ আমার প্রশ্নের উত্তর দিলে জানিও
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "mr": String.raw`
+  "mr": `
     change | या पेजवर काही बदल झाला तर मला सांगा
     change | ह्या page वर काही update आलं की सांग
     details | गाडीची वेळ किंवा प्लॅटफॉर्म बदलला तर लगेच कळवा
@@ -785,7 +785,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | किंमत 1000 पेक्षा जास्त झाली तर कळवा
     reader | आत्ता घेऊ की थांबू?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "gu": String.raw`
+  "gu": `
     change | આ પેજ પર કંઈ પણ બદલાય તો મને જણાવજો
     change | આ page માં કોઈ update આવે તો કહેજે
     details | ટ્રેનનો સમય કે પ્લેટફોર્મ બદલાય તો તરત જણાવજો
@@ -848,7 +848,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | ખાલી કાળા રંગનું પાછું આવે તો કહેજે, બીજા નહીં
     reader | મારો ઓર્ડર નીકળે ત્યારે કહેજે
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "kn": String.raw`
+  "kn": `
     change | ಈ ಪುಟದಲ್ಲಿ ಏನಾದರೂ ಬದಲಾದರೆ ನನಗೆ ತಿಳಿಸಿ
     change | ಈ page ನಲ್ಲಿ ಏನಾದ್ರೂ update ಬಂದ್ರೆ ಹೇಳು
     details | ರೈಲಿನ ಸಮಯ ಅಥವಾ ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ಬದಲಾದರೆ ತಕ್ಷಣ ತಿಳಿಸಿ
@@ -914,7 +914,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | ಮತ್ತೆ ಸ್ಟಾಕ್ ಬಂದು ಬೆಲೆಯೂ ಕಡಿಮೆ ಇದ್ದರೆ ಮಾತ್ರ ಹೇಳು
     reader | ಯಾರಾದರೂ ಕಾಮೆಂಟ್ ಹಾಕಿದ್ರೆ ಹೇಳು
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "ml": String.raw`
+  "ml": `
     change | ഈ പേജിൽ എന്തെങ്കിലും മാറ്റം വന്നാൽ എന്നെ അറിയിക്കണേ
     change | ഈ page-ൽ എന്തെങ്കിലും update വന്നാൽ പറയണം
     details | ട്രെയിനിന്റെ സമയമോ പ്ലാറ്റ്‌ഫോമോ മാറിയാൽ ഉടനെ അറിയിക്കുക
@@ -978,7 +978,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | പച്ച നിറമുള്ളത് മാത്രം വീണ്ടും വന്നാൽ പറയൂ
     reader | ഇത് ഇപ്പൊ വാങ്ങുന്നത് നല്ലതാണോ?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "pa": String.raw`
+  "pa": `
     change | ਜੇ ਇਸ ਪੇਜ 'ਤੇ ਕੁਝ ਵੀ ਬਦਲੇ ਤਾਂ ਮੈਨੂੰ ਦੱਸਣਾ
     change | ਇਸ page ਤੇ ਕੋਈ update ਆਵੇ ਤਾਂ ਦੱਸ ਦੇਈਂ
     details | ਗੱਡੀ ਦਾ ਟਾਈਮ ਜਾਂ ਪਲੇਟਫਾਰਮ ਬਦਲੇ ਤਾਂ ਤੁਰੰਤ ਦੱਸਣਾ
@@ -1044,7 +1044,7 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | ਸਿਰਫ਼ ਨੀਲੀ ਪੱਗ ਵਾਪਸ ਆਵੇ ਤਾਂ ਦੱਸੀਂ, ਬਾਕੀ ਨਹੀਂ
     reader | ਜਦੋਂ ਨਵਾਂ ਗਾਣਾ ਆਵੇ ਤਾਂ ਦੱਸੀਂ
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "ur": String.raw`
+  "ur": `
     change | اگر اس پیج پر کچھ بھی بدلے تو مجھے بتا دینا
     change | براہ کرم اس صفحے پر نظر رکھیں اور کوئی تبدیلی آئے تو مجھے بتائیں
     change | اس پیج پر کوئی نئی اپ ڈیٹ آئے تو بتانا
