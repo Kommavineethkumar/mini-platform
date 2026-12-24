@@ -44,10 +44,14 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   pagelinks: "See which of your notes, tasks and events link to the page you are on.",
+  videonotes: "Write notes beside a long video, each with the time to go back to.",
   sametab: "A link in another app shows the tab you already have on that page, not one more.",
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
+  typedkept: "Offers back what you typed on a page after it reloads or closes.",
+  pagewords: "Search History for words you remember, and find the page that said them.",
+  hideparts: "Press a bar, a chat bubble or another part of a page, and it stays away on that site.",
   workspacehistory: "History shows the pages of the workspace you are in, and the rest on a press.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
@@ -481,6 +485,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   testpretend: "Stands in for a server your program calls, and can be slow, failing or down when you ask.",
   testagent: "Mini's Agent can run a set of your tests when you ask, and Mini checks with you before every run.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
+  restofday: "Shows where the rest of today would go when a block runs over, and moves it in one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
   // Notes

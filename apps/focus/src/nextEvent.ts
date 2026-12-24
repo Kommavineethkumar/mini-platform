@@ -22,9 +22,10 @@ const WORK_KIND = "build";
 /**
  * `title` is "" for one whose words Schedule keeps to itself. `team`: on a shared schedule, and not known to be the person's.
  * `until`: when something they are taken up with ends. Left out for time set aside to work, which is what a block is for, and for
- * one as long as a day, which nobody sits in.
+ * one as long as a day, which nobody sits in. `movable`: a block of the person's own that Schedule offers to move along with
+ * the rest of the day (its Labs).
  */
-export interface DayEvent { title: string; start: number; team: boolean; until?: number }
+export interface DayEvent { title: string; start: number; team: boolean; until?: number; movable?: true }
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
@@ -62,7 +63,7 @@ export function eventsOf(answer: unknown, shared: boolean): DayEvent[] {
     const own = e?.mine ?? e?.yours;
     if (!e || start === null || own === false) return [];
     const busy = e.busy === true, end = localTime(e.end), taken = end !== null && end > start && end - start < DAY_MS && e.kind !== WORK_KIND;
-    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && own !== true, ...(taken ? { until: end } : {}) }];
+    return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && own !== true, ...(taken ? { until: end } : {}), ...(e.movable === true ? { movable: true as const } : {}) }];
   }).sort((a, b) => a.start - b.start || Number(a.team) - Number(b.team) || Number(!a.title) - Number(!b.title));
 }
 

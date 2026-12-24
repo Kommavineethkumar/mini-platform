@@ -1446,6 +1446,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 dirty = true;
                             }
                         }
+                        ShellIpc::SystemAppIcons => native.send_system_app_icons(&win),
                         ShellIpc::LaunchSystemApp { path } => {
                             native.hide_palette();
                             // The person picked this app by its name, so the failure names it the same way; with

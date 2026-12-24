@@ -45,6 +45,14 @@ describe("mini.webview.create", () => {
     expect("startGround" in (d.cap.mock.calls.at(-1)?.[2] as Record<string, unknown>)).toBe(false);
   });
 
+  it("passes the sites whose pages wait to be drawn, and leaves the list out when it is empty (Hide parts of a site)", async () => {
+    const { d } = deps();
+    await makeWebview(d).create({ url: "https://a.test/", bounds, startHold: ["a.test"] });
+    expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ startHold: ["a.test"] }));
+    await makeWebview(d).create({ url: "https://a.test/", bounds, startHold: [] });
+    expect("startHold" in (d.cap.mock.calls.at(-1)?.[2] as Record<string, unknown>)).toBe(false);
+  });
+
   it("keeps the host's full answer", async () => {
     const { d } = deps({ id: 7, engine: "chromium", navigationError: "dns" });
     const w = await makeWebview(d).create({ url: "https://a.test/", bounds });
