@@ -518,8 +518,15 @@ describe("StartPage", () => {
     expect(chip.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(radio("Web"));
 
+    // Tab goes on to the list's own button first, and out of the list from there.
+    let from: Element = must(radio("Web"), "active scope");
+    if (key === "Tab" && !shiftKey) {
+      await act(() => { from.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+      expect(document.getElementById(id)).toBe(group);
+      from = must(root.querySelector(".start-scope-more"), "Edit sites…");
+    }
     const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
-    await act(() => { must(radio("Web"), "active scope").dispatchEvent(event); });
+    await act(() => { from.dispatchEvent(event); });
     expect(event.defaultPrevented).toBe(prevented);
     if (key === "Escape") expect(document.activeElement).toBe(chip);
     expect(chip.getAttribute("aria-expanded")).toBe("false");
@@ -566,6 +573,15 @@ describe("StartPage", () => {
     await act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
     expect(radio("Wikipedia")?.getAttribute("aria-checked")).toBe("true");
     expect(radio("Wikipedia")?.tabIndex).toBe(0);
+  });
+
+  it("offers no way to change the list of sites from a private tab", async () => {
+    await mount(true);
+    await openScopes();
+    expect(radio("Wikipedia")).toBeTruthy();
+    expect(root.querySelector(".start-scope-more")).toBeNull();
+    await act(() => { must(radio("Web"), "Web scope").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+    expect(q('[role="radiogroup"]')).toBeNull();
   });
 
   it("does nothing for an empty field", async () => {

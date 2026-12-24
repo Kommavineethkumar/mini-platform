@@ -16,6 +16,7 @@ import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeS
 import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
 import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls, readBookmarkOrder, sortBookmarks, type BookmarkOrder, type FolderReceipt } from "../core/bookmarks";
+import { siteSearchUrl, type SiteSearch } from "../core/siteSearch";
 import { hostOf, parseInput } from "../core/url";
 import { bookmarkPage } from "../bookmarkActions";
 import { mini } from "../mini";
@@ -23,6 +24,7 @@ import { peekLink } from "../peekLink";
 import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
 import { Found, Popup, SiteBadge, SiteTile, anchorBelow, placeOf } from "./common";
 import { copyText } from "../clipboard";
+import { allSitesFor, siteSearchPanel, siteSearches } from "../siteSearches";
 import { focusFell } from "./focusFell";
 import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
@@ -40,25 +42,22 @@ import { lookUpTileChanges, resetTileChanges, tileChangeFor, type TileViewer } f
 
 // ---------------------------------------------------------------- start page
 
-export type SearchScope = "web" | "github" | "mdn" | "wikipedia";
+/** "web", or the id of a site on the list the address field uses too (siteSearches.ts). */
+export type SearchScope = string;
 export type StartSearchDraft = { text: string; scope: SearchScope };
-export const SEARCH_SCOPES: { value: SearchScope; label: string; url?: string }[] = [
-  { value: "web", label: "Web" },
-  { value: "github", label: "GitHub", url: "https://github.com/search?type=repositories&q=" },
-  { value: "mdn", label: "MDN", url: "https://developer.mozilla.org/en-US/search?q=" },
-  { value: "wikipedia", label: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search=" },
-];
+/** Sites the scope list shows before "More…". */
+const SCOPES_SHOWN = 7;
 
 /**
  * What to open for what was typed on the start page: an address opens as is (the omnibox's rules); anything else is a
  * search, with the person's engine for Web or on the chosen site. Null when there is nothing to open.
  */
-export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchChoice = searchChoice.value): string | null {
+export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchChoice = searchChoice.value, sites: readonly SiteSearch[] = siteSearches.value.items): string | null {
   const p = parseInput(text, engine);
   if (p.kind === "empty") return null;
   if (p.kind !== "search") return p.url;
-  const site = SEARCH_SCOPES.find((x) => x.value === scope)?.url;
-  return site ? site + encodeURIComponent(p.query) : p.url;
+  const site = sites.find((x) => x.id === scope && !x.off);
+  return site ? siteSearchUrl(site, p.query) : p.url;
 }
 
 /** How many tiles the start page's row holds. */
@@ -175,8 +174,8 @@ function StartMark({ privateTab }: { privateTab: boolean }) {
   );
 }
 
-function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
-  onOpen(url: string): void; privateTab: boolean; draft?: StartSearchDraft; onDraftChange?(patch: Partial<StartSearchDraft>): void;
+function StartSearch({ onOpen, privateTab, viewer, draft, onDraftChange }: {
+  onOpen(url: string): void; privateTab: boolean; viewer?: ListViewer; draft?: StartSearchDraft; onDraftChange?(patch: Partial<StartSearchDraft>): void;
 }) {
   const [text, setText] = useState(draft?.text ?? "");
   const [scope, setScope] = useState<SearchScope>(draft?.scope ?? "web");
@@ -204,7 +203,16 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
   const composition = (next: boolean) => { composing.current = next; setUnfinished(next); };
   const chooseScope = (next: SearchScope) => { currentScope.current = next; setScope(next); onDraftChange?.({ scope: next }); };
   const finishText = (next: string) => { setText(next); onDraftChange?.({ text: next }); };
-  const label = SEARCH_SCOPES.find((x) => x.value === scope)!.label;
+  // The same sites as the address field, for the tab this page is in. One that was turned off or taken away gives way to the web.
+  // History is only looked through once the list is open (or a site learned from it is chosen), so a new tab waits for nothing.
+  const kept = siteSearches.value.items, whole = !!menu || (scope !== "web" && !kept.some((s) => s.id === scope));
+  const sites = (whole ? allSitesFor({ private: privateTab, profile: viewer?.profile }) : kept).filter((s) => !s.off);
+  const scopes = [{ value: "web", label: "Web" }, ...sites.map((s) => ({ value: s.id, label: s.name }))];
+  const [allScopes, setAllScopes] = useState(false);
+  useEffect(() => { if (!menu) setAllScopes(false); }, [menu]);
+  const shownScope = scopes.some((x) => x.value === scope) ? scope : "web";
+  const cutScopes = allScopes || scopes.length <= SCOPES_SHOWN + 2 ? scopes : scopes.filter((x, i) => i <= SCOPES_SHOWN || x.value === shownScope);
+  const label = scopes.find((x) => x.value === shownScope)?.label ?? "Web";
   // A restored background pane must not take the keyboard from the shell or another pane.
   useEffect(() => {
     if (!draft && (!inShell() || document.hasFocus())) input.current?.focus({ preventScroll: true });
@@ -220,19 +228,24 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
   const submit = (e: Event) => {
     e.preventDefault();
     if (composing.current) return;
-    const url = resolveStartInput(input.current?.value ?? "", currentScope.current);
+    const url = resolveStartInput(input.current?.value ?? "", currentScope.current, undefined, sites);
     if (url) onOpen(url);
   };
   const stepScope = (e: KeyboardEvent) => {
     if (!menu || activeMenu.current !== menu || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); dismiss(menu); chip.current?.focus(); return; }
-    if (e.key === "Tab") { dismiss(menu); return; }
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const i = SEARCH_SCOPES.findIndex((x) => x.value === currentScope.current);
-    const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % SEARCH_SCOPES.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + SEARCH_SCOPES.length) % SEARCH_SCOPES.length : -1;
+    if (e.key === "Tab") {
+      // Out of the list closes it. Its own buttons ("Edit sites…") come after the chosen row.
+      const stops = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[aria-checked="true"], .start-scope-more')];
+      if (!stops[stops.indexOf(e.target as HTMLElement) + (e.shiftKey ? -1 : 1)]) dismiss(menu);
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.target as HTMLElement).closest(".start-scope-more")) return;
+    const i = Math.max(0, cutScopes.findIndex((x) => x.value === currentScope.current));
+    const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % cutScopes.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + cutScopes.length) % cutScopes.length : -1;
     if (n < 0) return;
     e.preventDefault();
-    const choice = SEARCH_SCOPES[n];
+    const choice = cutScopes[n];
     if (!choice) return;
     chooseScope(choice.value);
     (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus();
@@ -246,24 +259,34 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
       <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit} onKeyDown={holdEnter}>
         <span class="start-search-ic" aria-hidden="true"><Icon name="search" size={18} /></span>
         <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
-          placeholder={scope === "web" ? "Search or type an address" : `Search ${label} or type an address`}
+          placeholder={shownScope === "web" ? "Search or type an address" : `Search ${label} or type an address`}
           onCompositionStart={() => composition(true)}
           onCompositionEnd={e => { composition(false); finishText(e.currentTarget.value); }}
           onInput={e => {
             if (e.isComposing) composition(true);
             if (composing.current) setText(e.currentTarget.value); else finishText(e.currentTarget.value);
           }} />
-        <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label} or open address`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
+        <button type="submit" class="start-go" aria-label={shownScope === "web" ? "Go" : `Search ${label} or open address`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
         <button type="button" ref={chip} class="start-scope-chip" aria-expanded={!!menu} aria-controls={menu ? scopeListId : undefined} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
         </button>
       </form>
       {menu && (
-        <div id={scopeListId} role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={(e) => { stepScope(e); holdEnter(e); }}>
-          {SEARCH_SCOPES.map((x) => (
-            <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope"
-              onClick={() => { if (dismiss(menu)) { chooseScope(x.value); input.current?.focus(); } }}>{x.label}</button>
-          ))}
+        // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the list and its buttons, which are the controls
+        <div class="start-scopes" onKeyDown={(e) => { stepScope(e); holdEnter(e); }}>
+          <div id={scopeListId} role="radiogroup" aria-label="Search with" class="start-scope-list">
+            {cutScopes.map((x) => (
+              <button type="button" key={x.value} role="radio" aria-checked={x.value === shownScope} tabIndex={x.value === shownScope ? 0 : -1} class="start-scope"
+                onClick={() => { if (dismiss(menu)) { chooseScope(x.value); input.current?.focus(); } }}>{x.label}</button>
+            ))}
+          </div>
+          {cutScopes.length < scopes.length && <button type="button" class="start-scope start-scope-more" onClick={(e) => {
+            setAllScopes(true);
+            const chosen = e.currentTarget.parentElement?.querySelector<HTMLElement>('[aria-checked="true"]');
+            chosen?.focus({ preventScroll: true });
+          }}>More…</button>}
+          {/* A private tab uses the list and changes nothing on it. */}
+          {!privateTab && <button type="button" class="start-scope start-scope-more" onClick={() => { if (dismiss(menu)) siteSearchPanel.value = { view: "list" }; }}>Edit sites…</button>}
         </div>
       )}
     </div>
@@ -737,7 +760,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
       {/* Mini's band already shows this tab's title, but not as a heading: this is where a screen reader lands. */}
       <h1 class="sr-only">{privateTab ? "Private tab" : "New tab"}</h1>
       <StartMark privateTab={privateTab} />
-      <StartSearch onOpen={onOpen} privateTab={privateTab} draft={searchDraft} onDraftChange={onSearchDraftChange} />
+      <StartSearch onOpen={onOpen} privateTab={privateTab} viewer={viewer} draft={searchDraft} onDraftChange={onSearchDraftChange} />
       {privateTab && <PrivateNote />}
       {menuTile && <PageRowMenu menu={menu} label="Page actions" url={menuTile.url} ways={{ background: onOpenBackground, beside: onOpenBeside }}>
         {!showStarters && !findBookmark(bookmarks.value, menuTile.url) && <MenuItem icon="bookmark" onClick={menu.pick(() => bookmarkPage({ url: menuTile.url, title: menuTile.title, private: privateTab }))}>Add to bookmarks</MenuItem>}
