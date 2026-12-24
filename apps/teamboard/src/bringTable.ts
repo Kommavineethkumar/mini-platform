@@ -48,12 +48,14 @@ function wordsColumn(t: CsvTable): number {
 function labelsAtEnd(content: string): { title: string; labels: string[] } {
   const labels: string[] = [];
   let title = content.trim();
-  for (;;) {
+  // Past a hundred it is no list of labels, and looking for each would hold the window up.
+  while (labels.length < 100) {
     const m = /^(.*\S)\s+@([^\s@]{1,60})$/s.exec(title);
-    if (!m?.[1] || !m[2]) return { title, labels };
+    if (!m?.[1] || !m[2]) break;
     labels.unshift(m[2].replaceAll("_", " "));
     title = m[1];
   }
+  return { title, labels };
 }
 
 const TODOIST_PRIORITY = new Map([["1", "Urgent"], ["2", "High"], ["3", "Medium"]]);

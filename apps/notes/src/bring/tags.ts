@@ -6,6 +6,8 @@ const TAG = new RegExp(`^${TAG_BODY}$`);
 
 /** A tag as another tool wrote it (`"#tax"`, `Home Office`) as a Notes tag, or null when Notes could not read it back as one. */
 export function noteTag(raw: string): string | null {
+  // Far longer than any tag: not worth tidying, and a very long one would hold the window up.
+  if (raw.length > 1_000) return null;
   const tag = raw.trim().replace(/^#/, "").replace(/[\s.&+]+/g, "-").replace(/[,;:!?'"()]+/g, "").replace(/^[-/]+|[-/]+$/g, "");
   return tag.length <= 80 && TAG.test(tag) ? tag : null;
 }

@@ -72,7 +72,7 @@ export function pageNote(html: string, seen: Mentions): { title: string; text: s
 export function enmlText(enml: string, seen: Mentions & { locked: number }): string {
   const page = enml.replace(/^\s*<\?xml[^>]*>/, "").replace(/^\s*<!DOCTYPE[^>[]*(\[[^\]]*\])?[^>]*>/i, "")
     // A page has no elements that close themselves but its own few: `<en-todo/>` would swallow all that follows.
-    .replace(/<([a-z][\w-]*)((?:[^<>"']|"[^"<]*"|'[^'<]*')*)\/>/gi, (all: string, tag: string, rest: string) => (/^(br|hr|img|input|col)$/i.test(tag) ? all : `<${tag}${rest}></${tag}>`));
+    .replace(/<([a-z][\w-]*)(?![\w-])((?:[^<>"']|"[^"<]*"|'[^'<]*')*)\/>/gi, (all: string, tag: string, rest: string) => (/^(br|hr|img|input|col)$/i.test(tag) ? all : `<${tag}${rest}></${tag}>`));
   const doc = new DOMParser().parseFromString(page, "text/html");
   if (!doc.body) return "";
   prepare(doc, seen);

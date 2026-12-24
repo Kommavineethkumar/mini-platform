@@ -85,7 +85,7 @@ it("adds one after another, names nobody, and takes them back but for what other
   expect(sent[1]).toMatchObject({ title: "Book flights", column: "todo", due: "2027-03-05", labels: ["Bookings", "red dark"], via: "dev.mini.teamboard" });
   expect(sent.every((s) => s.assignee === undefined)).toBe(true);
   expect(dialog()).toBeNull();
-  expect(h.toast).toHaveBeenLastCalledWith("Added 6 tasks from “Trip to Lisbon” in Trello.", "Undo");
+  expect(h.toast).toHaveBeenLastCalledWith("Added 6 tasks from “Trip to Lisbon” in Trello.", "Take them back");
   const [pack, flights, words] = tasks;
   must(pack).updatedAt += 9; must(flights).commentCount = 1; conflict = must(words).id;
   await open();
@@ -116,6 +116,15 @@ it("stops when it may not go on, and the same file goes on from there", async ()
   expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Added 1 task from “Trip to Lisbon” in Trello. You may not add tasks here.");
   await press(button("Add 5 tasks"));
   expect(titles()).toHaveLength(6);
+});
+
+it("still adds a second task with the same name when it stopped after the first", async () => {
+  answers = ["ok", "forbidden"];
+  await mount(); await open(); await give("Task\nFollow up\nFollow up\n");
+  await press(button("Add 2 tasks"));
+  expect(titles()).toEqual(["Follow up"]);
+  await press(button("Add 1 task"));
+  expect(titles()).toEqual(["Follow up", "Follow up"]);
 });
 
 it("adds two hundred at a time and asks for what the board needs", async () => {

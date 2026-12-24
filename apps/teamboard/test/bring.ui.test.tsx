@@ -40,7 +40,7 @@ const give = async (name: string, text: string) => {
   await settle();
 };
 const pick = async (label: string, value: string) => { const s = must(document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)); await act(async () => { s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
-const undoToast = async () => { await act(async () => { for (const fn of [...h.command]) fn({ name: "toast.action", args: { action: "Undo" } }); }); await settle(); };
+const pressToast = async (action: string) => { await act(async () => { for (const fn of [...h.command]) fn({ name: "toast.action", args: { action } }); }); await settle(); };
 
 beforeEach(async () => { h.kv.clear(); await act(async () => render(<Board ctx={{ workspace: WS } as Ctx} />, root)); await vi.waitFor(() => expect(root.querySelector("[data-task]")).toBeTruthy()); await settle(); });
 afterEach(async () => { await act(() => render(null, root)); document.getElementById("mini-overlay-root")?.remove(); setOverlayHold(null); setOverlayReady(null); h.toast.mockReset(); h.toastError.mockReset(); h.save.mockClear(); });
@@ -61,11 +61,13 @@ it("shows what a Trello board would add, adds it in one press, and the toast tak
   expect(stored().tasks).toHaveLength(9);
   expect(stored().tasks.find((t) => t.title === "Tram 28")).toMatchObject({ column: "doing", labels: ["Food places"] });
   await vi.waitFor(() => expect(root.textContent).toContain("Tram 28"));
-  expect(h.toast).toHaveBeenLastCalledWith("Added 6 tasks from “Trip to Lisbon” in Trello.", "Undo");
-  await undoToast();
+  expect(h.toast).toHaveBeenLastCalledWith("Added 6 tasks from “Trip to Lisbon” in Trello.", "Take them back");
+  await pressToast("Undo"); // on another message, such as the one after "Bring up in a meeting"
+  expect(stored().tasks).toHaveLength(9);
+  await pressToast("Take them back");
   expect(stored().tasks).toHaveLength(3);
   expect(h.toast).toHaveBeenLastCalledWith("Took back 6 tasks from “Trip to Lisbon” in Trello.");
-  await undoToast(); // pressed again: there is nothing left to take back
+  await pressToast("Take them back"); // pressed again: there is nothing left to take back
   expect(h.toast).toHaveBeenCalledTimes(2);
 });
 
