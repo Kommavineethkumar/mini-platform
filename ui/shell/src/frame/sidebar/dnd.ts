@@ -505,11 +505,11 @@ export function paneDropHint(key: string | null, cols: readonly string[] = []): 
   const [kind, n] = key.split(":");
   const i = Number(n);
   if (kind === "stage") return "Open in Stage";
-  if (kind === "slot") return `Place in Slot ${i + 1}`;
-  if (kind === "insert") return i === 0 ? "Drop into Left Split" : i >= cols.length ? "Drop into Right Split" : "Drop Between";
+  if (kind === "slot") return `Place in slot ${i + 1}`;
+  if (kind === "insert") return i === 0 ? "Drop into left split" : i >= cols.length ? "Drop into right split" : "Drop between";
   if (kind === "swap") return `Replace ${cols[i] ?? `Column ${i + 1}`}`;
-  if (kind === "dock") return "Bottom Dock";
-  return "Open in New Window";
+  if (kind === "dock") return "Bottom dock";
+  return "Open in new window";
 }
 
 /** Put the dragged app or row into the slot `key`. Returns the new pane's id when one was placed in this window. */

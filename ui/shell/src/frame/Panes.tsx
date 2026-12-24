@@ -1003,9 +1003,9 @@ export function Panes() {
         const full = allCols.length >= 3;
         const canTransfer = Boolean(drag && item && item.appId === drag.appId && item.id !== drag.sourceInstance);
         return <div key={`tab-${i}`} class="tab-drop-panel" style={place(i)}>
-          <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New Window" : "Left Split"} />
+          <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New window" : "Left split"} />
           {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : takes(item) ? <PageDropZone item={item} /> : <div class="tab-drop-spacer" />}
-          <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New Window" : "Right Split"} />
+          <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New window" : "Right split"} />
         </div>;
       })}
 
@@ -1063,7 +1063,7 @@ export function Panes() {
         <>
           {cols.length === 0 && n === 1 && <div class={`zone xz${xh("stage")}`} data-drop="stage" style={{ gridColumn: "1 / -1", gridRow: "1 / -1" }} aria-hidden="true">Open in Stage</div>}
           {Array.from({ length: vis }, (_, i) => i).flatMap((i) => {
-            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">Place in Slot {i + 1}</div>];
+            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">Place in slot {i + 1}</div>];
             const last = i === vis - 1;
             const into = takes(slots[i]) ? pageTakers.value.get(slots[i]?.id ?? "") : undefined;
             const out = [
