@@ -112,6 +112,7 @@ describe("states", () => {
     for (const raw of ["Cannot read properties of undefined (reading 'rows')", "TypeError: x is not a function.", "timed out", "Unexpected token < in JSON at position 0", undefined])
       expect(line(raw)?.text).toBe("Could not refresh. Updated 14 min ago.");
     expect(line("Could not reach the portal: error sending request for url (https://x.example/): dns error")?.text).toBe("Could not reach the portal. Updated 14 min ago.");
+    expect(line("Sign in again: your session is missing or expired.")).toMatchObject({ text: "You are signed out. Updated 14 min ago.", brief: "signed out", action: "signin", actionLabel: "Sign in" });
     expect(line("boom", null)).toMatchObject({ text: "Could not refresh", brief: "not refreshed" });
     expect(statusLine({ status: "paused", updatedAt: at, throttled: true, reason: "Paused: used too much" }, now)).toMatchObject({ text: "Paused: used too much. Updated 14 min ago.", brief: "paused" });
   });

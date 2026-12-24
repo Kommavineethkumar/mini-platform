@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), round sixty-four: a sign-in form drawn by a web component. The live watcher (lookAgainPageSignIn.ts) runs the
+// Look again, round sixty-four: a sign-in form drawn by a web component. The live watcher (lookAgainPageSignIn.ts) runs the
 // real page script (PASSWORD_STATE_SCRIPT) against a page whose password box sits inside an open shadow root: once the box holds text
 // and the page goes on by itself, or the component goes away, the site is listed and what was kept of it is forgotten. Only the
 // state number leaves the page.

@@ -1,11 +1,11 @@
 // Small shared pieces of the Agent UI with no other UI imports: the state hook, opening views, formatting, the checklist.
 // `parts.tsx`, `Composer.tsx` and `AskCard.tsx` build on these (and `parts.tsx` re-exports them for older imports).
-import { Icon, Pill } from "@mini/kit";
+import { Icon, Pill, SETTLE_SM, useUnfold } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ChangeSet } from "../core/change-set";
 import { REF_ICON } from "../core/sources";
 import type { ContextAttachment, Conversation, Run, Step, TodoItem, TodoStatus } from "../core/types";
-import { newlyDone } from "./motion";
+import { newlyDone, useActedSettle } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { tookWords } from "./agents/family";
 import type { PlanActual, PlanRow } from "./planActualModel";
@@ -288,6 +288,10 @@ export function checklistOverBox(items: readonly TodoItem[], run: Pick<Run, "tod
 export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[]; expanded?: boolean; folded?: boolean; plan?: PlanActual | null }) {
   const [chosen, setChosen] = useState<boolean | undefined>(undefined);
   const open = chosen ?? !folded;
+  const box = useRef<HTMLElement>(null);
+  // Among other things it is a fold like any. Over the message box it grows upwards, so its heading would cross its own rows: there the card settles as a whole.
+  const fold = useUnfold(box, open);
+  useActedSettle(box, expanded ? undefined : chosen, { ...SETTLE_SM, opacity: 0.4 });
   // An item done while the list is on screen: its tick pops in its own box. Ticks that were already there do not.
   const before = useRef<Map<string, string>>();
   const ticked = useRef(new Set<string>());
@@ -298,8 +302,8 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
   if (!items.length) return null;
   const p = todoProgress(items);
   return (
-    <section class={`todo${expanded ? " expanded" : ""}`} aria-label="Task checklist">
-      <button type="button" class="todo-head" aria-expanded={open} onClick={() => { ticked.current.clear(); setChosen(!open); }}>
+    <section ref={box} class={`todo${expanded ? " expanded" : ""}`} aria-label="Task checklist">
+      <button type="button" class="todo-head" aria-expanded={open} onClick={() => { ticked.current.clear(); if (expanded) fold(); setChosen(!open); }}>
         <Icon name="check" size={12} />
         <b>Checklist</b>
         <span class="muted">{p.done} of {p.total} done</span>

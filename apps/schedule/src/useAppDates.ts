@@ -1,5 +1,6 @@
 // Reads the dates of the apps the person picked (appDates.ts): which apps offer any, the picked ones asked one by one, again
 // now and then while Schedule is in view, and when it comes back into view.
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { type DatesProvider, findDatesProviders, ownActs, parseDatesList } from "@mini/sdk/dates";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -52,7 +53,7 @@ export function useAppDates(place: unknown): AppDates {
     const settle = (next: (was: Read) => Read) => { if (mine === turn.current) setRead((was) => next(was.place === place ? was : { place, ...NOTHING })); };
     void (async () => {
       let apps: DatesProvider[], catalog: unknown;
-      try { catalog = await mini.cap("actions.invoke", "list", {}); apps = findDatesProviders(catalog, { exclude: "dev.mini.schedule" }); }
+      try { catalog = await actionsHere(mini); apps = findDatesProviders(catalog, { exclude: "dev.mini.schedule" }); }
       catch { settle((was) => ({ ...was, failed: was.apps === null })); return; }
       if (mine !== turn.current) return;
       const here = new Set(apps.map((a) => a.appId));

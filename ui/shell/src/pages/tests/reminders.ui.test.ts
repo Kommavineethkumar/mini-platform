@@ -8,6 +8,7 @@ import { apps, toasts } from "../../state/store";
 import { invalidateLoadCache } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import * as reminderOpen from "../../state/reminderOpen";
+import platform from "../../../../../apps/platform/manifest.json";
 import { waitsAgain, wentOff } from "../../state/reminderWent";
 import { RemindersPage } from "../reminders";
 import { putOffTimes } from "../reminders/logic";
@@ -159,6 +160,13 @@ it("without Platform tools it says so and where to go", async () => {
   expect(root.textContent).toContain("Reminders need Platform tools");
   await press("Open in the Library");
   expect(navigate).toHaveBeenCalledWith("library", { appId: "dev.mini.platform" });
+});
+it("leads to where the person sets what this evening and tomorrow morning mean", async () => {
+  await mount();
+  await press("Evening and morning times");
+  const row = "reminderEvening";
+  expect(navigate).toHaveBeenCalledWith("library", expect.objectContaining({ appId: "dev.mini.platform", section: "settings", row }));
+  expect(platform.settings.map((s) => s.key)).toContain(row);
 });
 it("opened at one of them, marks its row and takes the keyboard there", async () => {
   apps.value = [{ id: "dev.mini.platform", enabled: true, manifest: { name: "Platform tools", views: [] } }] as never;

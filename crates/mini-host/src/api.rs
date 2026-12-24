@@ -1397,9 +1397,10 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
-/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas and its settings'
-/// `description` words. Together they are most of the list's bytes and grow with every app; an installed app's are in `GET /apps`
-/// (its schemas in `GET /actions` too). The settings themselves stay, since a listing says how many there are.
+/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas, and the `description` words
+/// of its actions and settings. Together they are most of the list's bytes and grow with every app; an installed app's are in
+/// `GET /apps` (its actions' in `GET /actions` too). The rows themselves stay: a listing says how many there are, and the Library
+/// finds an app by what its actions are called.
 fn without_installed_only(entry: &mut Value) {
     let Some(manifest) = entry.get_mut("manifest") else { return };
     let mut strip = |list: &str, keys: &[&str]| {
@@ -1408,7 +1409,7 @@ fn without_installed_only(entry: &mut Value) {
             keys.iter().for_each(|k| drop(row.remove(*k)));
         }
     };
-    strip("actions", &["input", "output"]);
+    strip("actions", &["input", "output", "description"]);
     strip("settings", &["description"]);
 }
 
@@ -2954,13 +2955,13 @@ const DASHBOARD_APP: &str = "dev.mini.dashboard";
 /// start (the shell treats `home` as "open nothing extra"); `person`, absent, or no org leaves the choice alone.
 pub fn start_page(s: &S, saved: Option<&str>) -> (String, bool) {
     let dash = format!("app:{DASHBOARD_APP}");
-    let dash_on = apps::find_app(s, DASHBOARD_APP).ok().flatten().is_some_and(|a| a.enabled);
+    let dash_on = apps::find_app_arc(s, DASHBOARD_APP).ok().flatten().is_some_and(|a| a.enabled);
     let mine = match saved {
         Some(v) => v.to_string(),
         None if dash_on => dash.clone(),
         None => "home".to_string(),
     };
-    let org = s.current_context().ok().map(|c| crate::policy::effective(s, &c));
+    let org = s.current_context().ok().map(|c| crate::policy::effective_arc(s, &c));
     match org.as_ref().and_then(|e| e.area("dashboard")).and_then(|d| d.get("startPage")).and_then(|v| v.as_str()) {
         Some("dashboard") if dash_on => (dash, true),
         Some("newtab") => (if mine == dash { "home".to_string() } else { mine }, true),
@@ -3792,7 +3793,7 @@ mod tests {
             "settings": [{ "key": "k", "title": "K", "type": "boolean", "description": "What K does" }],
         } });
         without_installed_only(&mut entry);
-        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One", "description": "Does one thing" }]));
+        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One" }]));
         assert_eq!(entry["manifest"]["settings"], json!([{ "key": "k", "title": "K", "type": "boolean" }]));
         let mut bare = json!({ "packageId": "dev.test.two" });
         without_installed_only(&mut bare);
