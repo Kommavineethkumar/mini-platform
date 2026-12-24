@@ -347,6 +347,8 @@ export const COMMANDS: Record<string, () => void> = {
 export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; /** The key that runs it, as the shortcuts sheet writes them. */ shortcut?: string }[] = [
   // Handled by the palette itself (it switches to the Apps scope and stays open), not a window command.
   { name: "openApps", title: "Open app…", sub: "Every installed app, with search", keywords: ["apps", "app", "launch", "open", "launcher", "all apps", "application", "switch"], icon: "grid", available: () => launcherApps.value.length > 0 },
+  // Handled by the palette too: it shows the form (frame/picker/customize.ts).
+  { name: "launcher.newCommand", title: "New command…", sub: "Make your own: ask the agent something, or open a link", keywords: ["create", "quicklink", "prompt", "launcher", "custom", "add command"], icon: "plus", available: () => true },
   { name: "openAgentsInbox", title: "Agents", sub: "What your agents need, are doing and have finished", keywords: ["agents", "attention", "needs you", "working", "finished", "approvals", "requests", "inbox"], icon: "bell", available: () => true },
   // Agent storage (the Browser's view of what agents saved for the site in front): listed only while the Browser is in front, since it needs a tab.
   { name: "browser.agentStorage", title: "Agent storage", sub: "See what agents saved for this site", keywords: ["agents", "agent", "storage", "saved", "site", "notes", "remember", "memory", "data", "browser"], icon: "agent", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+K" },

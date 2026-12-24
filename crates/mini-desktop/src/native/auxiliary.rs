@@ -304,6 +304,7 @@ impl Native {
     pub fn push_menubar_state(&self) {
         if let Some(m) = &self.menubar {
             let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, self.menubar_state.kept, &self.last_snapshot));
+            let _ = m.view.evaluate_script(&scripts::menubar_pictures_script(crate::screen_picture::offered()));
             match self.glance.latest() {
                 Some(model) => {
                     let _ = m.view.evaluate_script(&scripts::glance_script(model));
@@ -515,11 +516,16 @@ impl Native {
         }
         let kept = self.menubar_state.placed.filter(|_| self.menubar_state.kept).and_then(|at| crate::window_state::kept_rect(at, (MENUBAR_W, self.menubar_h), &work_areas(target)));
         self.menubar_state.kept = kept.is_some();
-        let (x, y, w, h) = kept.unwrap_or_else(|| {
+        let rect = kept.unwrap_or_else(|| {
             let (anchor, work_area) = menubar_place(target, ask);
             self.menubar_state.at = Some((anchor, work_area));
             crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, self.menubar_h)
         });
+        self.show_menubar(rect);
+    }
+
+    /// Put the window on screen here, with the keyboard in it.
+    fn show_menubar(&mut self, (x, y, w, h): (f64, f64, f64, f64)) {
         self.menubar_state.placed = Some((x, y));
         self.menubar_state.drag = Drag::No;
         let kept = self.menubar_state.kept;
@@ -541,6 +547,57 @@ impl Native {
         }
     }
 
+    /// Where the window belongs now, at the height last fitted: where the person keeps it, or hanging from its icon.
+    fn menubar_rect(&self, target: &EventLoopWindowTarget<UserEvent>) -> Option<(f64, f64, f64, f64)> {
+        let state = &self.menubar_state;
+        if state.kept {
+            state.placed.and_then(|at| crate::window_state::kept_rect(at, (MENUBAR_W, self.menubar_h), &work_areas(target)))
+        } else {
+            state.at.map(|(anchor, work_area)| crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, self.menubar_h))
+        }
+    }
+
+    /// Take the window off the screen, a kept one too, for a picture of the screen (crate::screen_picture), without letting go of its
+    /// page. The screen it is on, or none when Mini is locked or a picture is being taken already.
+    pub fn hide_for_picture(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Option<crate::screen_picture::Screen> {
+        if self.picturing || self.locked {
+            return None;
+        }
+        self.picturing = true;
+        self.close_menubar();
+        if let Some(m) = self.menubar.as_mut() {
+            m.idle.shown();
+        }
+        let screens = monitor_rects(target);
+        let at = self.menubar_state.placed.map(|(x, y)| (x + MENUBAR_W / 2.0, y + self.menubar_h / 2.0));
+        let on = |&&(x, y, w, h): &&MonitorRect| at.is_some_and(|(ax, ay)| ax >= x && ax < x + w && ay >= y && ay < y + h);
+        Some(screens.iter().find(on).or(screens.first()).copied().unwrap_or((0.0, 0.0, 1440.0, 900.0)))
+    }
+
+    /// The picture is taken, or there is none: the window comes back where it was and is told. Mini locked meanwhile: the picture is
+    /// dropped and the window stays away.
+    pub fn picture_taken(&mut self, target: &EventLoopWindowTarget<UserEvent>, want: crate::screen_picture::Want, outcome: &crate::screen_picture::Outcome) {
+        self.picturing = false;
+        if self.locked {
+            if let Some(m) = self.menubar.as_mut().filter(|m| !m.shown && RELEASE_HIDDEN_AUX) {
+                m.idle.hidden(Instant::now(), self.pressure);
+            }
+            return;
+        }
+        if self.menubar.as_ref().is_some_and(|m| !m.shown) {
+            if let Some(rect) = self.menubar_rect(target) {
+                self.show_menubar(rect);
+            }
+        }
+        self.answer_picture(want, outcome);
+    }
+
+    pub fn answer_picture(&self, want: crate::screen_picture::Want, outcome: &crate::screen_picture::Outcome) {
+        if let Some(m) = &self.menubar {
+            let _ = m.view.evaluate_script(&scripts::menubar_picture_script(&crate::screen_picture::answer(want, outcome)));
+        }
+    }
+
     /// Fit the popover to its content. Hanging, it stays on the tray icon, so with a tray at the bottom of the screen it grows upwards;
     /// kept, its top stays where the person put it for as long as the screen has room.
     pub fn size_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, height: f64) {
@@ -550,15 +607,9 @@ impl Native {
         }
         self.menubar_moved();
         self.menubar_h = h;
+        let Some((x, y, w, h)) = self.menubar_rect(target) else { return };
         let Some(m) = self.menubar.as_ref().filter(|m| m.shown) else { return };
-        let state = &mut self.menubar_state;
-        let rect = if state.kept {
-            state.placed.and_then(|at| crate::window_state::kept_rect(at, (MENUBAR_W, h), &work_areas(target)))
-        } else {
-            state.at.map(|(anchor, work_area)| crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, h))
-        };
-        let Some((x, y, w, h)) = rect else { return };
-        state.placed = Some((x, y));
+        self.menubar_state.placed = Some((x, y));
         m.window.set_inner_size(LogicalSize::new(w, h));
         m.window.set_outer_position(LogicalPosition::new(x, y));
         #[cfg(any(target_os = "macos", windows))]

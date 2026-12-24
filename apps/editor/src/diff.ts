@@ -70,6 +70,39 @@ export function collapse(rows: LineRow[], context = 3): DiffRow[] {
 }
 
 /**
+ * What changed inside a line, for a removed line and the added line that took its place: the stretch between what the two
+ * share at the start and at the end, widened to whole words, by row. Lines are paired in order when a run of removed lines is
+ * followed by as many added ones. A line that shares too little with its pair is a new line, not a changed one: no mark.
+ */
+export function changedParts(rows: readonly DiffRow[]): Map<number, [number, number]> {
+  const out = new Map<number, [number, number]>();
+  const word = /[\p{L}\p{N}_]/u;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i]!.kind !== "del") continue;
+    let mid = i;
+    while (rows[mid]?.kind === "del") mid++;
+    let end = mid;
+    while (rows[end]?.kind === "add") end++;
+    if (end - mid === mid - i) for (let k = 0; k < mid - i; k++) {
+      const a = (rows[i + k] as LineRow).text, b = (rows[mid + k] as LineRow).text;
+      const most = Math.min(a.length, b.length);
+      let head = 0, tail = 0;
+      while (head < most && a[head] === b[head]) head++;
+      while (tail < most - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+      const shared = a.slice(0, head).trim().length + a.slice(a.length - tail).trim().length;
+      if (a === b || shared * 3 < Math.max(a.trim().length, b.trim().length)) continue;
+      // Back to the start of a word and on to its end, so a mark never begins inside one.
+      while (head > 0 && word.test(a[head - 1]!) && (word.test(a[head] ?? "") || word.test(b[head] ?? ""))) head--;
+      while (tail > 0 && word.test(a[a.length - tail]!) && (word.test(a[a.length - tail - 1] ?? "") || word.test(b[b.length - tail - 1] ?? ""))) tail--;
+      if (a.length - tail > head) out.set(i + k, [head, a.length - tail]);
+      if (b.length - tail > head) out.set(mid + k, [head, b.length - tail]);
+    }
+    i = Math.max(i, end - 1);
+  }
+  return out;
+}
+
+/**
  * Rows from a unified diff as text (what `files.checkpoint.diff.v1` returns: two header lines, then every line prefixed
  * with a space, `+` or `-`). A line that is none of those is a note from the producer ("Diff too large…", "… diff truncated").
  */

@@ -136,7 +136,7 @@ body { overflow: hidden; }
   color: var(--muted);
   background: var(--c-badge-c, var(--fill2));
 }
-.term .side .list { flex: 1; overflow: auto; padding: var(--sp-15); }
+.term .side .list { flex: 1; overflow: auto; padding: var(--sp-15); scroll-padding-block: var(--sp-15); }
 .term .srow {
   position: relative;
   display: flex;
@@ -163,6 +163,7 @@ body { overflow: hidden; }
 .term .overlay {
   position: absolute;
   inset: 0;
+  box-sizing: border-box; /* an ended card is sized to its pane: its padding on top of that pushed it off centre, over the divider */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -171,6 +172,17 @@ body { overflow: hidden; }
 }
 .term .banner { margin: var(--sp-2) var(--sp-25) 0; }
 .term .banner > * { border-radius: var(--r-md); }
+/* A small pane: the card's words get the width, and a card taller than the pane scrolls from its top. */
+.term .overlay[data-ended-pane] { padding: var(--sp-2); overflow: auto; align-items: safe center; }
+.term .overlay[data-ended-pane] > .mini-empty-panel { padding-inline: var(--sp-2); }
+/* The folder a new session opens in: its own line, in the terminal's letters, never broken at the middle of a name if it can be helped. */
+.term .endcwd { display: block; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
+/* No room beside the words in a narrow view: the banner's button goes under them. */
+@media (max-width: 480px) {
+  .term .access-taken { flex-wrap: wrap; }
+  .term .access-taken > .mini-banner-text { flex-basis: calc(100% - var(--sp-10)); }
+  .term .access-taken > .mini-banner-actions { max-width: none; margin-inline-start: calc(14px + var(--sp-25)); padding-bottom: var(--sp-1); /* style-ok: under the text, past the 14px icon */ }
+}
 
 
 /* ---- rendering */
@@ -217,10 +229,17 @@ body { overflow: hidden; }
 .term .histpick .hrow[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .term .histpick .hrow[aria-disabled="true"] { color: var(--muted); }
 .term .histpick .hrow .cmd { flex: 1; min-width: 0; font: var(--fs-sm)/1.5 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; padding: 0; }
-.term .histpick .hrow .cmd b { font-weight: var(--fw-bold); color: var(--agent-ink); }
+.term .histpick .hrow .cmd b { font-weight: var(--fw-bold); color: var(--accent-text); } /* what was typed, found: orange is for the agent acting */
 .term .histpick .histfoot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); padding: var(--sp-05) var(--sp-1) 0; border-top: 1px solid var(--hair); flex: none; }
 
-.pastepre { margin: 0; max-height: 240px; overflow: auto; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); background: var(--term-bg); color: var(--term-ink); font: var(--fs-sm)/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.pastepre { margin: 0; max-height: 240px; overflow: auto; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); background: var(--term-bg); color: var(--term-ink); font: var(--fs-sm)/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The paste question: every line numbered, so a long line that wraps is not read as two commands. */
+.pastepre .pl { display: block; position: relative; min-height: 1lh; padding-inline-start: var(--sp-8); counter-increment: pl; }
+.pastepre { counter-reset: pl; }
+.pastepre .pl::before { content: counter(pl); position: absolute; inset-inline-start: 0; width: var(--sp-6); text-align: end; color: var(--muted); }
+.pastepre .pmore { display: block; margin-top: var(--sp-1); padding-inline-start: var(--sp-8); font-family: var(--sans); color: var(--muted); }
+/* A part of a snippet still to fill in, shown where its text will go. */
+.pastepre .slot { color: var(--muted); border-bottom: 1px dashed var(--muted); }
 
 /* A box of several lines keeps its lines: .inp's one-row height cut a command or a list of variables to one. */
 .term :is(.snipform, .pform) textarea.inp { height: auto; padding-block: var(--sp-15); line-height: var(--lh); resize: none; }
@@ -250,7 +269,7 @@ body { overflow: hidden; }
 .term .tabs .tab:hover .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
 .term .tabs .tab .tclose:focus-visible { opacity: 1; outline-offset: -2px; }
 .term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
-.term .tabs .tab .tabname { font: var(--fs-sm) var(--mono); width: 170px; height: var(--hit-sm); padding: 0 var(--sp-1); border: 1px solid var(--focus-ring); border-radius: var(--c-field-r, var(--r-xs)); background: var(--term-bg); color: var(--ink); }
+.term .tabs .tab .tabname { font: var(--fs-sm) var(--mono); box-sizing: border-box; width: clamp(88px, 34vw, 170px); height: var(--hit-sm); padding: 0 var(--sp-1); outline: 0; border: 1px solid var(--focus-ring); /* one frame, inside the tab strip: it cuts off what stands out above and below */ border-radius: var(--c-field-r, var(--r-xs)); background: var(--term-bg); color: var(--ink); }
 .term .tabs .tab.bc { box-shadow: inset 0 -2px 0 var(--warn); }
 /* Each state has its own shape as well as its colour: round is ready, a halo is running, a square failed, a diamond wants you,
    and a hollow ring has ended. */
@@ -258,6 +277,8 @@ body { overflow: hidden; }
 .term :is(.tab, .srow).busy .dot { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); /* style-ok: the running halo, as on the waiting mark */ animation: term-pulse var(--dur-loop-fast) var(--ease-in-out) infinite; }
 .term :is(.tab.bell, .srow.waiting) .dot { background: var(--warn); border-radius: 0; transform: rotate(45deg); }
 .term :is(.tab, .srow).ended .dot { background: transparent; border-radius: var(--r-round); transform: none; box-shadow: inset 0 0 0 1.5px var(--faint); animation: none; /* style-ok: a hollow dot is a ring, not a shadow */ }
+/* It ended with an error: the same ring, in red. */
+.term .srow.ended.err .dot { box-shadow: inset 0 0 0 1.5px var(--danger); /* style-ok: a hollow dot is a ring, not a shadow */ }
 @keyframes term-pulse { 50% { opacity: .35; } }
 /* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
    shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */
@@ -271,6 +292,9 @@ body { overflow: hidden; }
 .term .tab .tstat.cancelled { color: var(--faint); }
 .term .tab.agent-waiting .tlabel { font-weight: var(--fw-semibold); }
 .agadd { margin-top: var(--sp-3); }
+.agadd .mini-disc-body p { margin: 0; font-size: var(--fs-sm); }
+.plist > p.muted { margin: 0; }
+.agadd .inp[aria-invalid="true"] + .aerr { display: block; color: var(--danger-ink); }
 .plist .prow .agpat { font-family: var(--mono); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 :root[data-motion="reduced"] .term .busy .dot, :root[data-motion="reduced"] .term .tstat.working::before { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term .busy .dot, :root:not([data-motion="full"]) .term .tstat.working::before { animation: none; } }
@@ -300,7 +324,9 @@ body { overflow: hidden; }
 .term .snippick .snipbar { display: flex; gap: var(--sp-15); align-items: center; }
 .term .snippick .snipbar .histq { flex: 1; }
 .term .snippick .sniprow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name edit" "cmd edit"; gap: var(--sp-05) var(--sp-2); align-items: center; }
-.term .snippick .snipname { grid-area: name; font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); color: var(--ink); display: inline-flex; gap: var(--sp-15); align-items: center; }
+.term .snippick .snipname { grid-area: name; min-width: 0; font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); color: var(--ink); display: flex; gap: var(--sp-15); align-items: center; }
+.term .snippick .snipname > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .snippick .snipmore { flex: none; font-weight: var(--fw-regular); font-size: var(--fs-meta); color: var(--muted); }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: var(--sp-15); opacity: 0; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
@@ -322,6 +348,8 @@ body { overflow: hidden; }
 .plist .prow { display: flex; align-items: baseline; gap: var(--sp-25); padding: var(--sp-2) var(--sp-15); border-bottom: 1px solid var(--hair); font-size: calc(12.5px * var(--text-scale)); }
 .plist .prow > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; max-width: 50%; box-sizing: border-box; }
 .plist .prow > button { flex: none; }
+.plist .prow:last-child { border-bottom: 0; } /* the dialog's own line is right under it */
+.plist .prow .pcmd { font-family: var(--mono); }
 .plist .prow .muted { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Delete stays a real button in the tab order; it shows on row hover or when focus is inside the row. */
 .plist .prow .pdel { opacity: 0; }
@@ -352,17 +380,18 @@ body { overflow: hidden; }
   height: var(--copilot-cell);
   line-height: var(--copilot-cell);
   padding: 0 var(--sp-2);
-  overflow: hidden;
+  display: flex;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-family: var(--font, inherit);
   font-size: var(--fs-sm);
   color: var(--muted);
   background: var(--term-bg);
   border-left: 2px solid var(--hair);
 }
-.term .copilot-why b { font-weight: var(--fw-medium); color: var(--ink2); }
-.term .copilot-why .keys { margin-left: var(--sp-3); color: var(--faint); }
+.term .copilot-why b { flex: none; font-weight: var(--fw-medium); color: var(--ink2); }
+.term .copilot-why .say { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.term .copilot-why .keys { flex: none; margin-left: var(--sp-3); color: var(--muted); } /* a long reason gives way to the keys, not the keys to it */
+@media (max-width: 480px) { .term .copilot-why .keys { display: none; } }
 .term .copilot.caution .copilot-why { border-left-color: var(--warn); color: var(--warn-ink); background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--term-bg); }
 .term .copilot.danger .copilot-why { border-left-color: var(--danger); color: var(--danger-ink); background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--term-bg); }
 .term .copilot.caution .copilot-why b, .term .copilot.danger .copilot-why b { color: inherit; }
@@ -371,7 +400,7 @@ body { overflow: hidden; }
 /* ---- the bar knows the pane: a dry run drawn in the pane while the command bar is on one of Terminal's actions (BarDryRun.tsx) */
 .term .bar-dry-pane {
   position: absolute; z-index: 3; /* style-ok: above the panes and their ended cards, below kit dialogs */
-  box-sizing: border-box; display: flex; align-items: flex-end; justify-content: flex-end; padding: var(--sp-2);
+  box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: var(--sp-2); /* the middle: the strip covers the bottom, the bar the top */
   border: 2px dashed var(--accent); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 8%, transparent); pointer-events: none;
 }
 .term .bar-dry-pane[data-dry-pane="clear"] { background: color-mix(in srgb, var(--term-bg) 70%, transparent); }
@@ -379,10 +408,11 @@ body { overflow: hidden; }
   position: absolute; z-index: 4; /* style-ok: the strip sits above the ghost pane */
   left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); max-height: 45%; overflow: hidden;
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
-  border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none;
+  border: 1px solid var(--hair2); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none; /* dashed is the pane that would change; the words sit on a plain card */
 }
 .term .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .term .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.term .bar-dry-pane .bar-dry-tag { padding: var(--sp-1) var(--sp-25); background: linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)), var(--term-bg); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); }
 .term .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term .bar-dry-lines { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
 .term .bar-dry-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
@@ -443,10 +473,17 @@ body { overflow: hidden; }
 .term .chatview .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .chatview .chat-msg.note .chat-text { color: var(--muted); font-size: var(--fs-sm); }
 .term .chatview .chat-tool { border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); font: var(--fs-sm)/1.45 var(--mono); }
-.term .chatview .chat-tool summary { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); cursor: pointer; color: var(--ink2); list-style: none; }
+.term .chatview .chat-tool .chat-toolrow { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); color: var(--ink2); list-style: none; border-radius: inherit; }
+.term .chatview .chat-tool summary { cursor: pointer; }
+.term .chatview .chat-tool summary:hover { background: var(--hover); }
+.term .chatview .chat-tool summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.term .chatview .chat-tool .chat-toolrow > svg { flex: none; }
+/* Only a step with something to show has the arrow, and it turns when open. */
+.term .chatview .chat-tool .chat-toolopen { flex: none; display: inline-flex; margin-inline-start: auto; color: var(--muted); }
+.term .chatview .chat-tool[open] .chat-toolopen { transform: rotate(90deg); }
 .term .chatview .chat-tool summary::-webkit-details-marker { display: none; }
-.term .chatview .chat-tool summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.term .chatview .chat-tool[open] summary span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .chatview .chat-tool .chat-toolname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .chatview .chat-tool:is([open], div) .chat-toolname { white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .chatview .chat-tool pre { margin: 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-top: 1px solid var(--hair); color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .term .chatview .chat-status { display: flex; align-items: center; gap: var(--sp-2); color: var(--ink2); font-size: var(--fs-sm); }
 .term .chatview .chat-status.waiting { color: var(--warn-ink); }
@@ -463,9 +500,15 @@ body { overflow: hidden; }
 .term .chatview .chat-empty h2 { margin: var(--sp-2) 0 var(--sp-1); font: var(--fw-semibold) var(--fs-head)/1.3 var(--sans); letter-spacing: var(--track-head); color: var(--ink); }
 .term .chatview .chat-empty p { margin: 0; }
 .term .chatview .chat-mark { color: var(--accent, currentColor); }
-.term .chatview .chat-composer { padding: 0 var(--sp-4) var(--sp-3); }
+.term .chatview .chat-composer { position: relative; padding: 0 var(--sp-4) var(--sp-3); }
 .term .chatview .chat-field { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--field); box-shadow: var(--card-shadow); }
 .term .chatview .chat-field:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); }
+/* Send is a filled round button once there is something to send, and Stop a solid square: as a bare outline it looked like a box to tick. */
+.term .chatview .chat-go { flex: none; display: inline-flex; }
+.term .chatview .chat-go .ib { border-radius: var(--r-pill); }
+.term .chatview .chat-go .ib:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); }
+.term .chatview .chat-go[data-stop] .ib { background: var(--fill2); color: var(--ink); }
+.term .chatview .chat-go[data-stop] svg { fill: currentColor; }
 .term .chatview textarea { flex: 1; box-sizing: border-box; /* ChatView sets its height to scrollHeight */ min-width: 0; min-height: max(var(--icon-hit), calc(1.6em + var(--sp-1))); max-height: 180px; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; padding: var(--sp-05) 0; }
 .term .chatview .chat-hint { max-width: 720px; margin: var(--sp-1) auto 0; text-align: center; color: var(--muted); font-size: var(--fs-meta, 11px); }
 .cmdpill { display: inline-flex; align-items: center; margin-inline-end: var(--sp-1); padding: 0; border: 0; background: none; border-radius: var(--r-pill); cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; }
@@ -495,11 +538,13 @@ body { overflow: hidden; }
 /* Reading comfort: tool steps in a row sit close together, a reply can be copied, and "Latest" brings you back down. */
 .term .chatview .chat-tool + .chat-tool { margin-top: calc(var(--sp-2) * -1); }
 .term .chatview .chat-msg.assistant { position: relative; }
-.term .chatview .chat-copy { display: flex; margin: 0 0 calc(var(--sp-2) * -1) calc(var(--sp-1) * -1); opacity: 0; transition: opacity var(--dur-base); }
+.term .chatview .chat-copy { display: flex; margin: 0 0 calc(var(--sp-2) * -1) calc(var(--sp-1) * -1); opacity: 0; transition: opacity .12s; }
+/* Earlier replies keep no empty row for a button that is not showing: theirs comes up over the corner. */
+.term .chatview .chat-msg.assistant:not(:last-of-type) .chat-copy { position: absolute; inset: calc(-1 * var(--sp-1)) 0 auto auto; margin: 0; border-radius: var(--r-sm); background: var(--term-bg); }
 .term .chatview .chat-msg.assistant:hover .chat-copy, .term .chatview .chat-copy:focus-within, .term .chatview .chat-msg.assistant:last-of-type .chat-copy { opacity: 1; }
 @media (hover: none) { .term .chatview .chat-copy { opacity: 1; } }
 .term .chatview { position: absolute; }
-.term .chatview .chat-latest { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1; /* style-ok: over the messages it scrolls to, inside the chat view's own layer */ border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
+.term .chatview .chat-latest { position: absolute; left: 50%; bottom: calc(100% + var(--sp-2)); /* over the composer, however tall a long message makes it */ transform: translateX(-50%); z-index: 1; /* style-ok: over the messages it scrolls to, inside the chat view's own layer */ border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
 .term .chatview .chat-latest .btn { border-radius: var(--r-pill); }
 /* Forced colours drop author fills, so the marks that are only a fill take a system colour (after the rules they replace). */
 @media (forced-colors: active) {

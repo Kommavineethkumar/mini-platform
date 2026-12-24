@@ -75,6 +75,8 @@ export interface PageStore {
   flush(): Promise<void>;
   /** One change to a shared record, for a caller that waits to hear whether it held: the app's own actions. Null removes. */
   changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
+  /** Who uses the shared records and may change them; nobody while they are private. */
+  people?(): { name: string; me: boolean }[];
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
 
@@ -133,6 +135,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       team.store(t).remove(id).catch(undo);
     },
     flush: () => own.flush(),
+    people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
     async changeShared(t, id, record) {
       // A page opened just for this has to know first whether sharing is still on and what this person may do.
       await team.checked;

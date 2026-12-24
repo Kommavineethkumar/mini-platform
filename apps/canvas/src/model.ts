@@ -87,6 +87,12 @@ export interface BoxShape {
    * Absent: no notes. A build that does not know the field keeps it (an update merges into the stored shape) and shows nothing.
    */
   notes?: string;
+  /**
+   * Set on a rectangle that is a card of a session board (Live board, Labs; cards.ts): what the card says, as the agent described
+   * it. The shape's `text` holds the same words in plain lines. Read strictly (`cardOf`): one that does not read is drawn as a plain
+   * rectangle with those words, which is also what a build that does not know the field shows. Unknown keys inside it are kept.
+   */
+  card?: unknown;
 }
 
 /** The talk a made frame was talked over in: its key and nothing else. */
@@ -172,6 +178,11 @@ export interface Connector {
   /** Absent: a plain line. */
   line?: Line;
   text?: string;
+  /**
+   * Set on a connector between two cards (Live board, Labs; cards.ts): drawn as a thick cable of this kind that runs round the cards
+   * in its way. A build that does not know the field keeps it and draws the plain connector.
+   */
+  cable?: string;
 }
 export type Shape = BoxShape | Connector | OpaqueShape;
 export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
@@ -218,8 +229,8 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text"]);
-const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line"]);
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable"]);
+const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
 const own = (o: object) => Object.keys(o).sort().join();
@@ -232,7 +243,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let

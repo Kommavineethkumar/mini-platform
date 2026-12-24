@@ -307,8 +307,14 @@
   :root[data-frame="island"] .is-pl { border: 1px solid CanvasText; }
   :root[data-frame="island"] .is-pl[data-on] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   :root[data-frame="island"] .is-pl[data-st="open"] { border-width: 3px; }
+  :root[data-frame="island"] .is-pd { border: 1px solid CanvasText; opacity: 1; }
   :root[data-frame="island"] .is-pl[data-st="working"] .is-pd { background: CanvasText; outline: 2px dashed CanvasText; outline-offset: 1px; }
   :root[data-frame="island"] .is-well { border: 1px solid CanvasText; }
+  :root[data-frame="island"] .is-field { outline: 1px solid CanvasText; outline-offset: -1px; }
+  /* the address while you type in it, a tool that is on, something new, and the pane you are in: each was a fill or a shadow */
+  :root[data-frame="island"] .is-field:has(.bb-text:focus-visible, .bb-pill.open) { outline: 2px solid Highlight; }
+  :root[data-frame="island"] .is-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root[data-frame="island"] .is-pl[data-st="new"] .is-pd, :root[data-frame="island"] .is-tag .is-dot { forced-color-adjust: none; background: Highlight; }
 }
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own island, not the whole window. */

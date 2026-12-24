@@ -732,11 +732,16 @@
         }
       },
       "placements": [
+        "menubar",
         "dashboard"
       ],
       "preview": {
         "kind": "list",
         "title": "My open tasks",
+        "glance": {
+          "text": "3 open, 1 overdue",
+          "icon": "kanban"
+        },
         "items": [
           {
             "title": "Write the release notes",

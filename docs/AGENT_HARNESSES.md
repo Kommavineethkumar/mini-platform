@@ -70,6 +70,10 @@ Claude Code (`can_use_tool`), Codex (past its sandbox) and ACP agents (`session/
 - **The harness line.** That answer also records a line in Settings › Agent and access › Trust: `harness:<agentId>:<n>`, source `harness`, "This conversation", "Ends with the conversation". It is kept in memory and lives as long as the agent's process; when the process ends (idle, replaced, or the conversation changed) the line ends with it and a `trust.ended` activity row is written. Pi asks nothing, and the ledger has a static row saying so.
 - **Ending it.** Striking a harness line (`POST /api/v1/trust/harness:<agentId>:<n>/revoke`, body `{when: "after_turn" | "now"}`, default `after_turn`) ends the kept agent process: after the current turn, or at once, when the turn fails with "Mini ended this agent because you struck its permission." It cannot be restored (`harness_cannot_restore`); the next turn starts a new agent, which asks again.
 
+## Drawing on the live board
+
+With **Live board** on (Settings › Labs), an external agent draws on the task's board as the built-in loop does, without any tool. It is told to write a fenced block that opens with ```` ```board ```` in its reply, holding what `board_draw` takes, or `{"answers": [...]}` for people's changes. Mini takes the block out of what the person reads and draws it (`apps/agent/src/core/liveboard/words.ts`); a mistake goes back in words, at most twice a run. The plan an agent reports becomes the board's steps.
+
 ## What does not change with the harness
 
 The built-in loop treats a turn from any external harness as a step of kind `agent` in its run: the step is not counted against the loop's step limit, is never retried after the agent reported doing work, and is never sent to Mini's own approval flow, because Mini did not run those actions and cannot undo them.

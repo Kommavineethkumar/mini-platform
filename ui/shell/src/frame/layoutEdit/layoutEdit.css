@@ -88,6 +88,10 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
   display: flex; align-items: center; gap: 3px; pointer-events: auto; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
 .ed-tag.soft { background: var(--raised); color: var(--ed); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed) 45%, transparent); pointer-events: none; padding: var(--sp-05) var(--sp-15); }
 .ed-tag .grab { width: 14px; height: 14px; display: grid; place-items: center; cursor: grab; opacity: .85; border-radius: 3px; border: 0; padding: 0; background: transparent; color: inherit; }
+/* These two are drawn 14px and 16px tall inside their pills; the press reaches past what is drawn to 24px. */
+.ed-tag .grab, .ed-restore button { position: relative; }
+.ed-tag .grab::before { content: ""; position: absolute; inset: -5px; }
+.ed-restore button::before { content: ""; position: absolute; inset: -4px -2px; }
 .ed-tag .grab:hover, .ed-tag .grab:focus-visible { background: rgba(255,255,255,.18); opacity: 1; }
 .ed-hnd { background: var(--ground); border: 1.5px solid var(--ed); border-radius: 99px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 .ed-hnd.w { width: 7px; height: 22px; cursor: ew-resize; }
@@ -177,7 +181,7 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-row + .ed-row { margin-top: var(--sp-15); }
 .ed-row .lab { width: 50px; flex: none; height: auto; overflow: visible; padding: 0; color: var(--muted); font-size: calc(11.5px * var(--text-scale, 1)); }
 .ed-tog { display: inline-flex; padding: var(--sp-05); border-radius: var(--c-seg-r, 7px); background: var(--fill2, var(--sel)); gap: var(--sp-05); flex: 1; }
-.ed-tog button { flex: 1; border: 0; background: transparent; height: 22px; border-radius: var(--c-thumb-r, 5px); color: var(--muted); font-weight: var(--fw-medium); display: flex; align-items: center; justify-content: center; gap: var(--sp-1); }
+.ed-tog button { flex: 1; border: 0; background: transparent; height: 24px; border-radius: var(--c-thumb-r, 5px); color: var(--muted); font-weight: var(--fw-medium); display: flex; align-items: center; justify-content: center; gap: var(--sp-1); }
 .ed-tog button[aria-pressed="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .ed-acts { display: flex; gap: var(--sp-1); }
 .ed-acts .ed-btn { flex: 1; min-height: 26px; padding: 0 var(--sp-15); font-size: calc(11.5px * var(--text-scale, 1)); }
@@ -203,9 +207,9 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ws .nm small { display: block; font-weight: var(--fw-regular); color: var(--muted); font-size: calc(11.5px * var(--text-scale, 1)); }
 .ws .cur { font-size: calc(10.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); color: var(--ed); background: var(--ed-fill); padding: 1px var(--sp-15); border-radius: 99px; }
 .ws .n { color: var(--muted); font-weight: var(--fw-regular); }
-.cb { width: 16px; height: 16px; border-radius: 4.5px; box-shadow: inset 0 0 0 1.5px var(--hair3); display: grid; place-items: center; flex: none; color: #fff; border: 0; padding: 0; background: var(--field); }
+.cb { width: 16px; height: 16px; border-radius: 4.5px; box-shadow: inset 0 0 0 1.5px var(--faint); display: grid; place-items: center; flex: none; color: var(--on-accent); border: 0; padding: 0; background: var(--field); }
 .cb[aria-checked="true"], .cb[aria-checked="mixed"] { background: var(--accent); box-shadow: none; }
-.cb[aria-checked="mixed"]::after { content: ""; width: 8px; height: 2px; border-radius: 1px; background: #fff; }
+.cb[aria-checked="mixed"]::after { content: ""; width: 8px; height: 2px; border-radius: 1px; background: currentColor; }
 .ed-dialog .info { display: flex; gap: var(--sp-2); margin: var(--sp-3) var(--sp-05) 0; color: var(--muted); font-size: calc(12px * var(--text-scale, 1)); }
 .ed-dialog .info .ed-ic { flex: none; margin-top: 1px; }
 .ed-dialog .ft { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-4); flex-wrap: wrap; }
@@ -216,6 +220,14 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 @keyframes ed-pop { from { opacity: 0; transform: scale(.97); } }
 @media (prefers-reduced-motion: reduce) {
   .ed-toolbar, .ed-insp, .ed-dialog { animation: none; }
+}
+/* Forced colours: the chosen part of every switch in the editor is a fill, which is dropped, so it is outlined; ticks and the unsaved dot
+   keep their mark in system colours. */
+@media (forced-colors: active) {
+  .ed-scopebar button[aria-checked="true"], .ed-pop button[aria-checked="true"], .ed-seg button[aria-pressed="true"], .ed-tog button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .cb { border: 1px solid ButtonText; }
+  .cb[aria-checked="true"], .cb[aria-checked="mixed"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .ed-dirty.on .d { forced-color-adjust: none; background: Highlight; }
 }
 @media (max-width: 720px) {
   .ed-insp.floating { left: 12px; right: 12px; width: auto; top: auto; bottom: 72px; max-height: calc(45 * var(--dvh)); }
