@@ -380,6 +380,9 @@ export type LabId =
   | "notecomments"
   | "notereads"
   | "foldercheckpoint" | "getready"
+  | "cookienotices"
+  | "darkpages"
+  | "filldetails"
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
@@ -2938,6 +2941,33 @@ export const LABS: readonly Lab[] = [
     sentence: "Tick 2 to 6 open tabs and see what they say side by side: price, weight, check-in, with what differs first. Press a value to see its place on the page. A price that changes while you look says what it was. Pages are read on this device, with no model, and never from a private tab or an Agent's tab.",
     where: "Browser menu: \"Compare pages…\"; a tab group's menu, or several picked tabs, in the sidebar; the command bar",
     switch: { kind: "app", app: BROWSER_APP, key: "labsComparePages" },
+  },
+  // Say no to cookie notices (docs/design/cookie-notices.md): the Browser's own setting (apps/browser noticesLab.ts, notices.ts,
+  // core/notices*, ui/NoticeSection.tsx). Off by default: it presses a button in the person's pages.
+  {
+    id: "cookienotices",
+    name: "Say no to cookie notices",
+    sentence: "When a site opens with a box that asks to allow cookies, Mini presses the site's own \"Reject all\" or \"Only necessary\" for you, or switches the optional choices off and saves. It never says yes: a box with no way to say no stays for you. A hand at the top shows where it did, and Site information brings the notice back or leaves that site alone. Works in private tabs too, with nothing about them kept, and never in the Agent's tabs.",
+    where: "Browser: as a page opens; the hand at the top, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsNotices" },
+  },
+  // Dark websites (docs/design/dark-pages.md): the Browser's own setting (apps/browser darkPagesLab.ts, darkPages.ts). Off by
+  // default: it changes how other people's pages look.
+  {
+    id: "darkpages",
+    name: "Dark websites",
+    sentence: "While Mini is dark, websites with no dark look of their own are shown dark too. Brand colours stay, and photos and videos are not changed. A site that looks better as it was made can stay that way: untick Dark page in the menu, and Mini remembers it for that site. Private tabs, the Agent's tabs and printed pages stay as the site made them, and everything happens on this device.",
+    where: "Browser menu: \"Dark page\", and Site information, while Mini is dark",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsDarkPages" },
+  },
+  // Fill in your details (docs/design/fill-details.md): the Browser's own setting (apps/browser detailsGate.ts, details.ts, core/details*.ts,
+  // ui/Details*.tsx). Off, no field is looked at, nothing is offered and nothing new is kept.
+  {
+    id: "filldetails",
+    name: "Fill in your details",
+    sentence: "Keep your name, address, phone and email once, as one set or a few, like Home and Work. When a form asks for them, see exactly what goes where, untick what you don't want to give, and fill it in with one press. Undo puts back what was there. They stay on this device, sealed: no Agent or other app can read them there. Card numbers, birth dates, ID numbers and passwords are never kept or filled.",
+    where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
   },
   {
     id: "pagemarkup",

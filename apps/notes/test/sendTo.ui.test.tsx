@@ -9,11 +9,12 @@ const TEXT = "# Launch plan\n\nBook the room\n- [ ] Call Ana #work";
 const apiMocks = vi.hoisted(() => ({ list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn() }));
 const sdk = vi.hoisted(() => ({
   send: vi.fn(async (_req: { intent: string; data: Record<string, unknown>; choose?: boolean }): Promise<{ ok: boolean; status: string }> => ({ ok: true, status: "opened" })), toast: vi.fn(async (_words: string) => {}), toastError: vi.fn(async (_words: string) => {}),
+  handled: new Map<string, () => unknown>(),
   view: { params: { noteId: "n_1" } as Record<string, unknown>, slot: "pane" }, context: { workspace: "local:ws_1" },
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  get context() { return sdk.context; }, settings: {}, get view() { return sdk.view; }, on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
+  get context() { return sdk.context; }, settings: {}, get view() { return sdk.view; }, on: () => () => {}, handle: (name: string, fn: () => unknown) => { sdk.handled.set(name, fn); return () => {}; }, sidebar: { on: () => () => {} },
   intents: { send: sdk.send }, ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: vi.fn() },
 } }));
 import { App } from "../src/App";
@@ -102,5 +103,16 @@ describe("Send to… in the note's More menu", () => {
     await press(await row());
     expect(sdk.send).not.toHaveBeenCalled();
     expect(sdk.toastError).toHaveBeenCalledWith("This note belongs to another workspace, so it was not sent.");
+  });
+});
+
+describe("Send to… on the shell's card beside a selection", () => {
+  it("gets the words as the note has them, with the way back, and nothing when none are selected", async () => {
+    const words = async () => sdk.handled.get("selection.words")?.();
+    await mount();
+    expect(await words()).toBeNull();
+    const ta = must(host.querySelector("textarea"));
+    ta.setSelectionRange(TEXT.indexOf("- ["), TEXT.length);
+    expect(await words()).toEqual({ title: "Launch plan", text: "- [ ] Call Ana #work", back: { view: "main", params: { noteId: "n_1" } } });
   });
 });

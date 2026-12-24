@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.43.0",
+    "version": "1.45.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.43.0",
+      "version": "1.45.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29312,14 +29312,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
     "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43923,14 +43923,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.37.0",
+    "version": "1.38.0",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.37.0",
+      "version": "1.38.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51347,14 +51347,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
     "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54766,14 +54766,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.30.0",
+    "version": "0.31.0",
     "sha256": "0ed975127c27969093975ee76bd47d01008d45349f63a3641cf78e9b3c58c826",
     "size": 404676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.30.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

@@ -3,6 +3,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { entryValue, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { parseItemLink } from "@mini/types/itemLink";
+import { activityId } from "@mini/types/teamActivity";
 import { shelfValue, type ShelfEntry } from "@mini/types/teamShelf";
 import worker from "../src/worker";
 import { fakePortal, type FakePortal } from "./fakePortal";
@@ -76,6 +77,9 @@ describe("platform.team.item", () => {
     expect(none).toMatchObject({ key: "zzz", gaps: [expect.stringMatching(/The team has nothing on this item in the project “Launch”/)] });
     for (const k of ["title", "shelf", "discussion", "messages", "openBy"]) expect(none).not.toHaveProperty(k);
     // What the person's own window calls it.
+    const told = (by: string, byName: string, did: string[], at: number): [string, unknown, string, number] => [activityId(APP, "n", by), { v: 1, app: APP, key: "n", title: "New board", by, byName, did }, by, at];
+    const changed = await run("platform.team.item.v1", { app: APP, key: "n" }, fakePortal({ activity: [told("u_ben", "Ben", ["added a frame"], 1000), told("u_asha", "Asha", [], 2000)] }));
+    expect(changed).toMatchObject({ title: "New board", changed: [{ who: "You", what: "changed it", at: "1970-01-01T00:00:02.000Z" }, { who: "Ben", what: "added a frame" }], gaps: [expect.stringMatching(/^Beside these changes, the team has nothing on this item/)] });
     expect((await run("platform.team.item.v1", { app: APP, key: "new" }, fakePortal({ open: { known: true, items: [{ app: APP, key: "new", title: "Fresh idea" }] } }))).title).toBe("Fresh idea");
   });
   it("names another place only when the person is in it, and refuses what is no link", async () => {

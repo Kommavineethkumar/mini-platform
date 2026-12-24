@@ -26,6 +26,9 @@ describe("what a view shows", () => {
     expect(sharedViews.value.get("l")).toMatchObject({ itemId: "l", appId: CANVAS, key: "launch", title: "Launch", scope: { kind: "workspace", orgId: "org" } });
     sharedSaid("l", { ...board, title: "Launch plan" });
     expect(sharedViews.value.get("l")?.title).toBe("Launch plan");
+    expect(sharedViews.value.get("l")).not.toHaveProperty("ownPresence");
+    sharedSaid("l", { ...board, ownPresence: true });
+    expect(sharedViews.value.get("l")?.ownPresence).toBe(true);
     // An app with a discussion of its own still says who is here; a later change of mind is heard.
     sharedSaid("l", { ...board, discussion: false });
     expect(sharedViews.value.get("l")).toMatchObject({ key: "launch", title: "Launch", discussion: false });
@@ -102,6 +105,8 @@ describe("the messages", () => {
   });
   it("lets through a clean item, null and the two asks, and drops the rest", () => {
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", params: { x: 1 } } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
+    expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", ownPresence: true } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch", ownPresence: true } });
+    expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", ownPresence: "yes" } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: false } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: false } });
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: "no" } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
     expect(read({ type: "shared.show", item: null })).toEqual({ type: "shared.show", item: null });
