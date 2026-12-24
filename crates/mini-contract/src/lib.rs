@@ -1796,6 +1796,57 @@ pub struct DocumentList {
     pub total: usize,
 }
 
+/// `net.fetch` wants to reach an address on the person's own network that the app did not list (`askLocal`): what the host
+/// asks the person about, once for each app and address.
+#[derive(Debug, Clone)]
+pub struct LocalReach {
+    pub actor: Actor,
+    pub app_id: String,
+    pub context: Context,
+    /// The host as the request names it, lower-cased and without brackets.
+    pub host: String,
+    pub port: u16,
+}
+
+/// How a saved secret goes into a request (`net.fetch` `attach.as`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachAs {
+    Bearer,
+    Basic,
+    Header,
+    Query,
+}
+
+/// `net.fetch` wants the host to put a saved secret into a request (`attach`): what the host checks and asks the person
+/// about, once for each app, vault item and origin.
+#[derive(Debug, Clone)]
+pub struct SecretSend {
+    pub actor: Actor,
+    pub app_id: String,
+    pub context: Context,
+    pub item_id: String,
+    pub how: AttachAs,
+    /// `http` or `https`.
+    pub scheme: String,
+    /// Lower-cased and without brackets.
+    pub host: String,
+    pub port: u16,
+}
+
+/// The secret [`HostEnv::secret_for_request`] lends to a provider for one request. Never given to an app, logged or stored;
+/// `Debug` hides it.
+#[derive(Clone)]
+pub struct LentSecret {
+    pub username: Option<String>,
+    pub secret: String,
+}
+
+impl std::fmt::Debug for LentSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LentSecret(••••••)")
+    }
+}
+
 /// What the host lends to capability providers and the worker runtime.
 pub trait HostEnv: Send + Sync {
     fn profile_dir(&self) -> PathBuf;
@@ -1917,6 +1968,18 @@ pub trait HostEnv: Send + Sync {
 
     /// Read a secret field from the vault for host-side use only (model keys, fills). Never return it to apps.
     fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String>;
+
+    /// May this app reach this address on the person's own network? The host answers from the person's earlier yes, or asks
+    /// them. A host that cannot ask refuses.
+    fn allow_local_reach(&self, ask: LocalReach) -> BoxFuture<'static, MiniResult<()>> {
+        Box::pin(async move { Err(MiniError::forbidden(format!("`{}` is on your own network, and Mini cannot ask about it here", ask.host))) })
+    }
+
+    /// A saved secret for one request, after every check (the app holds `vault` and `net.fetch`, no agent is behind the
+    /// call, the vault is unlocked) and the person's yes for this app, item and origin. Host-side only.
+    fn secret_for_request(&self, _ask: SecretSend) -> BoxFuture<'static, MiniResult<LentSecret>> {
+        Box::pin(async { Err(MiniError::forbidden("saved keys cannot be used here")) })
+    }
 
     /// Read a model API key from the host's environment, live, for a provider the host surfaced from
     /// it (`apiKeyEnv`). Host-side only, like [`HostEnv::vault_secret`]; hosts limit it to known key variables.

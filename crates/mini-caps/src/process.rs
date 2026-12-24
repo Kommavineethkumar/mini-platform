@@ -331,7 +331,7 @@ impl Capability for ProcessCap {
                     return Err(MiniError::invalid("Name the project's own folder in `cwd`: a confined program can change only that folder."));
                 }
                 let network = args.get("network").and_then(Value::as_bool) == Some(true);
-                let (c, own) = in_project(&command, &cwd, network, None)?;
+                let (c, own) = in_project(command, &cwd, network, None)?;
                 ports = own;
                 c
             } else if command == "mini" {

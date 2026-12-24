@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, BusyButton, Chip, ChipGroup, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { fold } from "../core/keys";
 import { LIMITS } from "../types";
+import { TheirTimes } from "./TheirTime";
 import type { Picks } from "./usePicks";
 import { type CopyKind, namesInSight, oneEach } from "./several";
 import { knownTags, peopleSaid, shownName, tagsOf } from "./words";
@@ -91,7 +92,7 @@ export function SeveralPeople({ picks, shown, hiddenBy, tags, bar, onTag, onCopy
       {bar ? (
         <section class="pp-several-bar" ref={root} aria-label="Selected people">
           <div class="pp-several-head"><h2 class="num">{title}</h2>{more}<IconButton icon="x" label="Stop selecting" onClick={onClose} /></div>
-          {who}{note}{acts}
+          {who}{note}<TheirTimes people={picked} brief />{acts}
         </section>
       ) : (
         <div class="pp-page pp-several" ref={root}>
@@ -103,6 +104,7 @@ export function SeveralPeople({ picks, shown, hiddenBy, tags, bar, onTag, onCopy
             </div>
           )}
           {who}{note}{acts}
+          <TheirTimes people={picked} brief={false} />
         </div>
       )}
       {open?.what === "tag" && (

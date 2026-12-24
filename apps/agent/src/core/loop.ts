@@ -60,6 +60,7 @@ import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWa
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
@@ -86,6 +87,7 @@ import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
 import { MAX_SUBTASK_DEPTH } from "./work";
@@ -115,6 +117,7 @@ import {
   REPORT_ISSUE,
   SELF_NOTE_TOOLS,
   SHOW_UI_TOOL,
+  PROJECT_ASK,
   PROJECTS_LOOK,
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
@@ -295,7 +298,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL,
 ]);
@@ -479,10 +482,10 @@ export function appendUser(history: ModelMessage[], content: string | ContentBlo
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** Does this action take `tzOffsetMinutes`? (Declared in its input schema.) */
-function takesTz(action: Pick<ActionInfo, "input">): boolean {
+/** Does this action's input schema name this field? */
+function takes(action: Pick<ActionInfo, "input">, field: string): boolean {
   const input = action.input as { properties?: Record<string, unknown> } | undefined;
-  return isPlain(input?.properties) && "tzOffsetMinutes" in (input!.properties as object);
+  return isPlain(input?.properties) && field in (input!.properties as object);
 }
 
 /**
@@ -1147,6 +1150,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const items = await contextItems({ scope: reviewScope, attachments });
     attachments = sendableAttachments(attachments, reviewScope, new Set(items.filter((x) => kept.get(x.id) === x.revision).map((x) => x.id)));
   }
+  // Labs (Compare sources, off by default): the message asks for a table over what it carries; its rules go to the model with it.
+  if (opts.labsCompare === true && !input.resume && !isSub && !conv.bot && interaction === "act") {
+    const ask = compareAsk(input.text, attachments);
+    if (ask) run.comparing = ask;
+  }
+  const compared = run.comparing && !input.resume ? textsOf(attachments) : undefined;
   if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
@@ -1161,7 +1170,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
     const fileNote = isSub ? undefined : takeFileNotes(conv);
     // Customs (labs): the person's message (and what they attached) is kept with the Room the run is in, like its results.
-    appendUser(conv.history, tagMessage(userContent(fileNote ? `${fileNote}\n\n${input.text}` : input.text, attachments), roomOfContext(run.context)));
+    const said = userContent(fileNote ? `${fileNote}\n\n${input.text}` : input.text, attachments);
+    appendUser(conv.history, tagMessage(run.comparing ? withRules(said, compareRules(run.comparing)) : said, roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
@@ -1912,6 +1922,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         run.segments.push({ type: "notice", kind: "info", text: unresolvedNotice(failed) });
       }
     }
+    if (run.comparing) settleComparison(run, compared ?? textsFromHistory(conv?.history ?? [], run.prompt, run.comparing));
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n");
     // A bot with an output schema answers with a fenced JSON block: it becomes the run's structured result.
     if (status === "done" && conv!.botOutputSchema && run.result === undefined) {
@@ -2459,6 +2470,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (tu.name === MAIL_SEND_TOOL && mailFrom) return execMail(tu);
     if (tu.name === TASK_ASSIGN_TOOL && opts.work && p.work) return execAssign(tu);
     if (tu.name === DELEGATE_TOOL) return execDelegate(tu);
+    if (tu.name === PROJECT_ASK) return execProjectAsk(tu);
     if (tu.name === DELEGATE_PARALLEL_TOOL && !isSub && virtualBase.fanout) return execDelegateParallel(tu);
     if (tu.name === HANDOFF_TOOL && virtualBase.handoff) return execHandoff(tu);
     return undefined;
@@ -2748,6 +2760,43 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       catch (e) { return err(errMessage(e)); }
     }
     return start();
+  };
+
+  /** Labs (Projects): a question to another of the person's projects (core/project-ask.ts). */
+  const declinedPairs = new Set<string>();
+  const execProjectAsk = async (tu: ToolUse): Promise<ContentBlock> => {
+    const err = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
+    if (!lookNames?.pair || !p.ask || !virtualBase.delegate) return err("Other projects can't be asked in this run.");
+    if (hasSharingLimit(run.prompt)) return err("The person limited who may get this. Ask them before another project is asked.");
+    const inp = parseProjectAsk(tu.input);
+    if (!inp) return err("project and question are both needed.");
+    const pair = (allow?: true) => lookNames.pair?.({ chat: conv?.id ?? "", project: inp.project, ...(runContext?.workspace ? { workspace: runContext.workspace } : {}), ...(allow ? { allow } : {}) }, signal).catch(() => null);
+    const silent = "Mini's window did not answer. Go on without the other project.";
+    let a = await pair();
+    if (!a) return err(silent);
+    if ("problem" in a) return err(pairProblem(a.problem));
+    if (!a.allowed) {
+      const two = JSON.stringify([a.from, a.to]);
+      const no = `The person did not allow “${a.from}” and “${a.to}” to ask each other. Do not ask again in this run; go on without it.`;
+      if (declinedPairs.has(two)) return err(no);
+      const { res: said, error } = await askPerson(pairQuestion(a, inp.question), `Asked you: let ${a.from} and ${a.to} ask each other?`);
+      if (error) return err(error);
+      if (said?.status !== "answered" || said.choiceId !== ALLOW) { declinedPairs.add(two); return err(no); }
+      const asked = a;
+      a = await pair(true);
+      if (!a) return err(silent);
+      if ("problem" in a) return err(pairProblem(a.problem));
+      // The yes was for the two on the card. A project renamed or moved meanwhile is asked about again.
+      if (!a.allowed || a.from !== asked.from || a.to !== asked.to) return err("The projects changed while the person was asked. Try once more.");
+    }
+    const { to, brief } = a, roleSpec = projectRole(to, brief), task = projectTask(a, brief, inp.question);
+    const { mode, maxSteps: childMaxSteps, model, thinking } = childSettings({}, roleSpec);
+    return together.run(() => withBudget(tu, undefined, (tokenBudget) => runSubAgent(tu, {
+      virtual: "delegate", action: "agent.delegate.v1", title: `Asked ${to} · ${inp.question.slice(0, 70)}`, text: task,
+      stepInput: { project: to, question: inp.question, mode, maxSteps: childMaxSteps, role: roleSpec.id },
+      mode, maxSteps: childMaxSteps, model, thinking, research: false, roleSpec, tokenBudget, allowed: allowedActions,
+      tag: "project_answer", intro: `The answer from the project “${to}”.`, failure: `${to} could not answer`,
+    })));
   };
 
   const execHandoff = async (tu: ToolUse): Promise<ContentBlock> => {
@@ -3309,8 +3358,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
     // A routine or a digest the agent makes is in the person's time zone, not UTC: the device's offset goes with every call
     // whose schema takes one and that the model left blank.
-    if (opts.tzOffsetMinutes !== undefined && takesTz(action) && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
+    if (opts.tzOffsetMinutes !== undefined && takes(action, "tzOffsetMinutes") && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
       scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
+    }
+    // An app may tell a run that nobody is in less than it tells a chat (Schedule: a yes to Chat about Only me events is not
+    // one to routines). Which of the two this is, is never the model's to say.
+    if (takes(action, "unattended") && isPlain(scoped)) {
+      const { unattended: _said, ...rest } = scoped as Record<string, unknown>;
+      scoped = run.origin === "worker" ? { ...rest, unattended: true } : rest;
     }
     // Customs (labs), round forty-five: the Browser call again, now with the run's own tab filled in. A call whose run tab
     // the person moved into another Room is stopped; one that names no tab opens the run's own or is not sent, so the

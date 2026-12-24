@@ -1,12 +1,14 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
-  changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
+  changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
   type Chore, type ChoreFields, type ChoreRow, type PutOffBy,
 } from "./core";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { doneScreen, dueWidget } from "./glances";
 import { remind } from "./remind";
+import { entryProblem, ROOM, type SharedValue, waitingFor } from "./shared";
+import { readCopies } from "./teamCopy";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -181,10 +183,9 @@ export default defineWorker<Actions>({
   async "chores.putoff.v1"(input, ctx) {
     const day = today(), { by, to, clear } = input ?? {};
     if (!clear && to === undefined && !["few-days", "week", "month"].includes(by ?? "")) throw problem("Say how long to put it off: a few days, a week or a month, or give a date.");
-    if (!clear && to !== undefined && (!isDay(to) || to <= day)) throw problem("Give a day after today to put it off to.");
     const { before, after } = await change(ctx, await idOf(ctx, input ?? {}), (c) => {
       const { putOff: _was, ...rest } = c;
-      return clear ? (c.putOff ? rest : c) : { ...rest, putOff: { to: to ?? putOffTo(rowOf(c, day), by as PutOffBy, day), from: c.log[c.log.length - 1] ?? null } };
+      return clear ? (c.putOff ? rest : c) : { ...rest, putOff: { to: to !== undefined ? parseLater(c, to, day) : putOffTo(rowOf(c, day), by as PutOffBy, day), from: c.log[c.log.length - 1] ?? null } };
     });
     const was = rowOf(before, day), id = after.id;
     return { chore: rowOf(after, day), undo: { action: "chores.putoff.v1", input: was.putOff && was.due ? { id, to: was.due } : { id, clear: true }, title: `Bring “${after.name}” back to its date` } };
@@ -226,7 +227,14 @@ export default defineWorker<Actions>({
     return { chores: (await readGone(ctx)).sort((a, b) => (a.on < b.on ? 1 : -1)).map((g) => ({ id: g.chore.id, name: g.chore.name, when: g.on === day ? "deleted today" : `deleted ${dateText(g.on, day)}` })) };
   },
 
-  async "chores.remind.v1"(_input, ctx) { return remind(ctx, async (day) => reminderText((await readAll(ctx)).map((c) => rowOf(c, day)))); },
+  async "chores.remind.v1"(_input, ctx) {
+    return remind(ctx, async (day) => {
+      // What the shared chores say must not keep the person from hearing about their own.
+      const [all, teams] = await Promise.all([readAll(ctx), readCopies<SharedValue>(ctx, ROOM, entryProblem, day).catch(() => [])]);
+      const rows = all.map((c) => rowOf(c, day)), text = reminderText(rows, teams.reduce((n, t) => n + waitingFor(t.entries, t.me, day), 0));
+      return text ? { text, ...(reminderText(rows) ? {} : { side: "shared" }) } : null;
+    });
+  },
 
   async "chores.widget.due.v1"(_input, ctx) {
     const day = today();

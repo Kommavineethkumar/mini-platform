@@ -165,13 +165,16 @@ pub struct Services {
     /// Apps whose data is being copied or put back: nothing of theirs starts meanwhile ([`Services::hold`]).
     held: Mutex<std::collections::HashSet<String>>,
     /// One start of the same helper at a time: a second would replace the first in `map`, and nothing could stop that one.
-    starting: Mutex<HashMap<(String, String), Weak<tokio::sync::Mutex<()>>>>,
+    starting: Mutex<HashMap<(String, String), Turn>>,
     /// The last process-table sample (see `stats_for`). A tokio mutex: held across the blocking sample so callers that arrive
     /// meanwhile wait for it instead of starting their own.
     stats: tokio::sync::Mutex<Option<StatsSample>>,
     #[cfg(test)]
     samples: std::sync::atomic::AtomicUsize,
 }
+
+/// The turn to start one helper.
+type Turn = Weak<tokio::sync::Mutex<()>>;
 
 /// While it lives, no helper of the app runs or starts ([`Services::hold`]).
 pub struct Held {

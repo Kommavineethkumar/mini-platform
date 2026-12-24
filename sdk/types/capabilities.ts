@@ -33,8 +33,11 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "host.process": return { id, title: "Run programs", sentence: cmds.length ? `Run programs on this computer: ${join(cmds)}` : "Run programs on this computer", sensitive: true };
     case "net.fetch": {
       const wide = hosts.some((h) => h === "*" || h === "*.*");
-      return { id, title: "Network", sentence: hosts.length ? `Send and receive data with ${wide ? "any website" : join(hosts)}` : "Send and receive data over the internet", sensitive: wide || !hosts.length };
+      return { id, title: "Network", sentence: `${hosts.length ? `Send and receive data with ${wide ? "any website" : join(hosts)}` : "Send and receive data over the internet"}${k.askLocal === true ? " and, if you say yes each time, addresses on your own network" : ""}`, sensitive: wide || !hosts.length };
     }
+    // Not capabilities an app can ask for: what a person said always to while using one (crates/mini-host/src/net_ask.rs).
+    case "net.fetch.local": return { id, title: "An address on your own network", sentence: typeof k.at === "string" ? `Reach ${k.at} on your own network` : "Reach an address on your own network", sensitive: true };
+    case "vault.send": return { id, title: "Send a saved key", sentence: `Send ${typeof k.item === "string" && k.item ? `“${k.item}”` : "a saved key or password"}${typeof k.origin === "string" ? ` to ${k.origin.replace(/^https:\/\/(.*?)(?::443)?$/, "$1").replace(/^(http:.*):80$/, "$1")}` : ""}. It is never shown to the app`, sensitive: true };
     case "host.webview": return { id, title: "Web pages", sentence: "Show web pages inside Mini", sensitive: false };
     case "vault": return { id, title: "Vault", sentence: "Use saved logins and keys when you or a rule allows it. Secrets are never shown to the app", sensitive: true };
     case "model": return { id, title: "AI models", sentence: "Ask your connected AI models, using your keys", sensitive: false };

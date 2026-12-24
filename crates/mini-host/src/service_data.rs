@@ -148,7 +148,7 @@ pub fn copies(profile: &Path, app_id: &str) -> Vec<(i64, String, PathBuf)> {
             Some((at.parse().ok()?, version.to_string(), e.path()))
         })
         .collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|c| std::cmp::Reverse(c.0));
     v
 }
 

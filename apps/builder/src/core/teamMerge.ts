@@ -82,13 +82,14 @@ const mergeHeader = (base: AppHeader, mine: AppHeader, theirs: AppHeader): AppHe
 /** `page` has both people's changes. "same": they changed the same part. "gone": the version that they both started from is not kept. */
 export type Together = { page: TeamPage } | "same" | "gone";
 
-/** The app as it is here and a teammate's page, both made from version `since` of the app. */
-export function together(app: AppDraft, since: string, theirs: TeamPage): Together {
-  const turn = app.turns.find((t) => t.sha === since), base = app.snapshots[since];
-  if (!turn || base === undefined) return "gone";
+/** The app as it is here and a teammate's page, both made from version `since` of the app. `kept` is that version's page where it is not
+ *  among the app's own: what it asked for is not known then, so nothing that either asks for is left out. */
+export function together(app: AppDraft, since: string, theirs: TeamPage, kept?: string): Together {
+  const turn = app.turns.find((t) => t.sha === since), base = app.snapshots[since] ?? kept;
+  if (base === undefined) return "gone";
   const html = mergeText(base, app.html, theirs.html);
   if (html === null || twice(base, app.html, theirs.html, html)) return "same";
-  const page = { header: mergeHeader(turn.header ?? app.header, app.header, theirs.header), html };
+  const page = { header: mergeHeader(turn ? turn.header ?? app.header : { ...app.header, permissions: [], uses: [] }, app.header, theirs.header), html };
   // Together they may be what neither is alone, such as too big: then there is no such version either.
   const wrong = (p: TeamPage) => checkApp(p.html, p.header).filter((x) => x.severity === "error").length;
   return wrong(page) > Math.max(wrong(app), wrong(theirs)) ? "same" : { page };
