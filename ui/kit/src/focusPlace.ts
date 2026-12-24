@@ -121,6 +121,14 @@ export function focusNear(place: FocusPlace | null, within?: Element | null): bo
   return !!within?.isConnected && within instanceof HTMLElement && focusFirst([...within.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(isTabStop));
 }
 
+const afterEffects = (f: () => void): void => {
+  let over = false;
+  const go = () => { if (!over) { over = true; f(); } };
+  // A window in the back gets no frames.
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(go, 0));
+  setTimeout(go, 100);
+};
+
 /**
  * Watches `root` and keeps the keyboard in it (`useKeepFocus`). `wait`: a control that is only turned off, as Save is while it saves,
  * keeps its place and has the keyboard back once it is on again. In a dialog the next control is Cancel, and a second press must not
@@ -147,10 +155,13 @@ export function keepFocusIn(root: HTMLElement, { wait = false }: { wait?: boolea
     if (!focusFree() && document.activeElement !== place.el) { place = null; return; }
     if (wait && there && !place.el.closest("[hidden]") && !on) { off = true; return; }
     const was = place;
-    // What is inside may look after the keyboard itself, and knows better where it goes: it has its turn first.
-    queueMicrotask(() => {
-      if (place !== was) return;
+    // What is inside may look after the keyboard itself, and knows better where it goes: it has its turn first. Around a whole
+    // dialog that is until the effects of what was drawn have run, which Preact does just after the next frame.
+    (wait ? afterEffects : queueMicrotask)(() => {
+      if (place !== was || !root.isConnected) return;
       place = null;
+      // The person is elsewhere, in another window or in Mini beside this app: focus given here would take the keyboard from them.
+      if (!document.hasFocus()) return;
       if (!focusFree() && document.activeElement !== was.el) return;
       if (focusNear(was, root) && document.activeElement !== was.el) moved = true;
       const now = document.activeElement;
