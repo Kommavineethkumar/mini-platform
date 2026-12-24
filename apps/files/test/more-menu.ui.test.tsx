@@ -134,7 +134,7 @@ it("shows both bookmarks when there are two", async () => {
   await vi.waitFor(() => expect(moreRow(root, "Open checkpoints")).not.toBeNull());
   await openMore(root);
   expect(["place-1", "place-2"].every(name => menuItem(name))).toBe(true);
-  expect(document.querySelectorAll('[role="menu"] [role="menuitem"]').length).toBeLessThanOrEqual(10);
+  expect(document.querySelectorAll('[role="menu"] [role="menuitem"]').length).toBeLessThanOrEqual(11);
 });
 
 it("offers Go to parent folder and Rename folder only inside a subfolder", async () => {

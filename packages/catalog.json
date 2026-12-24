@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.26.0",
+    "version": "1.27.0",
     "sha256": "7469cb89320e10684c67c22543c27506624edb096ecef510b47155a8a256ca50",
     "size": 1710653,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.26.0",
+      "version": "1.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5496,14 +5496,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.22.1",
+    "version": "1.23.0",
     "sha256": "36b9b565eb8b9a46f5691f826e4706a6050f32494fd89d5c926055cccef272aa",
     "size": 778145,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.22.1",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8411,6 +8411,29 @@
           "handler": "ui"
         },
         {
+          "id": "browser.page.readLater.v1",
+          "title": "Read page later",
+          "description": "Saves the page in the front tab to the person's Read later list. It reads nothing back. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Saves this page to Read later"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
           "id": "browser.tabs.backToPin.v1",
           "title": "Back to the pinned page",
           "description": "Takes the front pinned tab back to the page it was pinned on. A tab that is not pinned, or is already there, is refused. Only a person can run this, from the command bar.",
@@ -10300,14 +10323,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.7.1",
+    "version": "0.8.0",
     "sha256": "e24f8c375207438c1a51efe3094441d9e0eac320655484c65d325cbf4332f908",
     "size": 677285,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.7.1",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13215,14 +13238,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "sha256": "c7e350e3e15e44b03aad815584cdf9bcb929860268262928bd604988d0c30cba",
     "size": 363250,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13477,19 +13500,19 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "91e9ac62731b3be829e844e6c8ad0222c1fc494ed2889169cf8745c7ed8c1bd5",
     "size": 293773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today.",
+      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today and keep a list of links together.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -13948,14 +13971,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "sha256": "61daa9f744f291694314d83e1f21e8e0be45ceffece42e4a93a2959f197e912a",
     "size": 563388,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14372,6 +14395,73 @@
       },
       "intents": [
         {
+          "intent": "open.file",
+          "title": "Open in Editor",
+          "view": "main",
+          "types": [
+            "text/*",
+            "application/json",
+            "application/json5",
+            "application/ld+json",
+            "application/manifest+json",
+            "application/x-ndjson",
+            "application/javascript",
+            "application/x-javascript",
+            "application/typescript",
+            "application/ecmascript",
+            "application/xml",
+            "application/xhtml+xml",
+            "application/yaml",
+            "application/x-yaml",
+            "application/toml",
+            "application/sql",
+            "application/x-sql",
+            "application/graphql",
+            "application/x-sh",
+            "application/x-shellscript",
+            "application/x-httpd-php",
+            "application/x-perl",
+            "application/x-python",
+            "application/x-ruby",
+            "application/x-tex",
+            "application/vnd.dart"
+          ],
+          "extensions": [
+            "ts",
+            "mts",
+            "cts",
+            "tsx",
+            "cjs",
+            "jsonc",
+            "jsonl",
+            "go",
+            "rb",
+            "kt",
+            "kts",
+            "swift",
+            "java",
+            "scala",
+            "bash",
+            "zsh",
+            "ps1",
+            "bat",
+            "vue",
+            "svelte",
+            "astro",
+            "mdx",
+            "lock",
+            "env",
+            "proto",
+            "graphql",
+            "tf",
+            "ex",
+            "exs",
+            "diff",
+            "patch",
+            "gitignore"
+          ]
+        },
+        {
           "intent": "share.text",
           "title": "Edit as a draft",
           "view": "main"
@@ -14576,6 +14666,14 @@
           "reason": "Open and save files in your workspace folder"
         },
         {
+          "id": "host.git",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "r",
+          "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git"
+        },
+        {
           "id": "actions.invoke",
           "reason": "Find in files, rename and compare with checkpoints through the Files app, and ask the agent about selected code"
         },
@@ -14637,6 +14735,13 @@
           "type": "boolean",
           "title": "Labs: See what you changed",
           "description": "Thin marks in the editor's margin show the lines you added, changed or removed since you opened the file, and they stay after you save. Press a mark to see what the lines said before, put them back or copy them. More has Next change and Previous change (Alt+F5), and the status bar counts them. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsGitChanges",
+          "type": "boolean",
+          "title": "Labs: Changes since your last commit",
+          "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. It only reads git. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -14773,14 +14878,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "sha256": "be0918c0e2ebdf9569bc8941325251b4026f3cec5693448b63ee2358d435f0d8",
     "size": 268154,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15762,6 +15867,13 @@
           }
         ]
       },
+      "intents": [
+        {
+          "intent": "show.file",
+          "title": "Show in Files",
+          "view": "main"
+        }
+      ],
       "widgets": [
         {
           "id": "recent-files",
@@ -16669,14 +16781,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "sha256": "90a8aba3532b8b2ec219e31248793610f1de1403a04571d944bb43ceb89407bf",
     "size": 267392,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20395,14 +20507,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "sha256": "d378ae677ef99ca699387e194e8edf794dcbe1e452ee0fca4d8970cf0102ca8a",
     "size": 705783,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21770,14 +21882,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "sha256": "42510138cd30c94a59a3283333bac5e19ea1c3912ab5d3ab5849ac56db51096f",
     "size": 273034,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25800,14 +25912,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.10.0",
+    "version": "1.12.0",
     "sha256": "35d3731bfa3c5fdd10867fb60e17ccfb79374d853f43bfd3348194b7143bda68",
     "size": 445388,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.10.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25889,7 +26001,7 @@
         {
           "id": "terminal.sessions.v1",
           "title": "List terminal sessions",
-          "description": "Lists open shell sessions with their folder, process id and whether they are still running, and the coding agent running in each (Claude Code, Codex and so on) with what it is doing.",
+          "description": "Lists open shell sessions with their folder, process id, whether they are still running and whether a command runs in them now, and the coding agent running in each (Claude Code, Codex and so on) with what it is doing.",
           "input": {
             "type": "object",
             "properties": {}
@@ -25925,7 +26037,19 @@
                       "type": [
                         "integer",
                         "null"
-                      ]
+                      ],
+                      "description": "How the shell itself ended."
+                    },
+                    "busy": {
+                      "type": "boolean",
+                      "description": "Whether a command runs in it now. Left out when the shell does not say (shell integration is off there): then it is not known."
+                    },
+                    "lastExitCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "How the last command that finished in it ended; null when none has, or it did not say. Left out like busy."
                     },
                     "agent": {
                       "type": "object",
@@ -26082,6 +26206,97 @@
           "preview": {
             "kind": "text",
             "template": "Clears the active session's screen and scrollback; the shell keeps running"
+          }
+        },
+        {
+          "id": "terminal.show.v1",
+          "title": "Show a terminal session",
+          "description": "Brings one running shell session to the front in Terminal. Get its id from terminal.sessions.v1. Types and runs nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Which session (an id from terminal.sessions.v1)."
+              }
+            },
+            "required": [
+              "sessionId"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionId"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui",
+          "preview": {
+            "kind": "text",
+            "template": "Shows the session in Terminal; nothing is typed or run"
+          }
+        },
+        {
+          "id": "terminal.last.run.v1",
+          "title": "Run the last command again",
+          "description": "Runs the last command of the terminal session in front again (rerun, retry, repeat), as the person's own press. Only the person can do this, from Terminal or Mini's bar; an agent uses terminal.run.v1. A command with several lines is put at the prompt instead.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui",
+          "preview": {
+            "kind": "text",
+            "template": "Runs the last command of the session in front again"
+          }
+        },
+        {
+          "id": "terminal.last.ask.v1",
+          "title": "Ask the Agent about the last command",
+          "description": "Opens the Agent with the last command of the terminal session in front, how it ended, the errors it named and the end of its output. Values that look like secrets are covered, and nothing is sent until the person sends it. Only the person can do this.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui",
+          "preview": {
+            "kind": "text",
+            "template": "Opens the Agent with the last command and its output; you send it"
           }
         },
         {
@@ -26519,6 +26734,16 @@
                 }
               ]
             },
+            "actions": [
+              {
+                "id": "show",
+                "label": "Show",
+                "action": "terminal.show.v1",
+                "input": {
+                  "sessionId": "{session}"
+                }
+              }
+            ],
             "triggers": [
               {
                 "id": "done",
@@ -26556,6 +26781,16 @@
                 }
               ]
             },
+            "actions": [
+              {
+                "id": "show",
+                "label": "Show",
+                "action": "terminal.show.v1",
+                "input": {
+                  "sessionId": "{session}"
+                }
+              }
+            ],
             "triggers": [
               {
                 "id": "failed",
@@ -26567,6 +26802,13 @@
           }
         ]
       },
+      "intents": [
+        {
+          "intent": "open.terminal",
+          "title": "Open in Terminal",
+          "view": "main"
+        }
+      ],
       "widgets": [
         {
           "id": "sessions",
@@ -26794,6 +27036,13 @@
           "default": false
         },
         {
+          "key": "labsAfterFail",
+          "type": "boolean",
+          "title": "Labs: What to do after a command fails",
+          "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLocalSite",
           "type": "boolean",
           "title": "Labs: Open what just started",
@@ -26964,14 +27213,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "sha256": "01182b4342f7c9564de358b256b862a53243bb86799f323dd1a8108b3b2a60cc",
     "size": 168973,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26990,6 +27239,7 @@
           "slots": [
             "full-page",
             "pane",
+            "sidebar-panel",
             "window"
           ],
           "default": "full-page"
