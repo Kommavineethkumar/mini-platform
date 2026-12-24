@@ -10,6 +10,12 @@ The owner asked for assignable gestures and left the design to the builder ("do 
 | --- | --- | --- | --- |
 | D100 | What a gesture may do, and where | A gesture is one more way to run a command that already exists, as a key is: it adds no command and skips no question. Mini hears gestures only on its own sidebar, top bar and pane names; a gesture over an app or a web page stays the page's. Only the sidebar swipe does something by default (switch workspace, as before); the rest do nothing until they are assigned. | `ui/shell/src/state/gesturesModel.ts`, core setting `gestures`, `frame/useShellGestures.ts`. Not built: gestures over apps and pages, more than two fingers (the system has them), and recording a shape. |
 
+## 2026-12-23: Voice messages from chat apps
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D97 | A voice message from a chat app is asked in words | A connected sender's voice message is turned into text by the person's own speech to text model and asked like a typed one (`channels/bridge.rs`). The allowlist, sizes and "a file decides nothing" rules of D64 hold as they are: a spoken "yes" allows nothing. The answer begins with what was heard. | The Agent still takes no audio, and the recording is kept nowhere. It needs a provider that can transcribe: speech on this computer reads WAV only and chat apps record Ogg, so with only that the chat is told what to set up, rather than the recording going to a provider nobody chose for it. |
+
 ## 2026-12-23: Calls (see `docs/design/chat-modes-and-calls.md`)
 
 | # | Topic | Decision | Consequence |

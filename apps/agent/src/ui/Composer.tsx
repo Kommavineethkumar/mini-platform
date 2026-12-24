@@ -12,6 +12,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
+import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
@@ -24,6 +25,7 @@ import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS,
 import { TOKEN_NOTE } from "./contextSummary";
 import { besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
+import type { SkillAsk } from "./uiState";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
@@ -31,6 +33,7 @@ import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName 
 import { EFFORT_INFO, effortFor } from "./effort";
 import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
+import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
@@ -425,6 +428,56 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
         {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. Type / to use it.`}</div>}
       </div>
     </section>
+  );
+}
+
+/**
+ * What a skill needs before it starts, one box for each `{{input}}` in its text. Shown only while the message in the box still
+ * runs that skill; Start sends the message with the values in the skill's own text.
+ */
+export function SkillAskCard({ ask, onStart, onCancel }: { ask: SkillAsk; onStart: (values: Record<string, string>) => void; onCancel: () => void }) {
+  const id = useFieldId("skill-ask");
+  const form = useRef<HTMLFormElement>(null);
+  const composing = useRef(false);
+  const [missing, setMissing] = useState("");
+  useEffect(() => { form.current?.querySelector<HTMLInputElement>("input")?.focus(); }, [ask.name]);
+  return (
+    <form ref={form} class="req" aria-labelledby={`${id}-title`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (composing.current) return;
+        const data = new FormData(e.currentTarget);
+        const values = Object.fromEntries(ask.inputs.map((i) => [i.name, String(data.get(i.name) ?? "").trim()]));
+        const empty = ask.inputs.find((i) => !values[i.name]);
+        if (!empty) { onStart(values); return; }
+        setMissing(empty.name);
+        document.getElementById(`${id}-${empty.name}`)?.focus();
+      }}
+      onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={() => { composing.current = false; }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        if (!composing.current && !e.isComposing && e.keyCode !== 229) onCancel();
+      }}>
+      <Icon name="wand" size={16} color="var(--agent-ink)" />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div class="q" id={`${id}-title`} role="status">{`What should /${ask.name} use?`}</div>
+        {ask.inputs.map((i) => (
+          <div key={i.name}>
+            <label class="lbl" for={`${id}-${i.name}`}>{i.label}</label>
+            <input id={`${id}-${i.name}`} name={i.name} class="inp" maxLength={SKILL_INPUT_CHARS} autocomplete="off"
+              aria-invalid={missing === i.name ? true : undefined} aria-describedby={missing === i.name ? `${id}-missing` : undefined}
+              onInput={() => { if (missing === i.name) setMissing(""); }} />
+            {missing === i.name && <div id={`${id}-missing`} class="sub" role="alert">Fill this in to start.</div>}
+          </div>
+        ))}
+        <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+          <Button size="sm" onClick={onCancel}>Cancel</Button>
+          <Button size="sm" kind="primary" type="submit">Start</Button>
+        </div>
+      </div>
+    </form>
   );
 }
 
@@ -1274,7 +1327,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  `chosen` is the answer picked on the steer-or-queue choice. A message that would steer or queue with no answer yet
    *  and the setting on Ask each time is not sent: the choice is put up at the composer (typed text only; a starter
    *  chip has no box to ask over, so it waits its turn, the run's own default). */
-  const sendText = (value: string, { flip = false, fromBox = false, chosen }: { flip?: boolean; fromBox?: boolean; chosen?: "queue" | "steer" } = {}) => {
+  const sendText = (value: string, { flip = false, fromBox = false, chosen, skillValues }: { flip?: boolean; fromBox?: boolean; chosen?: "queue" | "steer"; skillValues?: Record<string, string> } = {}) => {
     if (!value.trim() || s.failedSend || noModels || (fromBox && !draftWritable())) return;
     const skillNamed = (name: string) => name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
     const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
@@ -1320,7 +1373,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     // A queued follow-up starts its own turn, so Ensemble applies; a message that steers the running turn stays plain.
     const ensemble = !!s.ensemble && how !== "steer";
     const at = edits.current;
-    void c.send(ensembleText(value, ensemble), { ...(how ? { how } : {}), ...(fromBox ? { fromDraft: true } : { attachments: [] }) }).then((sent) => {
+    void c.send(ensembleText(value, ensemble), { ...(how ? { how } : {}), ...(skillValues ? { skillValues } : {}), ...(fromBox ? { fromDraft: true } : { attachments: [] }) }).then((sent) => {
       if (!sent) return;
       // Ensemble is for one message: the next one is an ordinary turn again unless the chip is pressed again.
       if (ensemble) c.setEnsemble?.(false);
@@ -1333,6 +1386,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     });
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
+  // The card for a skill's values goes with the message that runs it: words that no longer do take it away.
+  const skillAsk = s.skillAsk && s.skillAsk.convId === convId && (text.trim() === `/${s.skillAsk.name}` || text.trim().startsWith(`/${s.skillAsk.name} `) || text.trim().startsWith(`/${s.skillAsk.name}\n`)) ? s.skillAsk : undefined;
   /** A starter for an open tab: the page is read and sent with the message; the box and its chips are not touched. */
   const sendPage = (tab: { id: string; title: string }, read?: "captions") => {
     if (s.failedSend || noModels || tabRead || s.attaching) return;
@@ -1658,7 +1713,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
       if (pics.length) live.current.takeImages(pics, "Dropped image");
       if (docs.length) live.current.takeDocuments(docs);
-      if (!pics.length && !docs.length) {
+      // A skill file, or the folder it is in: shown in the Skills sheet to read, and saved only from there.
+      const skill = !pics.length && !docs.length ? takeSkillDrop(e.dataTransfer) : undefined;
+      if (skill && live.current.c.addSkillFile) void live.current.c.addSkillFile(skill);
+      else if (!pics.length && !docs.length) {
         const pdf = droppedPdf(e.dataTransfer) && live.current.c.attachSources?.().some((x) => x.openPdf);
         live.current.c.set?.({ error: pdf ? OFFICE_ATTACH.pdfDropped : OFFICE_ATTACH.refused });
       }
@@ -1765,6 +1823,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <Queue c={c} s={s} />
       <BudgetCard c={c} s={s} />
       <SkillOfferCard c={c} s={s} focusComposer={() => ta.current?.focus()} />
+      {skillAsk && <SkillAskCard key={skillAsk.name} ask={skillAsk}
+        onStart={(skillValues) => { sendText(text, { fromBox: true, skillValues, ...(skillAsk.how ? { chosen: skillAsk.how } : {}) }); ta.current?.focus(); }}
+        onCancel={() => { c.cancelSkillAsk(); ta.current?.focus(); }} />}
       {s.error && (s.attachRetry && s.error.includes(s.attachRetry.error)
         ? <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <div style={{ flex: 1, minWidth: 0 }}><ErrorNote error={s.error} /></div>
@@ -1827,7 +1888,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
-          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them</div>}
+          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
