@@ -18,9 +18,7 @@ export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRe
 }) {
   const [tab, setTab] = useState<"costs" | "balances">("costs");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  // A payment that is written down leaves the list; the keyboard goes on to the next one.
   const side = useRef<HTMLElement>(null);
-  useKeepFocus(side);
   // In a narrow pane one of the two shows at a time.
   const list = useRef<HTMLDivElement>(null);
   useSettle(list, tab, SETTLE_SM);
@@ -72,6 +70,8 @@ function Settle({ desk, group: g, onPaid, onAsk }: { desk: Desk; group: GroupFul
   // A payment written down leaves the list, and the next ones, or the word that there are none, take its place. The heading stands among
   // the rows so that such a word waits until the last payment is gone.
   const box = useRef<HTMLElement>(null);
+  // The keyboard goes on to the next payment. Here and not on the page, which has no list yet while a group is new.
+  useKeepFocus(box);
   useListMotion(box, ["head", ...(g.payments.length ? g.payments.map((p) => `${p.from} ${p.to}`) : ["even"])]);
   return (
     <section ref={box} class="part" aria-labelledby="settle">
