@@ -2032,7 +2032,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const closeMore = () => setMoreMenu(null);
   const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
   // A menu this long keeps what brings tasks in and out under one name.
-  const moreRows = [data, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && view !== "timeline", forApp, data && can.write, tasks.length > 0, data, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
+  const moreRows = [data, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && view !== "timeline", forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;

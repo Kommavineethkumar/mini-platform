@@ -79,7 +79,7 @@ it("puts what brings tasks in and out under one name once the menu grows long", 
   labs.settings = { labsWalkBoard: true, labsWhoHasRoom: true, labsTasksFromList: true, labsSeveralTasks: true, labsPlanToday: true };
   await mount([task(0)]);
   await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
-  expect(menuRows()).toEqual(["Plan todayT", "Walk the board", "Who has room", "Milestones", "Select tasks", "Import and share", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+  expect(menuRows()).toEqual(["Plan todayT", "Walk the board", "Who has room", "Milestones", "Request forms", "Select tasks", "Import and share", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
   const group = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Import and share");
   expect(group?.getAttribute("aria-expanded")).toBe("false");
   await act(() => group?.click());
