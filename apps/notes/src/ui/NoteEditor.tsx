@@ -78,7 +78,7 @@ export interface NoteEditorProps {
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
   deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; onAddToTask?: () => void; copy: () => Promise<boolean>;
   /** Export the open note or all of them; import notes (NoteFiles.tsx). */
-  files: Pick<NoteFiles, "exportAs" | "exportSlides" | "exportAll" | "pick">;
+  files: Pick<NoteFiles, "exportAs" | "exportSlides" | "exportAll" | "print" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
   /** The notes this one links with (labs): opens the Connections page around it. Absent while the switch is off. */
   onConnections?: (id: string) => void;
@@ -219,8 +219,8 @@ export function NoteEditor({
             <span class="muted">Pick a deleted note to look at it, restore it, or delete it for good.</span>
           ) : (
             <EmptyPanel fill icon="note" level={2}
-              title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : notes?.length ? "Capture a thought" : "Write your first note"}
-              body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the list, or start from a template." : "Write in Markdown, or start from a template."}
+              title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : !notes || notes.length ? "Capture a thought" : "Write your first note"}
+              body={readOnly ? "Notes in this space are view only." : !notes || notes.length ? "Open a note from the list, or start from a template." : "Write in Markdown, or start from a template."}
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
                 <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={notes?.length ? files.pick : undefined} templates={templates.menu} />

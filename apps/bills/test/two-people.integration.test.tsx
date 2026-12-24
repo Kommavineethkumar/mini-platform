@@ -91,6 +91,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
       return c?.entries.some((e) => e.id === key && (e.value as { about?: string }).about === "Cancel under Billing") ? c : undefined;
     });
     expect(copy.me).toBe(t.of("Asha").id);
+    // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
+    expect(await t.of("Asha").action("bills.team.v1", {})).toMatchObject({ count: 1, subscriptions: [{ name: "Hosting", state: "to cancel", lookedAfterBy: "You", notNeededBy: ["Ben"] }] });
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");

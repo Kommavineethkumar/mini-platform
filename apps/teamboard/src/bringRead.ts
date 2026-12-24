@@ -35,6 +35,12 @@ const isTrello = (r: Rec): boolean => Array.isArray(own(r, "cards")) && Array.is
 function trello(board: Rec, c: ReadChoices): Brought {
   const b = new Basket("trello", text(board, "name"), true);
   const lists = new Map(recs(own(board, "lists")).sort(byPlace).map((l, i) => [text(l, "id"), { name: text(l, "name"), closed: own(l, "closed") === true, at: i }]));
+  // A card names its labels itself; one that gives only their ids is looked up among the board's.
+  const labelRecs = new Map(recs(own(board, "labels")).map((l) => [text(l, "id"), l]));
+  const labelsOf = (card: Rec): Rec[] => {
+    const named = recs(own(card, "labels")), ids = own(card, "idLabels");
+    return named.length || !Array.isArray(ids) ? named : ids.flatMap((id) => (typeof id === "string" ? labelRecs.get(id) ?? [] : [])) as Rec[];
+  };
   const people = new Map(recs(own(board, "members")).map((m) => [text(m, "id"), text(m, "fullName", "username")]));
   const checklists = new Map<string, Rec[]>();
   for (const l of recs(own(board, "checklists")).sort(byPlace)) {
@@ -59,7 +65,7 @@ function trello(board: Rec, c: ReadChoices): Brought {
     b.add({
       id: text(card, "id"), title: text(card, "name"), body: text(card, "desc"), steps, extra: links,
       list: list?.name ?? "", done: own(card, "dueComplete") === true, archived: own(card, "closed") === true || !!list?.closed,
-      due, labels: recs(own(card, "labels")).map((l) => text(l, "name", "color").replaceAll("_", " ")),
+      due, labels: labelsOf(card).map((l) => text(l, "name", "color").replaceAll("_", " ")),
       people: (Array.isArray(own(card, "idMembers")) ? (own(card, "idMembers") as unknown[]) : []).flatMap((id) => (typeof id === "string" ? people.get(id) ?? [] : [])),
       lost: some({ comments: number(badges, "comments"), files: files.length - links.length || (files.length ? 0 : number(badges, "attachments")), starts: text(card, "start") ? 1 : 0, fields: recs(own(card, "customFieldItems")).length ? 1 : 0 }),
     });
