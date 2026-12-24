@@ -5906,14 +5906,14 @@
   },
   {
     "packageId": "dev.mini.articles",
-    "version": "0.3.1",
-    "sha256": "1bad99641dc7d51ca7b859a320136923ffc1afd0d86663123246333118aa9b9f",
-    "size": 331521,
+    "version": "0.4.0",
+    "sha256": "4f4db62cb3d4fddc7174c28357e8d105198ee0b8ee07836b32a5d8e8b15e5686",
+    "size": 336558,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
       "name": "Articles",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5966,6 +5966,10 @@
               "note": {
                 "type": "string",
                 "description": "Why nothing was found, in words"
+              },
+              "closed": {
+                "type": "boolean",
+                "description": "The page behind the address cannot be read at all, so it cannot be saved either"
               }
             },
             "required": [
@@ -7681,6 +7685,8 @@
               "atom",
               "blog",
               "news",
+              "podcast",
+              "video channel",
               "read later",
               "save page"
             ],
