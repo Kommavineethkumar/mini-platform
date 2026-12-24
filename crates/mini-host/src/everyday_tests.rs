@@ -40,7 +40,7 @@ fn host() -> (tempfile::TempDir, crate::Host) {
 }
 
 fn agent() -> Actor {
-    Actor::Agent { run_id: "r".into(), app_id: MINI.into() }
+    Actor::Agent { run_id: "r".into(), app_id: "dev.mini.agent".into() }
 }
 
 async fn ask(h: &crate::Host, app: &str, op: &str, args: Value) -> MiniResult<Value> {
