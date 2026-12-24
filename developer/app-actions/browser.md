@@ -18,18 +18,20 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Export tabs and bookmarks as Markdown](#export-tabs-and-bookmarks-as-markdown) | Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. | Reads |
 | [Search history](#search-history) | Searches pages visited (private tabs are never recorded). | Reads |
 | [List bookmarks](#list-bookmarks) | Lists bookmarks and their folders, all of them or only the newest, those added since a time, those in one folder or those with given addresses. | Reads |
-| [See the team's pages](#see-the-teams-pages) | Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. | Reads |
+| [See the team's pages](#see-the-teams-pages) | Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, and the notes the team keeps on whole sites. | Reads |
 | [Say what a page watch would look for](#say-what-a-page-watch-would-look-for) | Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. | Reads |
 | [List watched pages](#list-watched-pages) | The pages Mini checks for the person, what each looks for, how the last check went and when the next one is. | Reads |
 | [List watched pages to choose from](#list-watched-pages-to-choose-from) | The pages that are watched now, by name and address, for the person to choose one in Recipes. | Reads |
 | [List the checks of a watched page](#list-the-checks-of-a-watched-page) | The last checks of one watched page, newest first: what each found and which lines were new or gone. | Reads |
 | [List what watched pages had to say](#list-what-watched-pages-had-to-say) | Matches, pages that can no longer be checked, pages that can again and watches that ended, oldest first. | Reads |
+| [List page updates not looked at yet](#list-page-updates-not-looked-at-yet) | Watched pages with news the person has not looked at, one row a page, newest first. | Reads |
 | [Open in Browser](#open-in-browser) | Open a web URL in a normal personal Browser tab. | Changes |
 | [Tidy tabs into groups](#tidy-tabs-into-groups) | Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. | Changes |
 | [Add a bookmark](#add-a-bookmark) | Bookmarks a web address, optionally into a folder (created if missing). | Changes |
 | [Import bookmarks from a file](#import-bookmarks-from-a-file) | Reads an exported bookmarks file (HTML from Safari, Chrome, Arc, Edge or Firefox, Chrome's Bookmarks file, or a Firefox .json backup) and adds the new bookmarks. | Changes |
 | [Pause a page watch](#pause-a-page-watch) | Stops checking a page until it is asked to go on (paused: false). | Changes |
 | [Stop watching a page](#stop-watching-a-page) | Stops checking a page and forgets what was kept of it. | Changes |
+| [Send the page updates that are due](#send-the-page-updates-that-are-due) | Sends the daily summary of watched pages, or a page's own notice, when its time has come. | Changes |
 | [Check the watched pages that are due](#check-the-watched-pages-that-are-due) | Checks the watched pages whose time has come. | Changes |
 | [Snooze a link](#snooze-a-link) | Puts a web page away until a time, from its address, without opening it. | Changes |
 | [Open a new tab](#open-a-new-tab) | Opens a new tab with the start page and puts the cursor in the address bar. | Changes |
@@ -43,6 +45,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Fill in a form](#fill-in-a-form) | Types text into several fields of one form in one step, after one approval. | Sends |
 | [Press a key](#press-a-key) | Presses a key or chord, on the element with this ref or on whatever has focus: Enter, Escape, ArrowDown, Control+a. | Sends |
 | [Choose an option](#choose-an-option) | Chooses options in the dropdown or list with this ref, by their text or value. | Sends |
+| [See a page as anyone would](#see-a-page-as-anyone-would) | Looks at one page signed in nowhere, before it is watched for a team. | Sends |
 | [Watch a page](#watch-a-page) | Checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. | Sends |
 | [Change a page watch](#change-a-page-watch) | Changes what a watch looks for, how often, or its page. | Sends |
 | [Check a watched page now](#check-a-watched-page-now) | Looks at a watched page now, whatever its schedule. | Sends |
@@ -496,7 +499,7 @@ const out = await ctx.invoke("browser.bookmarks.list.v1", {});
 
 `browser.team.pages.v1`
 
-Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.
+Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.
 
 **Changes nothing. Nobody is asked.**
 
@@ -544,6 +547,7 @@ const out = await ctx.invoke("browser.watch.plan.v1", {});
 | `means` | string |  |
 | `needsModel` | boolean |  |
 | `modelReady` | any | Whether a model is set up; null when none is needed. |
+| `quietUntil` | any | When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then. |
 
 ## List watched pages
 
@@ -645,6 +649,26 @@ const out = await ctx.invoke("browser.watch.events.v1", {});
 | `events` | list of objects |  |
 | `next` | number |  |
 | `more` | boolean |  |
+
+## List page updates not looked at yet
+
+`browser.watch.updates.v1`
+
+Watched pages with news the person has not looked at, one row a page, newest first. Another app gets only the watches it made.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("browser.watch.updates.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `updates` | list of objects |  |
 
 ## Open in Browser
 
@@ -823,6 +847,27 @@ const out = await ctx.invoke("browser.watch.remove.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `removed` | boolean |  |
+
+## Send the page updates that are due
+
+`browser.watch.updates.tell.v1`
+
+Sends the daily summary of watched pages, or a page's own notice, when its time has come. Mini runs it by itself while a page is watched.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.watch.updates.tell.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `sent` | number |  |
+| `wakeAt` | any | When it looks again, or null. |
 
 ## Check the watched pages that are due
 
@@ -1243,6 +1288,36 @@ const out = await ctx.invoke("browser.select.v1", { values: [ "…" ] });
 | `url` | string |  |
 | `title` | string |  |
 
+## See a page as anyone would
+
+`browser.team.watch.look.v1`
+
+Looks at one page signed in nowhere, before it is watched for a team. Keeps nothing. For the Browser itself only.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.team.watch.look.v1", { url: "https://example.com" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `url` (needed) | string | At most 4096 characters. |
+| `ask` | string | At most 300 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `ok` | boolean |  |
+| `problem` | string |  |
+| `means` | string |  |
+| `title` | string |  |
+| `says` | string |  |
+| `already` | boolean |  |
+
 ## Watch a page
 
 `browser.watch.create.v1`
@@ -1267,7 +1342,7 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
 | `once` | boolean | Stop after the first match. Default true, and false for any change. |
 | `days` | integer | How many days to keep watching. Default 90. 1 to 366. |
-| `tell` | "notice", "quiet" | notice: Mini tells the person. quiet: only the event is kept. |
+| `tell` | "summary", "notice", "quiet" | summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `ref` | string | A name of your own for what this is about, given back with each event. At most 120 characters. |
 | `call` | string | For an app: one of its own actions, run with { event } on a match. |
@@ -1309,7 +1384,7 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
 | `once` | boolean | Stop after the first match. Default true, and false for any change. |
 | `days` | integer | How many days to keep watching. Default 90. 1 to 366. |
-| `tell` | "notice", "quiet" | notice: Mini tells the person. quiet: only the event is kept. |
+| `tell` | "summary", "notice", "quiet" | summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `private` | boolean | The page is in a private tab: it is refused. |
 | `tabId` | string | The tab the page is open in. |
