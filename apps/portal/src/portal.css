@@ -156,7 +156,7 @@
   font: inherit;
   transition: background-color var(--dur-fast) var(--ease);
 }
-.portal-cardbtn:hover { background: var(--c-row-hov-c, var(--hover)); }
+.portal-cardbtn:hover { background: var(--c-row-hov-c, var(--hover)); box-shadow: var(--c-card-sh, var(--card-lift)); }
 /* The chosen card is the neutral wash with a firmer edge: an accent ring here read as keyboard focus. */
 .portal-cardbtn[aria-current="true"], .portal-cardbtn[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); box-shadow: 0 0 0 var(--bw) var(--hair3); }
 
@@ -565,18 +565,18 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .net-tab-n { color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .net-tools { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; min-width: 0; flex-wrap: wrap; }
 .net-search {
-  display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); box-sizing: border-box; padding: 0 9px; border: 1px solid var(--hair); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp, so a look with round fields cannot turn a tall box into a stadium */
+  display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); box-sizing: border-box; padding: 0 9px; border: 1px solid transparent; box-shadow: var(--c-field-sh, var(--field-ring)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp, so a look with round fields cannot turn a tall box into a stadium */
   background: var(--raised); color: var(--muted); width: 210px; max-width: 100%;
 }
 .net-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .net-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--pt-fs-sm); padding: 0; }
 .net-search input::placeholder { color: var(--muted); }
 .net-tbtn {
-  display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-btn-r, var(--r-md));
-  background: var(--raised); color: var(--ink); font: inherit; font-size: var(--pt-fs-sm); cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-btn-r, var(--r-md));
+  background: var(--raised); box-shadow: var(--c-btn-sh, var(--pill-shadow)); color: var(--ink); font: inherit; font-size: var(--pt-fs-sm); cursor: pointer; white-space: nowrap;
 }
-.net-tbtn:hover { background: var(--fill2); box-shadow: var(--c-btn-hov-sh, none); }
-.net-tbtn[aria-pressed="true"] { border-color: var(--ink); }
+.net-tbtn:hover { background: var(--fill2); box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
+.net-tbtn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--ink); }
 .net-working { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .net-working.on { color: var(--ink); }
 .net-working-dot { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--muted); flex: none; }
@@ -657,7 +657,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .net-pop-meta { color: var(--muted); font-size: var(--fs-meta); }
 .net-pop-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
 .net-btn {
-  height: var(--icon-hit); padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--ink);
+  height: var(--icon-hit); padding: 0 calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); box-shadow: var(--c-btn-sh, var(--pill-shadow)); color: var(--ink);
   font: inherit; font-size: var(--fs-sm); cursor: pointer;
 }
 .net-btn:hover:not(:disabled) { background: var(--fill2); }
@@ -671,7 +671,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 
 .net-legend {
   position: absolute; top: 12px; right: 12px; z-index: 2; display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; max-width: calc(100% - 24px);
-  padding: 7px var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); color: var(--muted); font-size: var(--fs-meta);
+  padding: var(--sp-2) calc(var(--sp-25) + 1px); border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-lift); color: var(--muted); font-size: var(--fs-meta);
   cursor: default;
 }
 .net-leg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -707,7 +707,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
   .net-curve { stroke: CanvasText; }
   .net-tab[aria-pressed="true"], .net-tbtn[aria-pressed="true"], .net-node.sel { outline: 2px solid Highlight; outline-offset: -2px; }
   .net-hub, .net-hint { border: 1px solid CanvasText; }
-  .net-legend, .net-zoom, .net-pop { border: 1px solid CanvasText; }
+  .net-legend, .net-zoom, .net-pop, .net-tbtn, .net-btn { border: 1px solid CanvasText; }
 }
 
 /* A member row's Offboard and Remove show on the row under a mouse pointer or keyboard focus, so a long list reads as
@@ -842,8 +842,6 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 /* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
   :where(:root[data-look]:not([data-contrast="more"])) .portal-shell input[type="file"]::file-selector-button:hover { background: var(--sel-strong); }
-  /* The look draws its hairline a few percent dark; this raised, bordered toolbar button took its whole edge from it (1.14:1 on white), so the edge is the stronger hairline. */
-  :where(:root[data-look]:not([data-contrast="more"])) .net-tbtn { border-color: var(--hair2); }
 }
 /* BLD-18: the pilot gate card on a staged rollout */
 .portal-gate { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
