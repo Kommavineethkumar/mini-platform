@@ -106,8 +106,12 @@ it("keeps Task Sheet edits through repeated Escape and an old Discard after Keep
   const oldSave = must(button("Save"));
   await act(() => { must(button("Cancel")).click(); oldSave.click(); });
   expect(updateTask).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(must(button("Keep editing")));
   await act(() => { pressEscape(true); pressEscape(); });
   expect(close).not.toHaveBeenCalled();
+  // Escape answers "keep editing", so what was asked is gone and has to be asked again.
+  expect(button("Discard")).toBeUndefined();
+  await act(() => must(button("Cancel")).click());
   const oldDiscard = must(button("Discard"));
   await act(() => { must(button("Keep editing")).click(); oldDiscard.click(); });
   expect(close).not.toHaveBeenCalled();

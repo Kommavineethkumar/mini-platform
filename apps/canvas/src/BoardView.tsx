@@ -86,7 +86,7 @@ import { ColourBar } from "./ColourBar";
 import { FRAME_NAME_MAX, frameNameField } from "./frameLabel";
 import { SelectionDroplet } from "./SelectionDroplet";
 import { textPx } from "./textLayout";
-import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField } from "./textFit";
+import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField, shapeHeightFor } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
 import { addedShapes, addedWords, selectedWords, toolWords, zoomWords } from "./boardSay";
@@ -188,6 +188,8 @@ export interface BoardViewProps {
   annotating: MutableRef<{ allowed: boolean; picking: boolean; }>;
   canAnnotate: boolean;
   canComment: boolean;
+  /** False on a board of this device: it has no comments, so nothing offers them. */
+  hasComments: boolean;
   canPutHere: () => boolean;
   canvasRef: RefObject<HTMLCanvasElement>;
   cap: { state: "ok" | "near" | "full"; max: number; };
@@ -427,7 +429,8 @@ export function typeHere(kind: string | undefined): string | undefined {
  */
 export function editorStyle(kind: string, text: string, box: Rect, h: number, vp: Viewport, measure: (t: string) => number, px = TEXT_SIZE): JSX.CSSProperties {
   const z = vp.zoom, { side, top, centre } = editorLayout(kind, text, box.w, h, measure, px);
-  const shift = centre ? 0 : top;
+  // A shape grown to hold its words grew over and under alike (textFit.ts shapeHeightFor).
+  const shift = !centre ? top : grows(kind) ? 0 : (box.h - h) / 2;
   return {
     left: (box.x - vp.x) * z, top: (box.y + shift - vp.y) * z, width: Math.max(40, box.w * z), minHeight: box.h * z, fontSize: px * z,
     ...(centre ? { paddingTop: top * z, paddingLeft: side * z, paddingRight: side * z, textAlign: "center" } : {}),
@@ -438,7 +441,7 @@ export function editorStyle(kind: string, text: string, box: Rect, h: number, vp
 export function BoardView(p: BoardViewProps): JSX.Element {
   const { incomplete, setIncomplete, textConflicts, pour, cursorSay, peerSays, cheer, peek, timer, focusNote, voteNote, voting = false, laser, edges, follow, spotlight, roll, hop } = p;
   const {
-    annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
+    annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, hasComments, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
   // Comments name a frame by its title, as Present does, and fall back to its number ("Frame 2"). Two frames with one
   // title keep their numbers too, so a thread's frame is never in doubt.
@@ -456,7 +459,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const layersPane = useLeaving(!unavailable && layersOpen, unavailable || reducedMotion() ? 0 : PANE_EXIT_MS);
   // Comments slides away as it closes, as Layers does. Each opening is a fresh panel: one opened again while the last
   // is still leaving starts anew rather than taking over the closed one.
-  const feedbackPane = useLeaving(feedbackOpen && !!room && !!feedbackMod, unavailable || reducedMotion() ? 0 : PANE_EXIT_MS);
+  const feedbackPane = useLeaving(feedbackOpen && hasComments && !!room && !!feedbackMod, unavailable || reducedMotion() ? 0 : PANE_EXIT_MS);
   const feedbackOpenings = useRef(0);
   const feedbackWasOpen = useRef(false);
   if (feedbackOpen && !feedbackWasOpen.current) feedbackOpenings.current++;
@@ -524,10 +527,18 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const naming = editingShape?.kind === "frame";
   // The words are typed at the size the shape has them drawn at (textSize.ts).
   const typedPx = textPx(editBox), textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current), typedPx);
+  // How tall a shape that is no note and no text box is with the words typed so far. Opened and not yet typed into, it is as it was;
+  // a node of a mind map gets its size from its map.
+  const roomTall = !editBox || !editing || grows(editBox.kind) || mind.text(editing, editBox.text ?? "") ? null
+    : draft === (editBox.text ?? "") ? editBox.h : shapeHeightFor(editBox.kind, draft, editBox.w, editBox.h, textMeasure, typedPx);
   useLayoutEffect(() => {
     const s = editing ? store.current.doc.get(editing) : undefined;
-    if (!editing || !isBox(s) || !grows(s.kind)) { endGrow(); return; }
+    if (!editing || !isBox(s) || !editBox) { endGrow(); return; }
     const t = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (!grows(s.kind)) {
+      if (roomTall === null) endGrow(); else growTo(editing, s.h, roomTall, draft, t, reducedMotion(), true);
+      return;
+    }
     growTo(editing, s.h, heightFor(s.kind, draft, s.w, s.h, textMeasure, typedPx), draft, t, reducedMotion());
   }, [editing, draft]);
   useEffect(() => () => endGrow(), []);
@@ -876,7 +887,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // Once More has closed, so that Export takes its place and the keyboard.
   if (tight && !unavailable) moreDaily.push({ label: "Export…", icon: "download", run: () => { const under = barRef.current?.querySelector<HTMLElement>(':scope > [aria-label="More"]'); if (under) void Promise.resolve().then(() => openExport.current?.(under)); } });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
-  if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openWords(openThreads, forYou) || undefined, run: toggleFeedback });
+  if (narrow && room && hasComments) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openWords(openThreads, forYou) || undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
   // With shapes selected, or nothing to list yet, it waits behind "More…" to keep the menu short.
@@ -1053,7 +1064,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
           {!unavailable && <ExportMenu opener={tight ? openExport : undefined} room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveBoard={p.boardFiles?.save} onSaveNotes={p.saveToNotes} keepAs={p.copies?.rows} onSaveFiles={p.saveFiles?.open}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} team={() => mini.team ?? null} things={() => p.thingsNow?.current ?? null} />}
-          {room && !narrow && (
+          {room && hasComments && !narrow && (
             <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openWords(openThreads, forYou)}` : "Comments"} onClick={toggleFeedback}>
               <span class="bar-word">Comments</span>{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{forYou > 0 ? openWords(0, forYou) : openThreads}</Badge></span>}
             </Button>
@@ -1191,7 +1202,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               }}
               style={naming ? frameNameField(editShape, vp) : captioned
                 ? { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y + editShape.h - CAPTION_H - vp.y) * vp.zoom, width: editShape.w * vp.zoom, height: CAPTION_H * vp.zoom, padding: `${6 * vp.zoom}px ${8 * vp.zoom}px`, fontSize: CAPTION_SIZE * vp.zoom, textAlign: "center", background: "var(--ground-solid)", overflow: "hidden" }
-                : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure, typedPx)
+                : editBox ? editorStyle(editBox.kind, draft, editShape, roomTall ?? grownFor(editing, draft) ?? editShape.h, vp, textMeasure, typedPx)
                 : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: textPx(isConnector(editingShape) ? editingShape : undefined) * vp.zoom }}
               onInput={(e) => setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
@@ -1229,7 +1240,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           ) : (
             <ColourBar doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
               off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
-              near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} />
+              near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} addText={(id) => p.dispatch({ type: "edit", id })} />
           )}
           {floating && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
@@ -1255,7 +1266,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             closeLayers(e);
           }}>
             <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge><RollingTally value={order.length} /></Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
-            {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
+            {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape on this board is listed here, front first." /></div>}
             {hiddenIds.length > 0 && (
               <div class="layers-hidden"><span>{hiddenIds.length} hidden</span>
                 {!readOnly && p.flagLayer && <Button size="sm" kind="ghost" onClick={() => {

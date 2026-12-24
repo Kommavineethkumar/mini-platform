@@ -56,7 +56,7 @@ test("the checks speak up from day 15 and fail from day 22, while the host still
   assert.equal(on(22).until, "2027-01-28");
   const e = committed.engine.minUpstream, late = new Date(Date.parse(e) + 22 * DAY).toISOString().slice(0, 10);
   assert.deepEqual(checkPack(root, e).problems, [], "the committed pack is written the same everywhere");
-  assert.match(checkPack(root, late).problems.join(), /22 days old.*pnpm chromium:update/);
+  assert.match(checkPack(root, late).problems.join(), /22 days old.*\n\n {4}pnpm chromium:update\n\n/s, "the one command stands on a line of its own");
   assert.throws(() => age("2026-02-31"), /not a date/);
 });
 

@@ -36,11 +36,11 @@
 .tc-stands li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-05) var(--sp-2); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
 .tc-stands li > .tc-box + span { flex: 1; min-width: 0; }
 .tc-stands small { display: block; color: var(--muted); font-size: var(--fs-meta); }
+.tc-stands .tc-part small { display: inline; color: var(--muted); }
 .tc-stands li.stuck > span:not(.tc-part) > small { color: var(--warn-ink); }
 .tc-stands li.done { color: var(--muted); }
 .tc-part { display: flex; flex: 1 0 100%; box-sizing: border-box; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding-left: calc(14px + var(--sp-2)); font-size: var(--fs-sm); } /* style-ok: starts where the words after the 14px box do */
 .tc-part.tc-open { flex: none; padding: 0; }
-.tc-stands .tc-part small { display: inline; color: var(--muted); }
 .tc-box { box-sizing: border-box; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; margin-top: var(--sp-05); border: var(--bw-md) solid var(--hair3); border-radius: var(--r-round); }
 .tc-stands li.done .tc-box { border-color: transparent; background: var(--ok-fill); background-clip: border-box; color: var(--on-accent); }
 .tc-stands li.now .tc-box { border-color: var(--agent); }

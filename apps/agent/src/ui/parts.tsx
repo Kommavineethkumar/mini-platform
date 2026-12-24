@@ -1399,8 +1399,9 @@ function RunPlan({ run, c, live, actions }: { run: Run; c: Controller; live: boo
   const chat = st?.conv?.id === run.conversationId ? st.conv : undefined;
   const now = chat?.activePlan?.id === kept.id ? chat.activePlan : undefined;
   const asNow = now && (kept.status === "draft" || now.status === "dropped") ? now : kept;
-  const card = <PlanCard plan={asNow} busy={live} noAsk={st?.mode === "full"} {...(actions ? { actions } : {})} />;
-  if (kept.status !== "draft" || !chat || (now?.status === "draft" && chat.lastRunId === run.id)) return card;
+  const waits = now?.status === "draft" && chat?.lastRunId === run.id;
+  const card = <PlanCard plan={asNow} busy={live} noAsk={st?.mode === "full"} {...(actions ? { actions } : {})} {...(waits ? { c } : {})} />;
+  if (kept.status !== "draft" || !chat || waits) return card;
   const what = now?.status === "dropped" ? "Plan not used" : now && now.status !== "draft" && now.status !== "revised" ? "Plan started" : "Earlier plan";
   return <details class="ag-fold plan-past"><summary>{what}: {kept.title}</summary>{card}</details>;
 }

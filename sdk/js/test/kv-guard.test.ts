@@ -7,7 +7,7 @@ it("fails closed on an old host rather than sending an unguarded write", async (
     calls.push(op);
     if (op.endsWith("Guarded")) throw Error("unknown operation");
     return {};
-  } } as any);
+  } } as never);
   await expect(kv.set("key", "value", "workspace-a")).rejects.toThrow("unknown operation");
   expect(calls).toEqual(["setGuarded"]);
   await kv.set("key", "value");

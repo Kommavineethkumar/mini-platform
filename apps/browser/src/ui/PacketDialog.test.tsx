@@ -17,13 +17,14 @@ let revisionFixture = false;
 let fixtureLatest = 2;
 let fixtureAuthor = "me";
 let fixtureUser = "me";
+let fixtureRole = "member";
 const originalPage = { url: "https://old.example/pricing", title: "Original pricing", note: "Original note", excerpt: "Original exact quote",
   kind: "quote", addedAt: 1, capturedAt: 2, pageHash: "f1:0123456789abcdef" };
 type PostBody = { content: string; submissionId?: string; baseRevision?: number; [key: string]: unknown };
 type PortalReply = { content: string; receipt: { snapshotId: string } };
 const request = vi.fn(async (_account: string, method: string, path: string, _body?: PostBody) => {
   if (path === "/me" && discoveryError) { const error = discoveryError; discoveryError = undefined; throw error; }
-  if (path === "/me") return { user: { id: fixtureUser }, researchPacketRevisions: versioned, researchPacketClosure: closureSupported ? 1 : undefined, researchPacketPrepareReceipt: prepareSupported ? 1 : undefined, orgs: [{ id: "org-1", name: "Pilot", workspaces: [{ id: "ws-1", name: "Working", projects: [{ id: "p-1", name: "Research" }, { id: "p-2", name: "Other project" }] }] }] };
+  if (path === "/me") return { user: { id: fixtureUser }, researchPacketRevisions: versioned, researchPacketClosure: closureSupported ? 1 : undefined, researchPacketPrepareReceipt: prepareSupported ? 1 : undefined, orgs: [{ id: "org-1", name: "Pilot", role: fixtureRole, workspaces: [{ id: "ws-1", name: "Working", projects: [{ id: "p-1", name: "Research" }, { id: "p-2", name: "Other project" }] }] }] };
   if (nextAction) { const next = nextAction; nextAction = undefined; return next(); }
   if (revisionFixture && method === "GET" && path === "/snapshots/saved-revision-2") return {
     snapshot: { id: revisionLink.snapshotId, projectId: "p-1", createdBy: { id: fixtureAuthor }, packetLineage: { packetId: revisionLink.packetId, revision: 2 } },
@@ -1828,6 +1829,16 @@ it("reloads Portal projects without closing the Browser pack or dropping a picke
   expect(request.mock.calls.slice(before).map(([account, method, path]) => [account, method, path])).toEqual([["fixture", "GET", "/me"]]);
   expect(posts()).toEqual([]);
   expect(stored.size).toBe(0);
+});
+
+it("offers a guest no project to send a pack to, and says why", async () => {
+  fixtureRole = "guest";
+  try {
+    await openDialog();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("You are a guest in your Portal projects. You can open the packs sent to you there, but not send one."));
+    expect(document.body.textContent).not.toContain("Research · Pilot");
+    expect(posts()).toEqual([]);
+  } finally { fixtureRole = "member"; }
 });
 
 it("can close pack send checks after changing workspace", async () => {

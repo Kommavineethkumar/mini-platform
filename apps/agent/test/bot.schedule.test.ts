@@ -1786,7 +1786,7 @@ describe("Bot · transfer", () => {
 
   describe("moving a bot's journaled message into Unsent messages", () => {
     it("while its journal entry is being taken out, no other view can see, claim or discard its copy, nor clear its entry", async () => {
-      const { c, mini, id, view, journalNow, unsent, intercept } = await bot();
+      const { c, id, view, journalNow, unsent, intercept } = await bot();
       const other = await view();
       const seen: Record<string, unknown> = {};
       const restore = intercept((cap) => async (svc, op, arg) => {
@@ -1884,7 +1884,7 @@ describe("Bot · transfer", () => {
     });
 
     it("a crash after the removal and before the publish is published by recovery, never dropped or doubled", async () => {
-      const { c, id, view, journalNow, unsent, intercept } = await bot();
+      const { c, view, journalNow, unsent, intercept } = await bot();
       const restore = intercept((cap) => async (svc, op, arg) => {
         if (isCas(op, arg, UNSENT_KEY) && isPublish(arg)) throw new Error("crashed");
         return cap(svc, op, arg);
@@ -1962,7 +1962,7 @@ describe("Bot · transfer", () => {
       });
 
       it("a mark with no staged copy left is taken off: the journal keeps and shows the message", async () => {
-        const { c, id, view, journalNow, unsent, mini } = await bot([{ ...ENTRY, transfer: OP }]);
+        const { c, id, view, journalNow, unsent } = await bot([{ ...ENTRY, transfer: OP }]);
         const v = await view();
         await v.open(id);
         await settle();

@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { byHello, cut, fold, matches, wordsOf, type Gift, type Note, type Owed, type PersonRow, type Promised, type Talk } from "./core";
@@ -20,7 +21,7 @@ import { PersonMenu, type MenuAsk, type MenuAt } from "./PersonMenu";
 import { PersonPage } from "./PersonPage";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { addToSchedule, useSchedule } from "./schedule";
-import { explain, keep, saveFile, useInside, usePeople, useWide } from "./usePeople";
+import { explain, keep, saveFile, useInside, usePeople } from "./usePeople";
 import { writeVcards } from "./vcard";
 import type { Changed, PersonOut, Undo, Whole } from "./worker";
 
@@ -127,7 +128,11 @@ export function App() {
     });
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(back ? { actions: [...(more ? [{ label: more.label, run: () => { setToasts((l) => l.filter((t) => t.id !== id)); more.run(); } }] : []), { label: "Undo", run: back }] } : {}) }]);
   }
-  const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
+  /** What went wrong, and under it what became of it and what to do: in one text the end, which says what to do, was cut off. */
+  const failed = (e: unknown) => {
+    const [text = "", ...rest] = explain(e).split(/(?<=could not be read\.) /);
+    setToasts((all) => [...all, { id: ++toastId.current, text, ...(rest.length ? { detail: rest.join(" ") } : {}), kind: "warn", duration: TOAST_MS }]);
+  };
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); } };
   /** Runs a change, reads everything again and says it, with the way back. A problem goes to whoever asked. */
@@ -270,7 +275,7 @@ export function App() {
                 {!searching && passed.length > 0 && <PassedList passed={passed} openId={on.openId} onOpen={setOpenId} />}
                 {!searching && promises.length > 0 && <PromiseList promises={promises} openId={on.openId} onOpen={setOpenId} onDone={done} />}
                 {!searching && hello.length > 0 && <HelloList people={hello} {...on} />}
-                <EveryoneList people={found} found={quotes} title={searching ? "Found" : here || "Everyone"} resetKey={`${query}|${here}`} {...on} />
+                <EveryoneList people={found} found={quotes} above={!searching && hello.length > 0} title={searching ? "Found" : here || "Everyone"} resetKey={`${query}|${here}`} {...on} />
               </>}
             </div>
           </>}

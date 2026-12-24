@@ -9,6 +9,7 @@ import { askedRoom, loadAsked } from "../state/askedRoom";
 import { canMakeTask, openTask } from "../state/itemTask";
 import { STANDS, nextMoved, readNext, standsOf } from "../state/lookBackStore";
 import { QUESTION_MAX, closeChoices, readyQuestion } from "../state/itemQuestionLogic";
+import { waitsWords } from "../state/pollWaits";
 import { YES_NO, askPoll, closePoll, closePolls, draftIn, dropPoll, keepDraftIn, makeOfPoll, mayAnswer, pollsHere, pollsSheet, reopenPoll, sawPolls, taskWords, type PollDraft } from "../state/pollsStore";
 import { placeName, placeWord } from "../state/starters";
 import { randomWord } from "../state/starterValues";
@@ -17,6 +18,7 @@ import { focusFrontView } from "./focusReturn";
 import { PlaceTask } from "./PlaceTask";
 import { PollCard } from "./PollCard";
 import { AnswerFields } from "./QuestionAnswers";
+import { useWhoCanAnswer } from "./useWhoCanAnswer";
 import "./teamSheet.css";
 import "./polls.css";
 
@@ -49,6 +51,9 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
   const tasks = (polls?.over ?? []).flatMap((c) => c.made?.map((m) => m.task) ?? []).join(" ");
   useEffect(() => { if (tasks) void readNext(scope); }, [scope.key, tasks]);
   useEffect(() => { eventTaps.add(nextMoved); return () => { eventTaps.delete(nextMoved); }; }, []);
+
+  // Who a poll of one's own still waits for. Nothing is said without the lists of the place.
+  const asked = useWhoCanAnswer(scope, may && !!polls?.open.some((c) => c.poll.by === scope.self?.id));
 
   const change = (d: Partial<PollDraft>) => { const next = { ...draft, ...d }; setDraft(next); keepDraftIn(scope, next); setError(undefined); };
   /** Do something to a poll of one's own; the reason stands in the dialog when it did not get in. */
@@ -89,7 +94,7 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
   if (form && may) {
     const ready = readyQuestion(draft.text, draft.answers, draft.several), times = closeChoices(Date.now());
     return (
-      <Dialog title={`Ask everyone in ${place}`} sub="They see it on Home and answer with one press." width={520} onClose={busy ? undefined : closePolls} footer={<>
+      <Dialog title={`Ask everyone in ${place}`} sub="They see it on Home and in their inbox, and answer there." width={520} onClose={busy ? undefined : closePolls} footer={<>
         <Button onClick={() => { setError(undefined); setForm(false); go.current = LIST; }} disabled={busy}>Back</Button>
         <Button kind="primary" busy={busy} disabled={busy || !("question" in ready)} onClick={() => void ask()}>Ask</Button>
       </>}>
@@ -115,13 +120,13 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
     ); })}</ul>
   );
   const own = (c: Counted) => {
-    const mine = may && c.poll.by === scope.self?.id, make = board && !c.tally.open && c.tally.people > 0 && !c.made;
-    return (mine || make) && <div class="poll-acts">
+    const mine = may && c.poll.by === scope.self?.id, make = board && !c.tally.open && c.tally.people > 0 && !c.made, wait = mine && waitsWords(c, asked, scope.self?.id);
+    return (mine || make) && <>{wait && <p class="poll-line" data-poll-waits="">{wait}</p>}<div class="poll-acts">
       {make && <Button size="sm" kind="ghost" icon="kanban" disabled={busy} label={`Make a task: ${c.poll.question.text}`} onClick={() => { setError(undefined); go.current = "input"; setTask(c.poll.key); }}>Make a task…</Button>}
       {mine && <>{c.tally.open ? <Button size="sm" kind="ghost" disabled={busy} label={`Close the poll: ${c.poll.question.text}`} onClick={() => void close(c)}>Close the poll</Button>
         : canReopen(c.poll, Date.now()) && <Button size="sm" kind="ghost" disabled={busy || full} label={`Open again: ${c.poll.question.text}`} onClick={() => void act(() => reopenPoll(scope, c.poll.key), `[data-poll="${c.poll.key}"] .poll-q`)}>Open again</Button>}
       <Button size="sm" kind="ghost" disabled={busy} label={`Take out: ${c.poll.question.text}`} onClick={() => void drop(c)}>Take out</Button></>}
-    </div>;
+    </div></>;
   };
   return (
     <Dialog title={`Polls in ${place}`} sub="Quick questions for everyone here." width={520} onClose={busy ? undefined : closePolls} footer={<>

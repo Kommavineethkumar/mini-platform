@@ -31,16 +31,16 @@
 .creative-app .thumb-dot { width: 5px; height: 5px; border-radius: var(--r-pill); background: var(--hair2, var(--muted)); transition: transform var(--dur-enter) var(--ease-pop, var(--ease)), background-color var(--dur-base) var(--ease); }
 .creative-app .thumb-dot.on { background: var(--ink); transform: scaleX(2.6); }
 .creative-app .thumb-dot.fresh { background: var(--k); box-shadow: 0 0 0 2px color-mix(in srgb, var(--k) 30%, transparent); /* style-ok: a soft halo round a lit dot */ }
-/* Writing a card (the add field or a card being edited) or carrying one: the dock steps down out of the way. */
-.creative-app .work:has(.lane-add:focus-within, .card-edit, .lanes[data-carrying]) > .thumb-dock { transform: translateY(calc(100% + var(--sp-4) + var(--safe-bottom))); opacity: 0; pointer-events: none; }
 /* Say something (Labs) opens its field in the dock's own place: the dock steps down for it as it does for a card. */
 .creative-app:has(.play-saybox) .thumb-dock { transform: translateY(calc(100% + var(--sp-4) + var(--safe-bottom))); opacity: 0; pointer-events: none; }
+:root:not([data-motion="reduced"]) .creative-app .thumb-dock { animation: creative-dock-in var(--dur-enter) var(--ease-pop, var(--ease)) both; }
+/* Writing a card (the add field or a card being edited) or carrying one: the dock steps down out of the way. */
+.creative-app .work:has(.lane-add:focus-within, .card-edit, .lanes[data-carrying]) > .thumb-dock { transform: translateY(calc(100% + var(--sp-4) + var(--safe-bottom))); opacity: 0; pointer-events: none; }
 /* On the narrowest phones the button says what it adds; the tabs above already name the lane. */
 @media (max-width: 360px) { .creative-app .thumb-add-lane { display: none; } }
 @keyframes creative-dock-in { from { opacity: 0; transform: translateY(calc(100% + var(--sp-4))); } to { opacity: 1; transform: none; } }
 @keyframes creative-thumb-in { from { opacity: 0; transform: translateX(calc(14px * var(--thumb-from, 1))); } to { opacity: 1; transform: none; } }
 @keyframes creative-dot-glow { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
-:root:not([data-motion="reduced"]) .creative-app .thumb-dock { animation: creative-dock-in var(--dur-enter) var(--ease-pop, var(--ease)) both; }
 :root:not([data-motion="reduced"]) .creative-app .thumb-mid [data-from] { animation: creative-thumb-in var(--dur-enter) var(--ease, ease-out) both; }
 :root:not([data-motion="reduced"]) .creative-app .thumb-dot.fresh { animation: creative-dot-glow var(--dur-loop) var(--ease) 2; }
 .creative-app .thumb-mid [data-from="prev"], .creative-app .thumb-mid [data-from="next"]:dir(rtl) { --thumb-from: -1; }

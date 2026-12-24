@@ -131,6 +131,8 @@
 .th-ghead:hover > svg { color: var(--sb-label); }
 .th-group[data-open] > .th-ghead > svg { transform: rotate(90deg); }
 .th-dot { width: 8px; height: 8px; border-radius: var(--r-round); flex: none; background: var(--c, var(--sb-label3)); }
+/* A group's mark at the end of a row, where a round dot means something new. */
+.th-dot.sq { border-radius: 2px; } /* style-ok: a square of 8 px keeps its corners at 2 */
 .th-gname { flex: 0 1 auto; min-width: 0; max-width: 9ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-right: var(--sp-15); color: var(--sb-label3); font-size: var(--fs-meta); }
 .th-group[data-live] .th-ghead .th-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent, var(--sb-accent)) 35%, transparent); }
 

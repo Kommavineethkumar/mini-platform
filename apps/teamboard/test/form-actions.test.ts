@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
 import manifest from "../manifest.json";
 import { FOLLOW_ROOM } from "../src/follows";
-import { FORMS_ROOM, REQUESTS_ROOM, entriesOf, formOfKey, type FormEntry } from "../src/forms";
+import { FORMS_ROOM, REQUESTS_ROOM, entriesOf, formOfKey, refusalKey, refusalOf, type FormEntry } from "../src/forms";
 import worker, { capClient } from "../src/worker";
 import { ME, PRIYA, fakePortal } from "./fake-portal";
 
@@ -54,6 +54,10 @@ describe("teamboard.request.send.v1", () => {
     expect(await read(ctx, REQUESTS_ROOM)).toMatchObject([{ id: `r:${r.task.id}`, by: ME.id, value: { person: ME.id, form: { id: "form.design-1", name: "Design request" } } }]);
     expect(await read(ctx, FOLLOW_ROOM)).toMatchObject([{ id: `f:${r.task.id}:${ME.id}` }]);
     expect((await list({}, ctx)).mine).toMatchObject([{ task: r.task.id, title: "A banner", form: "Design request", column: "Doing", done: false }]);
+    // The team did not take it on: the task is gone, and the reason is there.
+    p.tasks.splice(0);
+    await capClient(ctx).request("POST", `${room(REQUESTS_ROOM)}/ops`, { ops: [{ op: "set", id: refusalKey(r.task.id), value: refusalOf({ id: r.task.id, title: "A banner" }, "No budget.", ME, Date.now()), ifSeq: 0 }] });
+    expect((await list({}, ctx)).mine).toMatchObject([{ task: r.task.id, title: "A banner", column: "Not taken on", done: false, turnedDown: { by: ME.name, why: "No budget." } }]);
   });
 
   it("says which app or agent sent it", async () => {
