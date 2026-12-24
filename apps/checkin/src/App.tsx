@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
-import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
+import { addedLines, addLines, sameText, taskBase, wordsOf, type Kept, type Step } from "./draftStep";
 import { useKeepFocus } from "./keepFocus";
 import { blank, useKeptDraft } from "./keptDraft";
 import { healthCounts, matches, streak, timeAgo } from "./recent";
@@ -230,6 +231,7 @@ export function App() {
       setCheckingGates(false);
       setError(null);
       setNotice("");
+      setStep(null);
       setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); healthTouched.current = false;
       setCtx(next);
     });
@@ -418,6 +420,29 @@ export function App() {
   const healthChips = healthCounts(inWeek ?? []), health1 = healthChips.some(c => c.health === onlyHealth) ? onlyHealth : null;
   const shown = health1 ? inWeek?.filter(u => u.health === health1) : inWeek;
   const patch = (field: "done" | "next" | "blockers", value: string) => { draftRevision.current++; setForm(f => ({ ...f, [field]: value })); };
+  // One press takes back what a button just did to the form, for as long as nothing was written since.
+  const [step, setStep] = useState<Step | null>(null);
+  useEffect(() => { setStep(s => s && !sameText(s.after, form) ? null : s); }, [form]);
+  const firstBox = () => (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
+  const applyStep = (kind: Step["kind"], after: Kept, said: string) => {
+    const before = { ...wordsOf(currentForm.current), health: currentHealth.current };
+    // Drafting from tasks twice in a row is one step: Undo goes back to what was written before the first.
+    const first = kind === "tasks" && step?.kind === "tasks" && sameText(before, step.after) ? step.before : before;
+    draftRevision.current++;
+    setForm(f => ({ ...f, ...wordsOf(after) }));
+    setHealth(after.health);
+    setStep({ kind, before: first, after, said });
+  };
+  const undoStep = () => {
+    if (!step || activeContext.current !== ctx || composingDraft.current.size > 0 || !sameText(currentForm.current, step.after)) return;
+    draftRevision.current++;
+    setForm(f => ({ ...f, ...wordsOf(step.before) }));
+    setHealth(step.before.health);
+    healthTouched.current ||= step.kind === "cleared";
+    setStep(null);
+    setNotice(step.kind === "cleared" ? "Your words are back." : "Taken back.");
+    firstBox();
+  };
   const draftFromTasks = () => {
     const revision = draftRevision.current, scope = contextRevision.current;
     return run(async () => {
@@ -429,8 +454,9 @@ export function App() {
       });
       if (!draft || scope !== contextRevision.current) return;
       if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }
-      setForm(leftOff.keep(draft));
-      setHealth(draft.suggestedHealth);
+      const { words, added } = addLines(taskBase(currentForm.current, step), draft);
+      if (sameText(words, currentForm.current)) { setNotice(blank(draft) ? "You have no tasks on the Board to add." : "Your tasks are already in this check-in."); return; }
+      applyStep("tasks", { ...words, health: healthTouched.current ? currentHealth.current : draft.suggestedHealth }, addedLines(added, "your tasks"));
     });
   };
   const pullSources = () => {
@@ -517,14 +543,16 @@ export function App() {
             {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => moveSource(i, v)} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
           </div>)}
         </div>; })}
-        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
+        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; const d = composeDraft(chosen), { words, added } = addLines(currentForm.current, d); if (!added) { setNotice("Those lines are already in your draft."); return; } applyStep("picked", { ...words, health: healthTouched.current ? currentHealth.current : d.suggestedHealth }, addedLines(added, "what you picked")); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
       </section> : null}
-      {kept.from !== null && <p class="muted kept-draft" role="status">Your unposted check-in{timeAgo(kept.from) && ` from ${timeAgo(kept.from).toLowerCase()}`} is back. <LinkButton onClick={() => {
+      {/* One line at a time: what was just done, with its Undo, comes before the note on where the words came from. */}
+      {kept.from !== null && !step && <p class="muted kept-draft" role="status">Your unposted check-in{timeAgo(kept.from) && ` from ${timeAgo(kept.from).toLowerCase()}`} is back. <LinkButton onClick={() => {
         if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
-        draftRevision.current++; healthTouched.current = false;
-        setForm(empty); setHealth("on_track");
-        (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
+        healthTouched.current = false;
+        applyStep("cleared", { ...wordsOf(empty), health: "on_track" }, "Your words were cleared.");
+        firstBox();
       }}>Start over</LinkButton></p>}
+      {step && <p class="muted kept-draft"><span role="status">{step.said}</span> <LinkButton onClick={undoStep}>Undo</LinkButton></p>}
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
       {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
@@ -613,7 +641,8 @@ export function App() {
             }
             if (isCurrent()) {
               showConfirmedCheckin(u, identity?.author);
-              if (revision === draftRevision.current) setForm(empty);
+              // The next check-in starts fresh: its health is suggested again until the person picks one.
+              if (revision === draftRevision.current) { healthTouched.current = false; setForm(empty); }
             }
             if (shareSnapshot && isCurrent()) {
               try { await snapshot(client, ctx, "note", "Project check-in", `Health: ${healthLabel(u.health)}\n\n${u.body}`); }

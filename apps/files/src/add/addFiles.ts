@@ -54,7 +54,7 @@ export async function addFiles(files: readonly Incoming[], folder: string, steps
           if (!taken || attempt >= 3) throw error;
         }
       }
-    } catch (error) { 
+    } catch (error) {
       // Some reasons start with the name, which stands before the reason here already.
       const why = steps.words(error), named = `${file.name.trim()}: `;
       result.failed.push({ name: file.name, why: why.startsWith(named) ? why.slice(named.length) : why });
