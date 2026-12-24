@@ -48,6 +48,14 @@ places are the sidebar's rows, which the project already lists. A search still
 looks through everything. The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 
+**Reader's shelf.** In a project, Reader's start screen shows every PDF of the project as a book on a shelf, each where the project has
+it, so a book keeps its place. A spine is wider the more pages it has, and a ribbon hangs as far down as the person has read. The
+finished ones stand at the end under "Read", and the one read last is pulled forward, with "Continue" under the shelf; "Open a PDF…"
+stays the screen's one primary button. Pointing at a book says its title and page. "Show as a list" gives plain rows instead and is
+remembered. The Reader remembers the page of the last 30 PDFs only, so an older one says "No page saved yet", not that it was never
+opened. How long is left is not said, since the Reader knows a PDF's words only while it is open. The pages are read by Reader's own view
+from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
+
 ## Environments
 
 A project can say what it needs to be worked on. The idea is Claude Code's cloud environments, where Claude can propose the settings on a
