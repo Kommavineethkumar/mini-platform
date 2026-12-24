@@ -216,11 +216,10 @@
 }
 
 .mb-ask-in {
-  min-height: 1lh;
   display: block;
   width: 100%;
   box-sizing: border-box;
-  min-height: 22px;
+  min-height: 1lh;
   max-height: 120px;
   padding: 0;
   border: 0;

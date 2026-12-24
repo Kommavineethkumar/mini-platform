@@ -112,7 +112,8 @@ export function whenText(at: number, now: number): string {
   const d = Math.round(h / 24);
   if (d === 1) return "Yesterday";
   if (d < 7) return `${d} days ago`;
-  return new Date(at).toISOString().slice(0, 10);
+  const day = new Date(at), today = new Date(now);
+  return day.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(day.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
 }
 
 /** Where it happened, from the connected tree: "Project X in Workspace Y", "Workspace Y", or the organisation's name. */
@@ -127,7 +128,7 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
   return item.orgName;
 }
 
-const openLabelOf = (n: OrgNotification): string => (isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Team Board");
+const openLabelOf = (n: OrgNotification): string => (isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number): InboxView {

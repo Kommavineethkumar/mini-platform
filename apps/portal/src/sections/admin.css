@@ -70,3 +70,9 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @media (forced-colors: active) { .adm-stat .card { border: 1px solid CanvasText; } }
 @media (prefers-reduced-motion: reduce) { .adm-stat .card { transition: none; } }
 :root[data-motion="reduced"] .adm-stat .card { transition: none; }
+
+/* Server, Advanced: each tool's heading, with its button on the same line. */
+.adm-sub-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.adm-sub-title { font-size: var(--pt-fs-lead); font-weight: var(--fw-semibold); }
+.adm-block-fields { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.adm-block-fields > * { flex: 1 1 180px; min-width: 0; }

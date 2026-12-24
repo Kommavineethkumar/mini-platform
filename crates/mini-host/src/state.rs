@@ -988,12 +988,9 @@ impl HostState {
     }
 
     pub fn create_local_workspace(&self, name: &str, folder: Option<String>) -> MiniResult<LocalWorkspace> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 80 {
-            return Err(MiniError::invalid("Workspace name must be 1–80 characters."));
-        }
+        let name = mini_contract::workspace_name(name)?;
         let folder = folder.as_deref().map(folder_from).transpose()?;
-        let ws = LocalWorkspace { id: format!("local:{}", new_id("ws")), name: name.into(), folder, created_at: now_ms() };
+        let ws = LocalWorkspace { id: format!("local:{}", new_id("ws")), name, folder, created_at: now_ms() };
         self.store.workspace_insert(&ws)?;
         Ok(ws)
     }

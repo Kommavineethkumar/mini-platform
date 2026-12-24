@@ -414,7 +414,7 @@ fn set_active_blocking(s: &S, ctx: &Context) -> Result<(), ApiError> {
                 return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
             }
             if ctx.org.is_some() || ctx.project.is_some() {
-                return Err(err(ErrorCode::InvalidInput, "Local workspaces have no organization or projects."));
+                return Err(err(ErrorCode::InvalidInput, "Personal workspaces have no organization or projects."));
             }
         }
         Some(acct) => {
@@ -455,13 +455,7 @@ async fn seed_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -
 async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let name = match b.get("name") {
-        Some(Value::String(n)) => {
-            let n = n.trim();
-            if n.is_empty() || n.chars().count() > 80 {
-                return Err(err(ErrorCode::InvalidInput, "Workspace name must be 1–80 characters."));
-            }
-            Some(n.to_string())
-        }
+        Some(Value::String(n)) => Some(mini_contract::workspace_name(n)?),
         Some(_) => return Err(err(ErrorCode::InvalidInput, "name must be a string")),
         None => None,
     };
@@ -514,8 +508,9 @@ async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>)
     if !list.iter().any(|w| w.id == id) {
         return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
     }
-    if list.len() <= 1 && s.store.account_list()?.is_empty() {
-        return Err(err(ErrorCode::Conflict, "You need at least one workspace."));
+    // Bots, reminders and signing out all fall back to a personal workspace, so one always stays (design/workspaces.md).
+    if list.len() <= 1 {
+        return Err(err(ErrorCode::Conflict, "You need at least one personal workspace."));
     }
     // Workspace-scoped installs go with it (package data is kept). Off the async runtime: each uninstall can
     // wait seconds for the app's terminals to exit.

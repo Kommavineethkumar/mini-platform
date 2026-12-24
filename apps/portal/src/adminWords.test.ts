@@ -7,6 +7,7 @@ const row = (o: Partial<AuditRow>): AuditRow => ({ id: "a1", actorKind: "user", 
 describe("activity words", () => {
   it("says an action as a sentence and keeps an unknown one readable", () => {
     expect(auditWords("task.create")).toBe("Created a task");
+    expect(auditWords("board.template.apply")).toBe("Applied a board template");
     expect(auditWords("listing.reject")).toBe("Sent back an app listing");
     expect(auditWords("member.role")).toBe("Changed a role");
     expect(auditWords("compute.job.lease_expired")).toBe("Compute job lease expired");
