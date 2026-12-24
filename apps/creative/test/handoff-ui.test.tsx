@@ -707,7 +707,7 @@ describe("words and pages, while a session is open", () => {
   it("go into it as cards, in the lane the person picks, with the session still behind the sheet", async () => {
     const { sessions, session } = await mount();
     await send(note);
-    expect(sheet()?.textContent).toContain("Add to this session");
+    expect(sheet()?.textContent).toContain("Open now");
     expect(root.querySelector("main.session")).not.toBeNull();
     expect(sheet()?.querySelector('input[type="text"]')).toBeNull();
     await press([...(sheet()?.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"], button') ?? [])].find((b) => b.textContent?.trim() === "Decided"));
@@ -728,8 +728,8 @@ describe("words and pages, while a session is open", () => {
   it("start a session of their own instead, when the person says so", async () => {
     const { sessions, session } = await mount();
     await send(note);
-    await press([...(sheet()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent?.trim() === "A new session"));
-    expect(sheet()?.querySelector<HTMLInputElement>("input")?.value).toBe("Launch plan");
+    await press([...(sheet()?.querySelectorAll<HTMLElement>(".add-row") ?? [])].find((b) => b.textContent?.includes("New session"))?.querySelector<HTMLElement>("input") ?? undefined);
+    expect(sheet()?.querySelector<HTMLInputElement>('input:not([type="radio"], [type="checkbox"])')?.value).toBe("Launch plan");
     await press(button("Start session"));
     expect(sessions.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ title: "Launch plan" }));
     expect(added(session).map(([lane]) => lane)).toEqual(["ideas", "ideas", "ideas"]);
@@ -739,7 +739,7 @@ describe("words and pages, while a session is open", () => {
     await mount(true);
     await send(note);
     expect(sheet()?.textContent).toContain("You can only view the sessions here");
-    expect(sheet()?.textContent).not.toContain("Add to this session");
+    expect(sheet()?.querySelector(".foot button.primary, button.primary")?.hasAttribute("disabled") ?? true).toBe(true);
   });
 });
 
