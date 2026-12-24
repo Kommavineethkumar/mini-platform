@@ -98,6 +98,8 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     if (m[1] !== undefined) { const code = m[2] ?? ""; out.push(<code>{marked(code.trim() || code, c)}</code>); }
     else if (m[3] !== undefined) {
       const title = m[3].trim();
+      // Nowhere to go from here (Trash, an earlier version, the words of another link): its words alone, nothing to press.
+      if (!c.onWikiLink) { out.push(<span>{(m[4] ?? title).trim()}</span>); continue; }
       const missing = c.hasNote ? !c.hasNote(title) : false;
       out.push(
         <button type="button" class={`md-wiki${missing ? " missing" : ""}`} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
@@ -121,7 +123,8 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(TAG_TRAIL, "");
       if (m[11]) out.push(m[11]);
-      out.push(<button type="button" class="md-tag" title={`Show notes tagged #${tag.toLowerCase()}`} onClick={() => c.onTag?.(tag.toLowerCase())}>#{tag}</button>);
+      if (!c.onTag) out.push(<span class="md-tag">#{tag}</span>);
+      else out.push(<button type="button" class="md-tag" title={`Show notes tagged #${tag.toLowerCase()}`} onClick={() => c.onTag?.(tag.toLowerCase())}>#{tag}</button>);
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
     } else if (m[13] !== undefined) out.push(<strong>{inline(m[13], c)}</strong>);
     else if (m[14] !== undefined) out.push(<em>{inline(m[14], c)}</em>);
