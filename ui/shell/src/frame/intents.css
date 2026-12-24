@@ -50,7 +50,7 @@
 /* "Pick several": each row says whether it is one of them. */
 .ic-pick { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 1px solid var(--ctl-line); border-radius: var(--r-round); }
 .ic-pick.on { border-color: var(--accent-fill); background: var(--accent-fill); color: var(--on-accent); }
-.ic-row[aria-disabled="true"] :is(.ic-icon, .ic-text, .ic-pick) { opacity: .5; }
+.ic-row[aria-disabled="true"] :is(.ic-icon, .ic-text, .ic-pick) { opacity: var(--op-disabled); }
 .ic-count { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ic-foot { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-25) 0 0; border-top: 1px solid var(--hair); }
 .ic-always { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); cursor: default; }

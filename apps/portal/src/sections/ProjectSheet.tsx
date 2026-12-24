@@ -93,7 +93,8 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         ]} />
         <span style={{ flex: 1 }} />
         <Button onClick={onClose}>Close</Button>
-        <Button kind="primary" icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
+        {/* The other pages have a first press of their own: one of the two is the main one. */}
+        <Button kind={visibleTab === "home" || visibleTab === "overview" ? "primary" : undefined} icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {!isClosed(row) && (tasks !== undefined || row.countsFrom === "server" || row.healthFrom !== "tasks") && <>

@@ -1,10 +1,11 @@
+import type { Mark, Marked } from "./marks";
 import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
 import { packetHistoryOf, packetLineageOf } from "./packetHistory";
 import type { BundleStatus } from "./catalogbundle";
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
-import { botLookOf, parseAddress, type ExternalReview, type OrgNotification } from "@mini/types";
+import { botLookOf, parseAddress, parseMessage, type ExternalReview, type Message, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import { normDelivery, type IdpMapping, type IdpPlan, type WebhookDelivery } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayCapacity, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
@@ -2225,6 +2226,23 @@ function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
   const a = r?.access ?? {};
   return { canEdit: !!r?.canEdit, access: { joinMode: ["domain_auto_join", "domain_request"].includes(a.joinMode) ? a.joinMode : "invite_only", allowedDomains: Array.isArray(a.allowedDomains) ? a.allowedDomains : [], ssoProvider: a.ssoProvider ?? null, updatedAt: a.updatedAt ?? null, updatedBy: a.updatedBy ?? null } };
 }
+
+const marksOf = (raw: unknown): Mark[] => (Array.isArray(raw) ? raw : []).flatMap((m) => (typeof m?.emoji === "string" && Array.isArray(m.by) && m.by.length ? [{ emoji: m.emoji, by: m.by.map(String) }] : []));
+/** The marks on up to `limit` messages after `since`, asked now and never from the cache; `null` on a portal without them. */
+export const messageMarks = async (targetAccount: string, o: string, conversation: string, since: number, limit: number): Promise<{ canReact: boolean; canChange: boolean; reactions: Marked[] } | null> => {
+  const r: any = await orMissing(readForExplicitCheck(targetAccount, `/orgs/${enc(o)}/conversations/${enc(conversation)}/reactions${qs({ since, limit })}`));
+  return r ? { canReact: r.canReact === true, canChange: r.canChange === true, reactions: asList(r, "reactions").map((x: any) => ({ message: String(x.message), seq: Number(x.seq), marks: marksOf(x.marks) })) } : null;
+};
+/** Puts one's own mark on a message or takes it off; the message's marks as they are then. */
+export const markMessage = async (targetAccount: string, o: string, conversation: string, message: string, emoji: string, on: boolean): Promise<Mark[]> =>
+  marksOf((await req<any>("POST", `/orgs/${enc(o)}/conversations/${enc(conversation)}/messages/${enc(message)}/reactions`, { emoji, on }, targetAccount))?.marks);
+const messagePath = (o: string, conversation: string, message: string) => `/orgs/${enc(o)}/conversations/${enc(conversation)}/messages/${enc(message)}`;
+/** Gives one's own message other words; the message as everyone reads it then. */
+export const correctMessage = async (targetAccount: string, o: string, conversation: string, message: string, body: string): Promise<Message | null> =>
+  parseMessage((await req<any>("PATCH", messagePath(o, conversation, message), { body }, targetAccount))?.message);
+/** Takes one's own message back: its words are gone, and a line stands where it was. */
+export const takeBackMessage = async (targetAccount: string, o: string, conversation: string, message: string): Promise<Message | null> =>
+  parseMessage((await req<any>("DELETE", messagePath(o, conversation, message), undefined, targetAccount))?.message);
 
 /** Whom the org exchanges mail with (docs/PORTAL_API.md § Federation); `null` on a portal without federation routes. */
 export const orgFederation = async (o: string) => {

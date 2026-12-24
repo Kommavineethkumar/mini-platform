@@ -1139,13 +1139,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     // The shell's mux replays a hello to each new hello listener; a direct socket that is already open has sent its hello.
     let greeted = !muxEvents && !!events?.connected;
     const fire = () => { try { cb(); } catch (e) { console.error("[mini] listener failed", e); } };
-    const offLagged = on("events.lagged", fire);
+    const offLagged = on("events.lagged", (e: MiniEvent) => { if (!(e as { reconnected?: boolean }).reconnected) fire(); }); // the `hello` below says that one
     const offHello = on("hello", () => { if (greeted) fire(); else greeted = true; });
     return () => { offLagged(); offHello(); };
   }
 
   const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b), fetch: (p, init) => http().fetch(p, init) };
-  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
+  // The SDK's own listeners hear `hello` too, so a reconnect's `events.lagged` would make them read everything twice.
+  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, t === "events.lagged" ? (e) => { if (!(e as { reconnected?: boolean }).reconnected) cb(e); } : cb); };
   let cachedUi: { bridge: Bridge; doc: Document | undefined; ui: MiniUi } | null = null;
   const ui = () => {
     const b = bridge ?? (() => { throw notReady(); })();
@@ -1377,7 +1378,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     bar: { onPreview: (h) => barRt.onPreview(h), onFill: (h) => barRt.onFill(h) } satisfies MiniBar,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
-    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`. CONTRACT § 5, "Shared items". */
+    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". */
     shared: shared.api,
     /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
     pages: pages.api,

@@ -1,0 +1,89 @@
+/* Find groups (Sort together, FindGroups.tsx): the tray above the lanes, and over the lanes the group in view and the
+   cards in flight. The tray rises in place; the threads draw themselves from each card to the card they gather onto. */
+.creative-app .find-groups {
+  display: flex; flex-direction: column; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-25) var(--sp-3);
+  border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow));
+  outline: none; animation: creative-find-in var(--dur-enter) var(--ease-pop) both;
+}
+.creative-app .find-groups:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .find-groups-head { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
+.creative-app .find-groups-title { flex: 1; color: var(--ink); font-weight: var(--fw-semibold); }
+.creative-app .find-groups-empty { margin: 0; font-size: var(--fs-sm); }
+.creative-app .find-groups-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.creative-app .find-group {
+  display: grid; grid-template-columns: minmax(var(--sp-12), 12rem) minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--r-md);
+  transition: background-color var(--dur-fast) var(--ease);
+  animation: creative-find-row var(--dur-enter) var(--ease) both;
+}
+.creative-app .find-group:nth-child(2) { animation-delay: 30ms; /* style-ok: rows arrive one after another */ }
+.creative-app .find-group:nth-child(3) { animation-delay: 60ms; /* style-ok: rows arrive one after another */ }
+.creative-app .find-group:nth-child(n + 4) { animation-delay: 90ms; /* style-ok: rows arrive one after another */ }
+.creative-app .find-group.looking { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.creative-app .find-group-name { font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app input.find-group-name { height: var(--hit-sm); font-weight: var(--fw-semibold); }
+.creative-app .find-group-cards { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.creative-app .find-group-card { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .find-group-more { font-size: var(--fs-sm); }
+@media (max-width: 640px) {
+  .creative-app .find-group { grid-template-columns: minmax(0, 1fr) auto; }
+  .creative-app .find-group-cards { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Over the lanes. */
+.creative-app .gather-layer { position: absolute; inset: 0; z-index: 2; /* style-ok: local stacking, the threads pass over the cards they tie */ pointer-events: none; overflow: visible; }
+.creative-app .gather-threads { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.creative-app .gather-thread {
+  fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; opacity: .55;
+  stroke-dasharray: 1; stroke-dashoffset: 1; animation: creative-thread-draw var(--dur-slow) var(--ease) forwards;
+}
+.creative-app .gather-ring {
+  position: absolute; box-sizing: border-box; border: 1.5px solid color-mix(in srgb, var(--accent) 70%, transparent); border-radius: var(--c-card-r, var(--r-xl));
+  background: color-mix(in srgb, var(--accent) 5%, transparent); animation: creative-ring-in var(--dur-enter) var(--ease-pop) both;
+}
+.creative-app .gather-ring.top { border-width: 2px; border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent); /* style-ok: a soft halo, as wide as a focus ring */ }
+
+/* A card on its way onto the top card: it starts where the card was, at its size, and lands as the top card, then fades
+   into it. Each card leaves a beat after the one before, so the group reads as swept together, not teleported. */
+.creative-app .gather-flight {
+  position: absolute; box-sizing: border-box; padding: var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-xl));
+  background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--pop-shadow)); overflow: hidden; transform-origin: 0 0;
+  animation: creative-gather var(--fdur) var(--ease-pop) var(--fd) both;
+}
+.creative-app .gather-flight-words { color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Someone else's group in view (PeerGathers.tsx): the same rings and threads in their colour, with a tag on the card the
+   group gathers onto that says who and under what name. Their cards fly in their colour too. */
+.creative-app .gather-peer .gather-thread { stroke: var(--peer); opacity: .6; }
+.creative-app .gather-peer .gather-ring { border-color: color-mix(in srgb, var(--peer) 70%, transparent); background: color-mix(in srgb, var(--peer) 6%, transparent); }
+.creative-app .gather-peer .gather-ring.top { border-color: var(--peer); box-shadow: 0 0 0 4px color-mix(in srgb, var(--peer) 18%, transparent); /* style-ok: a soft halo in the person's colour, as wide as a focus ring */ }
+.creative-app .gather-peer-tag {
+  position: absolute; left: var(--sp-2); top: 0; transform: translateY(-50%); display: inline-flex; align-items: center; gap: var(--sp-05); max-width: calc(100% - var(--sp-4));
+  padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); white-space: nowrap; overflow: hidden;
+  animation: creative-ring-in var(--dur-enter) var(--ease-pop) both;
+}
+.creative-app .gather-peer-name { overflow: hidden; text-overflow: ellipsis; }
+.creative-app .gather-flight.gather-peer { box-shadow: var(--pop-shadow), inset 0 0 0 1.5px var(--peer); /* style-ok: the card's edge in the colour of the person who sent it */ }
+
+@keyframes creative-find-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
+@keyframes creative-find-row { from { opacity: 0; transform: translateY(3px); } }
+@keyframes creative-thread-draw { to { stroke-dashoffset: 0; } }
+@keyframes creative-ring-in { from { opacity: 0; transform: scale(1.03); } }
+@keyframes creative-gather {
+  0% { transform: translate(var(--fx), var(--fy)) scale(var(--fw), var(--fh)); opacity: 1; }
+  70% { transform: translate(0, 0) rotate(-1.5deg) scale(1.02); opacity: 1; }
+  100% { transform: translate(0, 0) scale(1); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app :is(.find-groups, .find-group, .gather-ring, .gather-peer-tag) { animation: none; }
+  .creative-app .gather-thread { animation: none; stroke-dashoffset: 0; }
+}
+:root[data-motion="reduced"] .creative-app :is(.find-groups, .find-group, .gather-ring, .gather-peer-tag), :root[data-motion-off] .creative-app :is(.find-groups, .find-group, .gather-ring, .gather-peer-tag) { animation: none; }
+:root[data-motion="reduced"] .creative-app .gather-thread, :root[data-motion-off] .creative-app .gather-thread { animation: none; stroke-dashoffset: 0; }
+@media (forced-colors: active) {
+  .creative-app .gather-peer-tag { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .creative-app .gather-ring { border-color: Highlight; }
+  .creative-app .gather-thread { stroke: Highlight; }
+  .creative-app .find-group.looking { outline: 1px solid Highlight; }
+}

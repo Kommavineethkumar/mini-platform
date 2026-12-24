@@ -111,7 +111,7 @@ describe("keeping one of your own together", () => {
   });
   it("tells you when somebody cheered you on, in the list and on the page", async () => {
     await run("habits.add.v1", { name: "Read" });
-    await open(); await press("More for Read"); await press("Keep it together"); await press("Keep it together"); await press("Read, done today");
+    await open(); await press("More for Read"); await press("Keep it together"); await press("Keep it together"); await press("Read, today");
     const id = team.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2) ?? "";
     act(() => { team.put("asha", `m:${id}:t1:asha`, { name: "Asha", since: "2026-12-01", done: [] }); });
     await settle();
@@ -332,7 +332,7 @@ describe("when the workspace cannot be reached", () => {
     await act(async () => { team.setStatus("offline"); }); await settle();
     expect(text(".with")).toContain("Studio cannot be reached right now, so this may be behind.");
     const before = team.state.writes.length;
-    await press("Read, done today");
+    await press("Read, today");
     expect(team.state.writes).toHaveLength(before);
     await act(async () => { team.setStatus("live"); }); await settle();
     expect(mine()?.done).toEqual([TODAY]);
