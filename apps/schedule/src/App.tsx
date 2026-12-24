@@ -2899,7 +2899,7 @@ export function App() {
           </>}
           {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitRow || labs.workHours || restCan) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
-            {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
+            {restCan && <MenuItem icon="clock" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
             {catchShown && <MenuItem icon="history" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
             {fitRow && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}

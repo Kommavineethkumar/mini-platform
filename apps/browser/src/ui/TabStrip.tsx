@@ -29,7 +29,7 @@ import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
-import { groupTabRows } from "../core/tabMenuGroups";
+import { groupTabRows, tabRowIcon } from "../core/tabMenuGroups";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
@@ -353,7 +353,7 @@ export const TabStrip = memo(function TabStrip() {
               const chord = mt.id === active?.id ? tabMenuKey(id, isApplePlatform()) : undefined;
               return chord ? formatShortcut(chord) : undefined;
             };
-            const row = (a: (typeof all)[number]) => <MenuItem key={a.id} danger={a.destructive} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>;
+            const row = (a: (typeof all)[number]) => <MenuItem key={a.id} icon={tabRowIcon(a.id)} danger={a.destructive} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>;
             const waiting = groupTabRows(rest);
             return <>
               {daily.map(row)}
@@ -364,7 +364,7 @@ export const TabStrip = memo(function TabStrip() {
                   {waiting.groups.map(({ rows, ...g }) => <MenuGroup key={g.id} {...g} groups={menuGroups}>{rows.map(row)}</MenuGroup>)}
                 </div>
                 : <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMenuMore(true); }}>More…</MenuItem>)}
-              {close && <><MenuSep /><MenuItem danger shortcut={keyOf(close.id)} onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
+              {close && <><MenuSep /><MenuItem icon={tabRowIcon(close.id)} danger shortcut={keyOf(close.id)} onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
             </>;
           })()}
         </Popup>

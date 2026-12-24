@@ -106,7 +106,7 @@ export async function makeDraft(client: Client, c: Context, now = Date.now()): P
   const [picked, since] = await Promise.all([picks(client), readSince(client, c, now)]);
   return draftSince(mine, picked, since, now);
 }
-const healthValues: Health[] = ["on_track", "at_risk", "off_track"];
+export const healthValues: Health[] = ["on_track", "at_risk", "off_track"];
 export function savedHistory(value: unknown, message = "The saved check-in history is invalid. Nothing was changed."): Update[] {
   if (!Array.isArray(value) || !value.every(item => item && typeof item.id === "string" && typeof item.body === "string"
     && Number.isFinite(item.createdAt) && healthValues.includes(item.health)
@@ -115,9 +115,10 @@ export function savedHistory(value: unknown, message = "The saved check-in histo
   }
   return value;
 }
-export async function updates(client: Client, c: Context): Promise<Update[]> {
+/** `most`: ask a project for up to this many (the portal sends 50 by itself, and never more than 200). */
+export async function updates(client: Client, c: Context, most?: number): Promise<Update[]> {
   if (!personal(c) && c.project) {
-    const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates`);
+    const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates${most ? `?limit=${most}` : ""}`);
     return savedHistory(reply?.updates, "Portal returned an incomplete check-in list.");
   }
   return savedHistory((await client.get(key(c, "updates"))) ?? []);

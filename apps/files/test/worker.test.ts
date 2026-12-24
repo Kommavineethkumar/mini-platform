@@ -157,6 +157,13 @@ describe("Files actions", () => {
     const text = await worker["files.search.v1"]({ query: "keyword" }, ctx);
     expect(text.results[0]).toMatchObject({ path: "src/app.ts", match: "text", snippet: expect.stringContaining("keyword") });
   });
+  it("looks only at names when asked to, and opens no file", async () => {
+    const { ctx } = fakeCtx({ "a/Invoices/x.txt": "Invoices", "b/list.txt": "Invoices" });
+    const cap = vi.spyOn(ctx, "cap");
+    const found = await worker["files.search.v1"]({ query: "Invoices", folders: true, namesOnly: true }, ctx);
+    expect(found).toMatchObject({ results: [{ path: "a/Invoices", kind: "dir", match: "name" }], truncated: false, bytesScanned: 0 });
+    expect(cap.mock.calls.some(([, op]) => op === "read")).toBe(false);
+  });
   it("finds Greek sigma in both forms in Files names and text", async () => {
     const { ctx } = fakeCtx({
       "docs/ΟΣ-plan.md": "File name only.",
