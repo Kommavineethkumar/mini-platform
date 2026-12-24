@@ -284,8 +284,9 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
           <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
           <div>
             <div class="lbl">Icon</div>
-            <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
-              {ICONS.map((n) => <IconButton key={n} icon={n} label={ICON_NAMES[n] ?? n} active={icon === n} onClick={() => setIcon(n)} />)}
+            {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would bring a frame and a legend of its own; the caption is above */}
+            <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="group" aria-label="Icon">
+              {ICONS.map((n) => <IconButton key={n} icon={n} label={ICON_NAMES[n] ?? n} active={icon === n} pressed={icon === n} onClick={() => setIcon(n)} />)}
             </div>
           </div>
         </div>

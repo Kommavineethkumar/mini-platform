@@ -123,7 +123,7 @@ try {
   };
   const ghost = page.locator(".desktab");
   const ghostLines = () => page.locator(".desktab-ghost").allTextContents();
-  const saveNote = (text) => run(text, "Save as a note");
+  const saveNote = (text) => run(text, "Save a quick note: ");
   /** Put the keyboard on the shell itself: a sidebar button, not an app frame and not a field. */
   const keyboardOnShell = async () => { await settingsButton.focus(); await delay(300); };
 
