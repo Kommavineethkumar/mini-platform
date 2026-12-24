@@ -131,3 +131,33 @@ it("keeps the import's Undo when it could not be saved, and drops it when anothe
   expect(said()).toContain("No bookmarks or tabs found in that file");
   expect(() => button("Undo")).toThrow();
 });
+
+const file = async (label: string, folder: string) => {
+  const select = root.querySelector<HTMLSelectElement>(`select[aria-label="Folder for ${label}"]`);
+  if (!select) throw new Error(`no folder picker for ${label}`);
+  await act(async () => { select.focus(); select.value = folder; select.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((done) => setTimeout(done, 10)); });
+};
+
+it("filing a bookmark says which folder it went to, and Undo files it back", async () => {
+  await open();
+  await press(folderRow("Home"));
+  await file("Lamps", "f");
+  expect(said()).toContain("Moved “Lamps” to “Reading”.");
+  // Its row left this folder's list with the picker that had focus: focus is on the bookmark now in its place.
+  expect((document.activeElement as HTMLElement).dataset.bookmarkId).toBe("c");
+  await press(button("Undo"));
+  expect(S.bookmarks.value).toEqual(saved());
+  expect(said()).not.toContain("Moved");
+  expect((document.activeElement as HTMLElement).dataset.bookmarkId).toBe("a");
+  await file("Lamps", "");
+  expect(said()).toContain("Moved “Lamps” to Unfiled.");
+});
+
+it("does not file a bookmark back over a move made elsewhere since", async () => {
+  await open();
+  await file("Weather", "f");
+  await act(async () => { await S.mutateBookmarks((s) => S.bm.move(s, "b", "h")); });
+  await press(button("Undo"));
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("moved to another folder");
+  expect(S.bookmarks.value.items.find((x) => x.id === "b")?.folder).toBe("h");
+});

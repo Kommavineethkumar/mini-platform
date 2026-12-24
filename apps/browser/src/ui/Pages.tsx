@@ -1143,12 +1143,16 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   // The last folder deleted, kept with its place and the bookmarks that were in it, so Undo puts all of it back.
   type FolderGone = FolderReceipt & { workspace: string | undefined };
   const [folderGone, setFolderGone] = useState<FolderGone | null>(null);
+  // The last bookmark filed from its row: in a folder's own list the row goes, so this says where, and Undo files it back.
+  type Moved = { item: Bookmark; from: string | null; /** Absent: Unfiled. */ toName?: string; workspace: string | undefined };
+  const [moved, setMoved] = useState<Moved | null>(null);
   useEffect(() => mini.on("context", () => {
     setRemoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
     setFolderGone((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
+    setMoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r));
   }), []);
   /** One Undo at a time: each change takes the place of the one before it. */
-  const clearReceipts = () => { setRenamed(null); setRemoved(null); setFolderGone(null); };
+  const clearReceipts = () => { setRenamed(null); setRemoved(null); setFolderGone(null); setMoved(null); };
   // A bookmark's own menu (right-click or its More button): Open in new tab, Open beside this tab, Copy address.
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
   const closeRowMenu = () => { const opener = rowMenu?.opener; setRowMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
@@ -1261,7 +1265,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   // The rows, with the line above them that says what was just done (its Undo). All matches are named, not only those drawn so
   // far: "Show more" adds rows under the last one and moves nothing.
   const rowsBox = useRef<HTMLDivElement>(null);
-  useRowMotion(rowsBox, [...(renamed ? ["said:renamed"] : []), ...(removed ? ["said:removed"] : []), ...(items.length ? [] : ["none"]), ...items.map((x) => x.id)],
+  useRowMotion(rowsBox, [...(renamed ? ["said:renamed"] : []), ...(removed ? ["said:removed"] : []), ...(moved ? ["said:moved"] : []), ...(folderGone ? ["said:folder"] : []), ...(items.length ? [] : ["none"]), ...items.map((x) => x.id)],
     { ready: readStatus !== "loading", view: [folder, search, order].join("\u0001"), layout: [openProblem, groupOpened, renaming?.id ?? ""].join("\u0001") });
   const foldersBox = useRef<HTMLElement>(null);
   useRowMotion(foldersBox, [...b.folders.map((f) => f.id), "new"], { ready: readStatus !== "loading", layout: `${creating}${deletingFolder}` });
@@ -1303,16 +1307,26 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     // The first two rows are All bookmarks and Unfiled.
     rows[Math.min(at + 2, rows.length - 1)]?.focus({ preventScroll: true });
   }, [deletingFolder, folderGone]);
+  // A bookmark filed out of the folder in view takes its folder picker with it: focus goes to the bookmark now in its place.
+  const movedRow = useRef<number>();
+  useLayoutEffect(() => {
+    const at = movedRow.current;
+    if (at === undefined) return;
+    movedRow.current = undefined;
+    if (!focusFell()) return;
+    const left = bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [];
+    (left[Math.min(at, left.length - 1)] ?? bookmarksHeading.current)?.focus({ preventScroll: true });
+  }, [moved]);
   // Undo goes away once it has worked: focus goes to the bookmark it brought back.
   const broughtBack = useRef<string>();
   useLayoutEffect(() => {
     const id = broughtBack.current;
-    if (removed || id === undefined) return;
+    if (removed || moved || id === undefined) return;
     broughtBack.current = undefined;
     if (!focusFell()) return;
     const row = [...(bookmarkList.current?.querySelectorAll<HTMLElement>("button[data-bookmark-id]") ?? [])].find((el) => el.dataset.bookmarkId === id);
     (row ?? bookmarksHeading.current)?.focus({ preventScroll: true });
-  }, [removed]);
+  }, [removed, moved]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     let unfiled = 0;
@@ -1471,7 +1485,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     }
     catch { setFolderProblem("Could not bring the bookmark back. Check the list, then try Undo again."); }
   };
-  const moveToFolder = async (reviewed: Bookmark, destination: string | null) => {
+  const moveToFolder = async (reviewed: Bookmark, destination: string | null, undoing = false) => {
     const itemIn = (state: typeof b) => state.items.find(item =>
       item.id === reviewed.id && item.url === reviewed.url && item.addedAt === reviewed.addedAt);
     const destinationExists = (state: typeof b) => destination === null || state.folders.some(f => f.id === destination);
@@ -1487,10 +1501,25 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       if (!item) setFolderProblem("That bookmark is no longer there.");
       else if (!destinationExists(next)) setFolderProblem("That bookmark folder no longer exists. Choose a current folder.");
       else if (item.folder !== destination) setFolderProblem("That bookmark moved to another folder. Choose again.");
+      if (item?.folder === destination && !undoing && destination !== reviewed.folder) {
+        movedRow.current = shownItems.findIndex(x => x.id === item.id);
+        clearReceipts();
+        setMoved({ item, from: reviewed.folder, toName: next.folders.find(f => f.id === destination)?.name, workspace: mini.context?.workspace });
+      } else if (undoing) {
+        if (item) broughtBack.current = item.id;
+        setMoved(null);
+      }
     } catch {
       setFolderProblem("Couldn’t move the bookmark. Check where it is before retrying.");
     }
   };
+  /** What the last change did, with its Undo. */
+  const receipt = (key: string, text: string, undo: () => void) => (
+    <p role="status" data-flip-key={`said:${key}`} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+      {text}
+      <Button size="sm" kind="ghost" onClick={undo}>Undo</Button>
+    </p>
+  );
   const now = Date.now();
   return (
     <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
@@ -1553,24 +1582,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
           )}
           {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} asGroup={openAllAsk.asGroup} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
           <div ref={rowsBox}>
-          {renamed && (
-            <p role="status" data-flip-key="said:renamed" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
-              {`Renamed “${renamed.from}” to “${renamed.to}”.`}
-              <Button size="sm" kind="ghost" onClick={() => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true)}>Undo</Button>
-            </p>
-          )}
-          {removed && (
-            <p role="status" data-flip-key="said:removed" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
-              {`Removed “${removed.item.title || hostOf(removed.item.url) || removed.item.url}”.`}
-              <Button size="sm" kind="ghost" onClick={() => void undoRemove(removed)}>Undo</Button>
-            </p>
-          )}
-          {folderGone && (
-            <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
-              {folderGoneText(folderGone.folder.name, folderGone.ids.length)}
-              <Button size="sm" kind="ghost" onClick={() => void undoRemoveFolder(folderGone)}>Undo</Button>
-            </p>
-          )}
+          {renamed && receipt("renamed", `Renamed “${renamed.from}” to “${renamed.to}”.`, () => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true))}
+          {removed && receipt("removed", `Removed “${removed.item.title || hostOf(removed.item.url) || removed.item.url}”.`, () => void undoRemove(removed))}
+          {moved && receipt("moved", `Moved “${moved.item.title || hostOf(moved.item.url) || moved.item.url}” to ${moved.toName ? `“${moved.toName}”` : "Unfiled"}.`, () => void moveToFolder(moved.item, moved.from, true))}
+          {folderGone && receipt("folder", folderGoneText(folderGone.folder.name, folderGone.ids.length), () => void undoRemoveFolder(folderGone))}
           {!items.length && !readStatus && <div data-flip-key="none">{(words.length
             ? <Empty icon="search" title="No matching bookmarks" sub={folder === "all" ? "Try fewer words." : "Only this folder was searched."}
                 action={<Button size="sm" onClick={() => { if (folder === "all") setSearch(""); else setFolder("all"); }}>{folder === "all" ? "Show all bookmarks" : "Search all bookmarks"}</Button>} />
