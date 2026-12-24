@@ -17,7 +17,7 @@ import { More, type MoreItem, Top, Words } from "./parts";
 import { CHOICES, LATE_MS } from "./round";
 import { OwnRounds, OwnUntil } from "./OwnRound";
 import { PlanRound, RoundPlans } from "./RoundPlans";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { comesBack } from "./schedule";
 import { kindWord, sourceTitle } from "./source";
 import type { SourceState } from "./suggestRun";

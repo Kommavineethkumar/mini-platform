@@ -47,9 +47,13 @@ function host(start: TabsState, site: (url: string) => Answer) {
       default: throw new Error(`unexpected ${capability}/${op}`);
     }
   };
-  const ctx = { cap, actor: { kind: "system" } };
+  const ctx = { cap, actor: { kind: "system" }, settings: {} as Record<string, unknown> };
   return {
-    kv, web, calls, schedules,
+    kv, web, calls, schedules, settings: ctx.settings,
+    /** What the host's clock calls when quiet hours end. */
+    told: () => worker["browser.watch.updates.tell.v1"]({}, ctx),
+    watch: (input: Record<string, unknown>) => worker["browser.watch.create.v1"](input, { ...ctx, actor: { kind: "user" } }) as Promise<{ watch: Watch }>,
+    seenBy: (id: string) => calls.filter((c) => c.cap === "net.fetch" && String(c.args.url).includes(`//${id}.`)).length,
     tabs: () => (kv.get(KV.tabs) as TabsState).tabs,
     tab: (id: string) => (kv.get(KV.tabs) as TabsState).tabs.find((t) => t.id === id) as Tab,
     act: (...a: TabAction[]) => { kv.set(KV.tabs, a.reduce(tabsReducer, kv.get(KV.tabs) as TabsState)); },
@@ -165,6 +169,76 @@ describe("a page that is away until it changes", () => {
     h.act({ type: "open", id: "p", url: "https://p.example/", private: true, now: START } as TabAction, until("p"));
     await h.now();
     expect(h.fetched()).toBe(0);
+  });
+});
+
+describe("telling of a page that is back", () => {
+  const sold = () => ({ body: html("<p>Sold out</p>") }), buy = () => ({ body: html("<p>Buy tickets</p>") });
+  const texts = (h: ReturnType<typeof away>) => h.toasts().map((t) => t.text);
+
+  it("waits for the end of quiet hours, while the page itself is back at once", async () => {
+    const h = away(sold);
+    Object.assign(h.settings, { updatesQuiet: true, updatesQuietFrom: "09:30", updatesQuietTo: "14:00" });
+    await h.now();
+    await h.minutes(60);
+    h.web.site = buy;
+    await h.minutes(75);
+    expect(h.tab("a")).toMatchObject({ snoozedUntil: null, snoozeBack: { why: "changed" } });
+    expect(texts(h)).toEqual([]);
+    const end = new Date(2026, 11, 24, 14);
+    expect(h.calls.filter((c) => c.cap === "schedule" && c.op === "set" && c.args.id === "watch.updates").at(-1)?.args.cron).toBe(`${end.getUTCMinutes()} ${end.getUTCHours()} * * *`);
+    await h.told();
+    expect(texts(h)).toEqual([]);
+    clock = end.getTime();
+    await h.told(); await h.told();
+    expect(texts(h)).toEqual(["Hall a changed: “Buy tickets”"]);
+  });
+
+  it("says nothing of a page that was opened or closed before quiet hours ended", async () => {
+    const h = away(sold, false, ["a", "b"]);
+    Object.assign(h.settings, { updatesQuiet: true, updatesQuietFrom: "09:30", updatesQuietTo: "14:00" });
+    await h.now();
+    await h.minutes(60);
+    h.web.site = buy;
+    await h.minutes(75);
+    h.act({ type: "activate", id: "a", now: clock }, { type: "close", id: "b", now: clock } as TabAction);
+    clock = new Date(2026, 11, 24, 14).getTime();
+    await h.told();
+    expect(texts(h)).toEqual([]);
+  });
+
+  it.each([["right away", "notice", "15m"], ["in the summary", "summary", "15m"], ["in the summary, once a week", "summary", "week"]])("is told of once when the page is also watched and told %s", async (_name, tell, every) => {
+    const h = away(sold);
+    const { watch } = await h.watch({ url: "https://a.example/tickets", every, tell });
+    await h.now();
+    await h.minutes(40);
+    h.web.site = buy;
+    await h.minutes(90);
+    expect(h.tab("a").snoozedUntil).toBeNull();
+    expect(h.watches().find((w) => w.id === watch.id)?.matches).toBe(1);
+    // The day after, at the summary's time.
+    clock = new Date(2026, 11, 25, 9).getTime();
+    await h.told();
+    expect(texts(h)).toHaveLength(1);
+  });
+
+  it("asks the site once for both, when both are due", async () => {
+    const one = away(sold);
+    await one.now(); await one.minutes(6 * 60);
+    const both = away(sold);
+    await both.watch({ url: "https://a.example/tickets", every: "hour" });
+    await both.now(); await both.minutes(6 * 60);
+    expect(both.seenBy("a")).toBeLessThanOrEqual(one.seenBy("a") + 1); // the watch's own first look
+  });
+
+  it("leaves a watch of another page, or of one part, to itself", async () => {
+    const h = away(sold);
+    await h.watch({ url: "https://b.example/tickets", every: "week", tell: "notice" });
+    await h.now(); await h.minutes(40);
+    h.web.site = buy;
+    await h.minutes(90);
+    expect(h.watches()[0]?.matches).toBe(0);
+    expect(texts(h)).toEqual(["Hall a changed: “Buy tickets”"]);
   });
 });
 

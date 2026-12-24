@@ -56,10 +56,10 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
       {!waiting && !fixed && <IsItRight desk={desk} group={g} onAnswer={onRight} onOpen={onEntry} />}
       {!waiting && !fixed && <CameAgain desk={desk} group={g} onAnswer={onAgain} onOpen={onEntry} />}
       {waiting ? (sharing?.offline
-        ? <EmptyPanel level={2} icon="cloudoff" title="Not read on this computer yet" body="The costs show here once you are online." />
-        : <div class="waiting" role="status" aria-label="Reading the costs"><Skeleton height={48} /><Skeleton height={48} /><Skeleton height={48} /></div>
+        ? <EmptyPanel fill level={2} icon="cloudoff" title="Not read on this computer yet" body="The costs show here once you are online." />
+        : <div class="waiting" role="status" aria-label="Reading the costs"><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>
       ) : blank ? (
-        <EmptyPanel level={2} icon="note" title="No costs yet" body={g.archived ? undefined : fixed ? "They show here once a teammate adds one." : `Write down the first thing one of you paid. It is split between ${g.people.length === 2 ? "you both" : `all ${g.people.length} of you`} unless you say otherwise.`}
+        <EmptyPanel fill level={2} icon="note" title="No costs yet" body={g.archived ? undefined : fixed ? "They show here once a teammate adds one." : `Write down the first thing one of you paid. It is split between ${g.people.length === 2 ? "you both" : `all ${g.people.length} of you`} unless you say otherwise.`}
           action={g.archived || fixed ? undefined : { label: "Add cost", onClick: () => onAsk("add"), haspopup: "dialog" }} />
       ) : (
         <div class="group" data-tab={tab}>

@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { countTestFiles, failedTests, packageTimeoutMs, runPackageTests } from "./test-js.mjs";
+import { countTestFiles, coverageArgs, failedTests, packageTimeoutMs, runPackageTests } from "./test-js.mjs";
 
 /** A stand-in for vitest: every file fails without isolation, and only the ones in BAD fail with it. */
 function fixture(files, bad = [], { hangs = false } = {}) {
@@ -63,4 +63,15 @@ test("a large package gets more time, a small one keeps five minutes", () => {
 test("the failed tests are named, each once, without colour codes", () => {
   const out = "\x1b[31m FAIL \x1b[39m a.test.ts > one\nAssertionError: x\n FAIL  b.test.ts > two\n FAIL  a.test.ts > one\n Tests 2 failed";
   assert.deepEqual(failedTests(out), ["a.test.ts > one", "b.test.ts > two"]);
+});
+
+test("coverageArgs adds v8 json-summary flags only when a directory is given", () => {
+  assert.deepEqual(coverageArgs(""), []);
+  assert.deepEqual(coverageArgs("/tmp/cov"), [
+    "--coverage",
+    "--coverage.provider=v8",
+    "--coverage.reporter=json-summary",
+    "--coverage.reporter=text-summary",
+    "--coverage.reportsDirectory=/tmp/cov",
+  ]);
 });
