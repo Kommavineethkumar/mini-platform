@@ -2,7 +2,7 @@
 
 "When this happens, do this", set once by a team. *When a task is finished, add a task "Check it" for Priya, due the next day.* A rule belongs to one workspace or project. Routines (`docs/CONTRACT.md`) are a person's own and run on a clock or an event; a rule is the team's and follows its work.
 
-Where to find them: **Here now** › **More** › **Team rules…**, the command bar, and **What your team can do**. They are not offered to somebody who is alone in a place.
+Where to find them: **Here now** › **More** › **Team rules…**, the command bar, **What your team can do**, and the Board's **More** menu. On the Board, what a rule wrote or added says **via a team rule**: press it to see what rules did. They are not offered to somebody who is alone in a place.
 
 ## What a rule says
 
@@ -23,7 +23,7 @@ A rule cannot finish a task. Only a person can say that work is done, and the Po
 
 A rule runs **in the Mini of the person who did what starts it, as them**. The Portal checks each step as it checks a press of theirs, so a rule can never open, change or show what they could not. It acts only in the place the work was done in, so nothing is shown to somebody who could not see it there. There is no account of its own with more rights.
 
-The words of a comment are the team's, not theirs, so it starts with "Team rule:" on the board and in every inbox (`saidBody`). It answers nothing for them: a rule that writes "Looks good." is no review, and what a teammate asked them there stays unread. In the discussion of a note or a page it is the same, and a hand-over says that a team rule passed it on.
+The words of a comment are the team's, not theirs, so it starts with "Team rule:" on the board and in every inbox (`saidBody`). It answers nothing for them: a rule that writes "Looks good." is no review, and what a teammate asked them there stays unread. In the discussion of a note or a page it is the same, and a hand-over says that a team rule passed it on. A task that a rule gives to somebody, or adds for them, reads "Ben via Team rule" in their inbox, since Ben did not choose them; the Portal keeps that with the notification (`via`).
 
 **When Mini closes first, or cannot reach the team.** What a rule might still see to is kept on this device (`teamRulesOwed.ts`) from the moment it happens until it was looked at. It is looked at again a few times over the next minutes, then when the Portal is back or Mini opens again, up to a day later. After that it is left. What this costs: Mini has to have heard of it, so something they did on a phone while Mini was closed on their computer starts no rule there.
 
