@@ -13,20 +13,34 @@ import { tableTsv } from "./tableText";
 const SAFE_URL = /^(https?:|mailto:)/i;
 const WEB_URL = /^https?:/i;
 const WORD = /[A-Za-z0-9]/;
-const INLINE_HINT = /[`*_~[]|https?:\/\//;
-const INLINE_PATTERN = "(`[^`\\n]+`)|(\\*\\*[^*\\n]+\\*\\*)|(\\[[^\\]\\n]+\\]\\([^)\\s]+\\))|(https?:\\/\\/[^\\s)<>\"']+[^\\s)<>\"'.,;:!?])|(\\*[^*\\n]+\\*|_[^_\\n]+_)|(~~[^~\\n]+~~)";
+const INLINE_HINT = /[`*_~[\\]|https?:\/\/|<br/i;
+/** A link's address: one pair of round brackets inside it is part of it (`…/Tide_(water)`), and a title may follow it. */
+const DEST = "[^()\\s]*(?:\\([^()\\s]*\\)[^()\\s]*)*";
+const TITLE = "(?:[ \\t]+(?:\"[^\"\\n]*\"|'[^'\\n]*'))?";
+const INLINE_PATTERN = [
+  "(`[^`\\n]+`)", // 1 code
+  "(\\*\\*\\*[^*\\s](?:[^*\\n]*[^*\\s])?\\*\\*\\*)", // 2 bold and italic
+  "(\\*\\*(?!\\s)(?:[^*\\n]|\\*(?!\\*))+\\*\\*|__[^_\\s](?:[^_\\n]*[^_\\s])?__)", // 3 bold, which may hold *italic*
+  `(!?\\[(?:[^\\[\\]\\n]|\\[[^\\[\\]\\n]*\\])*\\]\\(${DEST}${TITLE}\\))`, // 4 link or picture
+  "(https?:\\/\\/(?:[^\\s()<>\"']|\\([^\\s()<>\"']*\\))*(?:[^\\s()<>\"'.,;:!?]|\\([^\\s()<>\"']*\\)))", // 5 bare address
+  "(\\*[^*\\s](?:[^*\\n]*[^*\\s])?\\*|_[^_\\s](?:[^_\\n]*[^_\\s])?_)", // 6 italic: no space just inside the marks
+  "(~~[^~\\n]+~~)", // 7 struck out
+  "(\\\\[\\\\`*_{}\\[\\]()#+.!~|<>-])", // 8 a mark written to be read as itself: \\*
+  "(<br\\s*\\/?>\\n?)", // 9 line break
+].join("|");
+const LINK_PARTS = new RegExp(`^!?\\[(.*)\\]\\((${DEST})${TITLE}\\)$`);
 const INLINE_RE_POOL = [
-  new RegExp(INLINE_PATTERN, "g"),
-  new RegExp(INLINE_PATTERN, "g"),
-  new RegExp(INLINE_PATTERN, "g"),
-  new RegExp(INLINE_PATTERN, "g"),
+  new RegExp(INLINE_PATTERN, "gi"),
+  new RegExp(INLINE_PATTERN, "gi"),
+  new RegExp(INLINE_PATTERN, "gi"),
+  new RegExp(INLINE_PATTERN, "gi"),
 ];
 
 function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
   if (!text) return [];
   if (!INLINE_HINT.test(text)) return [text];
   const out: ComponentChildren[] = [];
-  const re = INLINE_RE_POOL[depth] ?? new RegExp(INLINE_PATTERN, "g");
+  const re = INLINE_RE_POOL[depth] ?? new RegExp(INLINE_PATTERN, "gi");
   re.lastIndex = 0;
   let last = 0;
   let m: RegExpExecArray | null;
@@ -34,21 +48,31 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
   const nest = (s: string) => (depth < 3 ? inline(s, 0, depth + 1) : s);
   while ((m = re.exec(text))) {
     const t = m[0];
-    // snake_case_names are not emphasis: an underscore pair counts only when it stands apart from a word.
-    if (m[5] && t[0] === "_" && (WORD.test(text[m.index - 1] ?? "") || WORD.test(text[m.index + t.length] ?? ""))) continue;
+    // snake_case_names and 2*3*4 are not emphasis: a pair counts only when it stands apart from the words around it.
+    if ((m[3] || m[6]) && !t.startsWith("**")) {
+      const before = WORD.test(text[m.index - 1] ?? "");
+      const after = WORD.test(text[m.index + t.length] ?? "");
+      if (t[0] === "_" ? before || after : before && after) { re.lastIndex = m.index + 1; continue; }
+    }
     if (m.index > last) out.push(text.slice(last, m.index));
     if (m[1]) out.push(<code key={k++} class="md-code">{t.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={k++}>{nest(t.slice(2, -2))}</strong>);
-    else if (m[3]) {
-      const i = t.indexOf("](");
-      const label = t.slice(1, i);
-      const href = t.slice(i + 2, -1);
-      out.push(!SAFE_URL.test(href) ? label : WEB_URL.test(href)
-        ? <AnswerLink key={k++} href={href} title={label}>{label}</AnswerLink>
-        : <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{label}</a>);
-    } else if (m[4]) out.push(<AnswerLink key={k++} href={t}>{t}</AnswerLink>);
-    else if (m[5]) out.push(<em key={k++}>{nest(t.slice(1, -1))}</em>);
-    else if (m[6]) out.push(<del key={k++}>{nest(t.slice(2, -2))}</del>);
+    else if (m[2]) out.push(<strong key={k++}><em>{nest(t.slice(3, -3))}</em></strong>);
+    else if (m[3]) out.push(<strong key={k++}>{nest(t.slice(2, -2))}</strong>);
+    else if (m[4]) {
+      const [, words = "", href = ""] = LINK_PARTS.exec(t) ?? [];
+      // A picture is named and linked, never loaded: loading it would tell its site that the answer was read.
+      const label = words || (t[0] === "!" ? "Picture" : href);
+      // Bold or code inside the words is shown as such; an address in them stays plain, so no link sits in a link.
+      const shown = /[`*~\\]/.test(label) && !/https?:|\]\(/i.test(label) ? nest(label) : label;
+      const plain = typeof shown === "string" ? label : label.replace(/[`*~\\]/g, "");
+      out.push(!SAFE_URL.test(href) ? <Fragment key={k++}>{shown}</Fragment> : WEB_URL.test(href)
+        ? <AnswerLink key={k++} href={href} title={plain}>{shown}</AnswerLink>
+        : <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{shown}</a>);
+    } else if (m[5]) out.push(<AnswerLink key={k++} href={t}>{t}</AnswerLink>);
+    else if (m[6]) out.push(<em key={k++}>{nest(t.slice(1, -1))}</em>);
+    else if (m[7]) out.push(<del key={k++}>{nest(t.slice(2, -2))}</del>);
+    else if (m[8]) out.push(t[1]);
+    else if (m[9]) out.push(<br key={k++} />);
     last = m.index + t.length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -57,7 +81,10 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
 
 // ---------------------------------------------------------------- block patterns
 
-const FENCE = /^```/;
+/** The line that opens a code block: three or more backticks or tildes, then the language. */
+const FENCE = /^(`{3,}|~{3,})([^`]*)$/;
+/** True for the line that closes a block opened with `mark`: the same character, at least as many, and nothing else. */
+const closes = (line: string, mark: string) => line.startsWith(mark) && !line.replace(/\s+$/, "").slice(mark.length).split("").some((c) => c !== mark[0]);
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const LIST = /^(\s*)([-*•+]|\d+[.)])\s+(.*)$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
@@ -67,6 +94,12 @@ const TASK = /^\[([ xX])\]\s+(.*)$/;
 const MAX_DEPTH = 4;
 
 const indentOf = (ws: string) => ws.replace(/\t/g, "    ").length;
+const lineIndent = (line: string) => indentOf(/^\s*/.exec(line)![0]);
+/** The line without its first `n` columns of space (fewer when it has fewer). */
+const dedent = (line: string, n: number) => {
+  const s = line.replace(/^\s*/, (ws) => ws.replace(/\t/g, "    "));
+  return s.slice(Math.min(n, lineIndent(s)));
+};
 const canContinueList = (line: string) => LIST.test(line) || /^\s{2,}\S/.test(line);
 
 /** The cells of a table row: split on `|`, but not inside inline code or after a backslash. */
@@ -168,9 +201,34 @@ function cellContent(text: string): ComponentChildren[] {
 
 interface Item { text: string; task?: boolean; children: ComponentChildren[] }
 
-const taskBox: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, marginRight: 7, borderRadius: "var(--r-xs)", border: "1.5px solid var(--muted)", verticalAlign: "-2px", flex: "none" };
+const taskBox: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, marginTop: 3, borderRadius: "var(--r-xs)", border: "1.5px solid var(--muted)", flex: "none" };
 
-/** A list from line `i`: items at its indent, deeper ones nested under the item before them. */
+/**
+ * The lines from `i` that belong to a list item at indent `base`: the ones indented under it, with the blank lines between
+ * them, and all of a code block that opens there. They come back without their shared indent, to be read as blocks.
+ */
+function itemBody(lines: string[], i: number, base: number): { body: string[]; next: number } {
+  const taken: string[] = [];
+  let pad = Number.POSITIVE_INFINITY;
+  while (i < lines.length) {
+    let j = i;
+    while (j < lines.length && !lines[j].trim()) j++;
+    if (j >= lines.length || lineIndent(lines[j]) < base + 2) break;
+    while (i < j) taken.push(lines[i++]);
+    pad = Math.min(pad, lineIndent(lines[i]));
+    const open = FENCE.exec(lines[i].trim());
+    taken.push(lines[i++]);
+    if (!open) continue;
+    while (i < lines.length) {
+      const line = lines[i++];
+      taken.push(line);
+      if (closes(line.trim(), open[1])) break;
+    }
+  }
+  return { body: taken.map((line) => dedent(line, pad)), next: i };
+}
+
+/** A list from line `i`: items at its indent, with what is indented under each one (lists, code, more text) inside it. */
 function list(lines: string[], start: number, depth: number, key: number): { node: ComponentChildren; next: number } {
   const first = LIST.exec(lines[start])!;
   const base = indentOf(first[1]);
@@ -193,20 +251,21 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
     }
     const m = LIST.exec(line);
     if (m && !RULE.test(line)) {
-      const ind = indentOf(m[1]);
-      if (ind < base) break;
-      if (ind >= base + 2 && items.length && depth < MAX_DEPTH) {
-        const sub = list(lines, i, depth + 1, items[items.length - 1].children.length);
-        items[items.length - 1].children.push(sub.node);
-        i = sub.next;
-        continue;
-      }
+      // Fewer spaces, or numbers after bullets (or the other way round): another list starts here.
+      if (indentOf(m[1]) < base || (items.length && indentOf(m[1]) < base + 2 && /\d/.test(m[2]) !== ordered)) break;
       const t = TASK.exec(m[3]);
-      items.push(t ? { text: t[2], task: t[1] !== " ", children: [] } : { text: m[3], children: [] });
+      const item: Item = t ? { text: t[2], task: t[1] !== " ", children: [] } : { text: m[3], children: [] };
+      items.push(item);
       i++;
+      if (depth >= MAX_DEPTH) continue;
+      const { body, next } = itemBody(lines, i, base);
+      i = next;
+      let b = 0;
+      while (b < body.length && body[b].trim() && !startsBlock(body, b)) item.text += ` ${body[b++].trim()}`;
+      item.children = blocksOf(body.slice(b), depth + 1);
       continue;
     }
-    // A continuation line of the item above: indented text that starts no block of its own.
+    // Deeper than lists nest: the text still belongs to the item above.
     if (items.length && /^\s{2,}\S/.test(line) && !FENCE.test(line.trim())) {
       items[items.length - 1].text += " " + line.trim();
       i++;
@@ -221,10 +280,10 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
         it.task === undefined ? (
           <li key={j}>{inline(it.text)}{it.children}</li>
         ) : (
-          <li key={j} class={`md-task${it.task ? " done" : ""}`} style={{ listStyle: "none", marginLeft: -20 }}>
+          <li key={j} class={`md-task${it.task ? " done" : ""}`} >
             <span aria-hidden="true" style={{ ...taskBox, ...(it.task ? { background: "var(--ok-wash)", borderColor: "var(--ok-ink)", color: "var(--ok-ink)" } : {}) }}>{it.task && <Icon name="check" size={9} stroke={2} />}</span>
             <span class="visually-hidden">{it.task ? "Done: " : "To do: "}</span>
-            {inline(it.text)}{it.children}
+            <div class="md-task-body">{inline(it.text)}{it.children}</div>
           </li>
         ),
       )}
@@ -235,7 +294,6 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 // ---------------------------------------------------------------- blocks
 
-const cell: JSX.CSSProperties = { padding: "5px var(--sp-25)", borderBottom: "1px solid var(--hair)", verticalAlign: "top" };
 const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
 /** Copies the table beside the pressed button as tab-separated text, as it is on screen now. */
@@ -250,11 +308,12 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   let k = 0;
   while (i < lines.length) {
     const line = lines[i];
-    if (FENCE.test(line)) {
-      const lang = line.slice(3).trim();
+    const fence = FENCE.exec(line);
+    if (fence) {
+      const lang = fence[2].trim();
       const body: string[] = [];
       i++;
-      while (i < lines.length && !FENCE.test(lines[i])) body.push(lines[i++]);
+      while (i < lines.length && !closes(lines[i], fence[1])) body.push(lines[i++]);
       i++;
       const code = body.join("\n");
       blocks.push(
@@ -279,7 +338,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       continue;
     }
     if (RULE.test(line)) {
-      blocks.push(<hr key={k++} class="md-hr" style={{ border: 0, borderTop: "1px solid var(--hair)", margin: "var(--sp-25) 0" }} />);
+      blocks.push(<hr key={k++} class="md-hr" />);
       i++;
       continue;
     }
@@ -298,17 +357,17 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       i += 2;
       const rows: string[][] = [];
       while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));
-      const align = (c: number): JSX.CSSProperties => ({ ...cell, textAlign: table.aligns[c] ?? "left" });
+      const align = (c: number): JSX.CSSProperties => ({ textAlign: table.aligns[c] ?? "left" });
       blocks.push(
         <div key={k++} class="md-table-box">
-          <div class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
-            <table class="md-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: "var(--fs-meta)" }}>
+          <div class="md-table-wrap" tabIndex={0} role="region" aria-label="Table">
+            <table class="md-table">
               <thead>
-                <tr>{table.head.map((c, j) => <th key={j} scope="col" style={{ ...align(j), fontWeight: 650, background: "var(--wash)", whiteSpace: "nowrap" }}>{cellContent(c)}</th>)}</tr>
+                <tr>{table.head.map((c, j) => <th key={j} scope="col" style={align(j)}>{cellContent(c)}</th>)}</tr>
               </thead>
               <tbody>
                 {rows.map((r, n) => (
-                  <tr key={n}>{table.head.map((_, j) => <td key={j} style={{ ...align(j), ...(n === rows.length - 1 ? { borderBottom: 0 } : {}) }}>{cellContent(r[j] ?? "")}</td>)}</tr>
+                  <tr key={n}>{table.head.map((_, j) => <td key={j} style={align(j)}>{cellContent(r[j] ?? "")}</td>)}</tr>
                 ))}
               </tbody>
             </table>
@@ -335,13 +394,13 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   return blocks;
 }
 
-function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean, committedPrefix: string[]): { blocks: string[]; nextCommitted: string[]; nextTailStart: number; nextTailFenced: boolean } {
+function splitBlocksFrom(text: string, startOffset: number, startFenced: string, committedPrefix: string[]): { blocks: string[]; nextCommitted: string[]; nextTailStart: number; nextTailFenced: string } {
   const slice = startOffset > 0 ? text.slice(startOffset) : text;
   const normalized = slice.includes("\r") ? slice.replace(/\r\n/g, "\n") : slice;
   const lines = normalized.split("\n");
   // The next line's shape justified the cached cut. An unfinished marker can become a list item as it grows.
   if (startOffset > 0 && (!lines[0].trim() || canContinueList(lines[0]))) {
-    return splitBlocksFrom(text, 0, false, []);
+    return splitBlocksFrom(text, 0, "", []);
   }
   // Track exact line offsets in `text` (only when no \r\n conversion changed indices).
   const canCacheTail = !slice.includes("\r");
@@ -360,7 +419,8 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
   let lastCommittedFenced = startFenced;
 
   for (let i = 0; i < lines.length; i++) {
-    if (FENCE.test(lines[i])) fenced = !fenced;
+    if (fenced) { if (closes(lines[i], fenced)) fenced = ""; }
+    else fenced = FENCE.exec(lines[i])?.[1] ?? "";
     if (fenced || lines[i].trim()) continue;
     let j = i + 1;
     while (j < lines.length && !lines[j].trim()) j++;
@@ -381,7 +441,7 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
     blocks,
     nextCommitted: allCommitted,
     nextTailStart: canCacheTail ? lastCommittedStart : 0,
-    nextTailFenced: canCacheTail ? lastCommittedFenced : false,
+    nextTailFenced: canCacheTail ? lastCommittedFenced : "",
   };
 }
 
@@ -393,7 +453,7 @@ type StreamSplitEntry = {
   prefix: string;
   committed: string[];
   tailStart: number;
-  tailFenced: boolean;
+  tailFenced: string;
 };
 const streamSplitCache: StreamSplitEntry[] = [];
 const STREAM_SPLIT_MAX = 4;
@@ -423,7 +483,7 @@ export function splitBlocks(text: string): string[] {
       return res.blocks;
     }
   }
-  const res = splitBlocksFrom(text, 0, false, []);
+  const res = splitBlocksFrom(text, 0, "", []);
   if (res.nextTailStart > 0) {
     if (streamSplitCache.length >= STREAM_SPLIT_MAX) streamSplitCache.shift();
     streamSplitCache.push({

@@ -129,13 +129,15 @@ body { background: var(--ground); overflow: hidden; }
 .req.mini-approval .mini-approval-risk { font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 /* An ordinary (low) risk is plain muted words beside who asks; only an elevated one keeps its ink. */
 .req.mini-approval .mini-approval-risk[data-risk="low"] { color: var(--muted); }
-.req.mini-approval .mini-approval-cell > .cap { text-transform: none; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
+.req.mini-approval .mini-approval-cell > .cap { text-transform: none; letter-spacing: normal; font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
 /* The values read as body text, so the title above them stays the card's strongest line. (`:not(.cap)` keeps the
    selector's last part apart from the sheet's later plain dd rules, so their order is not read as a cascade clash.) */
 .req.mini-approval .mini-approval-cell > dd:not(.cap) { font-size: var(--fs-body); font-weight: var(--fw-regular); }
 /* The thread's compact card: the labels are one column and the values another (each line a subgrid of the list), so
    every value starts on one edge, a leading glyph included (Undo's), however long the label beside it. */
-.req.mini-approval[data-variant="compact"] .mini-approval-cells { grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--sp-2); }
+.req.mini-approval[data-variant="compact"] .mini-approval-cells { grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); }
+/* The undo mark stands in the middle of its line. Moved, not given a margin: the row's label lines up with this mark's lower edge. */
+.req.mini-approval .mini-approval-cell dd > svg { position: relative; top: var(--sp-05); }
 .req.mini-approval[data-variant="compact"] .mini-approval-cell { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
 /* Review, when it leads the row, is pulled back by its side padding: its icon stands on the labels' edge. */
 .req.mini-approval .mini-approval-verbs > .btn.ghost[data-action="review"]:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
@@ -161,14 +163,20 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .md-h1 { font-size: calc(17px * var(--text-scale)); } .md-h2 { font-size: calc(15.5px * var(--text-scale)); } .md-h3, .md-h4 { font-size: var(--fs-title); }
 .md-list { margin: 0 0 var(--sp-2); padding-left: var(--sp-5); }
 .md-list li { margin: var(--sp-05) 0; }
+.md-h strong { font-weight: inherit; }
 .md-code { font-family: var(--mono); font-size: var(--fs-sm); background: var(--fill2); border-radius: var(--r-xs); padding: 1px var(--sp-1); }
 .md-pre-wrap { display: flex; align-items: flex-start; margin: 0 0 var(--sp-2); background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); }
 .md-pre { flex: 1; min-width: 0; background: transparent; color: inherit; padding: var(--sp-25) var(--sp-3); margin: 0; overflow: auto; font-size: var(--fs-sm); }
 .md-pre code { font-family: var(--mono); }
+/* What sits under a list item (more lists, text, code): close to its item, and no wider gap after it than between items. */
+.md-list .md-list { margin: 0; }
+.md-list li > .md-p, .md-list li > .md-pre-wrap, .md-list li > .md-table-box, .md-task-body > .md-p, .md-task-body > .md-pre-wrap { margin: var(--sp-1) 0; }
+.md-list li > .md-pre-wrap, .md-task-body > .md-pre-wrap { margin-bottom: var(--sp-2); }
 .md-pre-tools { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) 0 var(--sp-1); }
 .md-copy.mk-swap-ib { min-width: 28px; height: 28px; color: var(--term-ink); opacity: .75; }
 .md-copy.mk-swap-ib:hover:not(:disabled), .md-copy.mk-swap-ib:focus-visible, .md-copy[data-state="active"] { opacity: 1; background: transparent; color: var(--term-ink); }
-.msg-actions { display: flex; gap: var(--sp-05); margin-top: -8px; }
+/* The buttons are wider than their marks: moved out by the difference, the first mark stands under the reply's first letter. */
+.msg-actions { display: flex; align-items: center; gap: var(--sp-05); margin: -8px 0 0 -7px; }
 .msg-actions .mk-swap-ib { min-width: 28px; height: 28px; }
 .caret-wrap { display: block; margin-top: -4px; }
 
@@ -691,6 +699,10 @@ button.bot-working-open:hover { background: var(--wash); }
 
 /* ---------------------------------------------------------------- questions answered inline, step limit, retry */
 .ask-card { align-items: flex-start; }
+/* In the thread the line above the card ("The agent has a question for you") has the dot already: the question starts at the card's edge. */
+.own-ask .ask-dot { display: none; }
+/* Cancel has no fill at rest: its word, not its padding, lines up with the answers above it. */
+.ask-acts > .btn.ghost:first-child { margin-inline-start: calc(var(--sp-25) * -1); }
 /* Labs: generative UI. A surface the agent showed; closed, it keeps its place in the thread without asking for attention. */
 .surface-card[data-closed] { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
 .surface-body { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -724,9 +736,11 @@ button.bot-working-open:hover { background: var(--wash); }
    unsure, which tints it; the warning line says so in words too. */
 .halted-card { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-meta); }
 .halted-card.unsure { background: var(--warn-wash); }
-:is(.halted-warning, .halted-unsure) { display: flex; align-items: flex-start; gap: var(--sp-1); color: var(--warn-ink); }
+:is(.halted-warning, .halted-unsure) { display: flex; align-items: flex-start; gap: var(--sp-15); color: var(--warn-ink); }
 :is(.halted-warning, .halted-unsure) .halted-warn-icon { display: inline-flex; flex: none; margin-top: var(--sp-05); }
 .halted-head { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; }
+/* The card's marks share one column, so its lines start at one place. */
+:is(.halted-icon, .halted-warn-icon) { width: var(--sp-35); justify-content: center; }
 .halted-icon { display: inline-flex; color: var(--muted); flex: none; align-self: center; }
 .halted-card.unsure .halted-icon { color: var(--warn-ink); }
 .halted-line { margin: 0; overflow-wrap: anywhere; }
@@ -734,7 +748,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .halted-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; margin-top: var(--sp-05); }
 .halted-more { min-width: 0; }
 .halted-more[open] { flex: 1 1 100%; }
-.halted-toggle { width: fit-content; color: var(--muted); cursor: pointer; }
+.halted-toggle { display: flex; align-items: center; gap: var(--sp-1); width: fit-content; color: var(--muted); cursor: pointer; list-style: none; }
+.halted-toggle::-webkit-details-marker { display: none; }
+.halted-chev { display: inline-flex; transition: transform var(--dur-fast) var(--ease); }
+.halted-more[open] > .halted-toggle .halted-chev { transform: rotate(90deg); }
 .halted-toggle:hover { color: var(--ink); }
 .halted-more-body { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); }
 .halted-more-body > .halted-acts { margin-top: 0; }
@@ -931,21 +948,24 @@ button.bot-working-open:hover { background: var(--wash); }
 
 /* ---------------------------------------------------------------- stream: markdown, diffs, plans, reviews, tool views */
 .md-table-box { position: relative; margin: var(--sp-2) 0; }
-.md-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+.md-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); border: 1px solid var(--hair); }
 .md-table-copy.mk-swap-ib { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 28px; height: 28px; background: var(--raised); color: var(--ink2); box-shadow: 0 0 0 1px var(--hair); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .md-table-box:hover .md-table-copy.mk-swap-ib, .md-table-box:focus-within .md-table-copy.mk-swap-ib, .md-table-copy[data-state="active"] { opacity: 1; }
 .md-cell-list { margin: 0; padding-left: var(--sp-4); }
 .md-cell-list li { margin: 0; }
 @media (hover: none), (pointer: coarse) { .md-table-copy.mk-swap-ib { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .md-table-copy.mk-swap-ib { transition: none; } }
-.md-table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
-.md-table th, .md-table td { padding: 5px var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; }
-.md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); white-space: nowrap; }
+/* Separate borders: joined ones are painted once for each cell they touch, which doubled the see-through hairline. */
+.md-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-sm); }
+.md-table th, .md-table td { padding: 5px var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; overflow-wrap: break-word; } /* whole words: the thread's `anywhere` let a column shrink until its words broke */
+.md-table td .md-code { white-space: nowrap; }
+.md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); }
 .md-table tr:last-child td { border-bottom: 0; }
 .md-quote { margin: var(--sp-2) 0; padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); border-left: 2px solid var(--hair2); color: var(--ink2); }
 .md-hr { height: 1px; margin: var(--sp-35) 0; border: 0; background: var(--hair); }
 .md-task { display: flex; align-items: flex-start; gap: var(--sp-2); list-style: none; }
-.md-task input { margin-top: 3px; accent-color: var(--agent); }
+.md-list li.md-task { margin-left: calc(-1 * var(--sp-5)); }
+.md-task-body { flex: 1; min-width: 0; }
 .md-code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 26px; padding: 0 var(--sp-25); border-bottom: 1px solid var(--hair); }
 .md-lang { font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .diff-card, .plan-card, .review-card, .subagent-card { margin: var(--sp-2) 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
@@ -1344,15 +1364,19 @@ button.todo-strip:hover { background: var(--hover); }
 
 /* composer: unknown /command hint, editing a queued message */
 /* Flow AGT-04: Steer now / Queue for next, asked at the composer when a message is sent while a run is going */
-.ag-steer-ask { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0 0 var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); font-size: var(--fs-sm); line-height: 1.4; }
+/* A block, not a flex box: WebKit draws a flex fieldset's legend across its top edge. */
+.ag-steer-ask { display: flow-root; min-width: 0; margin: 0 0 var(--sp-15); padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); font-size: var(--fs-sm); line-height: 1.4; }
 /* A floated legend lays out as an ordinary first line of the fieldset. */
 .ag-steer-ask-h { float: left; width: 100%; padding: 0; font-weight: var(--fw-semibold); color: var(--agent-ink); }
-.ag-steer-ask-q { clear: both; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ag-steer-ask-opts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
-.ag-steer-ask-opt { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
-.ag-steer-ask-help, .ag-steer-ask-foot { font-size: var(--fs-meta); color: var(--muted); }
+/* Each answer is a line of its own: the buttons share one width, so what each does starts at the same place. */
+.ag-steer-ask-opts { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: var(--sp-2) var(--sp-25); clear: both; padding: var(--sp-2) 0; }
+.ag-steer-ask-opt { display: contents; }
+.ag-steer-ask-pick { justify-content: center; width: 100%; }
+.ag-steer-ask-help { color: var(--ink2); }
+.ag-steer-ask-foot { font-size: var(--fs-meta); color: var(--muted); }
 /* Notes above the message box start where its text starts. */
 .ag-slash-unknown { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-05); font-size: var(--fs-meta); color: var(--warn-ink); }
+.ag-draft-wait { color: var(--muted); }
 .ag-skill-run { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }
 .ag-queue-chip.ag-queue-edit { height: auto; max-width: 100%; width: 100%; padding: var(--sp-1) var(--sp-15) var(--sp-1) 9px; border-radius: var(--r-lg); }
 .ag-queue-edit .inp { height: 24px; font-size: var(--fs-sm); }
@@ -1478,7 +1502,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }
 /* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
-.ag-art-thread .msg-actions { align-self: flex-start; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--cushion); }
+.ag-art-thread .msg-actions { align-self: flex-start; margin-left: 0; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--cushion); }
 /* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
 .ag-art-thread .composer:not(.hero) { background: var(--ns-glass); -webkit-backdrop-filter: var(--ns-glass-filter); backdrop-filter: var(--ns-glass-filter); box-shadow: 0 0 0 1px var(--ns-glass-border), var(--pill-shadow); }
 .ag-art-thread .composer:not(.hero):focus-within { box-shadow: 0 0 0 2px var(--progress), var(--pill-shadow); }
@@ -2115,7 +2139,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-find-chip { border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-15); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); cursor: pointer; }
 .ag-find-chip:hover { background: var(--hover); color: var(--ink); }
 .ag-find-chip.on { background: var(--fill2); color: var(--ink); }
-.ag-find-chip:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+.ag-find-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 ::highlight(ag-find) { background-color: var(--agent-wash); color: var(--ink); }
 /* Where today's spending is heading (labs: labsSpendPace; spendPaceModel.ts): what was spent, and the rest of the day at this pace. */
 .spend-pace { display: grid; gap: var(--sp-1); }
