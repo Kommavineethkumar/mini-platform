@@ -15,7 +15,7 @@ const DAYS = 3 * 86_400_000;
 const MOST = 400;
 
 /** Long words that say nothing about what a post is about. Short ones (under four letters) are left out anyway. */
-const EMPTY = new Set(("about above after again against also always another around back because been before being below best better between both came come comes coming could "
+export const EMPTY = new Set(("about above after again against also always another around back because been before being below best better between both came come comes coming could "
   + "daily does doing done down during each edition even ever every first five four from full gets give gives goes going good great have having here here's high home into just keep "
   + "know last late latest least left less life like links live long look made make makes making many more morning most much must need never news next night nine note notes "
   + "once only open other over part people photo photos post posts read reading really report reports right said same says second seven several should show shows since site some "

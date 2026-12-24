@@ -7,6 +7,7 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { isNew } from "./core/cadence";
+import { addWord, removeWord, shownPost, wordsSeen } from "./core/chosenStore";
 import { fetchPage, fetchPicture } from "./core/fetchPage";
 import { findFeeds } from "./core/find";
 import { fail } from "./core/net";
@@ -14,11 +15,11 @@ import { refresh } from "./core/refresh";
 import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture, readTo, removePage, restorePage, searchPages } from "./core/saved";
 import { keptLines, writeLine } from "./core/short";
 import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/sites";
-import { change, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicPost, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPost } from "./core/store";
-import { ARTICLES_APP, BROWSER_APP, KEYS, type Actions, type Post, type PostBody } from "./core/types";
+import { change, chosenNow, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPost } from "./core/store";
+import { ARTICLES_APP, BROWSER_APP, KEYS, LIMITS, type Actions, type Post, type PostBody } from "./core/types";
 import { newWidget } from "./core/widgets";
 import { newScreen, savedScreen } from "./launcherScreen";
-import { undoFollow, undoRemove, undoUnfollow } from "./undo";
+import { undoFollow, undoRemove, undoUnfollow, undoWord, undoWordGone } from "./undo";
 
 type All = { [K in keyof Actions]: Actions[K] } & {
   "articles.widget.new.v1": { input: { limit?: number }; output: WidgetData };
@@ -55,11 +56,18 @@ const pushWidget = (ctx: WorkerCtx): Promise<void> => quietly(ctx, "widget not u
   if (ctx.widgets) await ctx.widgets.update("new", newWidget((await get<Record<string, FreshSite>>(ctx, FRESH)) ?? {}, await following(ctx)));
 });
 
-/** Everything under New now, newest first, with the posts in `keep` though they were read. */
-async function newPosts(ctx: WorkerCtx, siteIds: string[], keep: ReadonlySet<string> = new Set()): Promise<Post[]> {
-  const now = Date.now(), posts: Post[] = [];
-  await eachPosts(ctx, siteIds, (_id, list) => { for (const p of list) if (isNew(p, now) || (keep.has(p.id) && p.readAt !== undefined)) posts.push(publicPost(p)); });
-  return posts.sort((a, b) => b.at - a.at);
+/** Everything under New now, newest first, with the posts in `keep` though they were read; and what the person's words kept out of it. */
+async function newPosts(ctx: WorkerCtx, siteIds: string[], keep: ReadonlySet<string> = new Set()): Promise<{ posts: Post[]; left: Post[] }> {
+  const now = Date.now(), posts: Post[] = [], left: Post[] = [], chosen = await chosenNow(ctx);
+  await eachPosts(ctx, siteIds, (_id, list) => {
+    for (const p of list) {
+      const post = shownPost(p, chosen, now);
+      if (post.left) left.push(post);
+      else if (isNew(p, now) || (keep.has(p.id) && p.readAt !== undefined)) posts.push(post);
+    }
+  });
+  const newest = (a: Post, b: Post) => b.at - a.at;
+  return { posts: posts.sort(newest), left: left.sort(newest).slice(0, LIMITS.left) };
 }
 
 export default defineWorker<All>({
@@ -121,10 +129,36 @@ export default defineWorker<All>({
 
   async "articles.posts.list.v1"(input, ctx) {
     allowed(ctx);
-    if (input?.scope === "site") return { posts: (await postsOf(ctx, idOf(input.siteId, "siteId"))).map(publicPost) };
+    if (input?.scope === "site") {
+      const chosen = await chosenNow(ctx);
+      return { posts: (await postsOf(ctx, idOf(input.siteId, "siteId"))).map((p) => shownPost(p, chosen)) };
+    }
     if (input?.scope !== "new") throw fail("invalid_input", "scope is new or site.");
     const keep = new Set(Array.isArray(input.keep) ? input.keep.filter((k): k is string => typeof k === "string").slice(0, 5000) : []);
-    return { posts: await newPosts(ctx, (await siteList(ctx)).map((s) => s.id), keep) };
+    return newPosts(ctx, (await siteList(ctx)).map((s) => s.id), keep);
+  },
+
+  async "articles.words.list.v1"(_input, ctx) {
+    allowed(ctx);
+    return { words: await wordsSeen(ctx) };
+  },
+
+  async "articles.words.add.v1"(input, ctx) {
+    allowed(ctx);
+    const { word, had, sites } = await addWord(ctx, { kind: input?.kind, text: input?.text, ...(input?.siteId !== undefined ? { siteId: idOf(input.siteId, "siteId") } : {}) });
+    if (had) return { word, had };
+    await syncFresh(ctx, sites);
+    await pushWidget(ctx);
+    return { word, undo: undoWord(word) };
+  },
+
+  async "articles.words.remove.v1"(input, ctx) {
+    allowed(ctx);
+    const gone = await removeWord(ctx, idOf(input?.id));
+    if (!gone) return { removed: false };
+    await syncFresh(ctx, gone.sites);
+    await pushWidget(ctx);
+    return { removed: true, undo: undoWordGone(gone.word) };
   },
 
   async "articles.post.get.v1"(input, ctx) {
@@ -132,7 +166,7 @@ export default defineWorker<All>({
     const siteId = idOf(input?.siteId, "siteId"), id = idOf(input?.id);
     const post = (await postsOf(ctx, siteId)).find((p) => p.id === id);
     if (!post) throw fail("not_found", "This post is no longer kept. You can still find it on its site.");
-    return { post: publicPost(post), body: await get<PostBody>(ctx, KEYS.body(siteId, id)) };
+    return { post: shownPost(post, await chosenNow(ctx)), body: await get<PostBody>(ctx, KEYS.body(siteId, id)) };
   },
 
   async "articles.posts.mark.v1"(input, ctx) {
@@ -252,7 +286,7 @@ export default defineWorker<All>({
   async "articles.launcher.new.v1"(_input, ctx) {
     allowed(ctx);
     const sites = await siteList(ctx);
-    return newScreen(sites, await newPosts(ctx, sites.map((s) => s.id)));
+    return newScreen(sites, (await newPosts(ctx, sites.map((s) => s.id))).posts);
   },
 
   async "articles.launcher.saved.v1"(input, ctx) {

@@ -122,8 +122,8 @@ describe("in Mini's launcher", () => {
   };
   it("declares its commands, found by the words people know", () => {
     const commands = launcherCommandsOf(manifest);
-    expect(commands.map((c) => [c.id, c.mode, c.title])).toEqual([["add", "open", "Add a site or page"], ["bring", "open", "Bring sites from another reader"], ["saved", "screen", "Search saved pages"], ["new", "screen", "Show new posts"]]);
-    for (const word of ["rss", "feed", "atom", "read later", "news", "opml", "import"]) expect(commands.some((c) => c.keywords?.includes(word)), word).toBe(true);
+    expect(commands.map((c) => [c.id, c.mode, c.title])).toEqual([["add", "open", "Add a site or page"], ["bring", "open", "Bring sites from another reader"], ["words", "open", "Words to watch or leave out"], ["saved", "screen", "Search saved pages"], ["new", "screen", "Show new posts"]]);
+    for (const word of ["rss", "feed", "atom", "read later", "news", "opml", "import", "filter", "mute"]) expect(commands.some((c) => c.keywords?.includes(word)), word).toBe(true);
     // The words of the trade stay in the keywords.
     expect(JSON.stringify([manifest.launcher.commands.map((c) => [c.title, c.subtitle]), manifest.widgets, manifest.description, manifest.capabilities, manifest.intents])).not.toMatch(/\b(?:RSS|feeds?|atom|OPML|unread|cache)\b/i);
   });

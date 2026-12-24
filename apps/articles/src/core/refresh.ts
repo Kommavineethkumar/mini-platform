@@ -6,8 +6,10 @@ import { ACCEPT_FEED, datesOf } from "./find";
 import { hash } from "./hash";
 import { ACCEPT_PAGE, LOST_AFTER, pageNews, pageRest } from "./pageCheck";
 import { postsFromPage } from "./pagePosts";
+import { caughtBy, inReach } from "./chosen";
+import { hitsIn, Tally } from "./chosenStore";
 import { ask, CANNOT_READ_LETTERS, NO_POSTS, PAGE_CHANGED, refusal, SiteProblem, textOfAnswer, type Ctx } from "./net";
-import { change, deletePosts, set, siteList, syncFresh, type StoredPost, type StoredSite } from "./store";
+import { change, chosenNow, deletePosts, set, siteList, syncFresh, type StoredPost, type StoredSite } from "./store";
 import { KEYS, LIMITS } from "./types";
 import { addressKey } from "./url";
 
@@ -39,7 +41,7 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
   const texts = new Map<string, PostText>();
   const describe = (p: ParsedFeed["posts"][number]) => { const known = texts.get(p.id); if (known) return known; const t = describePost(p); texts.set(p.id, t); return t; };
   const addresses = feed.posts.map((p) => addressKey(p.url)), ownAddresses = new Set(addresses).size === addresses.length;
-  let added = 0, dropped: string[] = [];
+  let added = 0, dropped: string[] = [], tally = new Tally();
   await change<StoredPost[]>(ctx, KEYS.posts(siteId), async (stored) => {
     const cur = Array.isArray(stored) ? stored : [];
     const byId = new Map(cur.map((p) => [p.id, p]));
@@ -47,16 +49,27 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
     const byAddress = new Map(ownAddresses ? cur.map((p) => [addressKey(p.url), p]) : []);
     const full = cur.length >= LIMITS.postsPerSite, oldest = cur[cur.length - 1]?.at ?? 0;
     const news = o.page && !o.first ? pageNews(feed.posts, cur, o) : undefined;
-    const next = new Map(byId), bodies = new Map<string, PostText>();
+    const next = new Map(byId), bodies = new Map<string, PostText>(), chosen = await chosenNow(ctx);
+    let relabelled = false;
     added = 0;
+    tally = new Tally();
+    /** The post with the words it mentions, each counted the first time. */
+    const withHits = (p: StoredPost, html: string): StoredPost => {
+      const { hits: before = [], ...rest } = p, hits = inReach(p, now) ? hitsIn(chosen, p, html) : [];
+      tally.add(caughtBy(chosen, siteId, hits.filter((h) => !before.includes(h))), p.seenAt);
+      return hits.length ? { ...rest, hits } : rest;
+    };
     let unseen = 0;
     feed.posts.forEach((p, i) => {
       const known = byId.get(p.id) ?? byAddress.get(addressKey(p.url)) ?? news?.moved.get(p.id);
       if (known) {
-        if (known.stamp === p.stamp && !news?.moved.has(p.id)) return;
+        const same = known.stamp === p.stamp && !news?.moved.has(p.id);
+        if (same && (known.topics ?? []).join("\n") === (p.topics ?? []).join("\n")) return;
+        const { topics: _topics, ...unlabelled } = known, topics = p.topics ? { topics: p.topics } : {};
+        if (same) { relabelled = true; next.set(known.id, withHits({ ...unlabelled, ...topics }, p.html)); return; }
         const t = describe(p);
-        const { partial: _partial, author: _author, ...rest } = known;
-        next.set(known.id, { ...rest, title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), stamp: p.stamp });
+        const { partial: _partial, author: _author, ...rest } = unlabelled;
+        next.set(known.id, withHits({ ...rest, ...topics, title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), stamp: p.stamp }, p.html));
         bodies.set(known.id, t);
         return;
       }
@@ -66,11 +79,11 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
       const rank = unseen++;
       const recent = news?.quiet.has(p.id) ? false : o.first ? (o.quiet ? rank === 0 && p.at !== undefined && now - p.at <= FRESH_ON_BRING : rank < NEW_ON_FOLLOW) : now - at <= LIMITS.newDays * DAY || (at > (o.okAt ?? 0) && rank < NEW_ON_FOLLOW);
       const t = describe(p);
-      next.set(p.id, { id: p.id, siteId, title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), at, seenAt: now, summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), ...(o.page ? { bare: true } : {}), ...(recent ? {} : { old: true }), stamp: p.stamp });
+      next.set(p.id, withHits({ id: p.id, siteId, ...(p.topics ? { topics: p.topics } : {}), title: t.title, url: p.url, ...(p.author ? { author: p.author } : {}), at, seenAt: now, summary: t.summary, words: t.words, ...(t.partial ? { partial: true } : {}), ...(o.page ? { bare: true } : {}), ...(recent ? {} : { old: true }), stamp: p.stamp }, p.html));
       bodies.set(p.id, t);
       if (!news?.quiet.has(p.id)) added++;
     });
-    if (!bodies.size) { dropped = []; return stored === null ? [] : undefined; }
+    if (!bodies.size && !relabelled) { dropped = []; return stored === null ? [] : undefined; }
     const newest = (a: StoredPost, b: StoredPost) => b.at - a.at;
     let list = [...next.values()].sort(newest);
     // What still stands on a page stays, however old: let go of, it would come back as new.
@@ -86,6 +99,7 @@ export async function takePosts(ctx: Ctx, siteId: string, feed: ParsedFeed, o: {
     return list;
   });
   if (dropped.length) await deletePosts(ctx, siteId, dropped);
+  await tally.write(ctx, now);
   return added;
 }
 

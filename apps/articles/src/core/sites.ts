@@ -1,5 +1,6 @@
 // Following and unfollowing: the site, its posts, and the hourly check that is there only while something is followed.
 import { postsPerWeek } from "./cadence";
+import { lookAgain } from "./chosenStore";
 import { parseFeed } from "./feed";
 import { postsFromPage } from "./pagePosts";
 import { ACCEPT_FEED, datesOf } from "./find";
@@ -70,6 +71,7 @@ export async function follow(ctx: Ctx, input: { feed: string; home?: string; tit
     ...(answer.headers.etag ? { etag: answer.headers.etag } : {}), ...(answer.headers["last-modified"] ? { lastModified: answer.headers["last-modified"] } : {}),
   };
   await takePosts(ctx, id, feed, { first: true, quiet: input.quiet === true, ...(page ? { page: true } : {}), now });
+  if (before) await lookAgain(ctx, id, now);
   let made = true;
   const stored = await change<StoredSite>(ctx, KEYS.site(id), (cur) => { made = !cur; return cur ? undefined : site; });
   await del(ctx, keptSiteKey(id));
@@ -96,6 +98,7 @@ export async function restoreSite(ctx: Ctx, id: string): Promise<StoredSite> {
   const sites = await siteList(ctx), again = sites.find((s) => addressKey(s.feed) === addressKey(kept.it.feed));
   if (again) return again;
   if (sites.length >= LIMITS.sites) throw tooMany();
+  await lookAgain(ctx, id);
   await set(ctx, KEYS.site(id), kept.it);
   await del(ctx, keptSiteKey(id));
   await syncFresh(ctx, [id]);
