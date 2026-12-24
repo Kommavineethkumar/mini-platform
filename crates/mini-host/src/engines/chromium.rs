@@ -1283,7 +1283,8 @@ impl Chromium {
         let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url, hold_downloads, stay_out } = seed;
         let app = app.as_str();
         let way = match &stay_out {
-            Some(rule) if rule.guards_connections() && guarded_way::leads_out_directly().await => Some(self.own_way(b, &id, rule).await?),
+            // Only a private page: any other needs the sign-ins of the store it shares with the person's pages.
+            Some(rule) if store == Store::Private && rule.guards_connections() && guarded_way::leads_out_directly().await => Some(self.own_way(b, &id, rule).await?),
             _ => None,
         };
         let prewarmed = if way.is_some() { None } else { b.warm_target.lock().unwrap().take() };

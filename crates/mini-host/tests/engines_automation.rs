@@ -1101,4 +1101,15 @@ async fn what_a_page_loads_and_a_name_that_leads_inside_reach_nothing_on_the_own
     }
     assert!(asked(&t).contains(&"/pixel?free".to_string()));
     t.ok("close", json!({ "id": free })).await;
+
+    // A page in the person's own store shares it, sign-ins and way out, with their other pages: only its addresses are held.
+    let own = t.ok("create", json!({ "url": format!("http://{PUBLIC}:{at}/react.html"), "bounds": {"x":0,"y":0,"w":800,"h":600}, "viewInstance": "v1", "visible": false, "stayOut": { "ownNetwork": true } })).await["id"].as_str().unwrap().to_string();
+    t.loaded(&own, "/react.html").await;
+    t.eval(&own, "document.cookie = 'mine=1; path=/'; 1").await;
+    let beside = t.ok("create", json!({ "url": format!("http://{PUBLIC}:{at}/react.html"), "bounds": {"x":0,"y":0,"w":800,"h":600}, "viewInstance": "v1", "visible": false })).await["id"].as_str().unwrap().to_string();
+    t.loaded(&beside, "/react.html").await;
+    assert!(t.eval(&beside, "document.cookie").await.as_str().unwrap().contains("mine=1"));
+    for id in [own, beside] {
+        t.ok("close", json!({ "id": id })).await;
+    }
 }

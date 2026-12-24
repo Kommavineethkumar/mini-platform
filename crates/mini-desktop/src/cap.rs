@@ -268,7 +268,8 @@ impl Core {
                 let window = self.registry.route(&app, &view_instance)?;
                 let id = new_id("wv");
                 let way = match &stay_out {
-                    Some(rule) if rule.guards_connections() && crate::way_out::direct().await => Some(self.registry.way_out(&id, rule).await?),
+                    // Only a private page has a store of its own; any other shares one, way out included, with the person's pages.
+                    Some(rule) if store == Store::Private && rule.guards_connections() && crate::way_out::direct().await => Some(self.registry.way_out(&id, rule).await?),
                     _ => None,
                 };
                 let way_out = way.as_ref().map(|w| w.port());
