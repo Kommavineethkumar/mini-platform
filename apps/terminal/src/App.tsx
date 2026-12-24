@@ -1598,7 +1598,7 @@ export function App() {
         labelSeen.set(name, nth);
         const dup = (labelTotal.get(name) ?? 0) > 1 ? nth : 0;
         const ids = panes(t.layout);
-        for (const [k, id] of ids.entries()) placeOf.set(id, { name, dup, front: t.key === activeTab, ...(ids.length > 1 ? { pane: k + 1 } : {}) });
+        for (const [k, id] of ids.entries()) placeOf.set(id, { name, dup, front: t.key === activeTab && (!isFilled(t) || t.focus === id), ...(ids.length > 1 ? { pane: k + 1 } : {}) });
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
         const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
         const bell = ids.some((id) => bells.has(id));
