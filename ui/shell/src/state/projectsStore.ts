@@ -158,8 +158,9 @@ export function expectMade(project: string, appId: string) {
   making = [...making.filter((m) => m.appId !== appId), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS }];
 }
 effect(() => {
+  if (!labProjects.value) return; // with the lab off nothing here reads the sidebar, not even at start
   const rows = entries.value;
-  if (!making.length || !labProjects.peek()) return;
+  if (!making.length) return;
   const now = Date.now();
   const left: Making[] = [];
   for (const m of making) {
