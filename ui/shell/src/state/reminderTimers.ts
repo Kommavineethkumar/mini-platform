@@ -126,7 +126,7 @@ export function wireReminderTimers(): void {
     else if (action === ADD_MINUTE) void change(t, { do: "add", minutes: 1 });
   });
   answers.done = (id) => { if (can(REMINDER_DONE)) void api.invoke({ action: REMINDER_DONE, input: { id } }).catch(() => { /* it waits in the widget until it is ticked there */ }); };
-  answers.again = (w) => { if (can(REMINDER_RESTORE)) void api.invoke({ action: REMINDER_RESTORE, input: { id: w.id, came: { id: w.id, text: w.text, at: w.at } } }).catch(() => { /* it waits here */ }); };
+  answers.again = (w) => { if (can(REMINDER_RESTORE)) void api.invoke({ action: REMINDER_RESTORE, input: { id: w.id, came: { id: w.id, text: w.text, at: w.at, ...(w.about ? { about: w.about } : {}) } } }).catch(() => { /* it waits here */ }); };
   passStopwatch.on = (state) => { if (can(STOPWATCH_SET)) void api.invoke({ action: STOPWATCH_SET, input: { state } }).catch(() => { /* passed on at the next read */ }); };
   let soon: ReturnType<typeof setTimeout> | undefined;
   const look = (ms: number) => { clearTimeout(soon); soon = setTimeout(() => void readReminderTimers(), ms); };

@@ -3,10 +3,11 @@
 // those that nobody answered beside the reminders themselves, where the words were already: so one that is done in the Reminders widget is
 // done here, one that is done here is done there, and a window that was loaded again asks for them (`syncCame`).
 import { signal, type ReadonlySignal } from "@preact/signals";
+import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { NOTICE_MS } from "./reminderTimersModel";
 
 /** `id`: what Platform tools keeps it under, once its list has been read. */
-export interface Went { text: string; at: number; id?: string }
+export interface Went { text: string; at: number; id?: string; /** What it opens, kept when it is set again. */ about?: ReminderAbout }
 export const wentOff = signal<readonly Went[]>([]);
 /** One from half a day ago is history. */
 export const WENT_MS = 12 * 60 * 60_000;
@@ -36,7 +37,7 @@ export function waitsAgain(w: Went): void {
 }
 /** What waits in the app's list: what was answered elsewhere leaves, and what this window does not know comes. */
 export function syncCame(came: unknown, now = Date.now()): void {
-  const list = (Array.isArray(came) ? came : []).flatMap((c: { id?: unknown; text?: unknown; at?: unknown } | null) => (c && typeof c.id === "string" && c.id && typeof c.text === "string" && typeof c.at === "number" && now - c.at < WENT_MS ? [{ id: c.id, text: c.text, at: c.at }] : []));
+  const list = (Array.isArray(came) ? came : []).flatMap((c: { id?: unknown; text?: unknown; at?: unknown; about?: unknown } | null) => (c && typeof c.id === "string" && c.id && typeof c.text === "string" && typeof c.at === "number" && now - c.at < WENT_MS ? [{ id: c.id, text: c.text, at: c.at, ...(readAbout(c.about) ? { about: readAbout(c.about) } : {}) }] : []));
   // Not in the list any more: the app knows, so a new one of the same words is a new one.
   answered = answered.filter((a) => (a.id ? list.some((c) => c.id === a.id) : now - a.at < NEAR_MS));
   const open: Went[] = [];
@@ -57,8 +58,8 @@ function put(w: Went): void { wentOff.value = [...wentOff.peek().filter((x) => x
  * A reminder has just come, shown as notice `id`. Its notice put away, or answered, before its minute is over was read by the
  * person; one that ran out, was pushed off by newer ones, or was never shown (Do not disturb) still waits.
  */
-export function noteWentOff(text: string, id: number, notices: ReadonlySignal<readonly { id: number }[]>, now = Date.now(), putAway?: (id: number) => void): void {
-  const w: Went = { text, at: now }, most = 4;
+export function noteWentOff(what: Pick<Went, "text" | "about">, id: number, notices: ReadonlySignal<readonly { id: number }[]>, now = Date.now(), putAway?: (id: number) => void): void {
+  const w: Went = { ...what, at: now }, most = 4;
   put(w);
   if (!notices.peek().some((t) => t.id === id)) return;
   // Done in a widget or in another window: the notice has nothing more to ask.
