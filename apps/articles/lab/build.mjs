@@ -18,7 +18,7 @@ const result = await build({
   build: { write: false, target: "es2022", assetsInlineLimit: Number.MAX_SAFE_INTEGER, cssCodeSplit: false, lib: { entry: join(root, "lab/main.tsx"), formats: ["iife"], name: "ArticlesLab", fileName: "lab" } },
 });
 const files = (Array.isArray(result) ? result : [result]).flatMap((r) => r.output);
-const js = files.filter((f) => f.type === "chunk").map((f) => f.code).join("\n");
+const js = files.filter((f) => f.type === "chunk").map((f) => f.code).join("\n").replaceAll("\ufffd", "\\ufffd");
 const css = files.filter((f) => f.type === "asset" && f.fileName.endsWith(".css")).map((f) => f.source).join("\n");
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Articles preview</title>
