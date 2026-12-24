@@ -20,16 +20,16 @@ const tree = (workspaces: object[]) => ({ local: [{ id: "personal", name: "Home"
 const parcel: CarryParcel = { project: "p1", name: "Tally", about: "", picture: "", header: { name: "Tally" }, html: "<h1>x</h1>", number: 5, version: "a".repeat(64), keeps: true, uses: ["board.cards.list.v1"], fromTeam: false, shown: false };
 const row = (id: string, name: string, enabled = true, actions: string[] = []) => ({ id, enabled, scope: { kind: "user" }, manifest: { name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"] }], actions: actions.map((a) => ({ id: a })) } }) as never;
 
-let root: HTMLElement, there: never[], copies: object[], fail: string | null, taken: { input: Record<string, unknown>; context: unknown }[];
+let root: HTMLElement, there: never[], copies: object[], fail: string | null, asked: Record<string, unknown>[], taken: { input: Record<string, unknown>; context: unknown }[];
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  there = [row(BUILDER_APP, "Builder"), row("dev.mini.board", "Board")]; copies = []; fail = null; taken = [];
+  there = [row(BUILDER_APP, "Builder"), row("dev.mini.board", "Board")]; copies = []; fail = null; taken = []; asked = [];
   apps.value = [row(BUILDER_APP, "Builder"), row("dev.mini.board", "Board", true, ["board.cards.list.v1"])];
   layout.value = { mode: 1, items: [] }; toasts.value = []; contexts.value = tree([GARDEN]);
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   vi.spyOn(api, "shellApps").mockImplementation(async () => there);
   vi.spyOn(api, "invoke").mockImplementation((async (r: { action: string; input: Record<string, unknown>; context: unknown }) => {
-    if (r.action === "builder.app.copies.v1") return { status: "ok", output: { copies } };
+    if (r.action === "builder.app.copies.v1") { asked.push(r.input); return { status: "ok", output: { copies } }; }
     taken.push({ input: r.input, context: r.context });
     if (fail) throw new Error(fail);
     return { status: "ok", output: { project: "new1", name: "Tally", number: 1 } };
@@ -79,6 +79,34 @@ describe("the window", () => {
     await choose("Bring that copy to version 5");
     await press("Bring it to version 5");
     expect(taken).toMatchObject([{ input: { onto: "c1" } }]);
+  });
+  it("puts both together in the app it was copied from, and says to try it there", async () => {
+    copies = [{ project: "s1", name: "Tally", number: 1, version: "b".repeat(64), changed: true, news: true, now: 6, at: "c".repeat(64), source: true, both: true }];
+    await open({ origin: { workspace: "acc/g", app: "s1" }, took: [{ workspace: "acc/g", app: "s1", number: 1, version: "b".repeat(64), page: "b".repeat(64), time: 1 }, { workspace: "acc/y", app: "q", number: 1, version: "b".repeat(64), page: "b".repeat(64), time: 2 }] });
+    expect(asked.at(-1)).toMatchObject({ origin: "s1", took: [{ workspace: "acc/g" }], html: "<h1>x</h1>", version: parcel.version });
+    expect(asked.at(-1)?.took).toHaveLength(1);
+    expect(text()).toContain("Garden has the app this was copied from.");
+    expect(text()).toContain("Try it there before you use it: Mini can’t check that both changes work well together.");
+    await press("Put both together");
+    expect(taken).toMatchObject([{ context: { workspace: "acc/g" }, input: { onto: "s1", origin: "s1", at: "c".repeat(64), both: true } }]);
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Tally in Garden has version 1 now.", action: "Open it there" });
+  });
+  it("brings the app here to the version there when nothing is new here, and tells Builder to look", async () => {
+    const newer = { ...parcel, project: "s1", number: 7, version: "c".repeat(64), html: "<h1>newer</h1>", uses: [] };
+    copies = [{ project: "s1", name: "Tally", number: 1, version: "b".repeat(64), changed: true, news: false, now: 7, at: newer.version, source: true, newer }];
+    const got: Record<string, unknown>[] = [];
+    const r = registerFrame({ itemId: "b-1", appId: BUILDER_APP, win: { postMessage: (m: Record<string, unknown>) => { got.push(m); } } as unknown as Window, hostOrigin: "http://127.0.0.1:7410", handler: () => {} });
+    markReady(r.ctx);
+    await open({ origin: { workspace: "acc/g", app: "s1" } });
+    expect(text()).toContain("The app as it is in Garden, version 7");
+    await press("Bring this app to version 7");
+    expect(taken).toMatchObject([{ context: { workspace: "personal" }, input: { html: "<h1>newer</h1>", from: { workspace: "acc/g", app: "s1", number: 7 }, onto: "p1", at: parcel.version } }]);
+    expect(got).toContainEqual(expect.objectContaining({ name: CARRY_COMMAND, args: expect.objectContaining({ look: true }) }));
+    r.unregister();
+    // Not while Builder is making a change to it.
+    await open({ origin: { workspace: "acc/g", app: "s1" }, busy: true });
+    expect(button("Bring this app to version 7")?.disabled).toBe(true);
+    expect(text()).toContain("Builder is still making a change to this app.");
   });
   it("makes no empty change to a copy that has this version", async () => {
     copies = [{ project: "c1", name: "Tally", number: 5, version: parcel.version, changed: false }];

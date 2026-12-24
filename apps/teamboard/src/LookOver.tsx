@@ -97,7 +97,7 @@ export function useLookOver({ task, data, comments, meId, api, isOpen, locked, o
     const off = sending || locked;
     shown = (
       <LookCard label={`${look.holder.name} finished this`} name={look.holder.name} title={`${look.holder.name} finished this`} onEscape={asks && !sending ? () => box("") : undefined}>
-        {look.what && <NoteWords text={look.what} people={data.people} />}
+        {look.what && <NoteWords words={look.what} people={data.people} />}
         {asks && <TextArea label="What is missing?" rows={3} maxLength={MOST} required value={a.text} disabled={sending || unclear} onInput={(text) => setAnswer(key, { text })} />}
         <ErrorNote error={a.notice || null} />
         <div class="ho-acts">
@@ -127,7 +127,7 @@ export function useLookOver({ task, data, comments, meId, api, isOpen, locked, o
     const { answer } = look;
     shown = holder ? (
       <LookCard label={`${look.giver.name} says this is not finished yet`} name={look.giver.name} title={`${look.giver.name} says this is not finished yet`}>
-        <NoteWords text={look.missing} people={data.people} />
+        <NoteWords words={look.missing} people={data.people} />
         {canEdit && answer && <div class="ho-acts"><Button size="sm" disabled={locked} onClick={() => onAsk(answer)}>Reply</Button></div>}
       </LookCard>
     ) : <p class="ho-line"><Icon name="user" size={12} /><span>{giver ? "You said" : `${look.giver.name} said`} what is missing: <CommentText text={look.missing} people={data.people} /></span></p>;

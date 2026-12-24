@@ -88,9 +88,11 @@ export const wantsBack = (c: HandoverComment): boolean => !c.from && WANTED.test
 export const finishedNote = (c: HandoverComment): string | undefined => noteOf(FINISHED, c);
 /** What to look at in a "Ready for review" note, what to check in a request for approval, and why a task was sent back: the same way. */
 export const readyNote = (c: HandoverComment): string | undefined => noteOf(READY, c);
+/** "Looks good": what was written under it, "" for the plain word. */
+export const looksGoodNote = (c: HandoverComment): string | undefined => noteOf(LOOKED, c);
 /** Did `who` say that the work asked about in this "Ready for review" note looks good, after it was asked? */
 export const saidLooksGood = (comments: readonly HandoverComment[], ask: HandoverComment, who: string): boolean =>
-  comments.some(c => c.author.id === who && c.createdAt >= ask.createdAt && noteOf(LOOKED, c) !== undefined);
+  comments.some(c => c.author.id === who && c.createdAt >= ask.createdAt && looksGoodNote(c) !== undefined);
 export const askedNote = (c: HandoverComment): string | undefined => noteOf(ASKED, c);
 export const sentBackNote = (c: HandoverComment): string | undefined => noteOf(SENT_BACK, c);
 

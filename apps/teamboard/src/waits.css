@@ -22,6 +22,9 @@
 .done-note-words a { color: var(--link); text-underline-offset: var(--sp-05); }
 .done-note-by { display: flex; align-items: center; gap: var(--sp-1); max-width: 100%; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
+.look-said { color: var(--ok-ink); outline-offset: var(--sp-05); border-radius: var(--r-sm); }
+.done-note > .look-good { margin-top: var(--sp-1); }
+
 .waits-on { align-items: flex-start; }
 .waits-on > .dep-list { align-self: stretch; }
 .dep-by { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -34,5 +37,5 @@
 .dep-ask-line { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
 .dep-ask-line > .inp { flex: 1 1 180px; min-width: 0; max-width: none; }
 .dep-ask-line > .btn { max-width: 100%; min-width: 0; }
-@media (pointer: coarse) { .dep-who .btn, .done-tell .btn { min-height: 44px; } }
+@media (pointer: coarse) { .dep-who .btn, .done-note .btn, .done-tell .btn { min-height: 44px; } }
 @media (forced-colors: active) { .done-note { border: 1px solid CanvasText; } }
