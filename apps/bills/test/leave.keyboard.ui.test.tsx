@@ -44,6 +44,7 @@ const FORMS: Form[] = [
   ["A payment, what it came to", () => <PaymentDialog bill={bill} payment={payment} today={today} spending={spending} onSave={save} onClose={closed} />, "What it came to", "912"],
   ["Paid", () => <PaymentDialog paying bill={bill} payment={payment} today={today} spending={spending} onSave={save} onClose={closed} />, "What it came to", "912"],
   ["Add a subscription", () => <TeamDialog team="Team" currency="EUR" today={today} onSave={save} onClose={closed} />, "Name", "Design tool"],
+  ["Add a subscription, the seats", () => <TeamDialog team="Team" currency="EUR" today={today} onSave={save} onClose={closed} />, "Seats paid for", "10"],
   ["Share a bill with the team", () => <TeamDialog team="Team" bill={bill} currency="EUR" today={today} onSave={save} onClose={closed} />, "Good to know", "Ask Asha to cancel"],
 ];
 

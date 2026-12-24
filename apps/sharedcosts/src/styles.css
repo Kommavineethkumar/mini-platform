@@ -104,6 +104,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .shares { display: grid; gap: var(--sp-1); width: 100%; justify-items: start; }
 .share { display: flex; align-items: center; gap: var(--sp-3); width: 100%; }
 .share-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* One line of a bill: what it was and its price, and under them who had it. */
+.item { display: grid; gap: var(--sp-2); width: 100%; min-width: 0; margin: 0; padding: 0 0 var(--sp-3); border: 0; border-bottom: 1px solid var(--hair-0); }
+.item + .item { padding-top: var(--sp-2); }
+.item > .share { gap: var(--sp-2); }
+.item-what { flex: 1; min-width: 0; }
+.comes-to { display: grid; gap: var(--sp-2); width: 100%; padding-top: var(--sp-2); }
+.comes-to > p { font-size: var(--fs-sm); text-wrap: pretty; }
+.comes-to > p:empty { display: none; }
 /* The answer to what is typed: always in sight, above the buttons. */
 .sentence { flex: 1 0 100%; min-height: calc(var(--fs-body) * var(--lh)); font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
 .sentence[data-problem], .problem { color: var(--danger-ink); }
