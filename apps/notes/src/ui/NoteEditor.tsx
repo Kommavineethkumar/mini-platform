@@ -5,7 +5,7 @@
 import { mini } from "@mini/sdk";
 import type { SourceRef } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
@@ -25,8 +25,10 @@ import { FoundMarks } from "../find/FoundMarks";
 import { useFind } from "../find/useFind";
 import { CommentBubble, CommentMarks } from "../comments/CommentMarks";
 import { CommentCount, CommentsPanel } from "../comments/CommentsPanel";
-import { useTextComments } from "../comments/useTextComments";
+import { COMMENT_KEY, useTextComments } from "../comments/useTextComments";
 import { FormatBar } from "../format/FormatBar";
+import { WordsBar, type MoreButton } from "../format/WordsBar";
+import { useReword } from "../reword/useReword";
 import { MissedNotice } from "../notices/MissedNotice";
 import { AskSheet, AskedLine, ReadCount, WhoRead } from "../reads/ReadsView";
 import type { Reads } from "../reads/useReads";
@@ -227,6 +229,7 @@ export function NoteEditor({
   const related = useLabSwitch("labsRelated");
   const noteTables = useLabSwitch("labsNoteTables");
   const format = useLabSwitch("labsFormat");
+  const reword = useReword({ taRef, text: draft, writing: writable && showWrite && !previewing, blocked: locked || readOnly || !!conflict, visit: shown.current.visit, announce });
   const tableCard = useTableCard({ on: useLabSwitch("labsTableAsk") && writable, visit, text: previewDraft, draft, taRef, composition, fixed: locked || readOnly || !!conflict || !!room || (team && !personalCopy), onInput });
   const liveMarks = useLabSwitch("labsLiveMarks");
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
@@ -236,6 +239,14 @@ export function NoteEditor({
   const toList = writable && !locked && !readOnly && !conflict && !previewing && sel.kind === "note" ? checklistOf(draft) : null;
   const checklist = toList && sel.kind === "note" ? () => changeTicked(sel.id, draft, toList.text, madeSaid(toList.made)) : undefined;
   const comments = useTextComments({ notes: team && !personalCopy ? room : null, noteId: sel.kind === "note" ? sel.id : null, draft, text: previewDraft, mode, blocked: !!previewing || !!conflict, fixed: locked || readOnly || !!conflict, draftRef: refs.draftRef, composition, onInput, flush, taRef, previewRef, announce, jump, onJumped });
+  // One bar at chosen words, whichever of these are on.
+  // One bar at chosen words, whichever of these are on. With Reword, a team note's Comment and Suggest are first in it.
+  const canComment = !!comments?.canWrite && sel.kind === "note", onWords = useRef({ comment: () => {}, suggest: () => {} });
+  onWords.current = { comment: () => comments?.start(), suggest: () => comments?.suggest() };
+  const forWords = useMemo((): MoreButton[] => {
+    if (!reword.button) return [];
+    return [...(canComment ? [{ label: "Comment", icon: "chat", key: COMMENT_KEY, onPress: () => onWords.current.comment() }, { label: "Suggest a change", icon: "edit", onPress: () => onWords.current.suggest() }] : []), reword.button];
+  }, [reword.button, canComment]);
   // Asking to read, and who has: about the note they were opened on.
   const [readsOpen, setReadsOpen] = useState<"ask" | "who" | null>(null);
   useEffect(() => { setReadsOpen(null); }, [key]);
@@ -387,7 +398,9 @@ export function NoteEditor({
               {showWrite && <TickKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <RichPaste taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
-              {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onComment={comments?.canWrite && sel.kind === "note" ? () => comments.start() : undefined} onSuggest={comments?.canWrite && sel.kind === "note" ? () => comments.suggest() : undefined} />}
+              {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} more={forWords} away={reword.busy} onComment={canComment && !forWords.length ? () => comments?.start() : undefined} onSuggest={canComment && !forWords.length ? () => comments?.suggest() : undefined} />}
+              {showWrite && !format && forWords.length > 0 && <WordsBar key={shown.current.visit} taRef={taRef} text={draft} blocked={locked || readOnly || !!conflict} away={reword.busy} more={forWords} />}
+              {reword.view}
               {showWrite && <SourceBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} onOpen={openCited} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
@@ -401,7 +414,7 @@ export function NoteEditor({
               {gather.column}
               {pictures.drop}
               {comments && <CommentMarks comments={comments} draft={draft} text={previewDraft} mode={mode} taRef={taRef} previewRef={previewRef} />}
-              {comments && sel.kind === "note" && !conflict && <CommentBubble comments={comments} taRef={taRef} noteId={sel.id} mode={mode} inBar={showWrite && format && !locked && !readOnly} />}
+              {comments && sel.kind === "note" && !conflict && <CommentBubble comments={comments} taRef={taRef} noteId={sel.id} mode={mode} inBar={showWrite && (format || forWords.length > 0) && !locked && !readOnly} />}
             </div>
             {comments?.shown && <CommentsPanel comments={comments} taRef={taRef} previewRef={previewRef} />}
             </div>

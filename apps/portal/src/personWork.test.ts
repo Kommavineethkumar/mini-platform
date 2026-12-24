@@ -1,6 +1,6 @@
 // What is between the reader and one teammate: whose tasks count, who gave them, their order, and the projects both are in.
 import { describe, expect, it } from "vitest";
-import { betweenTasks, betweenWords, sharedProjects, sharedWords } from "./personWork";
+import { betweenTasks, betweenWords, pairPlaces, sharedProjects, sharedWords } from "./personWork";
 import type { MeWorkspace, OrgTask } from "./types";
 
 const today = "2026-12-24";
@@ -56,6 +56,13 @@ describe("the projects both are in", () => {
     // An admin sees w3 without being in it.
     expect(sharedProjects([ws("w3", null, "Secret")], ben)).toEqual([]);
     expect(sharedProjects([ws("w1", "member", "Search")], {})).toEqual([]);
+  });
+
+  it("come first where only some places are asked, with their projects", () => {
+    const at = (id: string, workspaceId?: string) => ({ place: workspaceId ? { kind: "project" as const, id, workspaceId } : { kind: "workspace" as const, id }, name: id });
+    const places = [at("w2"), at("p2", "w2"), at("w1"), at("p1", "w1")];
+    expect(pairPlaces(places, ben).map((p) => p.name)).toEqual(["w1", "p1", "w2", "p2"]);
+    expect(pairPlaces(places, {})).toEqual(places);
   });
 
   it("are said in one sentence", () => {

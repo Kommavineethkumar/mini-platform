@@ -100,6 +100,10 @@
 .lc-num, .lc-ret { flex: none; font: inherit; font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--r-xs); border: 1px solid var(--hair); line-height: 1.5; }
 .lc-grid[data-group="pinned"] .lc-num { position: absolute; top: var(--sp-1); left: var(--sp-1); }
 .lc-num-slot { visibility: hidden; }
+/* The key's room lines the badges up in one column; a row without badges gives it to its words. */
+.lc-row:not(:has(.lc-badges > *)) .lc-num-slot { display: none; }
+/* Windows and Linux spell the key out ("Ctrl+1"), as wide as the way to the icon: there the tile's icon starts under the cap. */
+:root:is([data-platform="windows"], [data-platform="linux"]) .lc-grid[data-group="pinned"] .lc-open { padding-top: var(--sp-6); }
 /* Under the pointer or the focus the row's two buttons take the key's place; on a pinned tile the first one stood on top of it. */
 .lc-row:is(:hover, :focus-within, [data-arranging]) .lc-num { display: none; }
 /* At rest those buttons are out of the row (still one Tab away), so an app's words run on to the end instead of being cut before an empty stretch. */
@@ -107,6 +111,8 @@
   .lc-grid:not([data-group="pinned"]) .lc-row:not(:hover, :focus-within, [data-arranging]) :is(.lc-arr, .lc-pin:not([aria-pressed="true"])) { position: absolute; right: 0; pointer-events: none; }
   .lc-grid:not([data-group="pinned"]) .lc-row:not(:hover, :focus-within, [data-arranging]) { padding-right: var(--sp-15); }
 }
+/* A first-run hint about something behind the launcher waits until it closes: in a narrow window it lay over the search field. */
+:root:has(.lc-panel) .first-hint[data-placed] { visibility: hidden; }
 /* Notices go behind the launcher, as they do behind the command bar (kit tokens.css), instead of lying on its last apps. */
 :root:has(.lc-panel):not(:has(.mini-dialog)) .mini-toasts { z-index: var(--z-picker-scrim); }
 /* While the search field has focus, the result Return opens looks chosen; once focus moves onto a tile, that tile is

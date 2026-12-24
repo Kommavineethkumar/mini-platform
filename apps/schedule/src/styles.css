@@ -804,6 +804,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .du-write { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 .du-write > :first-child { flex: 1 1 200px; min-width: 0; }
 .du-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: calc(-1 * var(--sp-2)); }
+/* "Your next steps" (NextStepsDialog.tsx). A tick strikes the words through and leaves the row where it is. */
+.next-steps { display: flex; flex-direction: column; gap: var(--sp-4); }
+.ns-list { margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+.ns-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) 0; }
+.ns-row + .ns-row { border-top: 1px solid var(--hair-0); }
+.ns-words { overflow-wrap: anywhere; }
+.ns-row.done .ns-words, .talk-step-words.done { color: var(--muted); text-decoration: line-through; }
+.ns-late { color: var(--warn-ink); }
 /* Which meeting something sent here is for (ReadyForDialog.tsx). */
 .ready-for { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .ready-thing { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
