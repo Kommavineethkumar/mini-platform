@@ -18,7 +18,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-sum { flex: 1; min-width: 0; padding-top: max(0px, calc((var(--hit) - 1lh) / 2)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .kt-filters { display: flex; flex-direction: column; gap: var(--sp-25); }
 .kt-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
-.kt-starters { justify-content: center; }
+/* The first names, and under them a line for each with when they last talked. */
+.kt-first, .keepintouch .mini-empty-panel-extra { width: 100%; }
+.kt-names { display: flex; flex-direction: column; gap: var(--sp-3); width: min(480px, 100%); text-align: start; }
+.kt-names > .muted, .kt-every { font-size: var(--fs-sm); }
+.kt-every { display: flex; align-items: center; gap: var(--sp-2); }
+.kt-asks { display: flex; flex-direction: column; }
+.kt-asks > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--hair-0); }
+.kt-ask-who { display: flex; flex: 1 1 9em; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.kt-ask-who b { font-weight: var(--fw-medium); }
+.kt-ask-who .muted { font-size: var(--fs-sm); }
+.kt-do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- lists */
 .kt-groups { container: kt / inline-size; display: flex; flex-direction: column; gap: var(--sp-5); }

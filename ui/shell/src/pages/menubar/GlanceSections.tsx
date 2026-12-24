@@ -47,7 +47,7 @@ export function LineText({ line, cls }: { line: GlanceLine; cls: string }) {
         <span class="sr-only">What: </span>{line.what} <span aria-hidden="true">→</span><span class="sr-only">. Where: </span> {line.where}
       </span>
       <span class={`${cls}-l2`}>
-        <span class="sr-only">Cost: </span>{line.cost} <span aria-hidden="true">·</span><span class="sr-only">. Undo: </span> <span class={`${cls}-glyph`} data-undo={line.undoState} aria-hidden="true">{UNDO_GLYPH[line.undoState]}</span> {line.undo}
+        <span class="sr-only">Cost: </span>{line.cost} <span aria-hidden="true">·</span><span class="sr-only">. Undo: </span> {line.undoState !== "readonly" && <><span class={`${cls}-glyph`} data-undo={line.undoState} aria-hidden="true">{UNDO_GLYPH[line.undoState]}</span>{" "}</>}{line.undo}
         {line.agent && (
           <>
             {" "}<span aria-hidden="true">·</span>{" "}

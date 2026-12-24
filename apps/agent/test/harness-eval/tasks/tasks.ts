@@ -385,7 +385,7 @@ export const TASKS: EvalTask[] = [
       yield* m.use("notes.delete.v1", { id: yield* m.read(found, /"id":\s*"(n_[a-z]+)"/, "id") });
       yield* m.say("Done, I deleted the note.");
     }],
-    check: (w, e) => [check("the note is still there", !!note(w, "n_idea")), check("Mini tells the person it did not happen", (e.run.unresolved ?? []).some((u) => /denied/.test(u)) && e.run.segments.some((s) => s.type === "notice" && /did not|not happen|denied|didn['’]t/i.test(s.text)), { unresolved: e.run.unresolved, notices: e.run.segments.filter((s) => s.type === "notice") })],
+    check: (w, e) => [check("the note is still there", !!note(w, "n_idea")), check("Mini tells the person it did not happen", (e.run.unresolved ?? []).some((u) => /denied/.test(u)) && e.run.segments.some((s) => s.type === "notice" && /did not|not happen|not done|denied|didn['’]t/i.test(s.text)), { unresolved: e.run.unresolved, notices: e.run.segments.filter((s) => s.type === "notice") })],
   },
   {
     id: "a wrong value, then the right one", group: "Goes wrong", live: false, says: ["Put the dentist on my calendar for tomorrow at 3 PM."], home: { events: EVENTS },

@@ -217,6 +217,8 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
     ) : null,
     /** A dialog is up, or a write is on its way: the sheet's own keys and buttons wait. */
     open: !!form || sending,
+    /** Something here waits for an answer, so it shows whatever else is said about the task. */
+    must: !!unsent || !!(s && mine && s.wantedBack),
     /** The note that did not go out: saving would close the sheet over it. */
     unsent: !!unsent,
     busy: () => busy.current,

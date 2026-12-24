@@ -21,7 +21,7 @@ export interface Changed { person: PersonRow; undo?: Undo }
 /** A date ahead, with what is worth knowing before it: the gift ideas that were not given yet. */
 export interface Ahead extends Coming { gifts?: string[] }
 export interface Home { today: string; summary: string; coming: Coming[]; /** Promises that are not done yet. */ promises: Owed[]; /** Birthdays of the last week with no talk since. */ passed: Passed[]; people: PersonRow[]; circles: { name: string; count: number }[]; deleted: number }
-export interface Found extends PersonRow { /** The note, gift idea or promise the words were found in. */ found?: string }
+export interface Found extends PersonRow { /** The note, gift idea or promise the words were found in. */ found?: string; /** The asked address that is theirs. */ is?: string }
 interface Which { id?: string; name?: string }
 interface Many { ids?: string[] }
 interface Named { id: string; name: string }
@@ -30,7 +30,7 @@ export type Whole = Omit<Person, "id" | "since" | "later">;
 export type Actions = {
   "keepintouch.home.v1": { input: Record<string, never>; output: Home };
   "keepintouch.coming.v1": { input: { days?: number }; output: { today: string; days: number; coming: Ahead[]; promises: Owed[]; hello: PersonRow[] } };
-  "keepintouch.people.search.v1": { input: { query?: string; circle?: string; limit?: number }; output: { people: Found[]; total: number } };
+  "keepintouch.people.search.v1": { input: { query?: string; circle?: string; limit?: number; emails?: string[] }; output: { people: Found[]; total: number } };
   "keepintouch.person.get.v1": { input: Which & { contact?: boolean; talks?: number }; output: { person: PersonOut; also?: string[] } };
   "keepintouch.talked.v1": { input: Which & { date?: string; note?: string; talked?: boolean }; output: Changed & { date: string; already: boolean } };
   "keepintouch.person.add.v1": { input: NewPerson & { sameName?: boolean }; output: Changed };
@@ -116,6 +116,16 @@ async function search(ctx: WorkerCtx, query: string, circle = ""): Promise<Found
   return [...hits, ...inside];
 }
 
+const EMAILS_MAX = 20;
+/** Says whose address one of `emails` is. Whoever asks has the address already, so nothing they do not know is in the answer. */
+async function withAsked(ctx: WorkerCtx, people: Found[], emails: unknown): Promise<Found[]> {
+  const key = (e: unknown) => (typeof e === "string" && e.includes("@") ? e.trim().toLowerCase() : "");
+  const asked = new Set(Array.isArray(emails) ? emails.slice(0, EMAILS_MAX).map(key).filter(Boolean) : []);
+  if (!asked.size || !people.length) return people;
+  const pages = await readPages(ctx, people.map((p) => p.id));
+  return people.map((p) => { const mine = key(pages.get(p.id)?.email); return asked.has(mine) ? { ...p, is: mine } : p; });
+}
+
 export default defineWorker<Actions>({
   async "keepintouch.home.v1"(_input, ctx) {
     const day = today(), [cards, deleted] = await Promise.all([readCards(ctx), countDeleted(ctx, day)]);
@@ -132,7 +142,7 @@ export default defineWorker<Actions>({
 
   async "keepintouch.people.search.v1"(input, ctx) {
     const limit = wholeNumber(input?.limit, 50, SEARCH_MAX, "How many people to give"), all = await search(ctx, String(input?.query ?? ""), String(input?.circle ?? ""));
-    return { people: all.slice(0, limit), total: all.length };
+    return { people: await withAsked(ctx, all.slice(0, limit), input?.emails), total: all.length };
   },
 
   async "keepintouch.person.get.v1"(input, ctx) {
