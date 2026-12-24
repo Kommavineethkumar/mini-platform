@@ -497,12 +497,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     }
     const said = await createCollabRoom<RecordValue>(teamHost, TALK, { scope: "team", presenceMs: 0, validate: (_id, v) => (readComment(v) ? null : "not a comment") }).catch(() => null);
     if (closed) { for (const r of opened.values()) r.close(); said?.close(); return opened; }
-    said?.subscribe("change", () => { call(stateSubs); look(); });
+    // A page that says how many comments a record has draws again too.
+    said?.subscribe("change", () => { call(stateSubs); look(); for (const subs of tableSubs.values()) call(subs); });
     said?.subscribe("status", (e) => { if (e.status === "access-removed") void check(); look(); });
     said?.subscribe("unsent", (e) => { notice = e.writes.length ? e.message : undefined; call(stateSubs); });
     talk = said;
     rooms = opened;
     look();
+    // The records were there before the comments: a page that leads to them can now.
+    if (using === "team") for (const subs of tableSubs.values()) call(subs);
     return opened;
   }
 

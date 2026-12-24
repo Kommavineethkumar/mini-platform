@@ -2443,7 +2443,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         return Vec::new();
     };
     let kind: &'static str = match a.action.as_str() {
-        "task.create" => "task.created",
+        // a deleted task brought back: to whoever has the board open, a task is there that was not
+        "task.create" | "task.restore" => "task.created",
         "task.update" => "task.updated",
         "task.move" => "task.moved",
         "task.assign" => "task.assigned",

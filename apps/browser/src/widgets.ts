@@ -1,5 +1,6 @@
 // Widgets of the Browser (CONTRACT § 3.7): pure shaping of what the Browser keeps in storage.kv into `WidgetData`.
 // No DOM, no ctx: the worker reads the real keys and calls these. Private tabs live in another key and never get here.
+import { WHEN_CHANGED } from "./core/snoozeChange";
 import type { BookmarksState, HistoryEntry, Tab, TabsState } from "./core/types";
 import { identityOf, profileField } from "./core/identity";
 import { hostOf, urlKey } from "./core/url";
@@ -46,7 +47,7 @@ export function tabsWidget(state: Pick<TabsState, "tabs" | "activeId"> | undefin
       ...(t.id === state?.activeId ? { tint: "accent" as const } : t.agent ? { tint: "agent" as const } : {}),
       ...(t.sleeping ? { badge: "Sleeping" } : {}),
     })),
-    ...snoozed.map((t): Item => ({ ...row(t), icon: "clock", ...(Number.isFinite(t.snoozedUntil) ? { time: Number(t.snoozedUntil) } : {}) })),
+    ...snoozed.map((t): Item => ({ ...row(t), icon: "clock", ...(t.snoozeChange ? { badge: WHEN_CHANGED } : Number.isFinite(t.snoozedUntil) ? { time: Number(t.snoozedUntil) } : {}) })),
   ].slice(0, LIMIT);
   const count = shown.length || snoozed.length;
   return {
