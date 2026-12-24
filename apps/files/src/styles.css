@@ -331,7 +331,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-25);
-  border-radius: var(--c-card-r, var(--r-md));
+  border-radius: var(--c-card-r, var(--r-xl));
   background: var(--c-card-c, var(--raised));
   box-shadow: var(--c-card-sh, var(--card-shadow));
 }
