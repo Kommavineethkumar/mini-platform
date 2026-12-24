@@ -11,10 +11,11 @@ const MAX_TEXT = 200;
 /**
  * `asked`: the person was asked first. `stopped`: the step did not go ahead. `checked`: the agent was sent back to look again.
  * `changed`: the step's input was rewritten. `added`: words were added for the agent. `ran`: a command ran and had nothing to
- * say. `failed`: it broke or took too long. `paused`: it failed too often, so this task goes on without it.
+ * say. `failed`: it broke or took too long. `paused`: it failed too often, so this task goes on without it. `followed`: the agent
+ * said one of the person's rules changed what it did.
  */
-export type HookOutcome = "asked" | "stopped" | "checked" | "changed" | "added" | "ran" | "failed" | "paused";
-const OUTCOMES = new Set<string>(["asked", "stopped", "checked", "changed", "added", "ran", "failed", "paused"]);
+export type HookOutcome = "asked" | "stopped" | "checked" | "changed" | "added" | "ran" | "failed" | "paused" | "followed";
+const OUTCOMES = new Set<string>(["asked", "stopped", "checked", "changed", "added", "ran", "failed", "paused", "followed"]);
 
 export interface HookLogEntry {
   id: string;
@@ -22,6 +23,8 @@ export interface HookLogEntry {
   /** The hook's own id, and its name when it is one of the ready-made ones. */
   hook: string;
   ready?: string;
+  /** One of the person's own rules (person-rules.ts); `hook` is then its id too. Its words are looked up, never kept here. */
+  rule?: true;
   source: "user" | "project";
   event: HookEvent;
   outcome: HookOutcome;
@@ -58,5 +61,12 @@ export function withEntry(log: unknown, entry: HookLogEntry): HookLogEntry[] {
 export function withoutChat(log: unknown, conversationId: string): HookLogEntry[] | undefined {
   const had = readHookLog(log);
   const kept = had.filter((e) => e.conversationId !== conversationId);
+  return kept.length === had.length ? undefined : kept;
+}
+
+/** The log without what the checks did in one run; undefined when it had none. */
+export function withoutRun(log: unknown, runId: string): HookLogEntry[] | undefined {
+  const had = readHookLog(log);
+  const kept = had.filter((e) => e.runId !== runId);
   return kept.length === had.length ? undefined : kept;
 }

@@ -88,7 +88,7 @@ describe("when it is worth a notice", () => {
     expect(worthNotice(once, once.lastAt as number)).toBe(false);
     expect(worthNotice(twice, twice.lastAt as number)).toBe(true);
     expect((twice.lastAt as number) - (once.lastAt as number)).toBeLessThanOrEqual(HOUR);
-    expect(worthNotice(failing(["blocked"]), T0 + HOUR)).toBe(true); // the organisation's word needs no second look
+    expect(worthNotice(failing(["blocked"]), T0 + HOUR)).toBe(true); // the organization's word needs no second look
   });
   it("after a few hours for what may pass, whatever the reason was each time", () => {
     const w = failing(["offline", "site_error", "slow"]), first = w.problem?.first as number;
@@ -240,7 +240,7 @@ describe("a bad day", () => {
     expect(m.asked.length).toBeLessThanOrEqual(4);
     expect(m.toasts).toHaveLength(1);
   });
-  it("a page the organisation blocks is never asked for, and is back when it allows it", async () => {
+  it("a page the organization blocks is never asked for, and is back when it allows it", async () => {
     const m = mini({ "a.example": good() });
     await m.watchAll();
     m.asked.length = 0;
@@ -248,7 +248,7 @@ describe("a bad day", () => {
     await m.run(6);
     expect(m.code()).toEqual(["blocked"]);
     expect(m.asked).toEqual([]);
-    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. Your organisation does not allow this page."]);
+    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. Your organization does not allow this page."]);
     m.ctx.policy = {};
     await m.run(2);
     expect(m.code()).toEqual([undefined]);

@@ -6,6 +6,44 @@ import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
 import { JumpToLatest, farFromBottom } from "../src/ui/JumpToLatest";
 
+describe("Home", () => {
+  it("goes to the start of the answer being read, then to the top of the chat", async () => {
+    const box = document.createElement("div"), root = document.createElement("div");
+    box.style.overflow = "auto";
+    // Three messages: 0 to 300, 300 to 2300 (the long answer) and 2300 to 2500, seen through 400px.
+    const spans = [[0, 300], [300, 2300], [2300, 2500]] as const;
+    for (const [i, [from, to]] of spans.entries()) {
+      const row = document.createElement("div");
+      row.dataset.item = `m${i}`;
+      const what = document.createElement("div");
+      what.getBoundingClientRect = () => new DOMRect(0, 50 + from - box.scrollTop, 600, to - from);
+      row.append(document.createElement("h2"), what);
+      box.append(row);
+    }
+    box.getBoundingClientRect = () => new DOMRect(0, 50, 600, 400);
+    Object.defineProperty(box, "scrollTo", { value: undefined });
+    document.body.append(box, root);
+    await act(() => render(<JumpToLatest target={() => box} watch="c" count={3} />, root));
+    const home = (at: number) => act(() => {
+      const e = new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true });
+      Object.defineProperty(e, "timeStamp", { value: at });
+      window.dispatchEvent(e);
+    });
+    box.scrollTop = 1700;
+    await home(10_000);
+    expect(box.scrollTop).toBe(284);
+    await home(20_000); // the answer's start is in view: the message above it is what fills the top
+    expect(box.scrollTop).toBe(0);
+    box.scrollTop = 1700;
+    await home(30_000);
+    await home(30_300);
+    expect(box.scrollTop).toBe(0);
+    await act(() => render(null, root));
+    box.remove();
+    root.remove();
+  });
+});
+
 describe("the transcript scroll shortcut's current owner", () => {
   it.each(["modal", "composing End", "composing Home", "retired target"] as const)("does not steal Home or End from %s", async scenario => {
     const box = document.createElement("div"), root = document.createElement("div"), modal = document.createElement("div");

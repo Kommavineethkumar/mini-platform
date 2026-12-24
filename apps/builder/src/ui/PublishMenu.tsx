@@ -2,6 +2,7 @@ import { surfaceNotes } from "../core/app/surfaces";
 import type { ComponentChildren } from "preact";
 import { Button, Icon, Popover, ToastStack, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { problemLines } from "../core/app/problemWords";
 import type { SmokeResult } from "../core/app/smoke";
 import { asksSentence } from "../core/capabilities";
 import { faceOf, type FaceSource } from "../core/appIcon";
@@ -353,7 +354,7 @@ export function PublishMenu(p: PublishMenuProps) {
                 <b>Fix the problems first</b>
                 {failed.shown ? (
                   <>
-                    <ul>{failed.problems.slice(0, SHOWN_PROBLEMS).map((m) => <li key={m}>{m}</li>)}</ul>
+                    <ul>{problemLines(failed.problems).slice(0, SHOWN_PROBLEMS).map((m) => <li key={m.words} title={m.exact}>{m.words}</li>)}</ul>
                     <div class="row-gap">
                       <Button size="sm" onClick={() => { const first = failed.problems[0]; close(); p.onFix(`Fix this: ${first}`); }}>Try to fix it</Button>
                     </div>

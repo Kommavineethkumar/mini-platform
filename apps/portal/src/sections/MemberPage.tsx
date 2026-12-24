@@ -2,16 +2,17 @@
 // decides about them: their role, when they were last active, their devices and Offboard. The directory it needs (who reports to
 // whom, teams) is read when somebody is opened, not with the page.
 import { Button, KV, LinkButton, Section, Select, Sheet, ago } from "@mini/kit";
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import * as api from "../portal";
 import { osName } from "../adminWords";
 import { ShowMore } from "../fold";
-import { Async, StatusPill, confirmDialog, run, useBusy, useResource } from "../kitx";
+import { Async, StatusPill, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { devicesOf, lastActive } from "../lastActive";
 import { waitingWords } from "../sla";
 import { ORG_ROLES, ROLE_LABEL, type OrgRole } from "../perms";
 import type { Device, Member, Person } from "../types";
-import { sameNameInUse } from "../waitingDevices";
+import { approvedAllWords, sameNameInUse } from "../waitingDevices";
+import { useSession } from "../session";
 import { PersonSheet } from "./PersonSheet";
 import "./admin.css";
 
@@ -59,6 +60,7 @@ export function RoleSelect({ label, value, width, disabled, onChange }: { label:
 }
 
 function Access({ org, person, row, role, manage }: { org: string; person: Person; row: Member | undefined; role: string; manage: MemberManage }) {
+  const s = useSession();
   const devices = useResource(() => api.devices(org), [org], false, ["members"]);
   const logged = useResource(async () => (await api.audit(org, { actor: person.userId, limit: 1 }))[0]?.at ?? null, [org, person.userId]);
   const mine = devices.data && devicesOf(devices.data, person.userId);
@@ -75,6 +77,23 @@ function Access({ org, person, row, role, manage }: { org: string; person: Perso
     if (scope.signal.aborted || api.getAccount() !== account) return;
     await run({ done: `${d.name} ${yes ? "approved" : "denied"}`, signal: scope.signal }, () => (yes ? api.approveDevice : api.revokeDevice)(org, d.id), async () => { await Promise.all([devices.reload(), manage.onDecided()]); });
   });
+  /** Every waiting device in one answer, after a question that names them. Each is its own request, so one that fails keeps waiting. */
+  const approveAll = (waiting: Device[]) => wrap(async () => {
+    if (!(await confirmDialog({ title: `Approve all ${waiting.length} devices for ${person.name}?`, body: `${waiting.map((d) => d.name).join(", ")}. ${person.name} can then use ${s.org.name} on each of them.`, confirmLabel: "Approve all", danger: false, signal: scope.signal }))) return;
+    // Someone else may have answered while the question stood.
+    if (!waiting.every((d) => latest.current?.some((row) => row.id === d.id && row.status === "pending" && row.name === d.name))) { toast("These devices changed. Review them before trying again.", "error"); return; }
+    let done = 0;
+    for (const d of waiting) {
+      if (scope.signal.aborted || api.getAccount() !== account) return;
+      try { await api.approveDevice(org, d.id); done++; } catch { /* it keeps waiting, and the line below counts it */ }
+    }
+    if (scope.signal.aborted) return;
+    toast(approvedAllWords(done, waiting.length), done === waiting.length ? "ok" : "error");
+    await Promise.all([devices.reload(), manage.onDecided()]).catch(() => {});
+  });
+  const latest = useRef(devices.data);
+  latest.current = devices.data;
+  const waiting = (mine ?? []).filter((d) => d.status === "pending");
   return <>
     <Section title="Access" right={manage.onActivity && <LinkButton tone="muted" onClick={() => manage.onActivity?.(person.userId)}>See their activity</LinkButton>}>
       <KV keyWidth={110} rows={[
@@ -82,7 +101,9 @@ function Access({ org, person, row, role, manage }: { org: string; person: Perso
         ["Last active", reading ? <span class="muted">Checking…</span> : seen ? ago(seen) : <span class="muted">{seen === null ? "Not yet" : "Could not be checked"}</span>],
       ]} />
     </Section>
-    <Section title="Devices" right={mine && mine.length > 0 ? <LinkButton tone="muted" onClick={manage.onDevices}>Open Devices</LinkButton> : undefined}>
+    <Section title="Devices" right={mine && mine.length > 0 ? <>
+      {waiting.length > 1 && <Button size="sm" label={`Approve all devices for ${person.name}`} disabled={deciding || devices.loading} onClick={() => void approveAll(waiting)}>Approve all</Button>}
+      <LinkButton tone="muted" onClick={manage.onDevices}>Open Devices</LinkButton></> : undefined}>
       <Async res={{ ...devices, data: mine }} rows={1} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No device has signed in.</div>}>
         {(list) => <div class="portal-list">
           <ShowMore limit={3} items={list.map((d) => d.status === "pending" ? (

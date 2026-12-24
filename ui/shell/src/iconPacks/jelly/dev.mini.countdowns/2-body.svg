@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Countdowns, layer 2</title>
+<defs>
+  <linearGradient id="countdowns-body-2" gradientUnits="userSpaceOnUse" x1="20" y1="10" x2="44" y2="61">
+    <stop offset="0" stop-color="#F3B9FF"/>
+    <stop offset="0.5" stop-color="#CE73F0"/>
+    <stop offset="1" stop-color="#9A3FD0"/>
+  </linearGradient>
+</defs>
+<rect x="5" y="11" width="54" height="50" rx="15" fill="url(#countdowns-body-2)"/>
+</svg>

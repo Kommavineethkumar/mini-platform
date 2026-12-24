@@ -1715,6 +1715,72 @@ async fn retry_after_is_respected() {
 }
 
 #[tokio::test]
+async fn a_caller_can_be_told_of_each_wait_and_hears_the_whole_reason_at_the_end() {
+    let busy = "{\"error\":{\"message\":\"no room\",\"code\":\"server_is_overloaded\"}}";
+    let (port, _) = mock_seq(vec![reply("503 Service Unavailable", busy), reply("200 OK", sse_ok())]);
+    let chunks = complete_with(&fast(&[5, 7]), port, "openai", json!({"tellWaits": true})).await.unwrap();
+    assert_eq!(chunks[0], json!({"type": "waiting", "reason": "busy", "waitMs": 5, "attempt": 2}));
+    assert_eq!(chunks[1], json!({"type": "text", "text": "hi"}));
+
+    let (port, _) = mock_seq(vec![reply("429 Too Many Requests", busy)]);
+    let chunks = complete_with(&fast(&[5, 7]), port, "openai", json!({"tellWaits": true})).await.unwrap();
+    assert_eq!(chunks.iter().map(|c| c["reason"].as_str().unwrap_or("")).collect::<Vec<_>>(), ["rate_limit", "rate_limit", ""]);
+    let end = chunks.last().unwrap();
+    assert_eq!((&end["type"], &end["message"]), (&json!("error"), &json!("no room")));
+    assert_eq!(end["detail"], json!({"provider": "p", "status": 429, "attempts": 3, "code": "server_is_overloaded"}));
+
+    // Nothing to wait for: refused as before, with nothing told.
+    let (port, _) = mock_seq(vec![reply("401 Unauthorized", "{}")]);
+    assert!(complete_with(&fast(&[5]), port, "openai", json!({"tellWaits": true})).await.is_err());
+}
+
+#[tokio::test]
+async fn a_spent_account_is_said_at_once_and_a_caller_can_ask_for_short_waits() {
+    for (status, body) in [
+        ("429 Too Many Requests", "{\"error\":{\"message\":\"Limit.\",\"code\":\"project_spend_limit_exceeded\"}}"),
+        ("402 Payment Required", "{}"),
+        ("400 Bad Request", "{\"error\":{\"type\":\"invalid_request_error\",\"message\":\"You have reached your specified API usage limits.\"}}"),
+    ] {
+        let (port, seen) = mock_seq(vec![reply(status, body)]);
+        let e = complete_with(&fast(&[5, 5]), port, "openai", json!({})).await.unwrap_err();
+        assert_eq!(e.detail.unwrap()["outOfCredit"], true, "{status}");
+        assert_eq!(seen.lock().unwrap().len(), 1, "{status}");
+    }
+    // The wait is only in the words, and longer than this caller waits.
+    let (port, seen) = mock_seq(vec![reply("429 Too Many Requests", "{\"error\":{\"message\":\"You exceeded your current quota. Please retry in 0.4s.\"}}")]);
+    let e = complete_with(&fast(&[5, 5]), port, "openai", json!({"maxWaitMs": 300})).await.unwrap_err();
+    let d = e.detail.unwrap();
+    assert_eq!((&d["retryAfterMs"], &d["outOfCredit"]), (&json!(400), &Value::Null));
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    // The service says itself that another try is no use.
+    let mut no = reply("500 Internal Server Error", "{}");
+    no.headers.push(("x-should-retry", "false".into()));
+    let (port, seen) = mock_seq(vec![no]);
+    assert!(complete_with(&fast(&[5, 5]), port, "anthropic", json!({})).await.is_err());
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_address_nobody_answers_at_says_so() {
+    let port = { TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port() };
+    let e = complete_with(&fast(&[]), port, "openai", json!({})).await.unwrap_err();
+    assert_eq!(e.detail.unwrap()["unreachable"], true);
+}
+
+#[tokio::test]
+async fn models_say_which_stay_on_the_persons_own_computers() {
+    let env = env_with(json!([
+        {"id": "here", "kind": "ollama", "models": ["a"], "contextWindow": 8000},
+        {"id": "far", "kind": "ollama", "baseUrl": "https://ollama.example.com", "models": ["b"], "contextWindow": 8000},
+        {"id": "studio", "kind": "openai_compatible", "baseUrl": "http://localhost:1234/v1", "models": ["c"]},
+        {"id": "cloud", "kind": "openai", "apiKeyItem": "vit_key", "models": ["d"]},
+    ]));
+    let v = call_cap(&env, &ModelCap::default(), Some("dev.agent"), "w", "models", json!({}), json!({})).await.unwrap();
+    let local: Vec<bool> = v["models"].as_array().unwrap().iter().map(|m| m["local"] == true).collect();
+    assert_eq!(local, [true, false, true, false]);
+}
+
+#[tokio::test]
 async fn an_overloaded_stream_before_any_output_is_retried() {
     let overloaded = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n";
     let ok = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"fine\"}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";

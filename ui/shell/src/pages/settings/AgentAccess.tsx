@@ -14,6 +14,7 @@ import type { PageProps } from "../common/shell";
 import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
 import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
 import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { AgentApps } from "./AgentApps";
 import { TrustLedger } from "./TrustLedger";
 import "./settingsPages.css";
 import { ledgerAreasFrom } from "./trustLogic";
@@ -50,6 +51,8 @@ export function AgentAccess(props: PageProps) {
         </ChoiceGroup>
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
+
+      <AgentApps />
 
       {/* Round two hundred and sixty-eight: a later read of the rules that failed is said by the ledger where its lines come from them. */}
       {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={(t, o) => props.toast(t, undefined, o?.quiet ? "quiet" : undefined)}

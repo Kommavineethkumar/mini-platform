@@ -1,6 +1,6 @@
-// Downloads land (Labs, browse.html#downloads-land): the live half. When a download that this Browser view started finishes,
+// Downloads land (browse.html#downloads-land): the live half. When a download that this Browser view started finishes,
 // a card lands at the bottom of this pane (ui/Landing.tsx); it settles onto the shelf after a while, and the shelf keeps recent
-// ones. The rules are in core/landing.ts. With the Labs switch (`labsDownloads`) off nothing lands and no strip is drawn; the
+// ones. The rules are in core/landing.ts. With the setting (`labsDownloads`) off nothing lands and no strip is drawn; the
 // Downloads list works as before either way. Nothing here opens or runs a file: that is a press on a card (keepDownload.ts).
 import { computed, effect, signal } from "@preact/signals";
 import { MAX_HIDDEN, addLanded, hideOnShelf, justLanded, liveLanded, readHidden, shelfOf } from "./core/landing";
@@ -9,7 +9,7 @@ import { downloadChanges, downloads, loadDownloads, quietToast } from "./live";
 import { mini } from "./mini";
 import { settings } from "./state";
 
-/** The Browser app's own Labs switch (manifest setting `labsDownloads`, off by default). */
+/** The Browser app's own setting (manifest `labsDownloads`), on for everyone since it came out of Labs. */
 export const downloadsLandOn = computed(() => settings.value.labsDownloads === true);
 
 /** Ids of the cards landed in this pane, newest first (this view only: the pane that started the download). */

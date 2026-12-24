@@ -752,7 +752,7 @@ describe("what a run left, drawn", () => {
     expect(maybe(".pn-results")).toBeNull();
     // Only the card with something to show is drawn.
     await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1", { sources: cited.slice(0, 1) }) } }));
-    expect(all(".pn-card").map((b) => b.textContent)).toEqual(["1 site citedexample.com. Open the run inspector"]);
+    expect(all(".pn-card").map((b) => b.textContent)).toEqual(["1 site citedexample.com. See the steps"]);
   });
 
   it("an expanded earlier turn shows its cards, and its row says how long it took and who helped", async () => {

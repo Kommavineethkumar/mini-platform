@@ -59,7 +59,8 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
     if (sorry) { setBusy(false); setError(sorry); } else teamAsk.value = null;
   };
 
-  const toGroup = row && groups.open[0] && <LinkButton onClick={() => { setError(""); setInto(groups.open[0]!.id); }}>Add to a shared tab group…</LinkButton>;
+  const firstGroup = groups.open[0];
+  const toGroup = row && firstGroup && <LinkButton onClick={() => { setError(""); setInto(firstGroup.id); }}>Add to a shared tab group…</LinkButton>;
 
   if (row && !row.mine && !group) return (
     <Dialog title="Already on the team reading list" width={400} onClose={close}

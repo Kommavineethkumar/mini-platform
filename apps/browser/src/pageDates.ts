@@ -62,7 +62,7 @@ const bare = (url: string): string => url.replace(/#.*$/, "");
 export function datesToSend(page: { url: string; title: string }, d: PageDates) {
   const url = urlLooksSecret(page.url) ? page.url.replace(/[?#].*$/, "") : bare(page.url);
   return {
-    title: page.title.slice(0, 200), url, events: d.events, lines: d.lines, ...(d.lang ? { lang: d.lang } : {}), ...(d.written ? { written: d.written } : {}),
+    title: page.title.slice(0, 200), url, events: d.events.map((e) => (e.url && urlLooksSecret(e.url) ? { ...e, url: e.url.replace(/[?#].*$/, "") } : e)), lines: d.lines, ...(d.lang ? { lang: d.lang } : {}), ...(d.written ? { written: d.written } : {}),
     back: { view: "main", params: { url } },
   };
 }

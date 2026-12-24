@@ -34,6 +34,7 @@ import { RunPreview } from "./Porthole";
 import { AgentBarDryRun } from "./BarDryRun";
 import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
 import { relayPlaneDrag } from "./planeDrag";
+import { WorksIn } from "./WorksIn";
 import { runningWords } from "./steerAskModel";
 
 const PANEL_MORE_WIDTH = 220;
@@ -235,6 +236,7 @@ export function Panel({ c }: { c: Controller }) {
           </>
         )}
         <PanelSwitcher c={c} s={s} />
+        <WorksIn c={c} chat={s.conv} />
         <span style={{ flex: 1 }} />
         <IconButton icon="popout" label="Open chat" onClick={openFull} />
         <IconButton icon="plus" label="New chat" onClick={() => c.newChat()} />
@@ -243,7 +245,7 @@ export function Panel({ c }: { c: Controller }) {
         {more && (
           <Popover x={Math.max(0, more.right - PANEL_MORE_WIDTH)} y={more.bottom + 4} width={PANEL_MORE_WIDTH} label="More" onClose={() => setMore(null)}>
             <MenuItem icon="note" check={s.memory.open} onClick={() => { setMore(null); void c.openMemory(); }}>Memory</MenuItem>
-            {run && <MenuItem icon="eye" onClick={() => { setMore(null); openRun(c, run.id); }}>Open run inspector</MenuItem>}
+            {run && <MenuItem icon="eye" onClick={() => { setMore(null); openRun(c, run.id); }}>See steps</MenuItem>}
             {merged && <MenuItem icon="more" onClick={() => { setMore(null); viewOptions(more); }}>View options…</MenuItem>}
           </Popover>
         )}

@@ -129,6 +129,8 @@ export type NotesActions = {
   "notes.export.all.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
   "notes.import.check.v1": { input: import("./bring/model").CheckInput | undefined; output: import("./bring/model").CheckOutput };
   "notes.import.add.v1": { input: import("./bring/model").AddInput; output: import("./bring/model").AddOutput };
+  "notes.highlights.check.v1": { input: import("./highlights/serve").WorkCheckInput; output: import("./highlights/serve").WorkCheckOutput };
+  "notes.highlights.add.v1": { input: import("./highlights/serve").WorksAddInput; output: import("./highlights/serve").WorksAddOutput };
   "notes.import.undo.v1": { input: import("./bring/model").UndoInput; output: import("./bring/model").UndoOutput };
   "notes.import.v1": { input: { files: import("./portable").ImportFile[]; duplicates?: "skip" | "keep"; expectedWorkspace?: string }; output: import("./portable").ImportReport };
 };
@@ -332,6 +334,7 @@ export function plainLine(line: string): string {
   s = s.replace(/^(?:>[ \t]*)+/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
+    .replace(/\[\^[A-Za-z0-9_-]{1,60}\](?!:)/g, "")
     .replace(/!?\[([^\]\n]*)\]\([^()\s]*(?:[ \t]+"[^"]*")?\)/g, "$1")
     .replace(/(\*\*|__|~~)(?=\S)(.*?\S)\1/g, "$2")
     .replace(/(^|[^\p{L}\p{N}_*])([*_])(?=[^\s*_])([^*_]*[^\s*_])\2(?![\p{L}\p{N}_*])/gu, "$1$3")
@@ -550,8 +553,12 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
   for (let i = 0; i < terms.length; i++) {
     const term = terms[i]!;
     // Five as the note is written are five in lower case too, and a long note is slow to lower-case.
-    let count = countOf(body ?? (start ??= note.text.slice(0, COMMON_WITHIN)), term);
-    if (count < 5 && body === undefined) count = countOf(body = note.text.toLowerCase(), term);
+    if (body === undefined && start === undefined) start = note.text.slice(0, COMMON_WITHIN);
+    let count = countOf(body ?? start ?? "", term);
+    if (count < 5 && body === undefined) {
+      body = note.text.toLowerCase();
+      count = countOf(body, term);
+    }
     if (count === 0) return undefined;
     score += count;
   }

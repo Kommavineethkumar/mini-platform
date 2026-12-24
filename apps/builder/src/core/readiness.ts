@@ -1,7 +1,7 @@
 // Readiness and least privilege: one score and a short list of checks that say whether the app asks for no more than it uses,
 // classifies every action, backs every widget with a handler, and takes its colours from the kit. Pure, like validate.ts.
 import { blueprint, partsOf } from "./blueprints";
-import { review, usedCapabilities, writesFiles } from "./capabilities";
+import { capabilityName, review, usedCapabilities, writesFiles } from "./capabilities";
 import { hardcodedColors } from "./css";
 import { draftToManifest } from "./generate";
 import type { CapDraft, Draft, Fix } from "./types";
@@ -63,9 +63,9 @@ export function checkReadiness(i: ReadinessInput): Readiness {
   // ---- least privilege
   const used = usedCapabilities(...code);
   const unused = i.capabilities.filter((c) => !used.includes(c.id));
-  add("caps.unused", "Asks only for what the code uses", [], unused.map((c) => `${c.id} is asked for, but the code never uses it.`),
+  add("caps.unused", "Asks only for what the code uses", [], unused.map((c) => `${capabilityName(c.id)} is asked for, but the code never uses it.`),
     i.capabilities.length ? "Every permission is used by the code." : "It asks for no permissions.",
-    unused[0] ? { kind: "removeCapability", id: unused[0].id, label: `Remove ${unused[0].id}` } : undefined);
+    unused[0] ? { kind: "removeCapability", id: unused[0].id, label: `Remove ${capabilityName(unused[0].id)}` } : undefined);
 
   const wideFail: string[] = [], wideWarn: string[] = [];
   let wideFix: Fix | undefined;

@@ -372,11 +372,12 @@ pub struct HostGateway {
 }
 
 impl ActionGateway for HostGateway {
-    fn list_actions(&self, _actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
+    fn list_actions(&self, actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
         let state = self.state.clone();
         Box::pin(async move {
             let ctx = state.current_context()?;
-            list_actions(&state, &ctx)
+            let actions = list_actions(&state, &ctx)?;
+            if actor.is_agentic() { crate::app_limits::offered(&state, actions) } else { Ok(actions) }
         })
     }
 

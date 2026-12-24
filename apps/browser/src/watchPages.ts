@@ -11,9 +11,10 @@ import { tabs } from "./state";
 import { activate, openToolTab } from "./tabActions";
 import { mini } from "./mini";
 import type { PageNow } from "./watch/core/ask";
+import { watchOffer } from "./watchOfferNow";
 import { everyWords } from "./watch/core/cadence";
 import { hostName, cut, watchUrl } from "./watch/core/page";
-import type { Check, PricePoint, ProblemCode } from "./watch/core/types";
+import type { Check, PricePoint, ProblemCode, ShopState } from "./watch/core/types";
 import { forgetLog, logOf, putLogBack, type LogCtx, type LogView } from "./watch/log/log";
 import type { ShownWatch } from "./watch/worker";
 import { WATCH_KV } from "./watch/store";
@@ -35,7 +36,11 @@ export interface WatchAsk {
 }
 /** What the form is open for, or null. ui/WatchDialog.tsx draws it. */
 export const watchAsk = signal<WatchAsk | null>(null);
-export const askWatch = (ask: WatchAsk): void => { watchAsk.value = ask; };
+export const askWatch = (ask: WatchAsk): void => {
+  // "Get one thing from a page" has a form and a list of its own (pageAnswer/): this one is for things to wait for.
+  if (ask.watch?.rule.kind === "answer") void openToolTab("mini://answers").catch(() => sorry("Couldn’t open Answers. Try again."));
+  else watchAsk.value = ask;
+};
 
 export const watched = signal<readonly ShownWatch[]>([]);
 export const watchedStatus = signal<"loading" | "ready" | "unavailable">("loading");
@@ -83,7 +88,7 @@ export const canWatch = (t: WatchTab | null | undefined): t is WatchTab => !!t &
 /** The person's own watches of this page that still go on. */
 export const watchesOf = (url: string | undefined): ShownWatch[] => {
   const u = url ? watchUrl(url) : null;
-  return u ? watched.value.filter((w) => w.url === u && w.owner.kind !== "app" && (w.status === "on" || w.status === "paused")) : [];
+  return u ? watched.value.filter((w) => w.url === u && w.rule.kind !== "answer" && w.owner.kind !== "app" && (w.status === "on" || w.status === "paused")) : [];
 };
 /** The list of watched pages, in the tab that shows it already when there is one. */
 export async function openWatched(): Promise<void> {
@@ -110,8 +115,8 @@ export interface Tried {
 export const tryWatch = (input: { url: string; ask?: string; allowModel?: boolean; tabId?: string }): Promise<Tried> => call("try", input, 125_000);
 export const planWatch = (ask: string): Promise<{ needsModel: boolean; modelReady: boolean | null }> => call("plan", { ask });
 
-export interface WatchChoice { ask: string; every: number; at: string | null; once: boolean; /** Of its own, or with the others in the daily summary (docs/design/page-updates.md). */ rightAway: boolean; days?: number; allowModel: boolean }
-const wire = (c: WatchChoice) => ({ ask: c.ask, every: `${c.every}m`, at: c.every >= 1440 ? c.at : null, once: c.once, tell: c.rightAway ? "notice" : "summary", allowModel: c.allowModel, ...(c.days ? { days: c.days } : {}) });
+export interface WatchChoice { ask: string; every: number; at: string | null; once: boolean; /** Of its own, or with the others in the daily summary (docs/design/page-updates.md). */ rightAway: boolean; days?: number; allowModel: boolean; /** Which size or price is meant, where the page has several. Null: none any more. */ shop?: ShopState | null }
+const wire = (c: WatchChoice) => ({ ask: c.ask, every: `${c.every}m`, at: c.every >= 1440 ? c.at : null, once: c.once, tell: c.rightAway ? "notice" : "summary", allowModel: c.allowModel, ...(c.days ? { days: c.days } : {}), ...(c.shop !== undefined ? { shop: c.shop } : {}) });
 const nameOf = (w: Pick<ShownWatch, "title" | "url">): string => cut(w.title || hostName(w.url), 50);
 
 /** When the person hears of it, after "tells you": "right away", "in the summary at 09:00". */
@@ -127,6 +132,8 @@ export async function setRightAway(w: ShownWatch, on: boolean): Promise<void> {
 export async function startWatch(page: { url: string; title?: string; tabId?: string }, c: WatchChoice): Promise<void> {
   const { at, ...rest } = wire(c);
   const { watch, created } = await call<{ watch: ShownWatch; created: boolean }>("create", { url: page.url, ...(page.title ? { title: cut(page.title, 120) } : {}), ...(page.tabId ? { tabId: page.tabId } : {}), ...rest, ...(at ? { at } : {}), check: false });
+  // The line that offers to watch this page has its answer.
+  if (watchOffer.peek()?.url === page.url) watchOffer.value = null;
   await Promise.all([loadWatched(), loadNoticesOutside()]);
   if (!created) { quietToast("You already watch this page for that."); return; }
   void call("check", { id: watch.id }, 125_000).catch(() => { /* it is due, so the schedule takes it */ });
@@ -144,6 +151,8 @@ export async function changeWatch(was: ShownWatch, c: WatchChoice, url = was.url
 interface Results { checks: Check[]; prices?: PricePoint[] }
 const resultsOf = async (id: string): Promise<Results> => { const r = await call<Partial<Results>>("results", { id, limit: 40 }); return { checks: r.checks ?? [], ...(r.prices?.length ? { prices: r.prices } : {}) }; };
 export const lastChecks = async (id: string): Promise<Check[]> => (await resultsOf(id)).checks;
+/** How the price of a watch has moved, oldest first. */
+export const watchedPrices = async (id: string): Promise<PricePoint[]> => (await resultsOf(id)).prices ?? [];
 export const openNoticeSettings = (): void => { mini.ui.openView({ app: "core", view: "settings", params: { section: "notifications", row: "show-notifications" } }); };
 
 // ---------------------------------------------------------------- the list's presses
