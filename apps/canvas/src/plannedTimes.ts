@@ -95,9 +95,10 @@ export const pillWidth = (letters: number): number => 34 + letters * 6;
 /** Past this many rows a mark would no longer be read as its shape's. */
 const ROWS_MOST = 4;
 const meet = (a: MarkAt, b: MarkAt): boolean => a.x - a.w < b.x && b.x - b.w < a.x && Math.abs(a.y + a.row * ROW - b.y - b.row * ROW) < ROW - 4;
-/** The first row where this mark lies on none of the others: a note in the corner of a frame has its marks where the frame's go. */
-export function freeRow(mark: MarkAt, others: readonly MarkAt[]): number {
-  for (let row = mark.row; row <= ROWS_MOST; row++) if (!others.some((o) => meet({ ...mark, row }, o))) return row;
+/** The first row where this mark, and those under it (`lines` of them in all), lie on none of the others: a note in the corner of a frame has its marks where the frame's go. */
+export function freeRow(mark: MarkAt, others: readonly MarkAt[], lines = 1): number {
+  const free = (row: number) => Array.from({ length: lines }, (_, i) => row + i).every((r) => !others.some((o) => meet({ ...mark, row: r }, o)));
+  for (let row = mark.row; row <= ROWS_MOST; row++) if (free(row)) return row;
   return mark.row;
 }
 
@@ -105,7 +106,7 @@ export function freeRow(mark: MarkAt, others: readonly MarkAt[]): number {
 
 /** Schedule gives this many times of one shape at most (a repeating event has no end of them). */
 const TIMES_MAX = 10;
-const others = (all: readonly Slot[]): string => (all.length < 2 ? "" : all.length >= TIMES_MAX ? " and more" : ` and ${all.length - 1} more`);
+export const others = (all: readonly Slot[]): string => (all.length < 2 ? "" : all.length >= TIMES_MAX ? " and more" : ` and ${all.length - 1} more`);
 
 /** "Today 2:00 PM", "Thu 2:00 PM", "Jan 14, 2:00 PM", with "and 1 more" when there are more. */
 export function markWords(all: readonly Slot[], today: string): string {
