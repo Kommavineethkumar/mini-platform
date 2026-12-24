@@ -16,7 +16,7 @@ function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline
   const more = [fixed ? "You can look, not change." : "", offline ? `You are offline${fixed ? "" : ", so changes go out later"}.` : ""].filter(Boolean);
   return [`Shared with ${s.with} by ${sharedBy(s)}${more.length ? "." : ""}`, ...more].join(" ");
 }
-export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop" | "day";
+export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop" | "day" | "budget";
 
 export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onWho }: {
   desk: Desk; group: GroupFull;
@@ -36,7 +36,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
   useSettle(side, tab, SETTLE_SM);
   const pick = (a: Ask) => (): void => { setMenu(null); onAsk(a); };
   const mine = g.people.find((p) => p.me), blank = !g.entries.length, waiting = !!g.shared?.notRead, fixed = !!g.shared && !sharing?.canWrite;
-  const state = waiting ? "" : blank && !g.archived ? capital(andWords(g.people.map((p) => (p.me ? "you" : p.name)))) : [g.archived ? "Archived" : "", mine?.balance ? capital(`you ${stateWords(minorOf(mine.balance, g.currency), true, g.currency, desk.say)}`) : "", g.state, g.archived ? "" : settleWords(g.settleBy, desk.today)].filter(Boolean).join(". ");
+  const state = waiting ? "" : blank && !g.archived ? [capital(andWords(g.people.map((p) => (p.me ? "you" : p.name)))), g.budget?.text].filter(Boolean).join(". ") : [g.archived ? "Archived" : "", mine?.balance ? capital(`you ${stateWords(minorOf(mine.balance, g.currency), true, g.currency, desk.say)}`) : "", g.state, g.archived ? "" : settleWords(g.settleBy, desk.today)].filter(Boolean).join(". ");
   return (
     <>
       <header class="head">
@@ -68,7 +68,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
           <div ref={list} class="costs"><h2 class="sr-only">Costs</h2><EntryList key={g.id} desk={desk} group={g} newest={newest} fixed={fixed} onOpen={onEntry} onRemove={onRemove} onSpend={onSpend} onConfirm={onConfirm} onQuestion={onQuestion} /></div>
           <aside ref={side} class="side" aria-label="Who owes whom">
             <Settle desk={desk} group={g} fixed={fixed} onPaid={onPaid} onAsk={onAsk} />
-            <Balances desk={desk} group={g} onExplain={onExplain} />
+            <Balances desk={desk} group={g} onExplain={onExplain} onBudget={g.archived || fixed ? undefined : pick("budget")} />
           </aside>
         </div>
       )}
@@ -77,6 +77,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
           {!g.archived && !fixed && <MenuItem icon="check" onClick={pick("payment")}>Record a payment</MenuItem>}
           {!fixed && <MenuItem icon="users" onClick={pick("people")}>People</MenuItem>}
           {!fixed && <MenuItem icon="edit" onClick={pick("edit")}>Name and currency</MenuItem>}
+          {!g.archived && !fixed && <MenuItem icon="chart" onClick={pick("budget")}>{g.budget ? "Change the budget" : "Set a budget"}</MenuItem>}
           {!blank && <MenuItem icon="download" onClick={pick("export")}>Export as a spreadsheet</MenuItem>}
           {!g.archived && !g.shared && <MenuItem icon="upload" onClick={pick("import")}>Import costs</MenuItem>}
           {(g.intoSpending || (desk.spending.there && (!g.shared || mine))) && <MenuItem icon="chart" sub={!g.intoSpending ? undefined : desk.spending.there && desk.spending.ready ? "on" : "waits"} onClick={pick("spending")}>My shares in Spending</MenuItem>}
@@ -119,7 +120,7 @@ function Settle({ desk, group: g, fixed, onPaid, onAsk }: { desk: Desk; group: G
   );
 }
 
-function Balances({ desk, group: g, onExplain }: { desk: Desk; group: GroupFull; onExplain: (person: string) => void }) {
+function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: GroupFull; onExplain: (person: string) => void; /** Left out where it cannot be changed. */ onBudget?: () => void }) {
   const me = g.people.find((p) => p.me)?.name, say = (n: number): string => desk.say(n, g.currency);
   const mine = g.entries.reduce((n, e) => n + (e.shares ?? []).reduce((m, s) => m + (s.person === me ? minorOf(s.part, g.currency) : 0), 0), 0);
   const most = Math.max(1, ...g.people.map((p) => Math.abs(p.balance)));
@@ -139,7 +140,9 @@ function Balances({ desk, group: g, onExplain }: { desk: Desk; group: GroupFull;
           </li>
         ))}
       </ul>
-      {g.costs > 0 && <p class="all muted"><Figures text={`${say(minorOf(g.total, g.currency))} spent in all.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
+      {g.budget && g.costs > 0 && <span class="budget" aria-hidden="true"><span style={{ "--part": Math.min(1, g.total / g.budget.amount) }} data-over={g.budget.left < 0 ? "" : undefined} /></span>}
+      {g.costs > 0 && <p class="all muted"><Figures text={`${g.budget ? g.budget.text : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
+      {g.budget && g.costs > 0 && onBudget && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Change the budget</LinkButton></p>}
     </section>
   );
 }
