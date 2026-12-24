@@ -114,7 +114,7 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
    {(reminders || plannedToday) && <Checkbox checked={reminders} onChange={setReminders} label="Gentle close-out reminders"/>}
    <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
    {todays.length === 0 && !dryMark?.ghost && <p class="quiet">Nothing planned for today yet.</p>}
-   {withGhost(todays, dryMark).map(h=>h === GHOST ? (dryMark?.ghost && <DryGhost key="dry-ghost" ghost={dryMark.ghost}/>) : <article key={h.id} class={`row${dryMark?.id === h.id ? " dry-mark" : ""}`}><div class="row-main">
+   {withGhost(todays, dryMark).map(h=>h === GHOST ? (dryMark?.ghost && <DryGhost key="dry-ghost" ghost={dryMark.ghost}/>) : <article key={h.id} class={`cap-row${dryMark?.id === h.id ? " dry-mark" : ""}`}><div class="row-main">
     <strong><span class="time">{String(h.startTime)}</span> · {String(h.intention)}</strong>
     <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {String(h.category)}</p></div>
     {h.status!=="completed"&&<div class="row-acts"><button type="button" class="row-extra" aria-label={`Start Focus timer for ${String(h.intention)}`} disabled={startingFocus} onClick={() => void startFocus(h)}>Start Focus timer</button><button type="button" aria-label={`Close out ${String(h.intention)}`} data-close-out="" onClick={()=>setSelected(h.id)}>Close out</button><MoreMenu label={`More for ${String(h.intention)}`} items={hourItems(h)}/></div>}
