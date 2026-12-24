@@ -64,7 +64,7 @@ const isTab = (v: unknown): v is Tab => TABS.some((t) => t.value === v);
 const SETTLE_MS = 120;
 /** From this many planned dinners on, the week is a plan. */
 const A_FEW = 3;
-/** What the SDK and teamCopy.ts keep of the team's rooms. */
+/** What the SDK and @mini/sdk/teamCopy keep of the team's rooms. */
 const BESIDE = /^(collab\/|me:)/;
 let ids = 0;
 

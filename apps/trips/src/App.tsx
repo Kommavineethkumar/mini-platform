@@ -177,12 +177,12 @@ export function App() {
     if (kept.current.n !== n) kept.current = { n, done: new Map() };
     const k = kept.current;
     if ("id" in to) k.trip = { id: to.id, name: list?.trips.find((t) => t.id === to.id)?.name ?? "" };
-    else if (!k.made) { const r = await trips.call("trips.add.v1", to); k.trip = r.trip; k.made = r.undo; }
+    else if (!k.made) { const r = await trips.call("trips.add.v1", to); k.trip = r.trip; k.made = r.undo ?? undefined; }
     const at = k.trip as { id: string; name: string };
     for (const { key, values, item } of items) {
       if (k.done.has(key)) continue;
       const r = item ? await trips.call("trips.booking.update.v1", { trip: at.id, item, ...values }) : await trips.call("trips.booking.add.v1", { trip: at.id, title: "", ...values });
-      k.done.set(key, { id: r.booking.id, title: r.booking.title, undo: r.undo });
+      k.done.set(key, { id: r.booking.id, title: r.booking.title, undo: r.undo as Undo });
     }
     const done = [...k.done.values()], [one] = done, changed = items.length === 1 && !!items[0]?.item;
     // The bookings are kept whatever comes of this.

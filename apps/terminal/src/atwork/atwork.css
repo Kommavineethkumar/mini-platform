@@ -89,8 +89,8 @@
 .term .wbranch { font-weight: var(--fw-regular); }
 /* Words in what was printed. */
 .term .wnone { margin: var(--sp-5) 0 0; color: var(--muted); font-size: var(--fs-sm); text-align: center; overflow-wrap: anywhere; }
-.term .wnone + .wtext { max-width: calc(var(--sp-12) * 10); margin-inline: auto; }
 .term .wtext { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit); margin-top: var(--sp-4); padding: 0 var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-md); color: var(--ink2); font-size: var(--fs-sm); cursor: pointer; }
+.term .wnone + .wtext { max-width: calc(var(--sp-12) * 10); margin-inline: auto; }
 .term .wtext > svg { flex: none; color: var(--muted); }
 .term .wtext > b { flex: 1; font-weight: var(--fw-regular); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term .wtext:hover { background: var(--hover); }

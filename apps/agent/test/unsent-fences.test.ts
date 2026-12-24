@@ -83,7 +83,7 @@ describe("unsent fences scale and stay atomic (review P1)", () => {
     await a.flush();
     expect(ofChat(kv, "X")).toHaveLength(1);
     const g = gate();
-    kv.hold = (key) => (key === UNSENT_KEY && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== UNSENT_KEY || g.done) return undefined; g.done = true; return g.wait(); };
     owned.set("r1", { kind: "draft", text: "v2 edited", attachments: [], convId: "X" });
     const writing = a.flush();
     await g.reached; // read the list (and knew the chat alive at its counter), its swap now in flight
@@ -106,7 +106,7 @@ describe("unsent fences scale and stay atomic (review P1)", () => {
     await a.flush();
     const g = gate();
     const purge = isPurge(kv);
-    kv.hold = (key, replacement) => (purge(key, replacement) && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key, replacement) => { if (!purge(key, replacement) || g.done) return undefined; g.done = true; return g.wait(); };
     const b = new UnsentStore(kv, host());
     const purging = b.purgeConv("X");
     await g.reached; // fence written, list write in flight

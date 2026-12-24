@@ -10,8 +10,8 @@
 .hk-where > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 
 .hk-edit { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-35); }
-.hk-edit > .hk-line { grid-column: 2; }
 .hk-line { box-sizing: border-box; width: 100%; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); outline: none; background: var(--field); box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); color: var(--ink); font: inherit; font-size: max(var(--fs-body), var(--field-fs)); }
+.hk-edit > .hk-line { grid-column: 2; }
 .hk-line::placeholder { color: var(--muted); opacity: 1; }
 
 /* While a row out of the sidebar is dragged: words and a dashed edge, stronger with the pointer over it. */

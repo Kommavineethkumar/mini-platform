@@ -69,6 +69,31 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); });
 
+describe("a day that comes", () => {
+  it("is set with how often and which day, and says when it runs first", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "time");
+    expect(offered("What the rule does")).toEqual(["Add a task", "Start a look back", "Start a note", "Put a time on the Schedule"]);
+    expect(offered("For")).toEqual(["Nobody yet", "Ben (you)", "Priya"]);
+    await type("Name of the new task", "Plan the week"); await choose("On which day", "5");
+    expect(says()).toBe("Every Friday, add a task “Plan the week”.");
+    expect(dialog()?.querySelector(".rules-hint")?.textContent).toMatch(/^First on Friday, .+\. The first Mini/);
+    await choose("How often", "month"); await choose("On which day", "31");
+    expect(says()).toBe("On the last day of each month, add a task “Plan the week”.");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ when: { on: "time", each: "month", day: 31 } });
+    expect(toasts.value[0]?.text).toMatch(/^The rule is on, and first runs on /);
+    expect(dialog()?.querySelector(".rules-one")?.textContent).toMatch(/You added this\. Next on /);
+  });
+  it("is listed with the task it added, which opens, and no item to open", async () => {
+    put("ruleruns", "run-1", runValue({ rule: "r", words: "Every Monday, add a task “Plan”", item: { app: "core", key: "day:2026-12-28", title: "Monday, December 28" }, steps: [{ words: "Added the task “Plan: Dec 28”", ok: true, back: { kind: "task", id: "t9", at: 1 } }], state: "done", day: "time", who: ASHA, at: Date.now() }));
+    rule("r"); await open(true);
+    expect(dialog()?.querySelector("[data-run] h3 button")).toBeNull();
+    expect(dialog()?.textContent).toContain("It ran in Asha’s Mini");
+    expect(button("Open the task")).toBeDefined();
+  });
+});
+
 describe("setting a rule", () => {
   it("fills in the parts, says it in words before it is kept, and can be undone", async () => {
     await open();

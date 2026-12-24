@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.workouts",
   "name": "Workouts",
-  "version": "0.3.0",
+  "version": "0.2.0",
   "publisher": {"id": "mini", "name": "Mini"},
   "description": "Write down your sets, runs and other exercise in seconds, see what you did last time beside today, and look back at how each exercise is going.",
   "audience": "person",

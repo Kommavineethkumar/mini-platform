@@ -17,6 +17,7 @@ import { PickRecipe } from "./PickRecipe";
 import { PickForSeveral } from "./PickForSeveral";
 import { type Picked, readForThings, starterForAll, wayFor } from "../forThings";
 import { ChooseRecipe } from "./ChooseRecipe";
+import { PagePicks } from "./PagePicks";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { AskSheet } from "./Asks";
@@ -47,6 +48,8 @@ import type { IdeaNote } from "../ideas";
 import { Ideas } from "./Ideas";
 import { MadeIdeas } from "./MadeIdeas";
 import type { MadeIdea } from "../madeIdeas";
+import type { WatchRef } from "../pageChange";
+import { PAGE_PICKS, type PagePick, pageStart } from "../ready/pages";
 import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
 import { escapeClears, isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
@@ -103,6 +106,8 @@ type Panel =
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number; /** Opened to change the answer its last run stopped at. */ fixing?: Fixing }
   /** A ready idea for an app the person made, filled in and not kept yet. */
   | { kind: "made"; idea: MadeIdea }
+  /** A ready-made one for a watched page (../ready/pages.ts). */
+  | { kind: "page"; pick: PagePick; watch: WatchRef }
   /** A ready-made automation, not saved yet (../ready/starts.ts). */
   | { kind: "start"; start: Start }
   /** A teammate's ask for cover, looked over before the person says yes to it. */
@@ -518,7 +523,9 @@ export function App() {
       )}
       {panel.kind === "choose" && (
         <ChooseRecipe after={panel.after ? find(panel.after) : undefined} when={panel.start && waitWords({ triggerOnEvent: panel.start.event, watch: panel.start.watch })} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
-          onPick={(r) => { const first = panel.after ? find(panel.after) : undefined; setPanel({ kind: "routine", recipeId: r.id, ...(first ? { start: { event: FINISHED, after: { recipeId: first.id, title: first.title } } } : panel.start ? { start: { ...panel.start, eventInputs: suggestedFill(panel.start.event ?? "", r.inputs, {}) } } : {}) }); }} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} />
+          onPick={(r) => { const first = panel.after ? find(panel.after) : undefined; setPanel({ kind: "routine", recipeId: r.id, ...(first ? { start: { event: FINISHED, after: { recipeId: first.id, title: first.title } } } : panel.start ? { start: { ...panel.start, eventInputs: suggestedFill(panel.start.event ?? "", r.inputs, {}) } } : {}) }); }} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} without={panel.start?.watch && PAGE_PICKS.map((p) => p.id)}
+          first={((watch) => watch && <PagePicks watch={watch} actions={d.actions} catalogue={d.catalogue} installed={d.installed} recipes={d.recipes ?? []} routines={d.routines ?? []}
+            onPick={(pick) => setPanel({ kind: "page", pick, watch })} onOpen={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })} />)(panel.start?.watch)} />
       )}
       {panel.kind === "pick" && (
         <PickRecipe thing={panel.thing} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
@@ -578,6 +585,10 @@ export function App() {
       )}
       {panel.kind === "start" && (
         <RoutineSheet key={`start ${panel.start.id}`} recipe={find(panel.start.recipe.id) ?? panel.start.recipe} ready={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} onKeep={find(panel.start.recipe.id) ? undefined : () => api.keepNew(panel.start.recipe)}
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+      )}
+      {panel.kind === "page" && (
+        <RoutineSheet key={`page ${panel.pick.id} ${panel.watch.id}`} recipe={find(panel.pick.id) ?? panel.pick.recipe} start={pageStart(panel.pick, panel.watch)} idea recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} team={team} onKeep={find(panel.pick.id) ? undefined : () => api.keepNew(panel.pick.recipe)}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "made" && (
