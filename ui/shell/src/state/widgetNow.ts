@@ -4,6 +4,7 @@
 // What matters, in this order: something running with time left, an event about to start (or just started), rows that are late, failed
 // or waiting for the person, and otherwise the person's own order. It reads only what the widget already shows this person: the caller
 // passes no data for a widget that is hidden or redacted (locked, presenting), so the choice says nothing the card does not.
+import { countsDownTo, leftText } from "@mini/kit";
 import type { WidgetData } from "@mini/types";
 
 /** The core setting: the sidebar's widgets as one card that changes, instead of a list of cards. */
@@ -30,6 +31,19 @@ export function minutesLeft(text: string | undefined): number | null {
   return m && (m[1] || m[2]) ? Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) : null;
 }
 
+/** Words for the time until something begins ("8 min to go", "Next in 8 min"), rather than until it ends. */
+const TO_COME = /\bto go\b|\bin \d/i;
+/**
+ * The end a widget gave (`WidgetData.endsAt`), and whether that is when something begins or when what is on ends. Its figure and its own
+ * line say which; its glance only when they do not. Null when it gave none, or shows no time left: its words are read then.
+ */
+function given(d: WidgetData): { at: number; toCome: boolean } | null {
+  const at = countsDownTo(d);
+  if (at === null) return null;
+  const line = `${d.unit ?? ""} ${d.subtitle ?? ""} ${d.progress?.label ?? ""}`;
+  return { at, toCome: TO_COME.test(line) || (!/\bleft\b/i.test(line) && TO_COME.test(d.glance?.text ?? "")) };
+}
+
 /** Minutes still to go on what this widget runs, less the minutes since it was read. Null when nothing runs. */
 function running(d: WidgetData, now: number): number | null {
   if (d.progress && d.kind === "progress" && d.progress.value >= d.progress.max) return null;
@@ -43,6 +57,9 @@ function running(d: WidgetData, now: number): number | null {
   }
   return null;
 }
+
+/** Whether something with that long to go is running, and not a day or a deadline. */
+const runs = (ms: number): boolean => ms > 0 && ms <= RUNNING_MAX_MIN * 60_000;
 
 /** Milliseconds to the event in front (negative once it began), when that is within `SOON_MS`. A log, whose times are all past, has none. */
 function event(d: WidgetData, now: number): number | null {
@@ -77,10 +94,13 @@ export function whatMattersNow(list: readonly StackWidget[], now: number): Matte
   for (const w of list) {
     const d = w.data;
     if (!d) continue;
-    const left = running(d, now);
-    const soon = left === null ? event(d, now) : null;
+    const end = given(d);
+    const ms = end && !end.toCome && runs(end.at - now) ? end.at - now : null;
+    const left = ms !== null ? Math.ceil(ms / 60_000) : end ? null : running(d, now);
+    const toCome = end?.toCome && end.at > now && end.at - now <= SOON_MS ? end.at - now : null;
+    const soon = left === null ? toCome ?? event(d, now) : null;
     const rows = left === null && soon === null ? wants(d) : null;
-    const here = left !== null ? { rank: 0, by: left, m: { id: w.id, why: `${min(left)} left` } }
+    const here = left !== null ? { rank: 0, by: left, m: { id: w.id, why: `${ms === null ? min(left) : leftText(ms)} left` } }
       : soon !== null ? { rank: 1, by: Math.abs(soon), m: { id: w.id, why: eventWords(soon) } }
       : rows ? { rank: rows.danger ? 2 : 3, by: 0, m: { id: w.id, why: rows.why } } : null;
     // Only a strictly better one takes the place, so two that matter the same stay in the person's order.

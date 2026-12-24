@@ -11,6 +11,23 @@ import worker, { type Actions, type Undo } from "./worker";
 let team: TeamGroups | null = null;
 /** From now on a change to a shared group goes through `rooms`. */
 export const through = (rooms: TeamGroups | null): void => { team = rooms; };
+/** A group that was changed a moment before it came on screen, like one just shared, is told once Mini knows that it is there. */
+const SOON_MS = 5000;
+let shown: string | null = null, soon: { id: string; words: string; at: number } | null = null;
+/** Says which shared group is on screen, for Mini to offer to others. Null for one that is not shared: that is never named. */
+export function showing(item: { key: string; title: string } | null): void {
+  shown = item?.key ?? null;
+  mini.shared?.show(item);
+  if (shown === null || !soon) return;
+  if (soon.id === shown && Date.now() - soon.at < SOON_MS) mini.shared?.did(soon.words);
+  soon = null;
+}
+/** Puts a change in the team's "What changed" list. */
+export function did(id: string, words: string): void {
+  if (id === shown) mini.shared?.did(words);
+  else soon = { id, words, at: Date.now() };
+}
+
 
 /** The actions that change a group there is already. */
 const CHANGES = /\.(cost|payment|entry|person)\.|\.group\.(update|delete|restore)\./;

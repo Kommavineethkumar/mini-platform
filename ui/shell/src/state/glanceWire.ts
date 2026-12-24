@@ -79,7 +79,11 @@ export interface GlanceEnv {
   routeActivity(key: string, action: string): "ok" | "ignored";
   invokeAction(appId: string, id: string): Promise<void>;
   /** The button of a widget's row. Looks it up again in the data the shell holds now; rejects with words the person can read. */
-  pressWidget?(appId: string, widget: string, button: GlanceWidgetButton): Promise<void>;
+  pressWidget?(appId: string, widget: string, button: GlanceWidgetButton & { row?: string }): Promise<void>;
+  /** Open a widget's row in place in the menu bar window, or fold it (state/glanceUnfold.ts). */
+  unfold?(appId: string, widget: string, on: boolean): void;
+  /** Hand a typed line to the widget's own `add`, looked up again like its buttons. */
+  addToWidget?(appId: string, widget: string, id: string, text: string): Promise<void>;
   open(target: GlanceTarget): void;
   /** The menu bar's box and what it made (state/glanceAsk.ts). Only the menu bar has a box, so only it may ask. */
   ask?(to: GlanceAskTo, text: string, bot?: string, files?: GlanceFile[]): void;
@@ -106,13 +110,15 @@ export interface GlanceResult { ok: boolean; message?: string }
 export async function performGlanceAct(model: GlanceModel, raw: unknown, env: GlanceEnv, from?: string): Promise<GlanceResult> {
   const act = parseGlanceAct(raw);
   if (!act || !glanceAllows(model, act)) return { ok: false, message: GONE };
-  if ((act.kind === "widget" || act.kind === "ask" || act.kind === "steer" || act.kind === "switch" || act.kind === "resume" || act.kind === "keep" || act.kind === "talk" || act.kind === "mic") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
+  if ((act.kind === "widget" || act.kind === "unfold" || act.kind === "widgetAdd" || act.kind === "ask" || act.kind === "steer" || act.kind === "switch" || act.kind === "resume" || act.kind === "keep" || act.kind === "talk" || act.kind === "mic") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
   try {
     switch (act.kind) {
       case "decide": await env.decide(act.id, act.decision, glanceSurface(from)); break;
       case "activity": if (env.routeActivity(act.key, act.action) !== "ok") return { ok: false, message: GONE }; break;
       case "action": await env.invokeAction(act.appId, act.id); break;
-      case "widget": await env.pressWidget?.(act.appId, act.widget, { id: act.id, label: act.label }); break;
+      case "widget": await env.pressWidget?.(act.appId, act.widget, { id: act.id, label: act.label, ...(act.row === undefined ? {} : { row: act.row }) }); break;
+      case "unfold": env.unfold?.(act.appId, act.widget, act.on); break;
+      case "widgetAdd": await env.addToWidget?.(act.appId, act.widget, act.id, act.text); break;
       case "open": env.open(act.target); break;
       case "ask": env.ask?.(act.to, act.text, act.bot, act.files); break;
       case "chat": env.chat?.(act.op); break;

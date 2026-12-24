@@ -1,8 +1,9 @@
 // What a person typed into an answer, and how far it got, kept apart from the row that shows it: a row that is folded away, moved
 // or left while its answer is on the way comes back with the same words and the same state, and never sends a second time.
-// In memory only, for one person of one organisation at a time.
+// In memory only, for one person of one organisation at a time. Portal's "Needs you" and the bell each keep their own.
 import { useEffect, useState } from "preact/hooks";
-import { lookFor, sendComment, type Attempt, type CommentPorts } from "./answerHere";
+import { handed, lookFor, reasonOf, sendComment, type Attempt, type CommentPorts, type Handed, type HandedTask, type TaskRead } from "./answer";
+import { takeBody } from "./handover";
 
 /** `queued`: a message that waits for the connection. `unclear`: nobody knows yet whether it arrived. */
 export type Phase = "idle" | "sending" | "queued" | "unclear" | "done";
@@ -15,7 +16,7 @@ export interface Answer {
   notice: string;
   /** A try whose end is not known, or that was not found on the task. */
   attempt?: Attempt | undefined;
-  /** A recorded decision whose reason is still to be told. */
+  /** Portal: a recorded decision whose reason is still to be told. */
   decided?: "approved" | "rejected" | undefined;
   /** When the answer was recorded, on the Portal's clock. */
   doneAt: number;
@@ -80,7 +81,7 @@ export async function sendAnswer(key: string, ports: CommentPorts, meId: string,
   else if (r.kind === "sent") setAnswer(key, { phase: "idle", attempt: undefined, notice: "The one you sent before did arrive after all. Send this one as well?" });
   else if (r.kind === "unclear") setAnswer(key, { phase: "unclear", attempt: r.earlier ? earlier : next, notice: UNCLEAR });
   else if (r.kind === "absent") setAnswer(key, { phase: "idle", attempt: next, notice: ABSENT });
-  else setAnswer(key, { phase: "idle", attempt: earlier, notice: `Not sent. ${r.error.message}` });
+  else setAnswer(key, { phase: "idle", attempt: earlier, notice: `Not sent. ${r.reason}` });
 }
 const UNCLEAR = "Mini could not confirm that this arrived. Check before you send it again.";
 const ABSENT = "This did not arrive. You can send it again.";
@@ -92,4 +93,27 @@ export async function checkAnswer(key: string, ports: Pick<CommentPorts, "commen
   const r = await lookFor(ports, meId, attempt);
   if (r.kind === "sent") finish(key, r.at);
   else setAnswer(key, r.kind === "absent" ? { phase: "idle", notice: ABSENT } : { phase: "unclear", notice: UNCLEAR });
+}
+
+/**
+ * Says "I have this" to whoever gave the task, once. The task is read again first, since it may have moved on after it was drawn:
+ * then nobody is told, and `seen` gets how it is now.
+ */
+export async function takeTask<T extends HandedTask>(key: string, o: {
+  read(): Promise<TaskRead<T>>; ports: CommentPorts; seen(now: Handed, read: TaskRead<T>): void;
+  meId: string; sender: string; givenAt: number; done?: boolean;
+}): Promise<void> {
+  if (!begin(key)) return;
+  let fresh: TaskRead<T>;
+  try { fresh = await o.read(); } catch (e) {
+    setAnswer(key, { phase: "idle", notice: `Nothing was sent. ${(o.ports.reason ?? reasonOf)(e)}` });
+    return;
+  }
+  const now = handed(fresh, o);
+  o.seen(now, fresh);
+  // A try whose answer was lost earlier is there after all.
+  if (now.kind === "yours" && now.taken && answerAt(key).attempt) { finish(key, o.givenAt); return; }
+  setAnswer(key, { phase: "idle" });
+  if (now.kind !== "yours" || now.taken || !now.giver) return;
+  await sendAnswer(key, o.ports, o.meId, { body: takeBody(now.giver.id), parentId: now.note, known: now.known });
 }
