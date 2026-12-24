@@ -637,7 +637,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    field's send button take at least a 44 by 44 px target. A mouse keeps the smaller sizes. A quick press shows on touch:
    the card, vote, tab or first-card button sinks a little while held (kit buttons already do). */
 @media (pointer: coarse) {
-  .creative-app .vote, .creative-app .starter, .creative-app .recap-toggle, .creative-app .card-filter { min-height: 44px; }
+  .creative-app .vote, .creative-app .starter, .creative-app .recap-toggle { min-height: 44px; }
   .creative-app .card-text-toggle, .creative-app .filter-chip { min-height: 44px; }
   .creative-app .vote { min-width: 44px; }
   .creative-app .lane-switch > button { min-height: max(44px, var(--seg-h)); }
@@ -647,6 +647,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   /* Every other button and icon button of Creative's own (the header, the stage, People, the Recap, notices, Home's rows
      and kind choice) and the rows of its card and session menus (portals, outside .creative-app). */
   .creative-app :is(.btn, .ib), .mini-menu:is([aria-label="Card options"], [aria-label="Session options"]) .mi { min-height: 44px; }
+  .mini-menu[aria-label="Show only some cards"] .mi { min-height: 44px; }
   .creative-app .ib, .creative-app .live-bar .btn { min-width: 44px; }
   .creative-app .kind-seg > button { min-height: max(44px, var(--seg-h)); }
   /* With those targets a narrow lane (a tablet with People beside the lanes) cannot fit the name, the marks, the vote and
