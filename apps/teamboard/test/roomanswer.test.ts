@@ -32,7 +32,7 @@ it("counts each person's tasks beside their days, by name, with no event's words
     away: [{ from: "2026-12-28", to: "2026-12-29", cover: ME.name }], busy: [{ day: "2026-12-24", minutes: 120 }],
   });
   expect(out.people.find((x) => x.id === ME.id)).toMatchObject({ you: true, open: 0, elsewhere: 0, away: [], busy: [] });
-  expect(out.people.map((x) => x.name)).toEqual(out.people.map((x) => x.name).toSorted((a, b) => a.localeCompare(b)));
+  expect(out.people.map((x) => x.name)).toEqual([...out.people.map((x) => x.name)].sort((a, b) => a.localeCompare(b)));
   expect([out.nobody.map((t) => t.title), out.nobodyCount, out.from, out.to, out.missing]).toEqual([["Nobody's"], 1, "2026-12-24", "2027-01-06", []]);
   expect(JSON.stringify(out)).not.toMatch(/Salary|Clinic/);
 });

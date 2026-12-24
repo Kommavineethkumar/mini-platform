@@ -290,7 +290,8 @@ In Labs, off until you turn them on:
 - **See all your tasks in one list:** My tasks can show your open tasks from every workspace, sorted by day. Switch: **My tasks everywhere**.
 - **Read your inbox faster:** Each conversation in Board's Inbox shows what is still asked, the dates in it and what was agreed, and you can put one aside until a day. Switch: **Conversations as briefs**.
 - **Handle many tasks at once:** Move or hand over several tasks in one go, paste a list to add up to 50 tasks, and set tasks to come round again every week or month. Switches: **Change several tasks**, **Tasks from a list**, **Tasks that come round**.
-- **Spot what needs attention:** See who has room, which cards have gone quiet, what changed since you last looked, and how many tasks are due on each of the next 14 days. Switches: **Who has room**, **Cards gone quiet**, **Since you last looked**, **Due dates ahead**.
+- **See who has room before you hand out work:** Each person's open tasks, on this board and the others you can open, stand beside their next two weeks: days away, hours busy and what is due. Hand a task over right there, with Undo. Also in the launcher, from the Dashboard's team week, and for the Agent. Nobody is ranked, and no event's title is shown. Switch: **Who has room**.
+- **Spot what needs attention:** See which cards have gone quiet, what changed since you last looked, and how many tasks are due on each of the next 14 days. Switches: **Cards gone quiet**, **Since you last looked**, **Due dates ahead**.
 
 ### Schedule
 

@@ -5,7 +5,7 @@ import { MAKE_APP_LABEL, mini } from "@mini/sdk";
 import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
+import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
@@ -724,14 +724,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const queueNew = () => { wantNew.current = true; setWantTick((n) => n + 1); };
   const wantPlan = useRef(planParam(mini.view.params)); // Plan today (Labs): asked for by its widget
   useEffect(() => { if (data && wantPlan.current) { wantPlan.current = false; labs.show("plan"); } }, [data, wantTick]);
-  const wantRoom = useRef(roomParam(mini.view.params));
+  // Who has room, asked for from outside. While its Labs switch is off the board says so, and opens it once it is turned on.
+  const [roomAsked, setRoomAsked] = useState(() => roomParam(mini.view.params));
   useEffect(() => {
-    if (!data || !wantRoom.current) return;
-    wantRoom.current = false;
+    if (!data || !roomAsked) return;
     if (personal) mini.ui.toast("Who has room is for a team's board. This one is only yours.");
-    else if (!labs.room) mini.ui.toast("Who has room is turned off in Board's settings.");
-    else labs.show("room");
-  }, [data, wantTick]);
+    else if (labs.room) labs.show("room");
+    else return;
+    setRoomAsked(false);
+  }, [!!data, roomAsked, personal, labs.room]);
   // "Add to a task…" in another app (linkedWork.ts). `pressed` is false for params the view opened with, which come back with a restored layout.
   const readWork = (params: unknown, pressed: boolean) => { const read = readAddWork(params, Date.now()); return read && { read, pressed }; };
   const [firstWork] = useState(() => readWork(mini.view.params, false));
@@ -746,7 +747,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   });
   useEffect(() => mini.on("command", (c) => {
     const args = (c as { args?: unknown }).args;
-    if (roomParam(args)) { wantRoom.current = true; setWantTick((n) => n + 1); return; }
+    if (roomParam(args)) { setRoomAsked(true); return; }
     if (planParam(args)) { wantPlan.current = true; setWantTick((n) => n + 1); return; }
     const t = taskParam(args);
     const form = formParam(args);
@@ -1994,6 +1995,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   );
   // notices wait in one queue, most urgent first: one shows at a time, with "Show n more" for the rest
   const notices: { key: string; node: ComponentChildren }[] = [];
+  if (data && roomAsked && !personal && !labs.room) notices.push({ key: "room", node: (
+    <Banner key="room" icon="users" title="Who has room is off" onDismiss={() => setRoomAsked(false)} dismissLabel="Not now"
+      action={<Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-whohasroom" } })}>Open Labs</Button>}>
+      <span class="muted">Turn it on in Settings, under Labs.</span>
+    </Banner>
+  ) });
   if (checkStore && unreadableChecks === checkStore) notices.push({ key: "recovery", node: (
     <div class="tb-pad" key="recovery">
       <section aria-label="Saved completion check recovery" class="gate">

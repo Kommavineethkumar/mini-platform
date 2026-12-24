@@ -255,5 +255,9 @@ it("opens when it is asked for from outside, as the board opens and while it is 
   await act(() => render(null, root)); h.settings = { labsWhoHasRoom: false };
   await mount(); await asked({ show: "room" });
   expect(view()).toBeNull();
-  expect(h.toast).toHaveBeenLastCalledWith("Who has room is turned off in Board's settings.");
+  expect(root.textContent).toContain("Who has room is off");
+  await press(byText("Open Labs"));
+  expect(h.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-whohasroom" } });
+  await setSettings({ labsWhoHasRoom: true }); await vi.waitFor(() => expect(view()).toBeTruthy());
+  expect(root.textContent).not.toContain("Who has room is off");
 });
