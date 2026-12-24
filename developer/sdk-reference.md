@@ -436,6 +436,7 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `holdDownloads?` | `boolean` | Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. |
 | `startGround?` | `string` | While the person's look is dark, each new document stays behind this `#rrggbb` until the app has looked at it, 0.9 s at most (CONTRACT § 3.1 `create`; the built-in engine). |
 | `startHold?` | `string[]` | Host names whose pages are not drawn until the app has looked at each new document, 0.5 s at most, so that what the app takes off a page does not show first (CONTRACT § 3.1 `create`; the built-in engine). |
+| `pageMenu?` | `boolean` | The app draws the right-click menu of this page itself, from the page's `contextMenu` event (CONTRACT § 3.1; the built-in engine on Linux). Omitted: the system's menu. |
 <!-- sdk:end -->
 
 ## mini.ui

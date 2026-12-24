@@ -117,7 +117,8 @@ export interface OverlayArgs {
 
 export interface NavigationResult { navigated?: boolean; canGoBack?: boolean; canGoForward?: boolean; loading?: boolean; loadVersion?: number }
 export interface InspectOptions { mode?: "open" | "pick" | "point"; x?: number; y?: number }
-export interface HitTest { linkUrl?: string; srcUrl?: string; mediaType?: string; selectionText?: string }
+/** `isEditable`: a text field. `menuTaken` (asked with `menu`): the page has a menu of its own for this right-click. */
+export interface HitTest { linkUrl?: string; srcUrl?: string; mediaType?: string; selectionText?: string; isEditable?: boolean; menuTaken?: boolean }
 
 // Every op on one page goes through the SDK's handle for it (`mini.webview.attach(id).call`); the few store-wide ops
 // with no page id (syncCookies, setStorePolicy) are not page ops and go to `host.webview` directly.
@@ -174,8 +175,9 @@ export const wv = {
       return "unknown";
     }
   },
-  hitTest: (id: string, x: number, y: number) => call<HitTest>("hitTest", { id, x, y }),
-  edit: (id: string, action: "copy" | "cut") => call<{ text?: string }>("edit", { id, command: action, action }),
+  /** `menu`: it is for a right-click just made there, so the answer also says whether the page took it (`menuTaken`). */
+  hitTest: (id: string, x: number, y: number, menu = false) => call<HitTest>("hitTest", { id, x, y, ...(menu ? { menu } : {}) }),
+  edit: (id: string, action: "copy" | "cut" | "paste" | "selectAll", text?: string) => call<{ text?: string }>("edit", { id, command: action, action, ...(text !== undefined ? { text } : {}) }),
   /** `radius`: bottom-corner radius of the page in shell CSS px (macOS rounds the page container; other hosts ignore it). Omitted when unknown, so an older host sees the same message as before. */
   setBounds: (id: string, b: Bounds, scale?: number, radius?: number) => {
     const bounds = toBounds(b);

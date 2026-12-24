@@ -175,6 +175,8 @@ pub struct PageAuto {
     /// Page changes the agent issued (`scriptInput`, `focus`, …) whose answer has not come back yet: one paused inside
     /// a page handler (an `onfocus` alert) resumes, and keeps changing the page, once the dialog is answered.
     mutations: std::sync::atomic::AtomicUsize,
+    /// The person's last right-click in the page: when, and whether the page took it for a menu of its own.
+    menu: Mutex<Option<(Instant, bool)>>,
     /// Addresses the host asked this page to open; the newest one is in charge of it ([`PageAuto::ask_nav`]).
     asked: std::sync::atomic::AtomicU64,
     /// Names of the permission hook's binding and answer function in the page.
@@ -188,6 +190,19 @@ pub struct PageAuto {
     pub watch_event: String,
 }
 
+/// How long a right-click's notice is waited for, and how much earlier than the question it may have come.
+const MENU_WAIT: Duration = Duration::from_millis(120);
+const MENU_BEFORE: Duration = Duration::from_millis(400);
+
+/// The hook's word on a right-click (`{"m": true}`: the page took it), or `None` for any other payload.
+pub fn parse_menu_notice(payload: &str) -> Option<bool> {
+    match payload {
+        r#"{"m":true}"# => Some(true),
+        r#"{"m":false}"# => Some(false),
+        _ => None,
+    }
+}
+
 impl PageAuto {
     pub fn new(nonce: &str) -> PageAuto {
         PageAuto {
@@ -199,11 +214,39 @@ impl PageAuto {
             doc: Mutex::new(super::sites::DocCache::default()),
             signal: tokio::sync::Notify::new(),
             mutations: std::sync::atomic::AtomicUsize::new(0),
+            menu: Mutex::new(None),
             asked: std::sync::atomic::AtomicU64::new(0),
             bind: format!("__mp_{nonce}"),
             done: format!("__md_{nonce}"),
             watch_bind: format!("__mw_{nonce}"),
             watch_event: crate::state::random_token("__me"),
+        }
+    }
+
+    // ---- the page's own right-click menu
+    /// The page-world hook says a right-click is over, and whether the page took it.
+    pub fn menu_notice(&self, taken: bool, now: Instant) {
+        *self.menu.lock().unwrap() = Some((now, taken));
+        self.signal.notify_waiters();
+    }
+
+    /// Whether the page took the right-click made just before `asked`. Its notice can come before or after the question, so it is
+    /// waited for a moment ([`MENU_WAIT`]); without one (a frame of another process, a page that stopped) the page took nothing.
+    pub async fn menu_taken(&self, asked: Instant) -> bool {
+        let until = asked + MENU_WAIT;
+        loop {
+            let woken = self.signal.notified();
+            tokio::pin!(woken);
+            woken.as_mut().enable();
+            {
+                let mut menu = self.menu.lock().unwrap();
+                if menu.is_some_and(|(at, _)| at + MENU_BEFORE >= asked) {
+                    return menu.take().is_some_and(|(_, taken)| taken);
+                }
+            }
+            if tokio::time::timeout_at(until.into(), woken).await.is_err() {
+                return false;
+            }
         }
     }
 
@@ -606,6 +649,11 @@ const HOOK: &str = r#"(function () {
   try {
     Object.defineProperty(globalThis, D, { value: function (id) { var r = waiting[id]; if (r) { delete waiting[id]; r(); } }, configurable: true });
   } catch (e) { return; }
+  // A right-click, once every listener has had it: whether the page took it for a menu of its own (`parse_menu_notice`).
+  var later = setTimeout.bind(globalThis);
+  addEventListener('contextmenu', function (e) {
+    if (e.isTrusted) later(function () { try { send(e.defaultPrevented ? '{"m":true}' : '{"m":false}'); } catch (x) { /* the page is going */ } }, 0);
+  }, true);
   function ask(p) {
     return new Promise(function (res) {
       var id = (++n) + 'x' + Math.random().toString(36).slice(2, 8);
@@ -697,6 +745,22 @@ mod tests {
         assert!(a.take_if_due(&id, far).is_some());
         assert!(a.hold_prompt(&id, t0).is_none(), "gone");
         assert_eq!(held_until(t0, t0 + Duration::from_secs(3600), PromptKind::Auth), t0 + MAX_HOLD);
+    }
+
+    #[tokio::test]
+    async fn a_right_click_the_page_took_is_known_whichever_comes_first() {
+        let a = PageAuto::new("abcdef123456");
+        assert!(!a.menu_taken(Instant::now()).await, "no notice: the page took nothing");
+        a.menu_notice(true, Instant::now());
+        assert!(a.menu_taken(Instant::now()).await, "before the question");
+        assert!(!a.menu_taken(Instant::now()).await, "one notice answers once");
+        let (taken, ()) = tokio::join!(a.menu_taken(Instant::now()), async { a.menu_notice(true, Instant::now()) });
+        assert!(taken, "after it");
+        a.menu_notice(false, Instant::now());
+        assert!(!a.menu_taken(Instant::now()).await);
+        a.menu_notice(true, Instant::now());
+        assert!(!a.menu_taken(Instant::now() + Duration::from_secs(2)).await, "an old one says nothing about this one");
+        assert_eq!([r#"{"m":true}"#, r#"{"m":false}"#, r#"{"m":1}"#, r#"{"i":"a","p":"midi"}"#].map(parse_menu_notice), [Some(true), Some(false), None, None]);
     }
 
     fn ctx_info(frame: &str, isolated: bool, default: bool) -> CtxInfo {
