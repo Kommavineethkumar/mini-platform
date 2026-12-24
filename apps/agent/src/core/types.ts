@@ -185,6 +185,8 @@ export interface Step {
   children?: FanoutChild[];
   /** Storage key (`out:<runId>:<stepId>`) holding the untruncated tool output when `output` was shortened. */
   outputRef?: string;
+  /** Storage key holding what the model was shown of this step, once it gave way in the history (core/old-results.ts). */
+  keptRef?: string;
   /** Total character length of the untruncated tool output when shortened. */
   outputChars?: number;
   /** Set when a mutating tool call was simulated rather than executed (`dryRun` / Bot Test Bench). */
