@@ -52,7 +52,7 @@ export function scopedEmpty(query: string, minChars: number, workspaceName: stri
   const where = workspaceName?.trim() || "this workspace";
   const q = query.trim();
   if (q.length < minChars) return `Type to search the open tabs, Editor files, Agent chats and more in ${where}.`;
-  return `Nothing in ${where} matches "${q}".`;
+  return `Nothing in ${where} matches “${q}”.`;
 }
 
 /** The key of Half-remembered's group in the scoped search (labs.recall; state/recallWorkspace.ts). */

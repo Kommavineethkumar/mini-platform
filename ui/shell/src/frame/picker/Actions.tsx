@@ -47,7 +47,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
               class={`lp-act${a.danger ? " danger" : ""}${!q && i > 0 && a.section !== found[i - 1]!.section ? " apart" : ""}`}
               onMouseMove={() => { if (i !== sel) setSel(i); }} onClick={() => pick(a)}>
               {a.on === undefined ? <Icon name={a.icon ?? "zap"} size={14} /> : <span class="lp-act-on" aria-hidden="true">{a.on && <Icon name="check" size={14} />}</span>}<span class="t">{a.title}{a.on && <span class="sr-only">, in use now</span>}</span>
-              {i === 0 && !q && !a.key && a.on === undefined ? <Kbd>↵</Kbd> : a.key && <Kbd>{formatShortcut(a.key)}</Kbd>}
+              {i === 0 && !q && !a.key && a.on === undefined ? <Kbd>{formatShortcut("Enter")}</Kbd> : a.key && <Kbd>{formatShortcut(a.key)}</Kbd>}
             </button>
           ))}
           {!found.length && <div class="lp-actions-none">{find ? "Nothing matches." : "No action matches."}</div>}

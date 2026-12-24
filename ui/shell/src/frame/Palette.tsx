@@ -56,7 +56,7 @@ import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPrevi
 import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown, undoPanePreviewAsk } from "./palette/panePreview";
 import { BAR_DETAIL_MIN_W, applyPaneFill, askPaneFill, endPaneFill, filledFromPane, paneFillAsk, paneFillLine, paneFillShown } from "./palette/paneFill";
 import { refreshWeek, theWeekStep } from "../state/firstWeek";
-import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, SUGGESTED_GROUP_KEY } from "./firstWeekCommands";
+import { FIRST_WEEK_DO, FIRST_WEEK_OWN, FIRST_WEEK_SKIP, SUGGESTED_GROUP_KEY } from "./firstWeekCommands";
 import { goalPaletteItems, readForGoals, withGoals } from "./goalCommands";
 import { bundledApps } from "../state/bundledApps";
 import { PINNED_GROUP_KEY, PIN_KEY, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
@@ -131,7 +131,8 @@ import { asksSheet, exampleOf, examplesNow, fittingExample, placeSheet, SHEET_CO
 import { ExampleDetail, TryHint } from "./palette/SheetBits";
 import { openViews } from "./palette/openNowLive";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
-import { LayersContext, keyIs, type Layers } from "./picker/keys";
+import { useHeldHeight } from "./palette/heldHeight";
+import { LayersContext, keyIs, moveBy, type Layers } from "./picker/keys";
 import { kindWord, needsNoHeading } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { overList, useShownList } from "./picker/shown";
@@ -148,7 +149,7 @@ import { ThingDetail, thingMark } from "./picker/ThingParts";
 import { typedOf, typedRows } from "./picker/typedRows";
 import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, doubled, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
-import { Peek, scrollPeek, usePeekMemory } from "./palette/Peek";
+import { Peek, lineOverPeek, scrollPeek, usePeekMemory } from "./palette/Peek";
 import { GlanceDetail } from "./palette/GlanceDetail";
 import { glanceOf, glanceVerb, placeGlance } from "./palette/glance";
 import { runGlance } from "./palette/glanceRun";
@@ -985,7 +986,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const keep = reelKinds(stops, source);
       const found = (cross.source ?? "everywhere") === source ? shownCross.filter((h) => !keep || keep.has(h.kind)) : [];
       const r = crossItems(found);
-      if (query && agent) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: ASK_SUB, icon: "agent", data: { text: q } });
+      if (query && agent) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: “${q.length > 40 ? `${q.slice(0, 40)}…` : q}”`, sub: ASK_SUB, icon: "agent", data: { text: q } });
       return { items: r, own: undefined, found: found.length };
     }
     // Scoped to the workspace (SRC-20): only what its apps found, grouped by app below. Nothing else joins the list but,
@@ -1019,7 +1020,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // ordinary rows that "first steps" or the step's own words find.
     let suggested: PaletteItem[] = [];
     if (!query && scope === "all" && !locked && !standalone && !reelFocus) {
-      suggested = [FIRST_WEEK_DO, FIRST_WEEK_SKIP].flatMap((n) => pool.filter((i) => i.id === `command:${n}`));
+      suggested = [FIRST_WEEK_DO, SHEET_COMMAND, FIRST_WEEK_SKIP].flatMap((n) => pool.filter((i) => i.id === `command:${n}`));
+      if (suggested.length < 2) suggested = []; // No step now: what one can type is then found by its name or "?".
       if (suggested.length) { const ids = new Set(suggested.map((i) => i.id)); pool = pool.filter((i) => !ids.has(i.id)); }
     }
     // The selection's rows lead with nothing typed; while typing they sit with the other quick rows and the ask.
@@ -1032,7 +1034,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // per-kind cap below still leaves room for everyone else's.
     let own: PaletteItem[] | undefined;
     if (ownLead && !query) {
-      own = ownCommands(pool, ownLead);
+      own = ownCommands(pool, ownLead, suggested.length ? FIRST_WEEK_OWN : undefined);
       const ids = new Set(own.map((i) => i.id));
       pool = pool.filter((i) => !ids.has(i.id));
     }
@@ -1107,7 +1109,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     r.push(...typed);
     if (scope === "all" && !locked) r.push(...verbItems(query, actions).filter((v) => !does.has((v.data as { action: ActionInfo }).action.id)));
     // With a selection attached, its own ask (the question and the selection) takes the plain ask's place.
-    if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: ASK_SUB, icon: "agent", data: { text: q } });
+    if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: “${q.length > 40 ? `${q.slice(0, 40)}…` : q}”`, sub: ASK_SUB, icon: "agent", data: { text: q } });
     if (query) r.push(...selRows);
     if (scope === "all") r.push(...here.items);
     // The focused Agent's skills (SRC-21), in their own group (placed below). A skill that matches is a match.
@@ -1262,7 +1264,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Why the selected row is where it is (lab on, the window's bar): read from what the bar ranked with, never stored.
   const whyGroup = barOn && !locked && !reelFocus && cur && !personOf(cur) ? groups.find((g) => g.items.includes(cur)) : undefined;
   // Nothing typed in one of the tabs: the row is there because everything of its kind is, which needs no reason.
-  const why = whyGroup && cur && (q.trim() || scope === "all") ? whyHere(cur, { query: q, groupKey: whyGroup.key, groupTitle: whyGroup.title, paneApp: barApp ? paneApp : null, usage: usage.get(cur.id), first: flat[0] === cur }) : [];
+  const why = whyGroup && cur && (q.trim() || scope === "all") ? whyHere(cur, { query: q, groupKey: whyGroup.key, paneApp: barApp ? paneApp : null, usage: usage.get(cur.id), first: flat[0] === cur }) : [];
 
   // Preview of a row's result (lab on, bar anchored): the shell's own pane and layout commands draw what they would do as a
   // ghost over the panes, in the scrim under the bar. Reading the boxes changes nothing; only Return runs the row.
@@ -1758,7 +1760,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
     if (mention.offering) return [{ id: "main", title: mainLabel(), icon: "plus", run: () => run(it) }];
-    const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
+    const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? (it.kind === "app" || it.kind === "view" ? "window" : "zap"), run: () => run(it, { fromList: true }) }];
     const found = locked ? [] : [...teamActions(it, { close, run: pressCommand }), ...hits.rows(foundOf(it))];
     const ownWord = locked ? [] : hitWordActions(it, ws, wordMenu);
     const open = people.menu(it, peopleDeps) ?? reminders.menu(it, reminderDeps) ?? nowNewActions(it, { close, push }, [...found, ...ownWord]);
@@ -2207,6 +2209,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (keyIs(SEND_TO_KEY, e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) sendTo(cur)?.run(); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.max(0, Math.min(flat.length - 1, s + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
+    else if ((e.key === "PageDown" || e.key === "PageUp") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); setSel((s) => moveBy(e.key, Math.min(s, flat.length - 1), flat.length) ?? s); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       askTyped();
@@ -2284,6 +2287,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A confirm step is up for this row: where the detail is hidden (a narrow window, the floating palette), it comes up anyway
   // (palette/bar.css), since its press is the only way the row runs.
   const asking = !!cur && (confirm?.itemId === cur.id || ask?.itemId === cur.id);
+  const headLine = cur && lineOverPeek(cur, actions, byTime.marks(cur) !== null);
   const detail = mentionDetail(cur, mention, { q, mark: cur && <ItemMark it={cur} size={34} radius={10} />, actions, locked, context: contexts.value?.active }) ?? (cur && (
     <div class={`pal-detail${asking ? " asking" : ""}`}>
       {cur.kind !== "calc" && (
@@ -2293,7 +2297,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <div class="pal-detail-title">{cur.kind === "clipboard" ? clipName((cur.data as ClipboardEntry).text) : rowName(cur)}</div>
           {/* The row's second line, in full here: the list has room for one line of it. */}
           {/* A web page's own full address is under this, so its site is not said twice. */}
-          {cur.sub && textRowOf(cur)?.from !== "typed" && !(WEB_KINDS.has(cur.kind) && (cur.data as CrossHit).url?.includes(cur.sub)) && (cur.kind === "app" ? <LongText key={cur.id} class="pal-detail-sub" text={cur.sub} /> : <div class={`muted pal-detail-sub${subIsCode(cur.sub) ? " mono" : ""}`}>{cur.sub}</div>)}
+          {cur.sub && headLine && textRowOf(cur)?.from !== "typed" && !(WEB_KINDS.has(cur.kind) && (cur.data as CrossHit).url?.includes(cur.sub)) && (cur.kind === "app" ? <LongText key={cur.id} class="pal-detail-sub" text={cur.sub} /> : <div class={`muted pal-detail-sub${subIsCode(headLine) ? " mono" : ""}`}>{headLine}</div>)}
         </div>
       </div>)}
       {exampleCur && <ExampleDetail example={exampleCur} />}
@@ -2532,7 +2536,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </div>
       )}
       {showCalls && cur.kind === "action" && <div class="pal-call-detail"><div class="lbl">Run it from a terminal</div><div class="mono-box">{callOf(cur)}</div></div>}
-      <Peek key={cur.id} item={foundOf(cur)} query={q} actions={actions} locked={locked} context={contexts.value?.active} />
+      <Peek key={cur.id} item={foundOf(cur)} query={byTime.marks(cur) ?? q} actions={actions} locked={locked} context={contexts.value?.active} />
     </div>
   ));
 
@@ -2541,18 +2545,20 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // polite region at the foot reads the same sentence, so nothing is announced twice.
   // Until the apps have answered for these words, nothing is said to be missing.
   const looking = !locked && actions.length > 0 && source !== "themes" && q.trim().length >= CROSS_MIN_CHARS && (cross.q !== q.trim() || cross.place !== only?.word);
-  const noMatchText = walk.says || mention.on ? null : only ? (placeMiss && !cross.failed.length ? placeSays(only, q, false) : null) : "noMatch" in ranked && ranked.noMatch && !alias && !sheet && flat[0]?.id !== ADDRESS_ID ? (looking ? `Looking for "${quoted(q)}" in your apps…` : `Nothing in Mini matches "${quoted(q)}".`) : null;
+  const noMatchText = walk.says || mention.on ? null : only ? (placeMiss && !cross.failed.length ? placeSays(only, q, false) : null) : "noMatch" in ranked && ranked.noMatch && !alias && !sheet && flat[0]?.id !== ADDRESS_ID ? (looking ? `Looking for “${quoted(q)}” in your apps…` : `Nothing in Mini matches “${quoted(q)}”.`) : null;
   // Nothing of Mini's for these words, only what is offered for any: one example to try instead.
   const tryThis = sheetOn && !mention.on && !sheet && !looking && flat[0]?.id !== ADDRESS_ID && flat.every((i) => LAST_RESORT.has(i.kind) && !quickOf(i) && !isSkillRow(i)) ? fittingExample(q, examples) : null;
   const scopeName = scope === "all" ? "" : SCOPES.find((s) => s.value === scope)?.label ?? "";
   const emptyText = walk.waiting ? "Looking in that folder…" : only ? placeSays(only, q, looking)
     : scopedOn
     ? (q.trim().length >= CROSS_MIN_CHARS && cross.q !== q.trim() ? `Searching ${wsName || "this workspace"}…` : scopedEmpty(q, CROSS_MIN_CHARS, wsName))
-    : q.trim() ? `Nothing${scopeName ? ` in ${scopeName}` : ""} matches "${quoted(q)}".`
+    : q.trim() ? `Nothing${scopeName ? ` in ${scopeName}` : ""} matches “${quoted(q)}”.`
     : scope === "clipboard" && !locked ? (clipOff ? "Clipboard history is off." : "Nothing copied yet. Text you copy will show here.")
     : "Nothing to show yet.";
   // Said once the typing stops: a new count for every letter would talk over the letters.
   const foundSaid = useSettledText(`${sheet ? `${SHEET_LINE} ` : instead ? `${insteadWords(instead)}. ` : ""}${calc ? `${calc.display}. ` : ""}${noMatchText && !looking ? `${noMatchText} ` : ""}${flat.length ? `${flat.length} result${flat.length === 1 ? "" : "s"}` : emptyText}${tryThis ? ` Try “${tryThis.text}”, or type ? to see more.` : ""}`);
+
+  useHeldHeight(root, (looking || q.trim().length === 1) && (!!place || innerWidth <= 760));
 
   return (
     <>

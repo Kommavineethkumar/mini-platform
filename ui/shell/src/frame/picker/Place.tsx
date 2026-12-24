@@ -418,7 +418,7 @@ export function Foot({ name, main, actions }: { name?: string; main?: { label: s
   return (
     <div class="pal-foot">
       <span class="lp-foot-name">{name}</span>
-      {main && <button type="button" class="pal-foot-main" tabIndex={-1} disabled={main.busy} onMouseDown={(e) => e.preventDefault()} onClick={main.run}><span class="pal-foot-word">{main.label}</span> <Kbd>{main.key === "Enter" ? "↵" : formatShortcut(main.key)}</Kbd></button>}
+      {main && <button type="button" class="pal-foot-main" tabIndex={-1} disabled={main.busy} onMouseDown={(e) => e.preventDefault()} onClick={main.run}><span class="pal-foot-word">{main.label}</span> <Kbd>{formatShortcut(main.key)}</Kbd></button>}
       {actions && <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={actions}>Actions <Kbd>{formatShortcut("Mod+K")}</Kbd></button>}
     </div>
   );

@@ -84,5 +84,5 @@ export function placeSays(p: Pick<TypedPlace, "label">, query: string, looking: 
   const q = query.trim();
   if (q.length < CROSS_MIN_CHARS) return `${onlyIn(p)}. Type what to look for.`;
   const short = q.length > 60 ? `${q.slice(0, 60)}…` : q;
-  return looking ? `Looking for "${short}" in ${p.label}…` : `Nothing in ${p.label} matches "${short}".`;
+  return looking ? `Looking for “${short}” in ${p.label}…` : `Nothing in ${p.label} matches “${short}”.`;
 }

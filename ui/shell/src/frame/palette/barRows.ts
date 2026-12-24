@@ -50,7 +50,7 @@ export function selectionItems(sel: BarSelection, question: string, actions: rea
   if (hasAgent) {
     out.push({
       id: "sel:ask", kind: "agent", icon: "agent",
-      title: q ? `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}", with the selected text` : "Ask the agent about the selected text",
+      title: q ? `Ask the agent: “${q.length > 40 ? `${q.slice(0, 40)}…` : q}”, with the selected text` : "Ask the agent about the selected text",
       sub: `"${shortSelection(sel.text, 60)}"`, data: { text: askWithSelection(q, sel) },
     });
   }
@@ -158,7 +158,7 @@ export const webSearchUrl = (q: string): string => `${WEB_SEARCH}${encodeURIComp
 export function webItem(q: string): PaletteItem {
   const t = q.trim();
   const short = t.length > 40 ? `${t.slice(0, 40)}…` : t;
-  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for "${short}"`, sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(t) } };
+  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for “${short}”`, sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(t) } };
 }
 
 /** Rows that are offered for any text: they do not count as something in Mini matching. */
