@@ -11,6 +11,7 @@ import { openInEditor } from "./common";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
+import { useKeepFocus } from "./keyFocus";
 import { shownMasked } from "./numbersShown";
 import { ReviewNotes } from "./ReviewNotesList";
 import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
@@ -284,6 +285,27 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const canCommitWith = (all: boolean) => (scope === "staged" && files.length > 0) || (all && (counts.unstaged > 0 || counts.staged > 0));
   const canCommit = canCommitWith(commitAll);
 
+  // The two questions show under the list, away from the button that asked: the keyboard goes to Cancel, and back when it is answered.
+  const pane = useRef<HTMLDivElement>(null);
+  const askedFrom = useRef<{ button: Element; at: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!discard && !removing) return;
+    const button = document.activeElement ?? document.body;
+    askedFrom.current = { button, at: [...pane.current?.querySelectorAll(".ag-change") ?? []].findIndex((r) => r.contains(button)) };
+    pane.current?.querySelector<HTMLElement>(".ag-changes-confirm button")?.focus();
+  }, [discard, removing?.token]);
+  // Every read of git draws the rows anew, and a staged file leaves the list: the keyboard stays on its file, or the next one.
+  useKeepFocus(pane, ({ gone, at }) => {
+    const all = (sel: string) => [...pane.current?.querySelectorAll<HTMLElement>(sel) ?? []];
+    const asked = gone.closest(".ag-changes-confirm") ? askedFrom.current : null;
+    if (asked?.button instanceof HTMLButtonElement && asked.button.isConnected && !asked.button.disabled) return asked.button;
+    const names = all(".ag-change-name");
+    const file = (asked?.button ?? gone).closest(".ag-change")?.querySelector<HTMLElement>(".ag-change-name")?.title;
+    return names.find((n) => n.title === file) ?? names[Math.min(asked?.at ?? at, names.length - 1)]
+      ?? all(".ag-worktree-box button").find((b) => b.textContent?.startsWith("Remove worktree")) ?? all('.ag-changes-scope [aria-pressed="true"]')[0];
+  }, { rows: ".ag-change", only: ".ag-change, .ag-changes-sum, .ag-changes-confirm" });
+  const onEscape = (cancel: () => void) => (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); } };
+
   // A folder with no repository has no branch and nothing to stage: say so once, with the one thing left to do.
   if (noRepo && !wt && !notes.length) return (
     <div class="ag-changes" aria-label="Changes in the repository">
@@ -292,7 +314,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     </div>
   );
   return (
-    <div class="ag-changes" aria-label="Changes in the repository">
+    <div ref={pane} class="ag-changes" aria-label="Changes in the repository">
       <div class="ag-changes-head">
         <Icon name="branch" size={13} />
         <span class="ag-changes-where" title={wt?.path ?? st?.repo}>
@@ -351,7 +373,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}
           {discard && (
-            <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${shownMasked(discard.file.path)}`}>
+            <div class="ag-changes-confirm" role="alertdialog" onKeyDown={onEscape(() => setDiscard(null))} aria-label={`Discard changes to ${shownMasked(discard.file.path)}`}>
               <span>{discard.file.state === "untracked" ? `Delete the new file ${shownMasked(discard.file.path)}?` : `Throw away the changes to ${shownMasked(discard.file.path)}?`} This cannot be undone.</span>
               <span style={{ flex: 1 }} />
               <Button size="sm" onClick={() => { if (activeDiscard.current === discard) setDiscard(null); }}>Cancel</Button>
@@ -428,7 +450,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
               }
             }}>Remove worktree…</Button>
           ) : (
-            <div class="ag-changes-confirm" role="alertdialog" aria-label="Remove the worktree">
+            <div class="ag-changes-confirm" role="alertdialog" onKeyDown={onEscape(() => setRemoving(null))} aria-label="Remove the worktree">
               <span>Remove the folder {shortPath(wt.path)}? The chat stays. Uncommitted changes there are lost.</span>
               <Checkbox checked={removing.deleteBranch} onChange={(on) => {
                 const review = activeRemoval.current;

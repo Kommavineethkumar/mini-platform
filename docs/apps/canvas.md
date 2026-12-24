@@ -511,7 +511,7 @@ Mermaid is a text format for diagrams. Canvas reads two kinds of Mermaid text: f
 
 There are two ways in. Both add the diagram as ordinary shapes and connectors in one undo step, and both are switched off while presenting and on a view-only board.
 
-To paste, copy the Mermaid text and press `Mod+V` on the board (Mod is Cmd on Mac and Ctrl elsewhere). Canvas takes the paste only when the text starts as a flowchart or a mind map. Any other paste is handled as usual. The diagram lands under the pointer if the pointer is over the board, otherwise in the middle of the view. If you drop it over a frame, it goes inside that frame. The new shapes are selected afterwards.
+To paste, copy the Mermaid text and press `Mod+V` on the board (Mod is Cmd on Mac and Ctrl elsewhere). Canvas takes the paste only when the text starts as a flowchart or a mind map. Any other paste is handled as usual. The diagram lands under the pointer if the pointer is over the board, otherwise in the middle of the view. If you drop it over a frame and all of it fits there, it goes inside that frame; a bigger one lands on the board, in front of the frames. The new shapes are selected afterwards.
 
 To use the dialog, open the command menu (the `Command menu` button on the toolbar, `Mod+J`, or `/` when you are not typing) and run `Import Mermaid`. The dialog is titled `Import Mermaid` and has these parts:
 
@@ -724,7 +724,7 @@ On a map that grows to both sides, a new top-level child goes on the side that h
 
 ### Fold and unfold
 
-Select a node that has children and press `Mod+.` to fold it. The children and everything below them are then hidden. They are not drawn and cannot be clicked, but they stay on the board and still count toward the 2000 shape limit. Press `Mod+.` again to unfold. Adding a child to a folded node unfolds it. Folded branches are left out of PNG and SVG export. Canvas does not draw a marker on a folded node.
+Select a node that has children and press `Mod+.` to fold it. The children and everything below them are then hidden. They are not drawn and cannot be clicked, but they stay on the board and still count toward the 2000 shape limit. A small mark beside the node says how many are hidden, for example `+2`. Press `Mod+.` again to unfold. Adding a child to a folded node unfolds it. Folded branches are left out of PNG and SVG export. Canvas does not draw a marker on a folded node.
 
 ### Move nodes by dragging
 
@@ -935,7 +935,7 @@ If the model cannot be reached, or the host refuses the request, the dialog show
 Other messages:
 
 - `The model gave no answer. Try again.` when the reply is empty (the reason the model stopped is added when it gave one).
-- `The reply holds no Mermaid diagram.` when the reply has no diagram in it.
+- `The model answered, but not with a diagram. Try again, or go back and describe it another way.` when the reply has no diagram in it.
 - `Line N:` followed by the reader's message when a reply was not valid Mermaid after the second try. The dialog also shows `What came back`, the raw reply, in a read-only box.
 - `The answer could not be read. Asking once more…` while the second request runs.
 - If the reply was valid only on the second request, the preview ends with `Read on the second try.`
@@ -1228,7 +1228,7 @@ When it is on, you can find any words on a big board without hunting for them.
 
 - Press `Mod+F`, or choose `Find on the board` in the command menu, and type. A bar opens at the top middle of the board. Pressing `Mod+F` again while it is open puts the focus back in its field with the text selected.
 - A shape matches when its text holds what you typed: sticky notes, text on shapes, labels on connectors and frame names. Case, accents and extra spaces do not matter. Shapes hidden by a folded mind map or cut away by a clipping frame are left out.
-- Every match gets a soft ring in the accent colour and the rest of the board steps back. The match in view has the strongest ring, and the bar says which it is (`3 of 12`) and, when it sits in a frame, which frame.
+- Every match gets a soft ring in the accent colour and the rest of the board steps back. The match in view has the strongest ring, and the bar says which it is (`3 of 12`) and, when it sits in a frame, which frame. When nothing matches, the bar says `No matches` and the board stays as it is.
 - `Enter` or the down arrow goes to the next match and `Shift+Enter` or the up arrow to the previous one, in the order you read them (rows top to bottom, each row left to right), going round at the ends. The view glides only as far as it must: it keeps your zoom when the match fits, zooms in to a readable size when it is too small to read, and zooms out when it is too big. Typing more keeps the match in view while it still matches.
 - `Select all` (or `Alt+Enter`) selects every match and closes the bar, ready to line up, recolour, move or vote on together. `Escape` closes the bar with the match in view selected; the close button closes it and leaves the selection alone.
 - Finding only reads the board and works on a board you can only view. Matches follow what teammates change while the bar is open. With reduced motion the view moves and the board dims at once. It is not offered while presenting.

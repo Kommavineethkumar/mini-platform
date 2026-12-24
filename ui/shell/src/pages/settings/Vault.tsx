@@ -1,12 +1,13 @@
 // Vault (V1): status, items list, create / edit / delete, explicit reveal. Secrets stay hidden until Show.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { vaultLocked, vaultTick } from "../../state";
-import { useAction, useLoad, useWatch } from "../common/hooks";
+import { useAction, useLoad, useRowMotion, useSettlePicked, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { stepRows } from "../common/rowKeys";
 import "./settingsPages.css";
 import { useSlashFind } from "./slashFind";
 import { KINDS, emptyItem, filterItems, matchesElsewhere, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
@@ -58,7 +59,20 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
   const shown = filterItems(all, kind, q);
   const current = all.find((i) => i.id === sel) ?? shown[0];
   const other = shown.length ? undefined : matchesElsewhere(all, kind, q)[0];
+  // One Tab stop for the items, the one shown (else the first); a deleted item leaves the keyboard on the next one's row.
+  const stopId = shown.some((i) => i.id === current?.id) ? current?.id : shown[0]?.id;
+  const list = useRef<HTMLDivElement>(null);
+  const deleted = useRef<string>();
+  useLayoutEffect(() => {
+    if (!deleted.current || all.some((i) => i.id === deleted.current)) return;
+    deleted.current = undefined;
+    (list.current?.querySelector<HTMLElement>('button.row[tabindex="0"]') ?? findBox.current?.querySelector("input"))?.focus();
+  }, [items.data]);
   const changed = () => { void items.reload(); props.onChanged(); };
+  // An item added or deleted moves its row; another kind settles the list as a whole; the detail settles when a press changed it.
+  useRowMotion(list, items.data ? shown.map((i) => i.id) : undefined, { view: `${kind}|${q}` });
+  const detail = useRef<HTMLDivElement>(null);
+  useSettlePicked(detail, current?.id);
 
   return (
     <SettingGroup id="vault-items" title="Your items" sub="Hidden until you ask to see them.">
@@ -77,8 +91,9 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
           : shown.length === 0 ? <Empty icon="key" title={q ? `No match in ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()}` : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`}
             sub={!q ? "Add one and Mini keeps it encrypted on this computer." : other ? `${other.count} ${other.count === 1 ? "match" : "matches"} in ${other.plural.toLowerCase()}.` : "Try another search."}
             action={!q ? <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button> : other ? <Button onClick={() => { setKind(other.kind); setSel(undefined); }}>Show {other.plural.toLowerCase()}</Button> : <Button kind="ghost" onClick={() => setQ("")}>Clear search</Button>} />
-          : shown.map((i) => (
-            <button type="button" class="row" onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
+          // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the items' own buttons
+          : <div ref={list} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }} onKeyDown={(e) => stepRows(e)}>{shown.map((i) => (
+            <button type="button" class="row" key={i.id} data-flip-key={i.id} tabIndex={i.id === stopId ? 0 : -1} onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
               style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", border: 0, textAlign: "left", background: current?.id === i.id ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)", gap: "var(--sp-25)" }}>
               <Avatar name={i.title} size={30} />
               <span style={{ flex: 1, minWidth: 0 }}>
@@ -86,16 +101,16 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
                 <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.username ?? i.site ?? i.provider ?? ""}</span>
               </span>
             </button>
-          ))}
+          ))}</div>}
       </div>
-      <div style={{ flex: "3 1 320px", minWidth: 0 }}>
+      <div ref={detail} style={{ flex: "3 1 320px", minWidth: 0 }}>
         {current ? <Detail key={current.id} item={current} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
           : <div style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
       </div>
       {form && <ItemDialog id={form.id} init={form.init} onClose={() => setForm(undefined)} onSaved={(m) => { setForm(undefined); setSel(m?.id); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
       {del && (
         <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this computer." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
-          onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
+          onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { deleted.current = del.id; setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
           <div style={{ fontSize: "var(--fs-body)" }}>Anything that uses it, like a model provider, stops working until you add a new key.</div>
         </ConfirmDialog>
       )}

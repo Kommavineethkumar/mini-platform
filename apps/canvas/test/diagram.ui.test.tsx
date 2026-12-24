@@ -225,6 +225,20 @@ describe("describing a diagram", () => {
     expect(await shapes()).toHaveLength(0);
   });
 
+  it("keeps the keyboard in the dialog from step to step", async () => {
+    const wait = held("flowchart TD\n  a[Start] --> b");
+    call.mockImplementationOnce(wait.stream);
+    await mount();
+    await describe_("Something slow");
+    act(() => { need(panel(), "the panel").focus(); });
+    await act(async () => { wait.settle("{Ready?}"); });
+    await tick(40);
+    expect(document.activeElement?.textContent).toBe("Insert");
+    await click(button("Back", need(panel(), "the panel")));
+    act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    expect(field("Describe the diagram").disabled).toBe(false);
+  });
+
   it("shows how much has been written while the answer streams, and Cancel aborts the request", async () => {
     const wait = held("flowchart TD\n  a[Start] --> b");
     call.mockImplementationOnce(wait.stream);

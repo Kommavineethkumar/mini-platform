@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { APPLE_CAR, APPLE_ICNS, APPLE_RECORD } from "./apple.mjs";
 import { BRAND_DOCUMENT, MARK_DIR, PACK_DIR, REPO, brandFiles, brandSvgFiles, build, check } from "./build.mjs";
 import { composerFiles } from "./composer.mjs";
 import { APP_RULES, checkLayers, flatten, readLayers } from "./layers.mjs";
@@ -180,7 +181,9 @@ test("the ramp gives four hex tones and the committed hues pass their contrast r
 function repoCopy() {
   const root = mkdtempSync(join(tmpdir(), "app-icons-copy-"));
   temps.push(root);
-  for (const path of [PACK_DIR, MARK_DIR, BRAND_DOCUMENT]) cpSync(join(REPO, path), join(root, path), { recursive: true });
+  // Every file `--check` reads, Apple's compiled icon and its record among them: only a Mac can make those again, so a copy
+  // without them never passes anywhere else.
+  for (const path of [PACK_DIR, MARK_DIR, BRAND_DOCUMENT, APPLE_RECORD, APPLE_CAR, APPLE_ICNS, ...Object.keys(brandSvgFiles(REPO))]) cpSync(join(REPO, path), join(root, path), { recursive: true });
   return root;
 }
 const run = (root, ...args) => spawnSync(process.execPath, [CLI, "--root", root, ...args], { encoding: "utf8" });
@@ -213,6 +216,7 @@ test("--check fails on a broken rule and writes nothing", () => {
 
 test("a build repairs a stale icon.svg and --brand repairs the Mini document", () => {
   const root = repoCopy();
+  assert.equal(run(root, "--check").status, 0, "a fresh copy passes, so what fails below is the damage done here");
   writeFileSync(join(root, PACK_DIR, "dev.mini.files", "icon.svg"), "stale");
   writeFileSync(join(root, BRAND_DOCUMENT, "Assets", "stray.svg"), "stray");
   assert.equal(run(root, "--check").status, 1);
@@ -304,8 +308,6 @@ test("the Linux icons leave clear space, and their small eyes are whole pixels a
 
 test("a changed mark layer makes check report the brand files and the Apple build as stale", () => {
   const root = repoCopy();
-  cpSync(join(REPO, "assets/brand/apple-build.json"), join(root, "assets/brand/apple-build.json"));
-  cpSync(join(REPO, "assets/brand/mini-icon.svg"), join(root, "assets/brand/mini-icon.svg"));
   const file = join(root, MARK_DIR, "7-centre.svg");
   writeFileSync(file, readFileSync(file, "utf8").replace('r="18"', 'r="17"'));
   const result = run(root, "--check");

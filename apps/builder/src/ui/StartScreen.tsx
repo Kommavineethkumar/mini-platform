@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, motionLevel } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
@@ -142,8 +143,15 @@ export function StartScreen(p: StartScreenProps) {
     boxRef.current?.querySelector("textarea")?.focus();
   };
 
+  // Your apps: a renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
+  // Watched from here, since the list itself goes with the last app.
+  const start = useRef<HTMLElement>(null);
+  useKeepFocus(start, ({ row, at }) => {
+    const rows = start.current?.querySelectorAll<HTMLElement>(".bd-app") ?? [];
+    return (row ?? rows[Math.min(at, rows.length - 1)])?.querySelector<HTMLElement>(".bd-app-open") ?? start.current?.querySelector<HTMLElement>(".bd-start-box textarea");
+  }, { rows: ".bd-app", only: ".bd-app" });
   return (
-    <main class="bd-start" aria-labelledby="bd-start-h">
+    <main ref={start} class="bd-start" aria-labelledby="bd-start-h">
       <div class="bd-start-col">
         <div class="bd-start-intro">
           <h1 id="bd-start-h" class="bd-start-h">What do you want to make?</h1>
@@ -373,10 +381,13 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
       {renaming === a.id ? (
-        <RenameField name={appName(a)} onDone={(name) => {
-          setRenaming(null);
-          if (name && name !== a.name) onRenameApp?.(a.id, name);
-        }} />
+        <>
+          <AppBadge name={appName(a)} mark={marks?.[a.id]} />
+          <RenameField name={appName(a)} onDone={(name) => {
+            setRenaming(null);
+            if (name && name !== a.name) onRenameApp?.(a.id, name);
+          }} />
+        </>
       ) : (
         <button type="button" class="bd-app-open" onClick={() => open(a.id)} {...(label ? { "aria-label": `Open ${appName(a)}` } : {})}>
           <AppBadge name={appName(a)} mark={marks?.[a.id]} />

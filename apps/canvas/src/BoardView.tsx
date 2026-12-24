@@ -626,7 +626,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     <div class="cap-note" role="alert" data-mini-region="save-note" data-mini-region-label="Incomplete edit">
       <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes. Only confirmed changes are in the undo history. Check the board before continuing.</span>
       <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
-      <details>
+      <details class="set-disc">
         <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
         <div style={{ maxHeight: "6rem", overflow: "auto" }}>
           {incomplete.missing.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span title={id}>{shapeName(store.current.doc.get(id))}</span></Fragment>)}
@@ -1147,8 +1147,9 @@ export function filterLayers<S extends { kind: string; text?: unknown }>(ids: re
 }
 
 /** A row's name: its glyph already says the kind, so a shape with words of its own shows only those. A screen reader still hears both. */
-function LayerName({ name }: { name: string }) {
-  const cut = name.indexOf(": ") + 2;
+function LayerName({ name, wire }: { name: string; wire: boolean }) {
+  const cut = name.indexOf(": ") + 2, to = wire && cut > 1 ? name.indexOf(" to ", cut) : -1;
+  if (to > 0) return <span class="layer-name layer-ends"><span class="sr-only">{name.slice(0, cut)}</span><span class="layer-end">{name.slice(cut, to)}</span> <span>to</span> <span class="layer-end">{name.slice(to + 4)}</span></span>;
   return cut < 2 ? <span class="layer-name">{name}</span> : <span class="layer-name"><span class="sr-only">{name.slice(0, cut)}</span>{name.slice(cut)}</span>;
 }
 
@@ -1165,8 +1166,8 @@ class LayerRow extends Component<LayerRowProps> {
   override render({ id, shape, name, on, depth }: LayerRowProps) {
     return (
       <li style={{ paddingLeft: 8 + depth * 12 }}>
-        <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => this.props.pick(id, e.shiftKey)}>
-          <ToolIcon tool={shape.kind} /><LayerName name={name} />
+        <button type="button" data-layer-id={id} aria-pressed={on} title={name.includes(": ") ? name.slice(name.indexOf(": ") + 2) : undefined} onClick={(e) => this.props.pick(id, e.shiftKey)}>
+          <ToolIcon tool={shape.kind} /><LayerName name={name} wire={shape.kind === "connector" && !shape.text} />
         </button>
       </li>
     );

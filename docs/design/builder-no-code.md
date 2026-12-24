@@ -46,7 +46,9 @@ Rules that follow from it:
 
 The ways to change an app by hand came one at a time, each with a switch in Labs. The no-code view brings them together
 (`core/noCode.ts` `withNoCode`): select a part, edit text, style, Compare, ideas from the app, lining up changes
-and asking without changing. No default changes, and each switch still works alone.
+and asking without changing. Each tool follows the no-code view until the person moves its own switch in Settings › Labs, and
+then keeps that choice, with the no-code view on or off. Their settings have no default in the manifest, so the host answers
+`null` for "no choice yet"; Builder (`withNoCode`) and Labs (`comesWith` in `ui/shell/src/state/labs.ts`) read that the same way.
 
 On the stage bar they are one choice, **Try it** or **Edit**:
 

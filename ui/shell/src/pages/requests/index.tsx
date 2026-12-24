@@ -5,17 +5,19 @@
 // ledger does), with every row drawn at once first for the keyboard, the browser's find and printing.
 // Round two hundred and ninety-eight: each read is merged into the requests the page holds (`mergeRequests`), so a request it showed
 // stays when newer ones push it out of the host's newest 200, as Activity's events have since round two hundred and ninety-five.
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ApprovalRequest } from "@mini/types";
-import { Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile } from "@mini/kit";
+import { useBump, Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile } from "@mini/kit";
 import { api, decideShown } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { clock, dayHeading, expiresIn, formatCountdown, fullTime } from "../common/format";
+import { focusIsLost } from "../common/keepPlace";
 import { useRowFill } from "../common/rowFill";
-import { useAction, useLoad, useSettleSm } from "../common/hooks";
+import { stepRows } from "../common/rowKeys";
+import { useAction, useLoad, useRowMotion } from "../common/hooks";
 import { pendingRequests, rulesTick } from "../../state";
 import { labLeash, labTouch } from "../../state/labs";
 import { decidedLedgerAction, madeLine, openLineMadeFrom } from "../../frame/decidedLedger";
@@ -87,16 +89,53 @@ export function RequestsPage(props: PageProps) {
   // its first rows at once and the rest after the first paint, and a chip pressed fills it the same way from the rows already drawn;
   // a link to one request draws every row at once.
   const fill = useRowFill(rows.length, `${tab}|${showList}`, routeId !== undefined, filter);
-  // Waiting or Decided picked: the list under the switch settles into place (not on the first paint, not as requests come and go).
+  // The request the person answered leaves the list where it stood and the ones under it close up; Waiting or Decided, or a filter,
+  // picked settles the list as a whole. A request that arrives or runs out by itself moves nothing.
+  const answered = useRef(new Set<string>());
   const listBox = useRef<HTMLDivElement>(null);
-  useSettleSm(listBox, tab);
+  const ids = rows.map((r) => r.id);
+  const view = JSON.stringify([tab, filter]);
+  const lastList = useRef({ ids, view });
+  const wentByAnswer = lastList.current.ids.some((id) => answered.current.has(id) && !ids.includes(id));
+  useRowMotion(listBox, list.data ? ids : undefined, { view, off: lastList.current.view === view && !wentByAnswer });
+  lastList.current = { ids, view };
+  // The list is one Tab stop, the request shown (else the first row), and the arrows step through it (rowKeys.ts).
+  const stopId = rows.some((r) => r.id === current?.id) ? current?.id : rows[0]?.id;
+  // Where the keyboard goes when the page itself takes away what it was on. A request answered: its buttons go and the next one is
+  // shown, so it lands on that request's row, never on its Allow (or on Waiting, with none left). A narrow pane shows the list or
+  // one request: on Back as a request opens, and on that request's row again as the list comes back.
+  const focusFrom = useRef<string>();
+  const backBox = useRef<HTMLDivElement>(null);
+  const lastSel = useRef(sel);
+  if (sel) lastSel.current = sel;
+  const listWas = useRef(showList);
+  const focusRow = (id: string | undefined) => {
+    const all = [...(listBox.current?.querySelectorAll<HTMLElement>("button.row") ?? [])];
+    (all.find((b) => b.dataset.request === id) ?? all.find((b) => b.tabIndex === 0) ?? box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
+  };
+  useLayoutEffect(() => {
+    const swapped = listWas.current !== showList;
+    listWas.current = showList;
+    const was = focusFrom.current;
+    if (was && (current?.id !== was || !showDetail)) {
+      if (current?.id !== was) focusFrom.current = undefined;
+      if (showList) focusRow(undefined);
+    } else if (swapped && focusIsLost()) {
+      if (showList) focusRow(lastSel.current); else backBox.current?.querySelector("button")?.focus();
+    }
+  }, [current?.id, showList]);
   // The detail settles into place when the person's own choice replaced it (a row picked, the other tab, a request answered and the
   // next one shown), not when a request arriving or the first load does. Worked out on the draw where the choice changed; the
   // detail is keyed by request, so it reads this once, as it mounts.
   const choice = `${tab}|${sel ?? ""}`;
   const lastChoice = useRef(choice);
-  const chosen = lastChoice.current !== choice;
+  const lastShown = useRef(current?.id);
+  const next = lastShown.current !== undefined && lastShown.current !== current?.id && answered.current.has(lastShown.current);
+  const chosen = lastChoice.current !== choice || next;
   lastChoice.current = choice;
+  lastShown.current = current?.id;
+  const count = useRef<HTMLSpanElement>(null);
+  useBump(count, pending.length);
   const stainOn = stainLabOn.value;
   const words = (r: ApprovalRequest) => rowWords(r, names, now, stainOn);
 
@@ -116,7 +155,7 @@ export function RequestsPage(props: PageProps) {
         {showList && <div style={{ width: narrow ? "100%" : 360, flex: narrow ? 1 : "none", minWidth: 0, borderRight: narrow ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-4) var(--sp-4) var(--sp-25)" }}>
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
-            {pending.length > 0 && <Badge>{pendingCountLabel(pending.length)}</Badge>}
+            {pending.length > 0 && <span ref={count} style={{ display: "inline-flex" }}><Badge>{pendingCountLabel(pending.length)}</Badge></span>}
             <span style={{ flex: 1 }} />
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
@@ -128,36 +167,43 @@ export function RequestsPage(props: PageProps) {
             </ChipGroup>
           </div>}
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }} {...fill.listProps}>
-            <div ref={listBox}>
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the rows' own buttons */}
+            <div ref={listBox} onKeyDown={(e) => stepRows(e)}>
             {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load requests" safe="No request was answered or changed." />
               : list.loading && !list.data ? <div style={{ padding: "var(--sp-2)" }}><Loading /></div>
               : tab === "waiting" ? (
                 pending.length === 0
-                  ? <Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and at the top of the window." />
+                  ? <Settled on={wentByAnswer}><Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and at the top of the window." /></Settled>
                   : shownPending.length === 0 ? <NoMatch onClear={() => setFilter({})} />
-                  : shownPending.slice(0, fill.upTo).map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} pick={setSel} />)
+                  : shownPending.slice(0, fill.upTo).map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} stop={stopId === r.id} pick={setSel} />)
               ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
               : groups.length === 0 ? <NoMatch onClear={() => setFilter({})} />
               : drawnGroups(groups, fill.upTo).map((g) => (
                 <div key={g.heading}>
                   <div class="cap" style={{ padding: "var(--sp-3) var(--sp-2) var(--sp-1)" }}>{g.heading}</div>
-                  {g.items.map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} pick={setSel} />)}
+                  {g.items.map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} stop={stopId === r.id} pick={setSel} />)}
                 </div>
               ))}
             </div>
           </div>
         </div>}
         {showDetail && <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
-          {narrow && <div style={{ padding: "var(--sp-3) var(--sp-4) 0" }}><Button icon="left" onClick={() => setSel(undefined)}>Requests</Button></div>}
+          {narrow && <div ref={backBox} style={{ padding: "var(--sp-3) var(--sp-4) 0" }}><Button icon="left" onClick={() => setSel(undefined)}>Requests</Button></div>}
           <RequestsLeash />
           {current
             ? <Detail key={current.id} settle={chosen} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
-                onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); setSel(undefined); void list.reload(); }} />
-            : (tab === "waiting" ? pending.length > 0 : allGroups.length > 0) && <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
+                onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); answered.current.add(current.id); focusFrom.current = current.id; setSel(undefined); void list.reload(); }} />
+            : (tab === "waiting" ? pending.length > 0 : allGroups.length > 0) && <Settled on={chosen} style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></Settled>}
         </div>}
       </div>
     </Page>
   );
+}
+
+/** What stands in for the list or the detail once an answer emptied it settles into place (`on`, read once as it mounts); on a page that opens empty it is simply there. */
+function Settled({ on, children, style }: { on: boolean; children: ComponentChildren; style?: JSX.CSSProperties }) {
+  const [cls] = useState(() => (on ? "mini-settle-sm" : undefined));
+  return <div class={cls} style={style}>{children}</div>;
 }
 
 function NoMatch({ onClear }: { onClear: () => void }) {
@@ -222,9 +268,9 @@ function RowLead({ lead }: { lead: RowLeadView }) {
 }
 
 /** A request's row. Round two hundred and ninety-two: its press picks it by id through the page's own setter, which never changes. */
-const Row = memo(function Row({ id, w, selected, pick }: { id: string; w: RowWords; selected: boolean; pick: (id: string) => void }) {
+const Row = memo(function Row({ id, w, selected, stop, pick }: { id: string; w: RowWords; selected: boolean; /** The list's Tab stop. */ stop: boolean; pick: (id: string) => void }) {
   return (
-    <button type="button" class="row" onClick={() => pick(id)} aria-current={selected ? "true" : undefined}
+    <button type="button" class="row" data-request={id} data-flip-key={id} tabIndex={stop ? 0 : -1} onClick={() => pick(id)} aria-current={selected ? "true" : undefined}
       style={{ height: "auto", width: "100%", border: 0, textAlign: "left", alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", margin: "var(--sp-05) 0", background: selected ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)" }}>
       <RowLead lead={w.lead} />
       <span style={{ flex: 1, minWidth: 0 }}>
@@ -239,7 +285,7 @@ const Row = memo(function Row({ id, w, selected, pick }: { id: string; w: RowWor
       </span>
     </button>
   );
-}, (a, b) => a.id === b.id && a.selected === b.selected && a.pick === b.pick && sameRowWords(a.w, b.w));
+}, (a, b) => a.id === b.id && a.selected === b.selected && a.stop === b.stop && a.pick === b.pick && sameRowWords(a.w, b.w));
 
 type ToastAction = { label: string; run: () => void };
 
@@ -417,7 +463,8 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
                 const shown = moreWays ? [...extra, ...main] : main;
                 return <>
                   {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy} onClick={() => { moreWaysFocus.current = true; setMoreWays(true); }}>More ways to allow</Button>}
-                  {shown.map((d) => <Button key={`${d.decision} ${d.label}`} kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}
+                  {/* The further ways settle in as they are asked for; the choices that were there keep their places at the end of the bar. */}
+                  {shown.map((d) => <Button key={`${d.decision} ${d.label}`} class={extra.includes(d) ? "mini-settle-sm" : undefined} kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}
                 </>;
               })()}</div>
             : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{routed ? "An admin decides this one." : "This request expired."}</span>}

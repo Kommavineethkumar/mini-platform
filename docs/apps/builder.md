@@ -45,7 +45,7 @@ ask that comes to nothing stays in the chat with why, `Try again` and `Change wh
 but the last four fold into `8 earlier changes`: one line each, and a press opens a change in full. The version on screen never
 folds.
 
-**Edit mode.** With the no-code view on (Labs), the bar over the app has `Try it` and `Edit`. In `Try it` the app works as it
+**Edit mode.** With the no-code view on (it starts on; Settings › Advanced › Labs), the bar over the app has `Try it` and `Edit`. In `Try it` the app works as it
 will in Mini, and `Compare` is there once a version before can be compared. In `Edit` a press on the app selects a part, and the
 bar has `Select a part`, `Edit text` and `Style`. A selected part shows in the chat box with a few quick changes; or type what
 should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a

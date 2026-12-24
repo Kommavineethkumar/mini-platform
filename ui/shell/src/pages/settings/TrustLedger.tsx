@@ -80,8 +80,9 @@ import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Se
 import { api } from "../../api/client";
 import { openCore, openView, rulesTick } from "../../state";
 import { AGENT_APP } from "./harnessLogic";
-import { useAction, useLoad, useWatch } from "../common/hooks";
+import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { keepHeld } from "../common/keepHeld";
+import { focusIsLost } from "../common/keepPlace";
 import { humanError } from "../common/errors";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
@@ -100,7 +101,7 @@ import {
 import { joinOwnPresses, ownPressHere } from "./trustOwnPresses";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
 import type { LeashLevel } from "../../state/leash";
-import { RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
+import { ChoiceGroup, RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
 import { APP_EMPTY_SUB, MODE_BUTTON, MODE_PARAMS, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
@@ -342,8 +343,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       const card = failBox.current;
       if (!card?.isConnected) return;
       setSaid(STILL_FAILING);
-      const a = document.activeElement;
-      if (!a || a === document.body || !a.isConnected) card.querySelector<HTMLElement>("button")?.focus();
+      if (focusIsLost()) card.querySelector<HTMLElement>("button")?.focus();
     }, 0);
   };
   // Only a host with the read model can make lines; one without the lines endpoint (404) never shows the button.
@@ -448,6 +448,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   }, [trust.loading, all]);
   const groups = groupLines(shown);
   const { upTo, drawAll, listProps } = useRowFill(listLoading ? 0 : shown.length, 0, Boolean(focusLine || focusAreas));
+  // A struck yes goes down to the struck ones and a restored one comes back up; another view, sort or source is another list.
+  // Every line counts, not only the ones drawn so far, so filling a long ledger after its first paint moves nothing.
+  const groupsBox = useRef<HTMLDivElement>(null);
+  useRowMotion(groupsBox, listLoading ? undefined : groups.flatMap((g) => g.lines.map((l) => l.id)), { view: [view, query, sortBy, source].join("\u0003") });
   // The groups as drawn: their lines in reading order up to `upTo`, a group shown once its first line is.
   let budget = upTo;
   const drawnGroups = groups.flatMap((g) => {
@@ -994,7 +998,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
             : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
       ) : (
         // biome-ignore lint/a11y/noStaticElementInteractions: the box only hears focus and Tab bubbling up from its rows; any role would add a node to the accessibility tree.
-        <div class="tl-groups" onFocusIn={listProps.onFocusIn} onKeyDown={listProps.onKeyDown}>
+        <div class="tl-groups" ref={groupsBox} onFocusIn={listProps.onFocusIn} onKeyDown={listProps.onKeyDown}>
           {drawnGroups.map((g) => (
             <section key={g.who} aria-label={g.who}>
               <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
@@ -1073,7 +1077,7 @@ const LedgerRow = memo(function LedgerRow({ l, rowId, timed, now, lit, busy, det
   const runs = replay ? replayRuns(l) : [];
   const ticks = rewindTicks(l);
   return (
-    <li id={rowId} tabIndex={-1} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${timed.shortened ? " shortened" : ""}${lit ? " lit" : ""}`}>
+    <li id={rowId} data-flip-key={l.id} tabIndex={-1} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${timed.shortened ? " shortened" : ""}${lit ? " lit" : ""}`}>
       <div class="tl-main">
         <div class="tl-sentence" id={`${rowId}-sentence`}>{l.sentence}</div>
         {timed.leashLevel && (
@@ -1352,11 +1356,11 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       </div>
       <div>
         <div class="lbl" id="tl-add-end">Ends</div>
-        <div class="tl-add-chips" role="radiogroup" aria-labelledby="tl-add-end">
+        <ChoiceGroup class="tl-add-chips" labelledBy="tl-add-end">
           {ends.choices.map((c) => (
             <button key={String(c)} type="button" role="radio" aria-checked={c === end} class={`tl-pick${c === end ? " on" : ""}`} onClick={() => set({ end: c })}>{endLabel(c)}</button>
           ))}
-        </div>
+        </ChoiceGroup>
       </div>
       <div class="tl-add-sentence" aria-live="polite">
         {current ? <>{current.sentence}{endsOn ? <span class="muted"> Ends {endsOn}.</span> : current.expiresAt === null ? <span class="muted"> It has no end.</span> : null}</>
