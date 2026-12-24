@@ -427,6 +427,36 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Acme");
   });
 
+  it("tells Mini which record's comments are open, and hands it to a teammate where that is possible", async () => {
+    const { team } = talkTeam({ here: ["Lee"] }, [ben("Who calls them?")]), hand = vi.fn(), shows: unknown[] = [];
+    let may = false;
+    off = mountTeamBar(team, document, undefined, { words, onShow: (on) => { if (JSON.stringify(shows.at(-1)) !== JSON.stringify(on)) shows.push(on); }, can: () => may, hand }); await tick();
+    await press("1 comment");
+    expect(shows).toEqual([null]);
+    await press("Acme");
+    expect(shows.at(-1)).toEqual({ table: "deals", id: "a" });
+    expect(bar()?.textContent).not.toContain("Hand to a teammate");
+    may = true;
+    // Naming someone who is not in the app: they hear of it here, and at once when the record is handed to them.
+    await type("@Ben Ode can you?"); await press("Comment");
+    expect(bar()?.textContent).toContain("Ben will see this in the app. Hand it to them, and it is in their inbox too.");
+    await press("Hand to a teammate…");
+    expect(hand).toHaveBeenCalledWith({ table: "deals", id: "a" });
+    // Named in an earlier one, or here now: the usual words.
+    await type("Thanks"); await press("Comment");
+    expect(bar()?.textContent).not.toContain("in their inbox too");
+    await press("Back");
+    expect(shows.at(-1)).toBeNull();
+  });
+
+  it("does not send someone to the inbox who has the app open", async () => {
+    const { team } = talkTeam({ here: ["Ben Ode"] });
+    off = mountTeamBar(team, document, undefined, { words, can: () => true, hand: vi.fn() }); await tick();
+    await press("Comment"); await type("Acme"); await press("Acme"); await type("@Ben Ode can you?"); await press("Comment");
+    expect(bar()?.textContent).toContain("Hand to a teammate…");
+    expect(bar()?.textContent).not.toContain("in their inbox too");
+  });
+
   it("one that was not sent stays in the box with the reason, and one's own can be taken back into it", async () => {
     const { team, comment, uncomment } = talkTeam({}, [ben("Mine <b>now</b>", { key: "m", mine: true }), ben("Theirs")]);
     off = mountTeamBar(team, document, undefined, { words }); await tick();
@@ -580,6 +610,50 @@ describe("for the team's What changed", () => {
     expect(did).not.toHaveBeenCalled();
     await press("Share without them");
     expect(did.mock.calls).toEqual([["shared", null]]);
+  });
+});
+
+describe("opened at a record a teammate sent", () => {
+  const sent = { table: "deals", record: "a" };
+  const at = async (first: Partial<TeamState>) => {
+    const f = fakeTeam(first), open = vi.fn(), say = vi.fn();
+    Object.assign(f.team, { say, checked: Promise.resolve() });
+    let to: (at: typeof sent) => void = () => {};
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => { to = cb; } }); await tick();
+    to(sent); await tick();
+    return { ...f, open, say };
+  };
+  it("comes up at once in the shared records, and once only", async () => {
+    const { open, to } = await at({ shared: true, using: "team" });
+    expect(open.mock.calls).toEqual([["deals", "a"]]);
+    to({ news: 1 }); await tick();
+    expect(open).toHaveBeenCalledOnce();
+  });
+  it("waits until the shared records are read", async () => {
+    const { open, to } = await at({ shared: true, using: "team", opening: true });
+    expect(open).not.toHaveBeenCalled();
+    to({ opening: false }); await tick();
+    expect(open).toHaveBeenCalledOnce();
+  });
+  it("asks someone with records of their own first, and comes up when they open the shared ones", async () => {
+    const { open, team } = await at({ shared: true, sharedBy: "Asha", undecided: true });
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    expect(open).not.toHaveBeenCalled();
+    await press("Open the shared records");
+    expect(team.join).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledWith("deals", "a");
+  });
+  it("lets it be: the line is as it was, and nothing opens later", async () => {
+    const { open, to } = await at({ shared: true, sharedBy: "Asha" });
+    await press("Not now");
+    expect(bar()?.textContent).not.toContain("What you opened");
+    to({ using: "team" }); await tick();
+    expect(open).not.toHaveBeenCalled();
+  });
+  it("says so when the records are not shared any more", async () => {
+    const { say, open } = await at({});
+    expect(say).toHaveBeenCalledWith("That record is not shared any more, so it cannot be opened here.");
+    expect(open).not.toHaveBeenCalled();
   });
 });
 

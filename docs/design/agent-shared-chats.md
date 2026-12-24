@@ -59,6 +59,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   which puts the second one in the message box of the chat it all began in. Nothing is sent until they write.
 - **Where it stands**: a chat with something left on its checklist can send that along, with its own tick in the dialog. A reader sees what
   is done, in progress, to do and blocked, and why, above the messages.
+  A chat with nothing left on a checklist sends the steps of its agent's plan in the same way, also before the plan starts. When a teammate
+  takes a step on, the sharer sees it on the plan's card. **Tell my agent** puts words in their message box; for a plan that hasn't started
+  they ask the agent to take that step out and to wait. Only the sharer starts the plan.
 - **Suggest a message…** lets a teammate write what the agent could be asked next. The sharer sees it over the message box of the chat it is
   for, and on the shared chat's page, and picks **Use** or **Dismiss**. Use puts the words in their message box after what is there;
   nothing is sent until they send it. The teammate can take it back while it waits, and sees when it was used.
@@ -67,6 +70,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
 - **Ask \<workspace\>…** is on the card of a question the agent asked. The dialog shows the question, which can be edited, and its choices.
   **Ask** puts that at the top of Shared chats, where anyone who can write answers it. The answers appear on the same card with **Use**,
   which fills the card in. The person sends it. **Ask one person…** is Mini's own hand over, for the question alone.
+- **Ask \<workspace\>…** is on a plan too, before it starts. The question is the plan's name, its steps and what to know first. Teammates pick
+  "I'd start it" or "I'd change something first" and can add words. **Use** puts those words in the plan's own "What should change?", which
+  the person sends. Only the person starts the plan.
 - **Team guidelines**, in the **More** menu, is one text about how the team works. Anyone who can write here can write or change it. A person
   reads it and turns on **Use in my chats**; from their next message their own agent follows it in their chats here.
 - **An agent can look in shared chats** when its person asks what a teammate found, or before long work a teammate may have done already. The
@@ -86,7 +92,7 @@ A personal workspace has no teammates, so none of it is there. People who can on
 
 ## What goes, and what never does
 
-The person's own words and the agent's answers go, and the checklist's lines when ticked, without their notes and owners. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
+The person's own words and the agent's answers go, and the checklist's lines or the plan's steps when ticked, without a line's own notes and owners or a step's files. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
 the model and the cost stay. Anything that looks like a key or a password is replaced with `[redacted]` before the dialog shows it, so what
 is on screen is what goes; the dialog says when that happened and asks the person to read the rest. The words a person writes for the team (a name, a note, a suggestion, a prompt, a guideline, a question or an
 answer) are not sent when they seem to hold one, and the person is told.
@@ -124,6 +130,11 @@ answer is words on the asker's card: it answers nothing and approves nothing, an
 not there for a sign-in or a check in a tab, for a request to allow an action, or in a chat that can't be shared. A question or an answer that
 looks like it holds a key or password is refused. The question closes when its owner answers or cancels it on the card. If the agent gave
 up waiting first, a new answer is shown over the message box, to use as a message.
+
+A question about a plan leaves out the files and the checks under "Technical details". A long plan is cut to fit and says how many steps are
+left out. A reply is never a go-ahead: the choices say what a teammate would do, and nothing in Mini reads them as approval. If the person
+changes the plan after asking, the card says so and lets them ask again, which closes the older question. It also closes when the plan is
+started, put aside or replaced, or when its person writes a new message, the next time that chat is on screen.
 
 **Team prompts** are words that anyone in the workspace can use: from the **More** menu, or by typing `/` in the message box. Using one puts its
 words in the box, after what is typed there. It is never sent by itself, not even when its whole name is typed and Enter is pressed, because a

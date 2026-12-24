@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { App } from "../src/App";
 import { loadedEditorCore } from "../src/editorCoreLazy";
+import { WORKSPACE } from "../src/paths";
 
 /** The editor chunk as the app's dynamic import gets it: counted, and held back while a test says so. It loads once per file, as it does per launch. */
 const chunk = vi.hoisted(() => ({ requests: 0, hold: undefined as Promise<void> | undefined }));
@@ -91,7 +92,7 @@ it("keeps existing drafts when another selection arrives and saves edited text o
   const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
   await act(() => { input.value = "snippets/example.txt"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await click("Save draft");
-  expect(mini.cap).toHaveBeenCalledWith("host.fs", "create", { path: "${workspace}/snippets/example.txt", content: "edited selection", createDirs: true });
+  expect(mini.cap).toHaveBeenCalledWith("host.fs", "create", { path: `${WORKSPACE}/snippets/example.txt`, content: "edited selection", createDirs: true });
   expect(root.querySelector('.tabs li[data-on="true"]')?.textContent).toContain("example.txt");
   expect(editor().state.doc.toString()).toBe("edited selection");
   expect(root.querySelector('.status')?.textContent).toContain("Saved");

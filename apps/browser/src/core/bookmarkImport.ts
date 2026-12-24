@@ -141,7 +141,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
     const rest = src.slice(TAG.lastIndex);
     const e = end.exec(rest);
     const text = e ? rest.slice(0, e.index) : rest;
-    if (e && e[0].startsWith("</")) TAG.lastIndex += e.index + e[0].length;
+    if (e?.[0].startsWith("</")) TAG.lastIndex += e.index + e[0].length;
     else TAG.lastIndex += e ? e.index : rest.length;
     const at = attrs(m[3] ?? "");
 

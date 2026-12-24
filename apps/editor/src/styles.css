@@ -239,6 +239,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-editor .cm-fold-arrow { display: flex; width: 16px; justify-content: center; cursor: pointer; color: var(--faint); }
 .ed .cm-editor .cm-fold-arrow.folded { color: var(--ink); }
 .ed .cm-editor .cm-fold-arrow:hover { color: var(--ink); background: var(--fill2); border-radius: var(--r-xs); }
+/* Nothing in this file: there is no next one to go to, and "Look in all files" stands where those buttons were (matchCount.ts). */
+.ed .cm-editor .cm-panel.cm-search:has(.cm-look-all) :is([name=next], [name=prev], [name=select]) { display: none; }
 /* The find bar where the pane has no room for every word (a narrow window, or one with the file list beside it): Next and
    Previous become arrows, their words still their names for a screen reader, so finding keeps to one or two rows. */
 @media (max-width: 1000px) {
@@ -465,6 +467,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Solid: the lines behind it showed through its words. */
 .ed .sel-actions[data-surface] { background: linear-gradient(var(--raised), var(--raised)), var(--ground-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ed .sel-actions .what { color: var(--muted); margin: 0 var(--sp-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ed .there { margin-top: var(--sp-2); }
 .ed .asking { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
 
 /* Preview and Diff take the editor's place */

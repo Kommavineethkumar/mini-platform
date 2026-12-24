@@ -34,7 +34,7 @@ afterEach(() => { document.body.innerHTML = ""; });
 
 it("keeps the engine chip off a calm bar on Built-in and handles browser.open.v1 as a personal tab", async () => {
   await init(); await boot({ wipePrivate: false });
-  const handlers = new Map<string, (input: any) => any>();
+  const handlers = new Map<string, (input: unknown) => unknown>();
   const handle = mini.handle.bind(mini);
   const spy = vi.spyOn(mini, "handle").mockImplementation((name: string, fn: any) => { handlers.set(name, fn); return handle(name, fn); });
   const root = document.createElement("div"); document.body.appendChild(root);

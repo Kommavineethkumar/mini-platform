@@ -2,7 +2,7 @@
 // What a team's rules do, against a small stand-in for the Portal: when one runs and when it does not, once for each thing done, what
 // it writes, and taking it back. teamRules.e2e.test.ts does the same with several people on the real Portal.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ruleId, ruleValue, rulesOf, runsOf, type RuleWords } from "@mini/types/teamRules";
+import { ruleId, ruleValue, rulesOf, runsOf, undoable, type RuleWords } from "@mini/types/teamRules";
 
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; commentCount: number };
@@ -37,8 +37,8 @@ vi.mock("../api/client", async (orig) => {
     if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
     if (more) { t.commentCount++; return {}; }
     if (method === "PATCH") { const b = portal.before; portal.before = null; b?.(); }
-    const { base, ...body } = sent ?? {}, was = (base as { labels?: unknown } | undefined)?.labels;
-    if (was && JSON.stringify(was) !== JSON.stringify(t.labels ?? [])) throw new m.HostError(409, { code: "conflict", message: "A teammate changed labels." } as never);
+    const { base, ...body } = sent ?? {};
+    for (const [k, was] of Object.entries(base ?? {})) if (k in body && JSON.stringify(was) !== JSON.stringify(t[k] ?? (k === "labels" ? [] : null))) throw new m.HostError(409, { code: "conflict", message: `A teammate changed ${k}.`, detail: { reason: "field_conflict", field: k } } as never);
     if (method === "PATCH") Object.assign(t, body, { updatedAt: ++portal.seq });
     if (method === "DELETE") { delete portal.tasks[id]; return {}; }
     return { task: structuredClone(t), standing: { done: t.column === "done", columnName: NAMES[t.column] ?? t.column } };
@@ -60,6 +60,9 @@ import { apps, contexts, status, toasts } from "./store";
 import { rulesSheet } from "./teamRulesOpen";
 import { happened, heard, resetRulesForTests, resumeRules, runRule, undoRun } from "./teamRulesRun";
 import { lookForLate } from "./teamRulesLate";
+import { lookForDays } from "./teamRulesTime";
+import { looksOf } from "@mini/types/lookBacks";
+import { pollPickId, pollPickValue, pollsOf } from "@mini/types/teamPolls";
 import { forgetRules } from "./teamRulesStore";
 import { ruleMayStart } from "./teamRulesOpen";
 import { OWED_KEY } from "./teamRulesOwed";
@@ -285,6 +288,12 @@ describe("when a step does not go through", () => {
 });
 
 describe("labels", () => {
+  it("leaves a task with whoever a teammate gives it to between the look and the write", async () => {
+    rule("g", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t2");
+    portal.before = () => { (portal.tasks.t2 as Task).assignee = "user:u_zoe"; };
+    await move("t2", "review");
+    expect([portal.tasks.t2?.assignee, did()[0]]).toEqual(["user:u_zoe", ["Not given to Priya: somebody else passed it on meanwhile"]]);
+  });
   it("runs only for a task that has the label, and adds one beside those it has", async () => {
     rule("r", { when: { on: "moved", column: REVIEW, label: "Design" }, does: [{ do: "label", label: "Look" }] }); task("t1", { labels: ["web"] }); task("t2", { labels: ["design", "web"] });
     await move("t1", "review");
@@ -414,6 +423,86 @@ describe("a task that is late", () => {
   });
 });
 
+describe("a day that comes", () => {
+  // It is Monday, 1 March 2027.
+  const PLAN: RuleWords = { when: { on: "time", each: "week", day: 1 }, does: [{ do: "task", title: "Plan the week", to: PRIYA, days: 0 }] };
+  const look = async () => { await lookForDays(); await wait(1200); };
+  const at = (day: string) => vi.setSystemTime(new Date(`${day}T09:00:00`)), before = new Date("2027-02-26T09:00:00").getTime();
+  const elsewhere = () => localStorage.removeItem("mini.rules.day");
+  it("is seen to once, by the first Mini that is open, and again when it comes again", async () => {
+    rule("r", PLAN, true, before);
+    await look(); await look(); elsewhere(); await look();
+    expect(portal.bodies).toEqual([{ title: "Plan the week: Mar 1", via: "Team rule", assignee: "user:u_priya", due: "2027-03-01" }]);
+    expect(runs()[0]).toMatchObject({ day: "time", who: BEN, item: { title: "Monday, March 1" }, words: "Every Monday, add a task “Plan the week” for Priya, due the same day" });
+    expect(toasts.value[0]?.text).toBe("Team rule: added the task “Plan the week: Mar 1” for Priya");
+    for (const d of ["2027-03-02", "2027-03-05", "2027-03-08"]) { at(d); await look(); }
+    expect(portal.bodies.map((b) => b.title)).toEqual(["Plan the week: Mar 1", "Plan the week: Mar 8"]);
+  });
+  it("is seen to on Tuesday when nobody was there on Monday, and not by Friday", async () => {
+    rule("r", PLAN, true, before);
+    at("2027-03-02"); await look();
+    expect(portal.bodies.map((b) => b.title)).toEqual(["Plan the week: Mar 1"]);
+    at("2027-03-12"); await look();
+    expect(portal.bodies).toHaveLength(1);
+  });
+  it("does not start on the day the rule is written, nor after a teammate's Mini did it", async () => {
+    rule("new", PLAN, true, new Date("2027-03-01T08:00:00").getTime());
+    await look();
+    expect(portal.bodies).toEqual([]);
+    at("2027-03-08"); await look();
+    const theirs = runs()[0];
+    expect(theirs).toBeDefined(); elsewhere();
+    await look();
+    expect(portal.bodies).toHaveLength(1);
+  });
+  it("starts a look back on the time behind the team", async () => {
+    rule("r", { when: { on: "time", each: "week", day: 1 }, does: [{ do: "look" }] }, true, before);
+    await look();
+    const { open } = looksOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now());
+    expect(open.map((l) => l.look.about)).toEqual(["The week to Mar 1"]);
+  });
+  it("asks everybody a question that says a rule did, and takes it back until somebody has answered", async () => {
+    const polls = () => pollsOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now()).open;
+    rule("r", { when: { on: "time", each: "week", day: 1 }, does: [{ do: "ask", text: "How did this week go?", answers: ["Well", "So so"], days: 2 }] }, true, before);
+    await look();
+    expect(did()).toEqual([["Asked everybody “How did this week go?”"]]);
+    const [asked] = polls();
+    expect(asked?.poll).toMatchObject({ by: "u_ben", via: "Team rule", question: { text: "How did this week go?", answers: ["Well", "So so"], several: false }, until: expect.any(Number) });
+    expect((asked?.poll.until ?? 0) - (asked?.poll.asked ?? 0)).toBeLessThanOrEqual(2 * 864e5);
+    const [run] = runs();
+    if (!run || !asked) throw new Error("no run");
+    const pick = pollPickId(asked.poll, "u_priya"), room = portal.rooms.asked ?? {};
+    room[pick] = { value: pollPickValue(asked.poll, [0]), seq: ++portal.seq, by: "u_priya", at: Date.now() };
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("Nothing was taken back: somebody has changed it since");
+    delete room[pick];
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("What the rule did is taken back");
+    expect(polls()).toEqual([]);
+  });
+  it("ends a question before it asks the next one", async () => {
+    rule("r", { when: { on: "time", each: "workday" }, does: [{ do: "ask", text: "What is in your way?", answers: ["Nothing", "Something"], days: 7 }] }, true, before);
+    await look();
+    const { open } = pollsOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now());
+    expect(open.map((c) => c.poll.until)).toEqual([new Date("2027-03-02T00:00").getTime()]);
+  });
+  it("does nothing for somebody who may only look or wants no rules, and looks again after the Portal was away", async () => {
+    rule("r", PLAN, true, before);
+    contexts.value = tree("viewer"); await look();
+    contexts.value = tree(); portal.down = true; await look(); portal.down = false;
+    if (portal.rooms.rules) portal.rooms.rules["off-u_ben"] = { value: { v: 1, off: true }, seq: ++portal.seq, by: "u_ben", at: 1 }; forgetRules();
+    await look();
+    expect(portal.bodies).toEqual([]);
+    delete portal.rooms.rules?.["off-u_ben"]; forgetRules(); elsewhere(); portal.down = true; await look(); portal.down = false; await look();
+    expect(portal.bodies).toHaveLength(1);
+  });
+  it("can be taken back", async () => {
+    rule("r", PLAN, true, before);
+    await look();
+    const [run] = runs();
+    expect(run && await undoRun(activeTeamScope.value as never, run)).toBe("What the rule did is taken back");
+    expect(portal.tasks).toEqual({});
+  });
+});
+
 describe("taking it back", () => {
   const ALL: RuleWords = { when: { on: "moved", column: REVIEW }, does: [{ do: "task", title: "Check it", to: "none" }, { do: "give", to: PRIYA }, { do: "shelf" }] };
   const undo = async () => { const t = toasts.value.find((x) => x.action === "Undo"); t?.onAction?.(); await wait(200); };
@@ -460,6 +549,15 @@ describe("taking it back", () => {
     portal.refuse = {};
     expect(await undoRun(activeTeamScope.value as never, runs()[0] as never)).toBe("What the rule did is taken back");
     expect([portal.tasks.t1?.assignee, runs()[0]?.state]).toEqual([null, "undone"]);
+  });
+  it("does not give back what a teammate passes on in that moment, and does not say it was taken back", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t1");
+    await move("t1", "review");
+    portal.before = () => { (portal.tasks.t1 as Task).assignee = "user:u_zoe"; };
+    await undo();
+    expect(portal.tasks.t1?.assignee).toBe("user:u_zoe");
+    expect(toasts.value.at(-1)?.text).toBe("Nothing was taken back: somebody has changed it since");
+    expect(runs().map((r) => [r.state, undoable(r)])).toEqual([["done", false]]);
   });
   it("leaves what somebody has worked on since", async () => {
     rule("r", ALL); task("t1");

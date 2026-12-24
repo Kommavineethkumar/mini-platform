@@ -1,7 +1,8 @@
 // What a team's rules may say, when one fits, and how one is written (sdk/types/teamRules.ts, ruleDraft.ts).
 import { describe, expect, it } from "vitest";
-import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
-import { CHOOSE, appChoices, appsOf, choices, dayChoices, draftOf, eventDay, hourChoices, ideas, labelChoices, labelsOf, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet } from "./ruleDraft";
+import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
+import { dayAfter, dayFor, eachWords, isDay, parseEach, spanWords, type Each } from "@mini/types/ruleDays";
+import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet } from "./ruleDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
@@ -9,6 +10,57 @@ const rule = (r: Partial<RuleWords> = {}): RuleWords => ({ when: { on: "done" },
 const LAUNCH = { id: "m1", name: "Launch" };
 const NOTES = { id: "dev.mini.notes", name: "Notes" };
 const place = { columns: [{ id: "todo", name: "To do" }, REVIEW, { id: "done", name: "Done" }], done: "done", people: [PRIYA, BEN] };
+
+describe("a day that comes", () => {
+  const MON: Each = { each: "week", day: 1 }, TWO: Each = { each: "two", from: "2026-12-28" }, LAST: Each = { each: "month", day: 31 };
+  it("knows its days", () => {
+    expect(["2026-12-28", "2026-12-29", "2027-01-04"].map((d) => isDay(MON, d))).toEqual([true, false, true]);
+    expect(["2026-12-14", "2026-12-28", "2027-01-04", "2027-01-11", "2027-03-22"].map((d) => isDay(TWO, d))).toEqual([false, true, false, true, true]);
+    expect(["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map((d) => isDay({ each: "workday" }, d))).toEqual([true, false, false, true]);
+    expect(["2027-01-31", "2027-02-28", "2028-02-28", "2028-02-29"].map((d) => isDay(LAST, d))).toEqual([true, true, false, true]);
+    expect(isDay({ each: "month", day: 30 }, "2027-02-28")).toBe(true);
+  });
+  it("finds the next one, and one that has just gone", () => {
+    expect([dayAfter(MON, "2026-12-28"), dayAfter(TWO, "2026-12-01"), dayAfter(TWO, "2026-12-28"), dayAfter(LAST, "2027-01-31"), dayAfter({ each: "workday" }, "2027-01-01")]).toEqual(["2027-01-04", "2026-12-28", "2027-01-11", "2027-02-28", "2027-01-04"]);
+    expect([dayFor(MON, "2026-12-28"), dayFor(MON, "2026-12-31"), dayFor(MON, "2027-01-01"), dayFor({ each: "workday" }, "2027-01-02"), dayFor({ each: "month", day: 1 }, "2027-01-05")]).toEqual(["2026-12-28", "2026-12-28", null, null, "2027-01-01"]);
+  });
+  it("is said in words, and a look back is about the time before it", () => {
+    expect([{ each: "workday" } as Each, MON, TWO, LAST, { each: "month", day: 22 } as Each].map(eachWords)).toEqual(["every working day", "every Monday", "every other Monday, from Dec 28", "on the last day of each month", "on the 22nd of each month"]);
+    expect([spanWords(MON, "2027-01-04"), spanWords(TWO, "2027-01-11"), spanWords({ each: "month", day: 1 }, "2027-01-01"), spanWords(LAST, "2027-01-31")]).toEqual(["The week to Jan 4", "The two weeks to Jan 11", "December", "January"]);
+    expect(ruleWords({ when: { on: "time", ...MON }, does: [{ do: "note", title: "Plan" }, { do: "look" }] })).toBe("Every Monday, start a note “Plan” and start a look back");
+  });
+  it("takes no day that is none, and nothing about a task or whoever did it", () => {
+    expect([{ each: "week", day: 7 }, { each: "month", day: 0 }, { each: "two", from: "2026-02-31" }, { each: "hour" }, null].map(parseEach)).toEqual([null, null, null, null, null]);
+    const when = { on: "time", ...MON }, task = { do: "task", title: "Plan" };
+    expect(cleanRule({ when, does: [{ ...task, to: "none" }] })).toEqual({ when, does: [{ ...task, to: "none" }] });
+    expect([{ when, does: [{ ...task, to: "who" }] }, { when, does: [{ do: "say", text: "Hi" }] }, { when: { ...when, label: "x" }, does: [{ do: "look" }] }, { when: { ...when, app: NOTES }, does: [{ do: "look" }] }].map(cleanRule)).toEqual([null, null, null, null]);
+  });
+  it("is chosen in the form, and opens there as it was kept", () => {
+    const d = withOn({ ...newDraft(), steps: [{ ...newStep(), title: "Plan", for: "who" }] }, "time"), today = "2026-12-24";
+    expect(ruleOf(d, place)).toEqual({ when: { on: "time", ...MON }, does: [{ do: "task", title: "Plan", to: "none" }] });
+    expect(eachDays(d, today).options.slice(0, 2).map((o) => o.label)).toEqual(["On Monday", "On Tuesday"]);
+    expect(eachDays({ ...d, each: "two" }, today)).toMatchObject({ now: "2026-12-28", options: expect.arrayContaining([{ value: "2026-12-28", label: "On Monday, from Dec 28" }]) });
+    expect(eachDays({ ...d, each: "month" }, today).options.map((o) => o.label).slice(-2)).toEqual(["On the 30th", "On the last day"]);
+    for (const w of [MON, TWO, LAST, { each: "workday" } as Each]) { const r: RuleWords = { when: { on: "time", ...w }, does: [{ do: "look" }] }; expect(ruleOf(draftOf(r), place)).toEqual(r); }
+    // One of every other week that began long ago shows the next one there is, which is in its list.
+    const old = draftOf({ when: { on: "time", each: "two", from: "2026-11-30" }, does: [{ do: "look" }] }), days = eachDays(old, today);
+    expect(days.now).toBe("2026-12-28"); expect(days.options.some((o) => o.value === days.now)).toBe(true);
+  });
+  it("can ask everybody a question, with answers that are not the same and a time it ends", () => {
+    const ask = { do: "ask" as const, text: "How did this week go?", answers: ["Well", "So so"], days: 2 }, when = { on: "time" as const, ...MON };
+    expect(ruleWords({ when, does: [ask] })).toBe("Every Monday, ask everybody “How did this week go?” and take answers for 2 days");
+    expect(cleanRule({ when, does: [ask] })).toEqual({ when, does: [ask] });
+    expect(cleanRule({ when: { on: "all", label: "Design" }, does: [ask] })).toBeTruthy();
+    expect([{ ...ask, answers: ["Well"] }, { ...ask, answers: ["Well", "well"] }, { ...ask, text: " " }, { ...ask, days: 0 }, { ...ask, days: 15 }, { ...ask, answers: "Well" }].map((s) => cleanRule({ when, does: [s] }))).toEqual([null, null, null, null, null, null]);
+    expect(cleanRule({ when: { on: "done" }, does: [ask] })).toBeNull();
+    const d = draftOf({ when, does: [ask] }), typed = { ...newStep("ask"), text: "Lunch?", answers: ["Yes", "yes", ""] };
+    expect(ruleOf(d, place)).toEqual({ when, does: [ask] });
+    expect([askWrong(typed), askWrong(newStep("ask")), askDays(""), askDays("30"), askChoices("4").map((c) => c.value)]).toEqual(["Two answers are the same. Change one of them.", "", "2", "2", ["1", "2", "3", "4", "5", "7", "14"]]);
+  });
+  it("is a newer rule to a Mini that does not know it", () => {
+    expect(parseRule(entry(ruleId("r"), { ...ruleValue({ when: { on: "time", ...MON }, does: [{ do: "look" }], on: true, by: BEN, pos: 1 }), when: { on: "time", each: "hour" } }))).toMatchObject({ newer: true, does: [] });
+  });
+});
 
 describe("in words", () => {
   it("says what starts a rule and each thing it does", () => {
@@ -184,6 +236,10 @@ describe("what rules did", () => {
     expect(oldRuns(all, now)).not.toContainEqual(expect.objectContaining({ id: "run-0" }));
     expect(oldRuns([entry("run-old", run(), "u_ben", now - RUNS_MS - 1), entry("junk", 5, "u_ben", now)], now).map((e) => e.id)).toEqual(["run-old", "junk"]);
   });
+  it("gives a rule the same id whoever adds it", () => {
+    expect(sameId(rule())).toBe(sameId(rule()));
+    expect(sameId(rule())).not.toBe(sameId(rule({ when: { on: "added" } })));
+  });
   it("remembers what it did in the last day, however much that is, for a Mini that sees to it later", () => {
     const now = 100 * RUNS_MS, all = Array.from({ length: 300 }, (_, i) => entry(`run-${i}`, run(), "u_ben", now - i * 60_000, i + 1));
     expect(oldRuns(all, now)).toEqual([]);
@@ -273,7 +329,7 @@ describe("writing one", () => {
     expect([ideas(place), ideas(here)].map((l) => l.some((i) => i.title === "Learn from a milestone"))).toEqual([false, true]);
     for (const i of ideas(here)) {
       // What tells a teammate waits for the name of one, so nobody keeps a rule that tells no one.
-      const steps = i.draft.steps.map((s) => (s.to === CHOOSE ? { ...s, to: "u_1" } : s)), tells = /\btell\b/.test(i.sub);
+      const steps = i.draft.steps.map((s) => (s.to === "?" ? { ...s, to: "u_1" } : s)), tells = /\btell\b/.test(i.sub);
       expect(ruleOf(i.draft, here) === null, i.title).toBe(tells);
       expect(ruleOf({ ...i.draft, steps }, { ...here, people: [{ id: "u_1", name: "Asha" }] }), i.title).not.toBeNull();
     }

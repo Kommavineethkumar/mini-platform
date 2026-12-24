@@ -17,6 +17,7 @@ import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointComman
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { recordLabCommand } from "../state/labUse";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
+import { BACKUP_COMMANDS, BACKUP_PALETTE_COMMANDS } from "./backupCommands";
 import { SLOW_MOMENT_COMMANDS, SLOW_MOMENT_PALETTE_COMMANDS } from "./slowMomentCommands";
 import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
 import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
@@ -342,6 +343,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...RECEIPT_COMMANDS,
   // Record a slow moment: opens its row in Settings › Diagnostics (frame/slowMomentCommands.ts).
   ...SLOW_MOMENT_COMMANDS,
+  // Make or restore a backup: opens its row in Settings (frame/backupCommands.ts).
+  ...BACKUP_COMMANDS,
   // Glance-safe: who's looking (labs.glance; frame/glanceCommands.ts).
   ...GLANCE_COMMANDS,
   ...QUIET_COMMANDS,
@@ -496,6 +499,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,
   ...SLOW_MOMENT_PALETTE_COMMANDS,
+  ...BACKUP_PALETTE_COMMANDS,
   ...TAPE_PALETTE_COMMANDS,
   ...WIPE_PALETTE_COMMANDS,
   ...THEME_STRENGTH_PALETTE_COMMANDS,

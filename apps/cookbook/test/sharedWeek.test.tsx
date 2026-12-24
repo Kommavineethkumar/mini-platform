@@ -584,9 +584,21 @@ describe("filling the empty days", () => {
     team.state.first = () => { team.put("dinners", "asha", dinnerKey("fill-2026-12-25"), { date: "2026-12-25", at: 1, name: "Curry", serves: 2 }); team.put("dinners", "asha", dishKey("fill-2026-12-25"), curry); };
     await press("Plan 2 dinners");
     expect(team.all("dinners").find((e) => e.id === dishKey("fill-2026-12-25"))?.value).toEqual(curry);
+    // The other day is planned, and that is what it says, with an Undo for that one alone.
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(text()).toContain("Planned Pasta for 4, today. Someone else was first with one other, so theirs stays."); expect(h.did).toHaveBeenCalledWith("planned a dinner");
+    expect(meals()).toEqual(["Thursday: Pasta, for 4", "Friday: Curry, for 2"]);
+    await press("Undo");
+    expect(meals()).toEqual(["Friday: Curry, for 2"]);
+  });
+  it("says that nothing was planned when a teammate was first with every day", async () => {
+    await shares("d1", "Soup");
+    await open(); await press("Fill the empty days");
+    team.state.first = () => { team.put("dinners", "asha", dinnerKey("fill-2026-12-24"), { date: TODAY, at: 1, name: "Curry", serves: 2 }); team.put("dinners", "asha", dishKey("fill-2026-12-24"), { ...dal, name: "Curry" }); };
+    await press("Plan 1 dinner");
     expect(document.querySelector("[role=dialog]")?.textContent).toContain("Someone else just changed this. Look at it again, then try once more.");
     await press("Cancel");
-    expect(meals().filter((m) => m.startsWith("Friday"))).toEqual(["Friday: Curry, for 2"]);
+    expect(meals()).toEqual(["Thursday: Curry, for 2"]);
   });
   it("keeps what a teammate changed, or will cook, when the others are taken back", async () => {
     await shares("d1", "Soup"); await shares("d2", "Pasta"); await shares("d3", "Curry");

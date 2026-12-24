@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseStore } from "@mini/types/layoutEdit";
+import { runScript } from "./core/testScript";
 import {
   CHANGES_MAX, PAGE_KEYS, SITE_KEY_RE, SITE_STYLE_ID, applyScript, cssForUrl, overridesForUrl, parseApplyReply, parsePageMessage, parsePageReply,
   parseSitesMessage, siteKey, siteOverrides, tabGetsLayout, bootScript,
@@ -8,7 +9,7 @@ import {
 /** Run a page script the way the desktop's eval does (an expression in the page's main world), at `url`. */
 function runAt(url: string, script: string): unknown {
   (window as unknown as { happyDOM: { setURL(u: string): void } }).happyDOM.setURL(url);
-  return (0, eval)(`(\n${script}\n)`);
+  return runScript(`(\n${script}\n)`);
 }
 
 describe("siteKey", () => {

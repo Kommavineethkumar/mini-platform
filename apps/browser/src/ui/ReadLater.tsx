@@ -7,7 +7,7 @@
 // nothing moves from one to the other by itself.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed, useListMotion, useMakesRoom } from "@mini/kit";
+import { Button, Empty, IconButton, MenuItem, MenuSep, PageHead, Segmented, formatShortcut, useDelayed, useListMotion, useMakesRoom } from "@mini/kit";
 import { minutesLeftOf } from "../core/laterCopy";
 import { LATER_COPIES_MAX, isWaiting, laterOrderOf, midSentence, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
@@ -30,7 +30,7 @@ import "./ReadLater.css";
 /** With more rows than this the list has a search. */
 export const LATER_SEARCH_FROM = 8;
 const ROWS_STEP = 100;
-const ORDERS: { value: LaterOrder; label: string }[] = [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }];
+const LIST_MENU_WIDTH = 270;
 
 /** The last change, and the way back. It belongs to the workspace it was made in. */
 interface Said { text: string; undo(s: LaterList): LaterList; workspace: string | undefined; undone(s: LaterList): boolean; /** The change was to the pages that are ready, not to this list. */ back?(): Promise<unknown> }
@@ -45,7 +45,10 @@ interface Opens {
 /** The page: the person's own list, and beside it the team's where Mini is in a team's workspace or project. */
 export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: boolean): void }) {
   const hasTeam = teamPagesStatus.value !== "none", side = hasTeam ? laterSide.value : "mine";
-  const heading = useRef<HTMLSpanElement>(null);
+  const heading = useRef<HTMLSpanElement>(null), prefs = laterPrefs.value;
+  // How the list is kept: in its menu, since it is set once and not every time the page is opened.
+  const [list, setList] = useState<{ x: number; y: number; opener: HTMLElement } | null>(null);
+  const closeList = () => { const opener = list?.opener; setList(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
   // The saved copy open in this tab, in place of the lists. Back from it, focus goes to its row.
   const { viewerId, reader } = props, readingId = viewerId && reader ? laterReading.value[viewerId] : undefined;
   const reading = readingId ? readLater.value.items.find((x) => x.id === readingId) : undefined;
@@ -63,7 +66,13 @@ export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: 
   return (
     <div ref={page} class="int"><div class="int-in rl-page" data-testid="read-later">
       <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={side === "mine" && laterReady.value ? undefined : waiting || undefined}
-        right={side === "mine" ? <Checkbox checked={laterPrefs.value.closeTab} onChange={(v) => setLaterPrefs({ closeTab: v })} label="Close the tab when I save a page" /> : undefined} />
+        right={side === "mine" ? <IconButton icon="more" label="More for Read later" haspopup="menu" expanded={!!list} onClick={(e) => { const opener = e.currentTarget as HTMLElement; setList({ ...anchorBelow(opener, LIST_MENU_WIDTH), opener }); }} /> : undefined} />
+      {list && (
+        <Popup x={list.x} y={list.y} width={LIST_MENU_WIDTH} label="Read later" onClose={closeList}>
+          <MenuItem icon="up" check={prefs.order === "oldest"} onClick={() => { closeList(); setLaterPrefs({ order: prefs.order === "oldest" ? "newest" : "oldest" }); }}>Oldest first</MenuItem>
+          <MenuItem icon="x" check={prefs.closeTab} onClick={() => { closeList(); setLaterPrefs({ closeTab: !prefs.closeTab }); }}>Close the tab when I save a page</MenuItem>
+        </Popup>
+      )}
       {hasTeam && <div ref={whose}><Segmented label="Whose list" value={side} onChange={(v) => { laterSide.value = v; }} items={[{ value: "mine", label: "Mine" }, { value: "team", label: "Team" }]} /></div>}
       {side === "team"
         ? <TeamPages heading={heading} viewerId={props.viewerId} onOpen={(url) => props.onOpenTeam(url)} onOpenBackground={(url) => props.onOpenTeam(url, true)} onOpenBeside={props.onOpenBeside} />
@@ -97,7 +106,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
   const [said, setSaid] = useState<Said | null>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => mini.on("context", () => { setSaid((s) => (s && s.workspace !== mini.context?.workspace ? null : s)); setProblem(""); }), []);
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement; /** Of a page that is ready. */ has?: { notToday(): void; read(): void } } | null>(null);
   const menuRow = menu ? readLater.value.items.find((x) => x.id === menu.id) : undefined;
   const closeMenu = () => { const opener = menu?.opener; setMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
 
@@ -195,7 +204,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
       {status === "unavailable" && <div><p role="alert">Couldn’t load your Read later list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadReadLater(); }}>Try again</Button></div>}
       {status === "ready" && above && <LaterReadyList onOpen={openRow} onMark={mark} onProblem={(text) => { setSaid(null); setProblem(text); }}
         onSaid={(text, back) => { setProblem(""); setSaid({ text, back, workspace: mini.context?.workspace, undo: (s) => s, undone: () => true }); }}
-        menu={(x, e) => setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget as HTMLElement })} />}
+        menuOf={menu?.id} menu={(x, at, opener, has) => setMenu(menu?.id === x.id ? null : { id: x.id, ...at, opener, has })} />}
       {/* Between the two lists: it says what was done to either. */}
       <div ref={saidRoom} class="rl-said" role="status">{said && <><span>{said.text}</span><Button size="sm" kind="ghost" onClick={() => void undo(said)}>Undo</Button></>}</div>
       {problem && <p role="alert">{problem}</p>}
@@ -206,7 +215,6 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
           {above && <LaterReadyOffer />}
           {both && <Segmented kind="choice" label="Show" value={view} onChange={setPicked} items={[{ value: "unread", label: "Unread" }, { value: "all", label: "All" }]} />}
           {(all.length > LATER_SEARCH_FROM || search) && <ListFilterField value={search} onInput={setSearch} label="Search Read later" placeholder="Search Read later" count={isSearching ? `${rows.length} found` : undefined} />}
-          {(rows.length > 1 || isSearching) && <div class="rl-order"><Select ariaLabel="Order of the pages" value={order} onChange={(v) => setLaterPrefs({ order: laterOrderOf(v) })} options={ORDERS} /></div>}
         </div>
       )}
       {copies >= LATER_COPIES_MAX && <p class="muted">{LATER_COPIES_MAX} pages have a saved copy, the most Mini keeps. A new one takes the place of the page you read longest ago.</p>}
@@ -219,6 +227,8 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
         : <Empty icon="book" title="Nothing to read later yet" sub={`Press ${formatShortcut(SAVE_LATER_KEY)} on a page, or choose “Read page later” in More. Its words are saved with it, so you can close the tab and read offline.`} />)}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
+          {menu.has && <><MenuItem icon="check" onClick={() => { const { has } = menu; closeMenu(); has?.read(); }}>Mark as read</MenuItem>
+            <MenuItem icon="clock" onClick={() => { const { has } = menu; closeMenu(); has?.notToday(); }}>Not today</MenuItem><MenuSep /></>}
           {menuRow.copyAt && reader && <MenuItem icon="globe" onClick={() => { closeMenu(); onOpen(menuRow); }}>Open the page</MenuItem>}
           {onOpenBackground && <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow); }}>Open in new tab</MenuItem>}
           {onOpenBeside && <MenuItem icon="beside" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
@@ -234,11 +244,11 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
             const left = read ? undefined : minutesLeftOf(x);
             const about = [placeOf(x.url, name), left ? `${left} min left` : minutesWords(x.minutes), read ? `Read ${midSentence(savedWords(x.readAt ?? now, now))}` : `Saved ${midSentence(savedWords(x.addedAt, now))}`, !read && !x.copyAt && (laterReady.value?.cannot[x.id]?.why === "gone" ? "No longer on its site" : copies > 0 && "Online only")].filter(Boolean).join(" · ");
             return (
-              <li class={`hist-row rl-row${read ? " read" : ""}`} key={x.id} data-flip-key={x.id}>
+              <li class={`hist-row rl-row${read ? " read" : ""}`} key={x.id} data-flip-key={x.id}
+                onContextMenu={(e) => { const opener = e.currentTarget.querySelector<HTMLElement>(".lnk"); if (opener) { e.preventDefault(); setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener }); } }}>
                 <SiteTile url={x.url} title={name} />
                 <button type="button" class="lnk" onKeyDown={(e) => rowKey(e, x)} aria-keyshortcuts="e" title={pageRowTitle(x.url, undefined, now, ways)} {...middleOpens(ways.background, x.url)}
-                  onClick={(e) => openPage(x.url, undefined, e, () => openRow(x), undefined, ways)}
-                  onContextMenu={(e) => { e.preventDefault(); setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}>
+                  onClick={(e) => openPage(x.url, undefined, e, () => openRow(x), undefined, ways)}>
                   <span class="ti" dir="auto"><Found text={name} words={words} /></span>
                   <span class="ho">{left && x.place ? <span class="rl-prog" aria-hidden="true"><i style={{ width: `${Math.round(x.place.done * 100)}%` }} /></span> : null}{about}</span>
                 </button>

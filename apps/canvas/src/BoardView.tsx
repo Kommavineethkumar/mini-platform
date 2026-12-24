@@ -1266,7 +1266,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             closeLayers(e);
           }}>
             <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge><RollingTally value={order.length} /></Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
-            {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
+            {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape on this board is listed here, front first." /></div>}
             {hiddenIds.length > 0 && (
               <div class="layers-hidden"><span>{hiddenIds.length} hidden</span>
                 {!readOnly && p.flagLayer && <Button size="sm" kind="ghost" onClick={() => {
