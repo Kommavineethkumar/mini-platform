@@ -5057,9 +5057,9 @@ export class Controller {
     // The chat's provider; `memoryDreamModel`, when set, replaces the model inside the pass.
     const pm = parseModelKey(this.state.model);
     this.set({ memory: { ...this.state.memory, tidying: true, error: undefined, notice: undefined } });
-    const [{ runDream }, engine, easy] = await Promise.all([import("../core/memory/dream-run"), this.memory.ready(),
-      cfg.memoryConfig.dreamModel ? undefined : pickEasyModel(this.platform, { ...easyOptions(cfg), modelPrices: cfg.modelPrices, provider: pm.provider, model: pm.model })]);
-    const out = await runDream(engine, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: easy?.provider ?? pm.provider, model: easy?.model ?? pm.model, force: true });
+    const [{ runDream }, engine] = await Promise.all([import("../core/memory/dream-run"), this.memory.ready()]);
+    const easy = () => pickEasyModel(this.platform, { ...easyOptions(cfg), modelPrices: cfg.modelPrices, provider: pm.provider, model: pm.model });
+    const out = await runDream(engine, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: pm.provider, model: pm.model, easy, force: true });
     await this.loadMemory();
     if (out.error) return say(`The tidy pass did not finish: ${out.error}`);
     if (out.skipped === "busy") return say(undefined, "A tidy pass is already running.");

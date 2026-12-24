@@ -1987,8 +1987,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // The day's tidy of memory (the Dream pass) rides on a finished task of the person's own chat (memory is never
       // active in a helper's run). It starts once the answer is out and is not waited for; it runs at most once a day,
       // stays within this run's cost limit, and `runDream` never rejects.
-      if (status === "done") void (memory.cfg.dreamModel ? Promise.resolve(undefined) : easyModel()).then((easy) =>
-        runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: easy?.provider ?? activeProvider, model: easy?.model ?? activeModel, now }));
+      if (status === "done") void runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: activeProvider, model: activeModel, easy: easyModel, now });
     }
     const skillOffer = status === "done" ? await noteSkillHint() : undefined;
     island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
@@ -2721,7 +2720,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     return easy && { model: { provider: easy.provider, model: easy.model }, easy: { contextWindow: easy.contextWindow, back } };
   };
   const noteEasyChild = (spec: Pick<SubAgentSpec, "easy" | "model">, child: Run) => {
-    if (spec.easy && child.model === spec.model.model) noteEasy(run, { model: child.model!, chatModel: spec.easy.back.model, usage: child.tokens, usd: child.cost?.usd, modelPrices: opts.modelPrices });
+    if (spec.easy && child.model && child.model === spec.model.model) noteEasy(run, { model: child.model, chatModel: spec.easy.back.model, usage: child.tokens, usd: child.cost?.usd, modelPrices: opts.modelPrices });
   };
 
   const execDelegate = async (tu: ToolUse): Promise<ContentBlock> => {

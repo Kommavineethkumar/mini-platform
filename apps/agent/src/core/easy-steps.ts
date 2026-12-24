@@ -2,8 +2,7 @@
 // it. What moves is work that starts from a request of its own, and so loses nothing the provider kept in its cache: the
 // summary of older messages, the day's tidy of memory, and a look-up handed to the `explore` helper.
 // See docs/design/agent-easy-steps.md.
-import { rateOf } from "./background-model";
-import { type PriceTable, prices, usageCost } from "./pricing";
+import { familyPriceOf, type PriceTable, prices, usageCost } from "./pricing";
 import { modelKey, parseModelKey } from "./tools";
 import type { AgentPlatform, ModelInfo, Run, RunOptions, Usage } from "./types";
 
@@ -70,7 +69,12 @@ export function easyModelFor(i: EasyInput): EasyModel | undefined {
     return hit && hit.providerKind !== "local_agent" && modelKey(hit) !== modelKey(chat) ? viewOf(hit) : undefined;
   }
   const table = tableOf(i.modelPrices);
-  const price = (m: ModelInfo) => { const r = rateOf(m, table); return r && !r.free ? r : undefined; };
+  /** A price you set, or the family's. Unknown is unknown, never a guess. */
+  const price = (m: ModelInfo) => {
+    if (local(m)) return undefined;
+    const set = Object.hasOwn(table, m.id) ? table[m.id] : undefined, family = familyPriceOf(m.id);
+    return set ?? (family && { input: family[0], output: family[1] });
+  };
   const top = price(chat);
   if (!top) return undefined;
   const fits = i.models.flatMap((m) => {

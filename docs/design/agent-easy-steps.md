@@ -25,6 +25,7 @@ step stays where it was. Prices come from `core/pricing.ts` and "Model prices"; 
 * A summary that fails, is empty or is cut off is written again by the chat's model. So is one the cheaper model would have
   to write from less of the chat than the chat's model is shown.
 * A look-up that fails is done once more on the chat's model. It only reads, so nothing happens twice.
+* A tidy of memory that fails is done by the chat's model, so the day keeps its pass.
 * If the host does not list its models within three seconds, everything runs as before.
 
 ## Where a person sees it

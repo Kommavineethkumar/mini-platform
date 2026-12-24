@@ -104,8 +104,8 @@ describe("the steps of a run", () => {
     expect(r.run.steps.find((s) => s.subRunId)).toMatchObject({ model: "mid", input: { model: "mid" } });
     // 10 tokens in and 5 out at $2/$10 against $4/$20.
     expect(r.run.easy).toMatchObject({ model: "mid", steps: 1 });
-    expect(r.run.easy!.usd).toBeCloseTo(70e-6, 9);
-    expect(r.run.easy!.chatUsd).toBeCloseTo(140e-6, 9);
+    expect(r.run.easy?.usd).toBeCloseTo(70e-6, 9);
+    expect(r.run.easy?.chatUsd).toBeCloseTo(140e-6, 9);
   });
   it("does it for look-ups that go at once, and shows each one's model", async () => {
     const one = (req: CompleteRequest): ModelChunk[] => [text(`Found by ${req.model}`), done()];
@@ -161,9 +161,9 @@ function meter() {
   const seen = new Map<string, string[][]>();
   return (req: CompleteRequest, out: ModelChunk[], outTokens: number): ModelChunk[] => {
     const parts = [JSON.stringify(req.tools ?? []) + req.system, ...req.messages.map((x) => JSON.stringify(x))];
-    const before = seen.get(req.model!) ?? [];
+    const before = seen.get(req.model ?? "") ?? [];
     const same = Math.max(0, ...before.map((b) => { let n = 0; while (n < parts.length && parts[n] === b[n]) n++; return n; }));
-    seen.set(req.model!, [...before, parts]);
+    seen.set(req.model ?? "", [...before, parts]);
     const size = (l: string[]) => Math.ceil(l.reduce((n, x) => n + x.length, 0) / 4);
     return [...out, { type: "done", stopReason: out.some((c) => c.type === "tool_use") ? "tool_use" : "end_turn", usage: { inputTokens: size(parts), cachedInputTokens: size(parts.slice(0, same)), outputTokens: outTokens } }];
   };

@@ -40,7 +40,7 @@ const tableOf = (raw: unknown): PriceTable => {
 };
 type Rate = { input: number; output: number; free: boolean };
 /** A known price: Ollama ($0), a configured price, or a family rate. `undefined` is unknown, never a guess. */
-export function rateOf(m: ModelInfo, t: PriceTable): Rate | undefined {
+function rateOf(m: ModelInfo, t: PriceTable): Rate | undefined {
   if (m.providerKind === "ollama") return { input: 0, output: 0, free: true };
   if (Object.hasOwn(t, m.id)) return { input: t[m.id].input, output: t[m.id].output, free: false };
   const f = familyPriceOf(m.id);
