@@ -10,10 +10,12 @@
 // Pure: no DOM, nothing stored, nothing called.
 import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, mayRun, newId, slugify, validateRecipe } from "./core";
 import { listedOf, practiceRight } from "./practice";
+import { eachAsks, eachLong, whenWords } from "./stepEach";
 import { hidesValue, keyLabel, keyWords, maskSecrets, secretKey, secretPair } from "./readable";
 
 export const FILE_FORMAT = "mini.recipe";
-export const FILE_VERSION = 1;
+/** 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way. */
+export const FILE_VERSION = 2;
 export const FILE_ENDING = ".mini-recipe.json";
 /** A recipe at every limit of `validateRecipe` is well under this. */
 export const MAX_FILE_BYTES = 256 * 1024;
@@ -94,11 +96,11 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): Recipe
       if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, k)]));
       return v;
     };
-    return { action: s.action, ...(s.label ? { label: words(s.label, at) } : {}), ...(s.input ? { input: clean(s.input, "") } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}) };
+    return { action: s.action, ...(s.label ? { label: words(s.label, at) } : {}), ...(s.input ? { input: clean(s.input, "") } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: { ...s.when, value: words(s.when.value, at) } } : {}) };
   });
   const out = {
     format: FILE_FORMAT,
-    version: FILE_VERSION,
+    version: recipe.steps.some((s) => s.each || s.when) ? FILE_VERSION : 1,
     recipe: {
       title: words(recipe.title, "the title"), description: words(recipe.description, "the description"), icon: recipe.icon, category: recipe.category, mode: recipe.mode,
       inputs, steps, prompt: words(recipe.prompt, "what the agent is asked"), apps: recipe.apps, actions: recipe.actions,
@@ -178,7 +180,7 @@ export function readRecipeFile(text: string): OpenedRecipe {
     // A Bot is the person's own: which one a step starts is never taken from a file.
     steps: list(f.steps).map((s, n) => {
       if (!isRecord(s)) return s;
-      const step = { action: s.action, label: oneLine(s.label), ask: s.ask, onFail: s.onFail, input: s.input };
+      const step = { action: s.action, label: oneLine(s.label), ask: s.ask, onFail: s.onFail, input: s.input, each: s.each, when: s.when };
       if (s.action !== BOT_TRIGGER) return step;
       bots.push(n);
       const given = isRecord(s.input) ? s.input : {};
@@ -284,6 +286,9 @@ export function reviewRecipe(recipe: Recipe, actions: readonly ReviewAction[]): 
     if (s.ask) notes.push("Asks you first, every run");
     if (side && !mayRun(recipe.mode, side === "unknown" ? undefined : side)) notes.push(`A run skips it in ${MODE_WORD[recipe.mode]} mode`);
     if (s.onFail) notes.push(s.onFail === "retry" ? (d === "none" ? "Set to try again if it fails" : "Set to try again if it fails, which only steps that just read can do") : "Set to carry on without it if it fails");
+    if (s.each) notes.push(`Runs ${eachLong(s.each)}`);
+    if (s.when) notes.push(`Runs ${whenWords(s.when, recipe.inputs)}`);
+    if (eachAsks(s, side)) notes.push("Turn on “Ask me first” for it in Edit, or a run skips it");
     const fill = s.action === BOT_TRIGGER ? [] : toFill(s.input);
     if (fill.length) notes.push(`Fill in its ${fill.join(" and ")} in Edit before you run it`);
     return { title, ...(s.label && s.label !== title ? { called: s.label } : {}), action: s.action, does: d, notes, rows: stepRows(s.input) };
