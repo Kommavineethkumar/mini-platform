@@ -52,21 +52,21 @@
 .onb-win-apps { display: grid; grid-template-columns: repeat(4, 5em); gap: 1.7em 1.1em; margin-top: 1.9em; } /* style-ok: the drawing, in em */
 .onb-win-apps > span { display: flex; flex-direction: column; align-items: center; gap: .6em; text-align: center; font-weight: 550; line-height: 1.2; } /* style-ok: the drawing, in em */
 .onb-win-apps .onb-win-art { width: 3.9em; height: 3.9em; } .onb-win-apps em { font-size: .94em; } /* style-ok: the drawing, in em */
+.onb-win-bar > span { display: flex; align-items: center; gap: .5em; flex: 1; height: 2.2em; margin-right: 15em; padding: 0 .9em; border-radius: .7em; background: var(--w-fill); color: var(--w-ink); }
+.onb-win-asks > span { display: flex; align-items: center; gap: .7em; }
 .onb-win-apps.all > span, .onb-win-pins > span { animation: onb-land 420ms cubic-bezier(.34, 1.45, .5, 1) backwards; } /* style-ok: a picked app lands */
 @keyframes onb-land { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 .onb-win-apps .mini-app-icon, .onb-win-pins .mini-app-icon { transition: opacity var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease); }
 .onb-win [data-state="busy"] .mini-app-icon { opacity: .35; filter: grayscale(1); }
 .onb-scene[data-view="page"] .onb-win-main { padding: 0; }
-.onb-win-bar { display: flex; align-items: center; gap: .9em; height: 3.6em; padding: 0 1.2em; border-bottom: 1px solid var(--w-line); color: var(--w-soft); } /* style-ok: the drawing, in em */
-.onb-win-bar > span { display: flex; align-items: center; gap: .5em; flex: 1; height: 2.2em; margin-right: 15em; padding: 0 .9em; border-radius: .7em; background: var(--w-fill); color: var(--w-ink); } /* style-ok: the drawing, in em */
+.onb-win-bar { display: flex; align-items: center; gap: .9em; height: 3.6em; padding: 0 1.2em; border-bottom: 1px solid var(--w-line); color: var(--w-soft); } /* style-ok: the drawing, in em */ /* style-ok: the drawing, in em */
 .onb-win-doc { display: flex; flex-direction: column; gap: 1em; padding: 3.2em 17em 0 3em; } /* style-ok: the drawing, in em */
 .onb-win-doc > b { height: 1.9em; width: 72%; border-radius: .5em; background: var(--w-ink); opacity: .82; } .onb-win-doc > i { height: .8em; border-radius: .4em; background: var(--w-line); } .onb-win-doc > i.short { width: 64%; } /* style-ok: the drawing, in em */
 .onb-win-doc > div { display: grid; grid-template-columns: 1.6fr 1fr; gap: 1em; margin: .8em 0; } .onb-win-doc u { height: 13em; border-radius: 1em; background: linear-gradient(160deg, #9cc2e6, #e9d9c6); } .onb-win-doc u + u { background: linear-gradient(200deg, #c9dcc4, #7fa58c); } /* style-ok: two sample pictures */
 .dark .onb-win-doc u { opacity: .62; }
 .onb-win-chat { display: flex; flex-direction: column; gap: 1.3em; padding-right: 13.6em; font-size: 1.05em; } /* style-ok: the drawing, in em */
 .onb-win-chat > .you { align-self: flex-end; padding: .7em 1.1em; border-radius: 1.2em 1.2em .35em 1.2em; background: var(--w-fill); font-weight: 550; } /* style-ok: the drawing, in em */
-.onb-win-asks { display: flex; flex-direction: column; gap: .75em; padding: 1.2em; border-radius: 1.1em; box-shadow: 0 0 0 1px var(--w-line), 0 1em 2em -1em rgba(16, 20, 60, .28); } /* style-ok: the drawing, in em */
-.onb-win-asks > span { display: flex; align-items: center; gap: .7em; } .onb-win-asks .onb-win-art { width: 1.9em; height: 1.9em; } /* style-ok: the drawing, in em */
+.onb-win-asks { display: flex; flex-direction: column; gap: .75em; padding: 1.2em; border-radius: 1.1em; box-shadow: 0 0 0 1px var(--w-line), 0 1em 2em -1em rgba(16, 20, 60, .28); } /* style-ok: the drawing, in em */ .onb-win-asks .onb-win-art { width: 1.9em; height: 1.9em; } /* style-ok: the drawing, in em */
 .onb-win-asks > div { display: flex; gap: .55em; margin-top: .3em; } .onb-win-asks i { padding: .55em 1.2em; border-radius: .7em; font-style: normal; font-weight: 600; box-shadow: inset 0 0 0 1px var(--w-line); } .onb-win-asks i.go { background: var(--w-go); color: var(--w-on-go); box-shadow: none; } /* style-ok: the drawing, in em */
 
 /* ---------------------------------------------------------------- the words */
