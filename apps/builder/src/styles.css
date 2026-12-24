@@ -68,7 +68,7 @@
 .bd-start-box:focus-within { border-color: var(--focus-ring); }
 .bd-start-box textarea { border: 0; background: none; resize: none; field-sizing: content; min-height: calc(var(--sp-12) + var(--sp-6)); max-height: 40vh; font-size: var(--fs-lead); }
 /* The frame around the box shows focus (above); the field inside draws no ring or edge of its own. */
-.bd-start-box textarea.inp, .bd-start-box textarea.inp:hover, .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
+.bd-start-box textarea.inp, .bd-start-box textarea.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .bd-start-box textarea.inp:focus { outline: none; box-shadow: none; }
 .bd-start-foot { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2) var(--sp-3); }
 .bd-start-hint { flex: 1; min-width: 0; }
 /* Where the words in the box came from (Make an app from this in Canvas or Creative): one quiet line by the box, the source
@@ -193,7 +193,7 @@
 .bd-thread-composer > :first-child { min-width: 0; }
 .bd-thread-composer textarea { field-sizing: content; min-height: var(--sp-10); max-height: 33vh; border: 0; background: none; resize: none; }
 /* The frame around the box shows focus; the field inside draws no ring or edge of its own. */
-.bd-thread-composer textarea.inp, .bd-thread-composer textarea.inp:hover, .bd-thread-composer textarea.inp:focus { outline: none; box-shadow: none; }
+.bd-thread-composer textarea.inp, .bd-thread-composer textarea.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]), .bd-thread-composer textarea.inp:focus { outline: none; box-shadow: none; }
 .bd-thread-send { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15) var(--sp-15); }
 /* Send and Stop are the box's one strong mark: ink, so Publish stays the only accent button on the screen. */
 .bd-thread-send > .ib.mini-ib:not(:disabled) { border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); }
@@ -390,6 +390,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub p { margin: 0; }
 .bd-pub-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
 .bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+/* The panel is outside .bd, where --r-in has no value. */
+.bd-pub .bd-app-mark { border-radius: var(--r-sm); }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn, .bd-pub-share .btn { justify-content: center; }

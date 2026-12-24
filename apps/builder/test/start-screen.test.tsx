@@ -236,6 +236,7 @@ describe("App with Start", () => {
     expect(create).not.toHaveBeenCalled();
     expect(root.querySelector<HTMLTextAreaElement>(".bd-start-box textarea")?.value).toBe("A habit tracker");
     expect(document.activeElement).toBe(button("Choose a model"));
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Choose a model first. Your words stay here.");
     access = "ready";
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     await settle();
