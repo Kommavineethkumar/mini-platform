@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { ruleId, ruleValue, runValue, type RuleWords } from "@mini/types/teamRules";
 import { apps, contexts, status, toasts } from "../state/store";
+import { looksSheet } from "../state/lookBackStore";
 import { openRules, openRulesFor, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
 import { forgetRules } from "../state/teamRulesStore";
 import { paletteCommands } from "./commands";
@@ -134,6 +135,23 @@ describe("setting a rule", () => {
     expect(kept()[0]).toMatchObject({ v: 2, when: { on: "late", label: "Design" }, does: [{ do: "label", label: "Late" }] });
     expect(toasts.value.at(-1)?.text).toBe("The rule is on, for what becomes late from now on");
   });
+  it("waits for a milestone or a label to be finished, and starts a look back then", async () => {
+    portal.answers["workspaces/ws/milestones"] = { milestones: [{ id: "m1", title: "Launch", status: "open" }] };
+    await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "all");
+    expect(offered("Which tasks")).toEqual(["Choose a milestone or a label", "In the milestone Launch"]);
+    await choose("Which tasks", "m m1");
+    await choose("What the rule does", "look");
+    expect(says()).toBe("When all tasks in the milestone Launch are finished, start a look back.");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ v: 1, when: { on: "all", milestone: { id: "m1", name: "Launch" } }, does: [{ do: "look" }] });
+  });
+  it("says what to do first where there is no milestone and no label", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "all");
+    expect(named("Which tasks")).toBeUndefined();
+    expect(dialog()?.textContent).toContain("Give the tasks a label or a milestone on the Board first.");
+  });
   it("is for the items of one app, among those a team shares", async () => {
     apps.value = [["dev.mini.notes", "Notes"], ["dev.mini.canvas", "Canvas"], ["dev.mini.vault", "Vault"]].map(([id, name]) => ({ id, enabled: true, manifest: { name } })) as never;
     await open(); await click(button("Add a rule"));
@@ -250,6 +268,13 @@ describe("what they did", () => {
     expect(button("Take back what the rule did for “Launch page”")).toBeUndefined();
     await click(button("Take back what the rule did for “Beta”"));
     expect(portal.rooms.ruleruns?.["run-t2"]?.value).toMatchObject({ state: "undone" });
+  });
+  it("leads everybody to the look back a rule started", async () => {
+    rule("a"); run("t1", ASHA, "Launch page", { steps: [{ words: "Started a look back on “Launch”", ok: true, back: { kind: "look", id: "abc" } }] });
+    await open(true);
+    await click(button("Open the look back"));
+    expect([rulesSheet.value, looksSheet.value?.at]).toEqual([null, "abc"]);
+    looksSheet.value = null;
   });
 });
 

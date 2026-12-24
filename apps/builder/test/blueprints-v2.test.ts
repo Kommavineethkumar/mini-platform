@@ -41,12 +41,12 @@ describe("live widget app blueprint", () => {
     expect(list).toMatchObject({ kind: "list", title: "Open items", footer: { text: "2 open of 3" } });
     expect(list.items.map((i: any) => i.title)).toEqual(["Review open requests", "Send the summary"]);
     expect(checkWidgetData(list)).toEqual([]);
-    const stat: any = await api.run("pulse.widget.done.v1", {});
+    const stat: unknown = await api.run("pulse.widget.done.v1", {});
     expect(stat).toMatchObject({ kind: "metric", value: 1, unit: "of 3" });
     expect(checkWidgetData(stat)).toEqual([]);
 
     for (const id of ["s2", "s3"]) await api.run("pulse.items.toggle.v1", { id });
-    const empty: any = await api.run("pulse.widget.open.v1", {});
+    const empty: unknown = await api.run("pulse.widget.open.v1", {});
     expect(empty).toMatchObject({ kind: "empty", empty: { text: "Everything is done." } });
     expect(checkWidgetData(empty)).toEqual([]);
     await api.run("pulse.items.add.v1", { title: "  New one " });

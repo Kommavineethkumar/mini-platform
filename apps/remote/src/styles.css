@@ -428,7 +428,7 @@ textarea { resize: vertical; min-height: 64px; }
 .keep-to > .tb-btn { flex: 1 1 auto; justify-content: center; }
 .keep-when { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .keep-slot { flex-flow: row wrap; padding: var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); }
-.keep-slot > .field { flex: 1 1 120px; }
+.keep-slot > .field { flex: 1 1 calc(120px * var(--text-scale, 1)); }
 .keep-slot > .field > input { width: 100%; }
 .keep-slot > .keep-to { flex: 1 1 100%; }
 .keep-said { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-lg)); background: var(--fill); font-size: var(--fs-sm); }

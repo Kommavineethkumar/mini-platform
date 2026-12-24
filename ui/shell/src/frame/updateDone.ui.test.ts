@@ -23,7 +23,8 @@ const never = new Promise<never>(() => {});
 // Reads of the updates list that are still under way. A later read joins one that is, so each test ends its own.
 let reads: (() => void)[] = [];
 const unanswered = () => new Promise<never>((_, no) => { reads.push(() => no(new Error("offline"))); });
-const endReads = async () => { for (const end of reads.splice(0)) end(); await flush(); };
+/** Ends the reads under way, and the one that waited for them (state/updates.ts). */
+const endReads = async () => { do { for (const end of reads.splice(0)) end(); await flush(); } while (reads.length); };
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const icon = (id: string, at: ParentNode = document) => at.querySelector<HTMLButtonElement>(`.upd-btn[data-app="${id}"]`);
 const tip = () => document.querySelector<HTMLElement>(".upd-tip");

@@ -1,11 +1,12 @@
 // What a team's rules may say, when one fits, and how one is written (sdk/types/teamRules.ts, ruleDraft.ts).
 import { describe, expect, it } from "vitest";
-import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, stepsFor, undoable, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
-import { CHOOSE, appChoices, appsOf, choices, dayChoices, draftOf, eventDay, hourChoices, ideas, labelChoices, labelsOf, newDraft, newStep, placeOf, ruleOf, sameDraft, withOn } from "./ruleDraft";
+import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
+import { CHOOSE, appChoices, appsOf, choices, dayChoices, draftOf, eventDay, hourChoices, ideas, labelChoices, labelsOf, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet } from "./ruleDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
 const rule = (r: Partial<RuleWords> = {}): RuleWords => ({ when: { on: "done" }, does: [{ do: "shelf" }], ...r });
+const LAUNCH = { id: "m1", name: "Launch" };
 const NOTES = { id: "dev.mini.notes", name: "Notes" };
 const place = { columns: [{ id: "todo", name: "To do" }, REVIEW, { id: "done", name: "Done" }], done: "done", people: [PRIYA, BEN] };
 
@@ -23,6 +24,12 @@ describe("in words", () => {
   it("says which tasks it is for, and who has a late one", () => {
     expect(ruleWords({ when: { on: "done", label: "Design" }, does: [{ do: "label", label: "Shipped" }] })).toBe("When a task labelled Design is finished, add the label Shipped");
     expect(ruleWords({ when: { on: "late" }, does: [{ do: "task", title: "Ask about it", to: "who" }] })).toBe("When a task is late, add a task “Ask about it” for whoever has it");
+  });
+  it("says which set of tasks has to be finished, and what is done then", () => {
+    expect(ruleWords({ when: { on: "all", milestone: LAUNCH }, does: [{ do: "look" }, { do: "say", text: "Done" }] })).toBe("When all tasks in the milestone Launch are finished, start a look back and write “Done” on the last one");
+    expect(ruleWords({ when: { on: "all", label: "Design" }, does: [{ do: "shelf" }] }).split(", ")[0]).toBe("When all tasks labelled Design are finished");
+    expect(ruleWords({ when: { on: "added" }, does: [{ do: "due", days: 3 }] })).toBe("When a task is added, make it due 3 days later if it has no day yet");
+    expect(ruleWords({ when: { on: "done" }, does: [{ do: "look" }] })).toBe("When a task is finished, start a look back on it");
   });
   it("says which app's items it is for, with the name the app has now", () => {
     const says = (when: RuleWords["when"]) => ruleWords({ when, does: [{ do: "shelf" }] }).split(", ")[0];
@@ -67,6 +74,13 @@ describe("what is kept", () => {
     expect([cleanRule({ when: { on: "done", label: " " }, does: [{ do: "shelf" }] }), cleanRule({ when: { on: "good", label: "Design" }, does: [{ do: "shelf" }] }), cleanRule(rule({ does: [{ do: "label", label: "" }] }))]).toEqual([null, null, null]);
     expect(cleanRule({ when: { on: "good" }, does: [{ do: "label", label: "Design" }] })).toBeNull();
   });
+  it("waits for one set of tasks, by its label or its milestone, and never for all when that cannot be read", () => {
+    const does = [{ do: "look" as const }], ok = (when: unknown, d: unknown = does) => cleanRule({ when, does: d });
+    expect([ok({ on: "all", label: " Design " })?.when, ok({ on: "all", milestone: LAUNCH })?.when]).toEqual([{ on: "all", label: "Design" }, { on: "all", milestone: LAUNCH }]);
+    for (const when of [{ on: "all" }, { on: "all", label: "" }, { on: "all", milestone: { name: "x" } }, { on: "all", label: "a", milestone: LAUNCH }, { on: "all", label: "a", app: NOTES }]) expect(ok(when), JSON.stringify(when)).toBeNull();
+    for (const [on, step] of [["all", { do: "move", column: REVIEW }], ["all", { do: "due", days: 1 }], ["all", { do: "shelf" }], ["added", { do: "look" }], ["done", { do: "due", days: 1 }], ["late", { do: "due", days: 1 }], ["kept", { do: "due", days: 1 }], ["added", { do: "due" }]] as const)
+      expect(ok(on === "all" ? { on, label: "a" } : { on }, [step]), `${on} ${step.do}`).toBeNull();
+  });
   it("takes hidden characters and line breaks out of what is typed", () => {
     expect(cleanRule(rule({ does: [{ do: "say", text: " one\u202e\n two " }] }))?.does).toEqual([{ do: "say", text: "one two" }]);
   });
@@ -81,6 +95,11 @@ describe("what is gone", () => {
     expect(missingIn({ when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }, place)).toBeNull();
     expect(missingIn({ when: { on: "moved", column: { id: "qa", name: "QA" } }, does: [{ do: "shelf" }] }, place)).toBe("QA is no longer on the board.");
     expect(missingIn(rule({ does: [{ do: "task", title: "x", to: { id: "u_z", name: "Zoe" } }] }), place)).toBe("Zoe is no longer here.");
+  });
+  it("says when a milestone is gone, unless they could not be read, and uses its name now", () => {
+    const r: RuleWords = { when: { on: "all", milestone: LAUNCH }, does: [{ do: "look" }] };
+    expect([missingIn(r, place), missingIn(r, { ...place, milestones: [LAUNCH] }), missingIn(r, { ...place, milestones: [] })]).toEqual([null, null, "The milestone Launch is no longer here."]);
+    expect(withNames(r, { ...place, milestones: [{ id: "m1", name: "Spring" }] }).when).toEqual({ on: "all", milestone: { id: "m1", name: "Spring" } });
   });
   it("uses the names things have now", () => {
     const now = { ...place, columns: [{ id: "review", name: "Checking" }], people: [{ id: "u_priya", name: "Priya Rao" }] };
@@ -104,6 +123,17 @@ describe("does it fit", () => {
   it("is only for tasks with its label, however that is written", () => {
     const when = { on: "done" as const, label: "Design" }, done = (labels?: string[]) => fits(when, did({ moved: true }, { done: true, ...(labels ? { labels } : {}) }));
     expect([done(["design", "web"]), done(["web"]), done()]).toEqual([true, false, false]);
+  });
+  it("knows when a whole set is finished", () => {
+    const at = (id: string, column: string, o: object = {}) => ({ id, column, labels: ["design"], milestoneId: "m1", ...o }), board = { columns: [{ id: "todo" }, { id: "done" }] };
+    const whole = (when: Parameters<typeof wholeSet>[0], ...tasks: object[]) => wholeSet(when, { board, tasks });
+    const label = { on: "all" as const, label: "Design" }, mark = { on: "all" as const, milestone: LAUNCH };
+    expect(whole(label, at("b", "done"), at("a", "done"), at("c", "todo", { labels: ["web"] }))).toEqual(["a", "b"]);
+    expect(whole(mark, at("a", "done"), at("c", "todo", { milestoneId: null }))).toEqual(["a"]);
+    expect([whole(label, at("a", "done"), at("b", "todo")), whole(mark, at("a", "done"), at("b", "todo")), whole(mark), wholeSet(mark, null)]).toEqual([null, null, null, null]);
+    expect(wholeSet(label, { board: { ...board, reviewWorkflow: { doneColumn: "todo" } }, tasks: [at("a", "todo")] })).toEqual(["a"]);
+    const last = did({ moved: true }, { column: "done", done: true, milestone: "m1", labels: ["Design"] });
+    expect([fits(mark, last), fits(label, last), fits({ on: "all", label: "Web" }, last), fits({ on: "all", milestone: { id: "m2", name: "x" } }, last), fits(mark, { ...last, moved: false })]).toEqual([true, true, false, false, false]);
   });
   it("goes by what was done about an item", () => {
     expect([fitsMoment({ on: "kept" }, { m: "kept" }, NOTES.id), fitsMoment({ on: "good" }, { m: "changes" }, NOTES.id), fitsMoment({ on: "handed" }, { m: "handed", to: BEN }, NOTES.id), fitsMoment({ on: "handed", to: PRIYA }, { m: "handed", to: BEN }, NOTES.id), fitsMoment({ on: "done" }, { m: "settled" }, NOTES.id)]).toEqual([true, false, true, false, false]);
@@ -207,6 +237,19 @@ describe("writing one", () => {
     expect(made && ruleOf(draftOf(made), place)).toEqual(made);
     expect(ruleOf(withOn({ ...newDraft(), label: "Design", steps: [newStep("shelf")] }, "good"), place)).toEqual({ when: { on: "good" }, does: [{ do: "shelf" }] });
   });
+  it("offers the milestones and the labels as sets of tasks, and the rule's own", () => {
+    const milestones = milestonesOf({ milestones: [{ id: "m0", title: "Old", status: "done" }, { id: "m1", title: "Launch", status: "open" }, { id: "m2", title: " " }, null] }), here = { ...place, milestones };
+    expect(milestones).toEqual([LAUNCH, { id: "m0", name: "Old" }]);
+    expect(setChoices(here, ["Design"], "").map((o) => [o.value, o.label])).toEqual([["m m1", "In the milestone Launch"], ["m m0", "In the milestone Old"], ["l Design", "Labelled Design"]]);
+    const d = { ...newDraft(), on: "all" as const, steps: [newStep("look")] };
+    expect([ruleOf(d, here), ruleOf(withSet(d, "m m1"), here)?.when, ruleOf(withSet(withSet(d, "m m1"), "l Design"), here)?.when]).toEqual([null, { on: "all", milestone: LAUNCH }, { on: "all", label: "Design" }]);
+    const was: RuleWords = { when: { on: "all", milestone: { id: "gone", name: "Beta" } }, does: [{ do: "look" }] }, all = choices(here, was);
+    expect([setOf(draftOf(was)), all.milestones?.at(-1)?.name, choices(place, was).milestones?.at(-1)?.name]).toEqual(["m gone", "Beta (gone)", "Beta"]);
+    expect(ruleOf(withOn(draftOf(was), "done"), all)?.when).toEqual({ on: "done" });
+    const due = ruleOf({ ...newDraft(), on: "added", steps: [newStep("due")] }, here);
+    expect(due).toEqual({ when: { on: "added" }, does: [{ do: "due", days: 1 }] });
+    expect(due && ruleOf(draftOf(due), here)).toEqual(due);
+  });
   it("offers the apps whose items a team shares, and the rule's own", () => {
     const apps = appsOf([{ id: "dev.mini.tables", name: "Tables" }, { id: "dev.mini.vault", name: "Vault" }, { id: "dev.mini.focus", name: "Focus" }, NOTES]), here = { ...place, apps };
     expect(appChoices(here).map((o) => o.label)).toEqual(["In any app", "In Notes", "In Tables"]);
@@ -226,11 +269,13 @@ describe("writing one", () => {
   it("starts from rules that suit the board, with only the team's own part left open", () => {
     expect(ideas(place).map((i) => i.sub)).toContain("When a task is moved to Review, tell a teammate");
     expect(ideas({ ...place, columns: [{ id: "a", name: "A" }] }).map((i) => i.title)).toContain("Have finished work checked");
-    for (const i of ideas(place)) {
+    const here = { ...place, milestones: [LAUNCH] };
+    expect([ideas(place), ideas(here)].map((l) => l.some((i) => i.title === "Learn from a milestone"))).toEqual([false, true]);
+    for (const i of ideas(here)) {
       // What tells a teammate waits for the name of one, so nobody keeps a rule that tells no one.
       const steps = i.draft.steps.map((s) => (s.to === CHOOSE ? { ...s, to: "u_1" } : s)), tells = /\btell\b/.test(i.sub);
-      expect(ruleOf(i.draft, place) === null, i.title).toBe(tells);
-      expect(ruleOf({ ...i.draft, steps }, { ...place, people: [{ id: "u_1", name: "Asha" }] }), i.title).not.toBeNull();
+      expect(ruleOf(i.draft, here) === null, i.title).toBe(tells);
+      expect(ruleOf({ ...i.draft, steps }, { ...here, people: [{ id: "u_1", name: "Asha" }] }), i.title).not.toBeNull();
     }
   });
   it("reads the board's columns, its finished one and its people, and nothing that is none", () => {

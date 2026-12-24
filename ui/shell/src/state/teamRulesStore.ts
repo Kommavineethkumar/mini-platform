@@ -7,7 +7,7 @@ import { RULES_MAX, RUNS_MAX, cleanRule, offFor, offId, ruleId, ruleValue, rules
 import { api } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
-import { appsOf, labelsOf, placeOf, type Place } from "./ruleDraft";
+import { appsOf, labelsOf, milestonesOf, placeOf, type Place } from "./ruleDraft";
 import { eventIn } from "./itemDiscussions";
 import { randomWord } from "./starterValues";
 import { placePath } from "./starters";
@@ -16,7 +16,12 @@ import { apps, toast } from "./store";
 export const rulesSession = `rules-${randomWord(12)}`;
 
 // Its answer has the columns and people beside its tasks: asked with a filter, it brings only a few of those.
-export const readPlace = async (scope: CollabScope): Promise<Place> => ({ ...placeOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board?assignee=me`)), apps: appsOf(apps.peek().filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.manifest.name }))) });
+export async function readPlace(scope: CollabScope): Promise<Place> {
+  const get = (what: string) => api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/${what}`);
+  // Without its milestones the rest still works.
+  const [board, milestones] = await Promise.all([get("board?assignee=me"), get("milestones").then(milestonesOf, () => undefined)]);
+  return { ...placeOf(board), apps: appsOf(apps.peek().filter((a) => a.enabled).map((a) => ({ id: a.id, name: a.manifest.name }))), ...(milestones ? { milestones } : {}) };
+}
 /** The labels tasks have here, to choose from: only the form asks for them. */
 export const readLabels = async (scope: CollabScope): Promise<string[]> => labelsOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`));
 
