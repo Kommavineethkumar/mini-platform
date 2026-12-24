@@ -9,7 +9,7 @@ import { presenceLabel } from "../state/inboxLogic";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { acceptAsk, askShowsMore, askToJoin, askedPeople, asksToMe, canAsk, canAskAll, declineAsk, joinClock, joinItem, wireJoinMe } from "../state/joinMe";
 import { askedNote, whom } from "../state/joinMeLogic";
-import { follow, followedPerson, following, goToPerson, peopleHere, peopleOpen, setShowOpen, showOpen, stopFollowing, wirePeopleHere } from "../state/peopleHere";
+import { follow, followedPerson, followersHere, following, goToPerson, peopleHere, peopleOpen, setShowOpen, showOpen, stopFollowing, wirePeopleHere } from "../state/peopleHere";
 import { announce } from "../state/announce";
 import { followNote, placeOf, type Person } from "../state/peopleHereLogic";
 import { activeLabel, toast } from "../state/store";
@@ -136,7 +136,7 @@ function PeopleList({ onClose }: { onClose: () => void }) {
           <ul class="inbox-list">
             {people.map((p) => {
               const theirs = item ? undefined : asksToMe.value.get(p.id);
-              const note = askedNote(p, askedPeople.value.get(p.id), joinClock.value);
+              const note = askedNote(p, askedPeople.value.get(p.id), joinClock.value) || (followersHere.value.some((f) => f.id === p.id) ? "Following you" : "");
               const place = theirs ? `Asks you to join them in ${theirs.item.title}` : placeOf(p);
               const goes = theirs?.item ?? p.item;
               const says = statusOf(p.id), status = says ? statusWords(says, statusClock.value) : "";
@@ -156,7 +156,7 @@ function PeopleList({ onClose }: { onClose: () => void }) {
                     <div class="inbox-actions">
                       {goes && <Button size="sm" label={`Go to ${goes.title}`} title={`Go to ${goes.title}`} onClick={() => go(p)}>Go there</Button>}
                       {theirs ? <Button size="sm" kind="ghost" label={`Tell ${p.name} not now`} onClick={() => declineAsk(theirs)}>Not now</Button>
-                        : (p.app || followed === p.id) && <Button size="sm" kind="ghost" label={followed === p.id ? `Stop following ${p.name}` : `Follow ${p.name}`} title={followed === p.id ? "Stop going where they go" : "Go where they go"} onClick={() => toggleFollow(p)}>{followed === p.id ? "Stop" : "Follow"}</Button>}
+                        : (p.app || followed === p.id) && <Button size="sm" kind="ghost" label={followed === p.id ? `Stop following ${p.name}` : `Follow ${p.name}`} title={followed === p.id ? "Stop going where they go" : "Go where they go. They see that you follow."} onClick={() => toggleFollow(p)}>{followed === p.id ? "Stop" : "Follow"}</Button>}
                     </div>
                   )}
                 </li>

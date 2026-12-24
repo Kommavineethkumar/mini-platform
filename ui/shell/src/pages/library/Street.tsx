@@ -75,7 +75,7 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
           onClick={() => enter(s)} onKeyDown={(ev) => onShopKey(ev, s)}>
           <span class="st-aw" aria-hidden="true" />
           <span class="st-front">
-            <span class="st-icon" aria-hidden="true"><AppIcon icon={s.entry.icon} appId={s.installed ? s.entry.packageId : undefined} name={s.name} category={s.entry.category} size={28} /></span>
+            <span class="st-icon" aria-hidden="true"><AppIcon icon={s.entry.icon} appId={s.installed ? s.entry.packageId : undefined} packId={s.entry.packageId} name={s.name} category={s.entry.category} size={28} /></span>
             <span class="st-name">{s.name}</span>
             <span class="st-maker muted">{s.state === "boarded" ? "Boarded up" : s.maker}</span>
             {s.plaque && <span class="st-plaque">{s.plaque}</span>}
@@ -124,7 +124,7 @@ function Door({ shop: s, headRef, onBack, onGet, onUpdate, onDetails, onSettings
   return (
     <div class="st-door" data-state={s.state} style={{ "--h": appHue(e.packageId) }}>
       <div class="st-door-head">
-        <AppIcon icon={e.icon} appId={s.installed ? e.packageId : undefined} name={s.name} category={e.category} size={40} />
+        <AppIcon icon={e.icon} appId={s.installed ? e.packageId : undefined} packId={e.packageId} name={s.name} category={e.category} size={40} />
         <div class="st-door-who">
           <h3 class="st-door-name" ref={headRef} tabIndex={-1}>{s.name} <span class="muted st-door-by">by {s.maker}</span></h3>
           <span class="muted st-door-where">{s.where}</span>

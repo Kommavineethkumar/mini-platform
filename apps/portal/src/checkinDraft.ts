@@ -43,9 +43,11 @@ const time = (n: unknown): n is number => typeof n === "number" && Number.isFini
 export const draftSince = (lastPosted: number | null | undefined, now: number): number =>
   Math.max(now - MAX_DAYS * DAY, time(lastPosted) ? Math.min(lastPosted, now) : now - FIRST_DAYS * DAY);
 
-/** One line of what a teammate wrote. Control and text-direction marks go: they could make a line read as something else. */
+/** Without control and text-direction marks: they could make a line read as something else. */
+export const noMarks = (text: string): string => text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]|(?!\s)\p{Cc}/gu, "");
+/** One line of what a teammate wrote. */
 const said = (text: unknown, otherwise: string): string =>
-  (typeof text === "string" ? plainLine(text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]|(?!\s)\p{Cc}/gu, ""), () => undefined) : "") || otherwise;
+  (typeof text === "string" ? plainLine(noMarks(text), () => undefined) : "") || otherwise;
 const shortDay = (d: Date) => d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 /** Real days, not "in 3 days": the check-in is read later than it is written. */
 const dueDay = (day: string | null | undefined) => (day ? shortDay(new Date(`${day}T00:00:00`)) : "");

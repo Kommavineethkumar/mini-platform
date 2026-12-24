@@ -6,7 +6,7 @@ import { scanLines, titleOf, type Note } from "../core";
 import { walkRows } from "../shelf/ShelfRail";
 import { ChangeDialog, type Ask } from "./ChangeDialog";
 import type { Left, Write } from "./job";
-import { filterTags, lineTags, many, notesWith, pieces, sortTags, type Entry, type Library, type SortBy, type TagRow } from "./model";
+import { filterTags, lineTags, many, notesWith, pieces, sortTags, type Change, type Entry, type Library, type SortBy, type TagRow } from "./model";
 import { nearlySame, type Pair } from "./nearly";
 import type { Outcome, Reading, Running } from "./useTags";
 
@@ -22,7 +22,7 @@ export interface TagsPageProps {
   apart: readonly string[] | null; keepApart: (change: (pairs: string[]) => string[]) => Promise<string | null>;
   read: (ids: readonly string[]) => Promise<Note[]>;
   running: Running | null; stop: () => void;
-  run: (writes: readonly Write[], words: string) => Promise<Outcome | null>;
+  run: (writes: readonly Write[], words: string, change: Change) => Promise<Outcome | null>;
   outcome: Outcome | null; dismiss: () => void; undo: () => Promise<Outcome | null>;
   onBack: () => void;
 }
@@ -85,7 +85,7 @@ export function TagsPage(p: TagsPageProps) {
         <MenuItem icon="link" disabled={!free || rows.length < 2} onClick={go("join")}>Join with another tag…</MenuItem>
         {p.listed(row.tag) && <MenuItem icon="filter" onClick={() => { close(); p.showInList(row.tag); }}>Show in the notes list</MenuItem>}
         <MenuSep />
-        <MenuItem icon="x" danger disabled={!free} onClick={go("remove")}>Take it off all notes…</MenuItem>
+        <MenuItem icon="trash" danger disabled={!free} onClick={go("remove")}>Take it off all notes…</MenuItem>
       </>
     );
   };

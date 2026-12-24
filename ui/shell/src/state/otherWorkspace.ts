@@ -8,9 +8,10 @@ import { computed, signal } from "@preact/signals";
 import type { Context, MiniEvent } from "@mini/types";
 import { api, type ShellApp } from "../api/client";
 import { sameContext, resolveContext } from "./contextSwitch";
+import { placeOf, type Place } from "./placeWords";
 import { CORE, columns, type ViewItem } from "./layout";
 import { OTHER_PAGE, innerIdOf, innerItem, isOtherItem, otherPaneOf, parseOther, sameInner, type OtherView } from "./otherWorkspaceModel";
-import { activeContext, contexts, deliverParams, eventTaps, focusView, hooks, isRuntimeWindow, layout, maxPanes, openView, setLayout, titles } from "./store";
+import { activeContext, contexts, deliverParams, eventTaps, focusView, hooks, isRuntimeWindow, layout, maxPanes, openView, refreshContexts, setLayout, titles, toast, type OpenRequest } from "./store";
 import { orderedWorkspaces, type WorkspaceTarget } from "./workspaceStepModel";
 
 export type OtherApps = { state: "loading" } | { state: "ready"; apps: ShellApp[] } | { state: "failed" };
@@ -84,11 +85,10 @@ export const otherFrames = computed<ReadonlyMap<string, OtherFrame>>(() => {
 /** The workspaces a pane can show beside this one: every one of the person's but the one in front. */
 export const otherWorkspaces = computed<WorkspaceTarget[]>(() =>
   orderedWorkspaces(contexts.value).filter((w) => w.context.workspace !== activeContext.value?.workspace));
-/** The name of the workspace at `context`, or null when it is not one of the person's. */
-export function workspaceNameOf(context: Context | null | undefined): string | null {
-  const c = resolveContext(contexts.value, context);
-  return c ? orderedWorkspaces(contexts.value).find((w) => w.context.workspace === c.workspace)?.label ?? null : null;
-}
+/** What to call the place at `context` on a pane that shows it, or null when it is not one of the person's. */
+export const placeNameOf = (context: Context | null | undefined): Place | null => placeOf(contexts.value, context);
+/** Whether `context` is where this window is now: a pane bound to it needs no mark. */
+export const isHere = (context: Context | null | undefined): boolean => !!context && sameContext(resolveContext(contexts.value, context), activeContext.value);
 /** There is another workspace, and room for a second pane. */
 export const canSplitWorkspaces = computed(() => !isRuntimeWindow && maxPanes.value > 1 && otherWorkspaces.value.length > 0);
 
@@ -126,6 +126,31 @@ export function openBesideIn(want: Context, o: { app: string; view: string; para
   return openView({ appId: CORE, viewId: OTHER_PAGE, slot: "pane", placement: "beside", newInstance: true, params: { context, ...o } });
 }
 
+/** Say that there is no room for one more pane, with the way that needs none: `go` opens it there, and the window goes along. */
+export function sayNoRoomBeside(go: () => void): void {
+  toast("There is no room to show that beside this.", { icon: "warn", action: "Go there instead", onAction: go });
+}
+
+/**
+ * An app asked for a view in another of the person's places, beside what is open (`openView` with `beside`, CONTRACT § 5). It opens as
+ * a sidebar answer does (`openBesideIn`): in a pane of its own, never in the place of an open one. A place that is not the person's
+ * opens nothing; with no room Mini says so and offers what an open without `beside` does, which is what a one-pane window does at once.
+ */
+export async function openAppBeside(req: OpenRequest & { context: Context }): Promise<string | null> {
+  const place = () => { const c = resolveContext(contexts.peek(), req.context); return c && (!req.context.project || c.project) ? c : null; };
+  if (!place()) await refreshContexts().catch(() => { /* judged by the list on hand */ });
+  const context = place();
+  if (!context) { toast(`That ${req.context.project ? "project" : "workspace"} is not one of yours.`, { icon: "warn" }); return null; }
+  const { beside: _beside, ...plain } = req;
+  // The window went there meanwhile: an ordinary open.
+  if (sameContext(context, activeContext.peek()) || !req.viewId) return openView(plain);
+  // A window that only ever has one pane has no beside: it goes there, as an open without `beside` does.
+  if (maxPanes.peek() <= 1) return openView(plain);
+  const id = openBesideIn(context, { app: req.appId, view: req.viewId, params: req.params });
+  if (!id) sayNoRoomBeside(() => { openView(plain); });
+  return id;
+}
+
 /** Change what a pane shows: another app of its workspace, or (with `context`) another workspace. */
 export function showInOther(paneId: string, next: Partial<OtherView>): string | null {
   const l = layout.peek();
@@ -157,13 +182,14 @@ export function openFromOther(frameId: string, req: { appId: string; viewId?: st
 /** Tell the store how such panes open things and what they are called. Called once, with the frames (`startFrameLifecycle`). */
 export function connectOtherWorkspace() {
   hooks.openFromOther = openFromOther;
+  hooks.openBeside = openAppBeside;
   // Named wherever panes are listed: "Notes in Design team", then what the app calls the thing it shows.
   hooks.otherTitle = (item) => {
     const other = parseOther(item.params);
-    const where = workspaceNameOf(other?.context);
+    const where = placeNameOf(other?.context)?.name;
     const inv = other && otherApps(other.context);
     const app = inv?.state === "ready" ? inv.apps.find((a) => a.id === other?.app)?.manifest.name : undefined;
-    return { app: app && where ? `${app} in ${where}` : where ?? "Another workspace", title: titles.value[innerIdOf(item.id)]?.title ?? "", icon: "layers" };
+    return { app: app && isHere(other?.context) ? app : app && where ? `${app} in ${where}` : where ?? "Another workspace", title: titles.value[innerIdOf(item.id)]?.title ?? "", icon: "layers" };
   };
 }
 

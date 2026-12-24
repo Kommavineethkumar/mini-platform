@@ -83,7 +83,9 @@ describe("the first time", () => {
     await type("Name", "Practise the piano");
     await press("A number of times a week");
     await press("4");
-    await key("Escape");
+    // Escape asks before what was typed is lost.
+    await key("Escape"); await press("Discard");
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); }); await settle();
     expect(document.querySelector("[role=dialog]")).toBeNull();
     await press("Add a habit"); await type("Name", "Practise the piano"); await press("On chosen days"); await press("Wednesday"); await press("Thursday");
     await act(async () => { control("Name").focus(); }); await key("Enter");

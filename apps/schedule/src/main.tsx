@@ -1,4 +1,4 @@
-import "@mini/kit";
+import { watchContactPick } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -20,6 +20,8 @@ const root = document.getElementById("app")!;
 watchGravity();
 // Your events from other workspaces (labs): the switch and what the shell found, heard as early (useOtherPlaces.ts).
 watchOthers();
+// "Choose from People" beside a box for names: whether Mini offers it, heard as early.
+watchContactPick(mini);
 // "Join meeting" (joinAction.ts): registered here, not in App, so it is there when the first command arrives; it waits for the
 // open schedule to be ready (a press right after Mini opens Schedule can come first). A refusal is also said as a failure toast (it did not work), since the
 // sidebar and the Dashboard show nothing of the answer.

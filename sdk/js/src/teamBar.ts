@@ -11,7 +11,7 @@ export interface NewsRow { text: string; when: string; open?: () => void }
 /** What the app calls the records of a table: one of them in words, and the field that names a record. */
 export type TableWords = Record<string, { one: string; title: string }>;
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
-export interface BarApp { words?: TableWords; open?(table: string, id: string): void }
+export interface BarApp { words?: TableWords; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void> }
 
 /** The most changes that are written out. */
 const ROWS = 8;
@@ -69,6 +69,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
       more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.`,
       choices: [
+        ...(app.suggest && !s.readOnly && !s.offline ? [{ label: "Suggest a change to this app…", run: app.suggest }] : []),
         { label: "Use only my own records", run: () => team.leave() },
         ...(s.canStop ? [{ label: "Stop sharing for everyone", go: "stop" as const }] : []),
         cancel,
