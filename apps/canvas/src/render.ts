@@ -1,5 +1,6 @@
 // Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
+import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards";
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
@@ -27,6 +28,8 @@ export interface Palette {
   shadow?: string;
   fills: Record<Fill, { fill: string; stroke: string }>;
   peers: string[];
+  /** The dark theme: a card's paper is dark. Everything else reads its colours from the tokens above. */
+  dark?: boolean;
 }
 
 export const FILL_TOKENS: Record<Fill, [string, string]> = {
@@ -492,6 +495,23 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
 }
 
 function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
+  const card = editing ? undefined : cardOf(s);
+  if (card && Math.max(s.w, s.h) * zoom >= 16) {
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
+      g.save();
+      castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
+      g.fillStyle = pal.ground;
+      g.beginPath();
+      g.roundRect(0, 0, s.w, s.h, 18);
+      g.fill();
+      g.restore();
+    }
+    const drawn = drawCard(g, card, s, pal, zoom);
+    g.restore();
+    if (drawn) return;
+  }
   const plain = isTranslation(m);
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
@@ -1149,10 +1169,15 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     return f?.kind === "frame" && isBox(f) && f.fill === "neutral" ? pal.fills.neutral.fill : pal.ground;
   };
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
-    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing, !!scene.loops?.has(id), patchOf(s)); return; }
+    if (isConnector(s)) {
+      const line = lineOf(id), kind = line?.d === undefined ? undefined : cableOf(s);
+      if (line && kind && drawCable(g, line, kind, pal, zoom, id === editing)) return;
+      if (line) drawConnector(g, s, line, pal, zoom, id === editing, !!scene.loops?.has(id), patchOf(s));
+      return;
+    }
     const at = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
-    const held = lifted?.get(id), up = held ?? (resting && s.kind === "sticky" ? 0 : -1), m = leaning(at, s, held, scene.sway);
+    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.card) ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();
@@ -1170,6 +1195,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const alpha = (quiet ? hushAlpha : 1) * (faded ? focused.alpha : 1);
     if (alpha < 1) { g.save(); g.globalAlpha = alpha; }
     paintOne(id, p, s, alpha);
+    // The lines round named groups lie on the frame, under its cards. While something in it is in hand they follow the cards.
+    if (s.kind === "frame") { const kids = tree.children.get(id) ?? []; for (const r of hasMoved && kids.some((k) => moved.has(k)) ? ringsOf(doc, kids, boundsOf, lineOf) : layout.rings(id)) drawRing(g, r, pal); }
     if (alpha < 1) g.restore();
   }
   for (const ghost of scene.leaving ?? []) {

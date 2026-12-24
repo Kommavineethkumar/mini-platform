@@ -87,6 +87,12 @@ import { turnOf } from "./transform";
 import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
+import type { CardFace } from "@mini/boardkit";
+import { CardEditor, besideCard } from "./CardEditor";
+import { cardMeasureFor, cardName, cardOf, editCard, type CardChange } from "./cards";
+import { isChatBoard } from "./chatBoard";
+import { fontOf } from "./textFit";
+import { outsideOn } from "./outside";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefusal, quoteStickyHeight, quoteStickyText, quoteUndoRefusal, seamShape, sourceChangedSeam, sourceSeams, SEAM_QUOTE, SEAM_UNDO, type QuoteBoardState } from "./seams";
 import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEAM_TAKE_MAX, SEAM_UPDATE, type WordsBoardNow, type WordsFollow } from "./seamWords";
@@ -211,6 +217,8 @@ export function App() {
   const [tool, setToolState] = useState<Tool>("select");
   const [selection, setSelectionState] = useState<ShapeId[]>([]);
   const [editing, setEditing] = useState<ShapeId | null>(null);
+  /** The session board card whose fields are open (CardEditor.tsx). */
+  const [cardEdit, setCardEdit] = useState<{ id: ShapeId; card: CardFace; room: CanvasRoom } | null>(null);
   const [draft, setDraft] = useState("");
   const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "unconfirmed" }[]>([]);
   const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
@@ -482,8 +490,9 @@ export function App() {
   });
   // Someone moved, came or went: the overview paints again if what it shows changed (it checks).
   useEffect(() => { overview.paint(); }, [facesOn, rs.peers]);
+  const makeWay = useRef<(board: string | null) => Promise<void>>(async () => {});
   const { retryOpen, roomRef, legacy, converting, reread, convert, roomFor } = useBoardRoom({
-    copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
+    copyBoard, makeWay: (board) => makeWay.current(board), collabApi, explain, store, mode, selRef, history, gesture, frameReq,
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
     retirePresentation: () => retirePresentation.current(), invalidate: () => invalidate(),
   });
@@ -572,16 +581,21 @@ export function App() {
   const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
   const nextVersion = useNextVersion((action, input) => mini.call(action, input), room);
   // Live board (liveboard.ts): the Agent's plan for a task, drawn as a frame on the team board, and people's edits to it sent back.
-  const liveboard = useLiveboard(collab, team && !copyBoard && rs.status !== "loading" ? room : null, {
+  const liveboard = useLiveboard(collab, rs.status !== "loading" && (copyBoard ? isChatBoard(copyBoard) && room?.name === copyBoard : team) ? room : null, {
+    cardMeasure: (text, size, weight) => cardMeasureFor(fontOf(canvasRef.current))(text, size, weight),
+    shows: () => (isChatBoard(copyBoard) ? copyBoard : null),
+    me: () => { try { return collab?.scope().self; } catch { return undefined; /* not hosted yet */ } },
     board: () => store.current.doc,
     commitConfirmed: (ops, revision) => (revision ? edits.current?.commitAtRevision(ops, revision) : edits.current?.commitConfirmed(ops))
       ?? Promise.resolve("not-started"),
     nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
     place: () => placeOf(contextNow()),
     openingHidden: () => mini.visible === false && copyBoard === null && !error,
-    link: (frame) => encodeLink([frame], null, placeOf(contextNow())),
+    outside: () => { try { return outsideOn(mini.settings); } catch { return false; /* not hosted yet */ } },
+    link: (frame) => encodeLink([frame], copyBoard, placeOf(contextNow())),
     call: (action, input) => mini.call(action, input),
   }, handleAction, rs.entries);
+  makeWay.current = liveboard.makeWay;
 
   // Passing paper's Copy (duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of this
   // board; the copy is a new board on this device that nobody else sees. Only on their second press after Undo does the shell ask
@@ -589,7 +603,7 @@ export function App() {
   const dupDeps = useRef<DuplicateDeps | null>(null);
   dupDeps.current = {
     refusal: () => { const r = roomRef.current; return !r || r.status === "loading" ? "The board is still opening." : r.status === "closed" ? "The board is closed." : null; },
-    source: () => { const r = roomRef.current; return r ? { doc: readRoom(r).doc, label: copyBoard ? "the copy" : r.scope.label.project ?? r.scope.label.workspace } : null; },
+    source: () => { const r = roomRef.current; return r ? { doc: readRoom(r).doc, label: isChatBoard(copyBoard) ? "this chat's board" : copyBoard ? "the copy" : r.scope.label.project ?? r.scope.label.workspace } : null; },
     open: async (name) => {
       const c = collabApi();
       if (!c) throw new Error("This version of Mini cannot make a copy of the board.");
@@ -1017,6 +1031,12 @@ export function App() {
     dragInterrupted: () => {
       gesture.current = false;
       setToast("The shapes or their frames changed while dragging. Drag again from where they are now.");
+    },
+    editCard: (id) => {
+      const card = cardOf(store.current.doc.get(id)), on = roomRef.current;
+      if (!card) return false;
+      if (on && !on.readOnly) setCardEdit({ id, card, room: on });
+      return true;
     },
     keepConflictingText: (text, reason) => {
       const original = roomRef.current;
@@ -1466,6 +1486,22 @@ export function App() {
   const count = rs.entries.length, cap = capacity(count);
   const status = STATUS[rs.status] ?? STATUS_LOADING;
   const editShape = editing ? store.current.textRect(editing) : undefined;
+  // The editor belongs to the board it was opened on. There it stays until it is closed, also when its card is taken away meanwhile.
+  const cardOpen = cardEdit?.room === room && !readOnly ? cardEdit : null;
+  const lastPlace = useRef<{ x: number; y: number; w: number }>({ x: 0, y: 0, w: 0 });
+  const cardEditorPlace = () => {
+    const stage = stageRef.current;
+    lastPlace.current = (cardOpen && store.current.bounds(cardOpen.id)) || lastPlace.current;
+    const b = lastPlace.current;
+    return stage ? besideCard({ x: (b.x - vp.x) * vp.zoom, y: (b.y - vp.y) * vp.zoom, w: b.w * vp.zoom }, { w: stage.clientWidth, h: stage.clientHeight }) : {};
+  };
+  const saveCard = (change: CardChange) => {
+    const s = cardOpen ? store.current.doc.get(cardOpen.id) : undefined;
+    if (!cardOpen || !cardOf(s)) return false;
+    const patch = editCard(s as BoxShape, change, cardMeasureFor(fontOf(canvasRef.current)));
+    if (commit([{ op: "update", id: cardOpen.id, patch }])) tell(`${cardName(cardOpen.card)} changed`);
+    return true;
+  };
   const hasSel = selection.length > 0 && !readOnly;
   // What is on the canvas, back to front: an element this build cannot draw is in the document but not in this list.
   const currentDoc = store.current.doc;
@@ -1545,7 +1581,7 @@ export function App() {
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
     place: () => placeOf(contextNow()), boardOnDevice: (board) => boardOnDevice(collabApi(), board), openBoard: setCopyBoard,
     linkCopyTarget: readableCopyTarget,
-    inlineLinkHold: editing !== null ? "editing"
+    inlineLinkHold: editing !== null || cardOpen ? "editing"
       : inlineTextWrites.some(write => write.room === room && write.epoch === boardEpoch.current) ? "saving"
       : conflictingTexts.some(copy => copy.room === room && copy.epoch === boardEpoch.current) ? "recovery" : null,
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
@@ -2389,6 +2425,8 @@ export function App() {
       boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
       {...(boards.can ? { newBoard: () => void boards.create() } : {})}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
+      cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
+        onClose={() => { setCardEdit(null); canvasRef.current?.focus(); }} /> : null}
       madeMarks={<>
         {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}
           talk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards }); }} askTalk={askTalk} askLive={askLive} askReviewLive={askReviewLive}

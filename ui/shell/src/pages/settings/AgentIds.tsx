@@ -96,7 +96,7 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
             </span>
           )} />
       )}
-      <Setting id="agent-ids-live" title="Alive now" sub={live.length ? "Each badge is one agent's ID. It fades as it runs out, and nobody can use it after." : "No ID is alive. An agent gets one the moment it calls a server set to Agent IDs."} />
+      <Setting id="agent-ids-live" title="Alive now" sub={live.length ? "Each badge is one agent's ID. Its ring empties as it runs out, and nobody can use it after." : "No ID is alive. An agent gets one the moment it calls a server set to Agent IDs."} />
       {live.length > 0 && (
         <ul class="agent-id-badges" aria-label="Agent IDs alive now">
           {live.map(({ grant, left, seconds }) => (

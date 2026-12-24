@@ -14,7 +14,8 @@
 .cmap-legend { display: flex; gap: var(--sp-25); font-size: var(--fs-meta); color: var(--muted); flex-wrap: wrap; }
 .cmap-key { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-sm); margin-right: var(--sp-1); vertical-align: -1px; background: var(--fill2); }
 .cmap-key[data-k="lit"] { background: color-mix(in srgb, var(--sys-accent) 40%, transparent); }
-.cmap-key[data-k="amber"] { background: var(--warn-ink); }
+/* Sensitive is a diamond here and in the plain-words list, so it is told apart by shape as well as by colour. */
+.cmap-key[data-k="amber"] { background: var(--warn-ink); border-radius: var(--r-2xs); transform: rotate(45deg) scale(.8); }
 .cmap-key[data-k="new"] { background: var(--sys-accent); }
 .cmap-key[data-k="wider"] { background: none; outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 .cmap-areas { display: flex; flex-direction: column; gap: var(--sp-25); }
@@ -25,7 +26,7 @@
   flex: 1; min-width: 0; position: relative;
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1);
   padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--r-lg);
-  background: var(--fill); color: var(--faint); box-shadow: inset 0 0 0 1px var(--hair);
+  background: var(--fill); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair);
   text-align: left; font: inherit; font-size: var(--fs-sm);
   transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);
 }
@@ -36,9 +37,9 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-sentence { font-size: var(--fs-meta); line-height: 1.3; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .cmap-tags { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
 .cmap-tag { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; }
-.cmap-tag[data-k="new"] { background: var(--sys-accent); color: var(--on-accent); }
+.cmap-tag[data-k="new"] { background: var(--accent-fill); color: var(--on-accent); }
 /* Wider: it asked for this before and now reaches further. Outlined, so it reads apart from brand new access. */
-.cmap-tag[data-k="wider"] { background: none; color: var(--sys-accent); box-shadow: inset 0 0 0 1px var(--sys-accent); }
+.cmap-tag[data-k="wider"] { background: none; color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--sys-accent); }
 .cmap-tag[data-k="dropped"] { background: none; box-shadow: inset 0 0 0 1px var(--hair); }
 
 .cmap-tile[data-state="lit"] { background: var(--cmap-lit-fill); color: var(--ink); box-shadow: inset 0 0 0 1px var(--cmap-lit-line); }
@@ -57,7 +58,7 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-last { font-size: var(--fs-meta); color: var(--muted); }
 /* A tile revoked a moment ago: "Revoked · Undo" under it while the undo window lasts. */
 .cmap-undo { font-size: var(--fs-meta); color: var(--muted); padding: 0 var(--sp-05); overflow-wrap: anywhere; }
-.cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--sys-accent); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
 .cmap-undo-btn[aria-disabled="true"] { cursor: default; color: var(--muted); }
 .cmap-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 /* Focus wins over the new and off outlines. */
@@ -80,7 +81,7 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-says-text { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; }
 .cmap-says-why, .cmap-says-notes { font-size: var(--fs-meta); color: var(--muted); }
 .cmap-dot { width: 8px; height: 8px; flex: none; margin-top: var(--sp-15); border-radius: var(--r-round); background: var(--sys-accent); }
-.cmap-dot[data-amber] { background: var(--warn-ink); }
+.cmap-dot[data-amber] { background: var(--warn-ink); border-radius: var(--r-2xs); transform: rotate(45deg); }
 .cmap-dot[data-new] { outline: 2px solid color-mix(in srgb, var(--sys-accent) 35%, transparent); outline-offset: 1px; }
 .cmap-dot[data-off] { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 /* The tile whose line is under the pointer (or the line of the tile in focus): a tint over its own fill. */
@@ -111,6 +112,15 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
   .cmap-tile { border: 1px solid CanvasText; }
   .cmap-tile[data-state="lit"] { border: 2px solid Highlight; }
   .cmap-tile[data-state="dim"] { border-style: dotted; }
+  /* The legend's keys and the list's dots are fills, which vanish here: each key takes its tile's border, each dot the text colour. */
+  .cmap-key { box-sizing: border-box; border: 1px dotted CanvasText; }
+  .cmap-key[data-k="lit"], .cmap-key[data-k="amber"] { border: 2px solid Highlight; }
+  .cmap-key[data-k="new"], .cmap-key[data-k="wider"] { border: 2px solid Highlight; outline: 1px solid Highlight; outline-offset: 1px; }
+  .cmap-key[data-k="wider"] { outline-style: dashed; }
+  .cmap-key[data-k="quiet"] { border: 1px dashed Highlight; outline: none; }
+  .cmap-dot { forced-color-adjust: none; background: CanvasText; }
+  .cmap-dot[data-amber] { background: CanvasText; }
+  .cmap-dot[data-off] { background: none; box-shadow: inset 0 0 0 1px CanvasText; }
 }
 @media (prefers-reduced-motion: reduce) { .cmap-tile, .cmap-says li { transition: none; } }
 

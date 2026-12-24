@@ -168,10 +168,12 @@
 /* What follows the question lines up with its words, not with the mark. */
 .bd-turn-hint, .bd-turn-skip { padding-left: calc(var(--sp-35) + var(--sp-2)); }
 .bd-turn-plan { padding-left: calc(var(--sp-35) + var(--sp-05)); font-size: var(--fs-sm); color: var(--muted); }
-.bd-turn-plan > summary { width: fit-content; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); cursor: pointer; }
+.bd-turn-plan > summary { display: flex; align-items: center; gap: var(--sp-1); list-style: none; width: fit-content; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); cursor: pointer; }
+.bd-turn-plan > summary::-webkit-details-marker { display: none; }
+.bd-turn-plan[open] > summary > svg { rotate: 90deg; }
 .bd-turn-plan > summary:hover { background: var(--hover); color: var(--ink); }
 .bd-turn-plan > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
-.bd-turn-plan-body { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); color: var(--ink); }
+.bd-turn-plan-body { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-15) 0 0 var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); color: var(--ink); }
 .bd-turn-plan-body p, .bd-turn-plan-body ul { margin: 0; }
 .bd-turn-plan-body ul { padding-left: var(--sp-4); list-style: disc; }
 .bd-turn-plan-body li::marker { color: var(--muted); }
@@ -983,9 +985,9 @@ select.inp { padding-right: var(--sp-2); }
 /* Stop is a filled square: an empty one reads as a checkbox. */
 .bd-thread-send[data-running] > .ib svg { fill: currentColor; }
 /* Every fold opens with the same small chevron, not the browser's black triangle. It points at what it opens. */
-:is(.bd-turn-plan, .calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary { display: flex; align-items: center; gap: var(--fold-gap, var(--sp-2)); list-style: none; }
-:is(.bd-turn-plan, .calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
-:is(.bd-turn-plan, .calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-:is(.bd-turn-plan, .calls, .more, .bd-last, .sa-try, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary { display: flex; align-items: center; gap: var(--fold-gap, var(--sp-2)); list-style: none; }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
 /* The four typefaces share the row, so the track has no empty end. */
 .bd-look > .mini-seg > button { flex: 1; }

@@ -104,6 +104,8 @@ export interface PointerHost {
   setSelection(ids: ShapeId[]): void;
   setEditing(id: ShapeId | null): void;
   setDraft(text: string): void;
+  /** Opens a card's own editor; false when the shape is no card (its text is then typed as any shape's). */
+  editCard?(id: ShapeId): boolean;
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
@@ -354,6 +356,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const dispatch = (input: Input) => {
     const { mode, store, toolRef, selRef, vpRef, roomRef, snapper, snapKeys, mind, setDraft, setEditing, invalidate } = hostRef.current;
     const before = mode.current;
+    // A session board's card is fields, not one text: it has an editor of its own (CardEditor.tsx).
+    if (input.type === "edit" && before.kind === "idle" && hostRef.current.editCard?.(input.id)) return;
     const layout = store.current;
     if (before.kind === "dragging") {
       const reviewed = dragStart.current;
