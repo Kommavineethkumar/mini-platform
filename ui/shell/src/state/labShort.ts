@@ -238,6 +238,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
   quietcards: "Marks the started cards that nobody has touched for a few days.",
+  // Check-ins
+  leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
+  blockersstay: "Lists what is still in everyone's way, and since when.",
+  healthweeks: "See how the last 8 weeks went, one mark for each week.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */
