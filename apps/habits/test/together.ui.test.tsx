@@ -124,7 +124,7 @@ describe("keeping one of your own together", () => {
     await settle();
     expect(text(".habit-note")).toBe("Every day · Asha cheered you on");
     await press("Read, Every day");
-    expect(text(".with")).toContain("Asha cheered you on for today.");
+    expect(text(".with")).toContain("You did it todayAsha cheered you on.");
     await press("More"); await press("Stop keeping it together");
     expect(root.querySelector(".with")).toBeNull();
     expect(fake.shown).toBeNull();
@@ -360,10 +360,16 @@ describe("a last day", () => {
     team.put("asha", "u:r1", { from: "2026-12-10", until: "2026-12-23" });
     await start({ sum: { from: "2026-12-10", days: 12 } });
     expect(text(".with-end")).toContain("Done 12 times between you. You kept it together until Wednesday 23 December."); expect(document.body.textContent).not.toMatch(/missed|only|0 times/i);
-    await press("Keep it going"); expect(end()).toBeUndefined(); expect(root.querySelector(".with-end")).toBeNull();
+    await press("Keep it going"); expect(end()).toBeUndefined(); expect(document.activeElement?.textContent).toBe("Kept together"); expect(root.querySelector(".with-end")).toBeNull();
     await press("Undo"); expect(end()).toEqual({ from: "2026-12-10", until: "2026-12-23" });
     await press("Set a new last day"); expect(names()).not.toContain("Remove last day"); await type("2026-12-30"); await press("Save last day");
     expect(end()).toEqual({ from: "2026-12-10", until: "2026-12-30" }); expect(text(".with-end")).toContain("Done 13 times between you so far.");
+  });
+  it("stands with how far you are until then, after what people did", async () => {
+    team.put("asha", "u:r1", { from: "2026-12-10", until: "2026-12-31" }); await start({ done: ["2026-12-23"] });
+    act(() => { team.put("asha", "c:r1:me1:asha", { name: "Asha", day: TODAY }); }); await settle();
+    const part = text(".with"), at = ["You did it todayAsha cheered you on.", "Asha did it", "Until Thursday 31 December", "between you in the last 7 days"].map((w) => part.indexOf(w));
+    expect(at).not.toContain(-1); expect(at).toEqual([...at].sort((a, b) => a - b));
   });
   it("is said to someone who may keep it too", async () => {
     asha(); team.put("asha", "u:r1", { from: "2026-12-10", until: "2026-12-31" });
@@ -452,6 +458,8 @@ describe("being away", () => {
   it("can leave your habits as they are, and a teammate's is said in words that ask nothing", async () => {
     await start(); act(() => { team.put("asha", "a:asha", { name: "Asha", from: "2026-12-22", back: "2027-01-04" }); }); await settle();
     await press("Read, "); expect(text(".with")).toContain("Asha is away, back on Monday 4 January."); expect(names()).not.toContain("I am back");
+    act(() => { team.put("asha", "m:r1:t1:asha", { name: "Asha", since: "2026-12-01", done: ["2026-12-23"] }); }); await settle();
+    expect(text(".with-news")).toContain("Asha did it yesterdayAway, back on Monday 4 January"); expect(text(".with")).not.toContain("Asha is away");
     await press("More"); await press("Say you are away"); await act(async () => { document.querySelector<HTMLInputElement>("[role=dialog] input[type=checkbox]")?.click(); }); await press("Say I am away");
     expect(mineAway()).toBeDefined(); expect((await habit())?.status).toBe("active"); expect(text(".with")).not.toMatch(/missed|not done|behind/i);
   });
