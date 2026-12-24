@@ -308,6 +308,8 @@ pub(crate) enum UserEvent {
     ScreenPicture(crate::screen_picture::Want, crate::screen_picture::Outcome),
     /// The file dialog the menu bar window asked for closed: the first of [`crate::menubar_files::answers`], then one for each file.
     MenubarFiles(serde_json::Value),
+    /// The folder dialog that `from` asked for closed; no path when the person cancelled.
+    FolderPicked { from: ipc::Sender, id: String, path: Option<String> },
     /// The host's active workspace changed (`context.changed`): swap the pop-out windows to that workspace's.
     WorkspaceChanged(String),
     /// The OS memory pressure settled at a new level: at Warning or worse, hidden auxiliary webviews go at once.
@@ -1390,6 +1392,18 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 }));
                             }
                         }
+                        ShellIpc::FolderPick { id } => {
+                            let tx = proxy.clone();
+                            let (from, asked) = (sender.clone(), id.clone());
+                            let done: crate::picker::Done = Box::new(move |paths| {
+                                let path = paths.first().and_then(|p| p.to_str()).map(str::to_string);
+                                let _ = tx.send_event(UserEvent::FolderPicked { from, id: asked, path });
+                            });
+                            // No dialog in a rehearsal, nor for a window that has no page of Mini's: the answer is the same as Cancel.
+                            if !desktop_services || !native.pick_folder(&win, done) {
+                                native.run_in_shell_of(&win, &scripts::folder_picked_script(&id, None));
+                            }
+                        }
                         ShellIpc::MenubarPicture { .. } | ShellIpc::MenubarPictureSettings | ShellIpc::MenubarFiles => tracing::debug!(%win, "a picture or files asked for by a window that is not the menu bar's"),
                         // Only the island's own page shapes the island.
                         ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
@@ -1734,6 +1748,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             }
             Event::UserEvent(UserEvent::ScreenPicture(want, outcome)) => native.picture_taken(target, want, &outcome),
+            // Only to the page that asked: the window may have reloaded, or moved to another computer's shell, while the dialog was open.
+            Event::UserEvent(UserEvent::FolderPicked { from, id, path }) => {
+                if let ipc::Verdict::Run(ShellIpc::FolderPick { id }) = ipc::admit(&from, ShellIpc::FolderPick { id }, native.bridges(), None) {
+                    native.run_in_shell_of(from.window(), &scripts::folder_picked_script(&id, path.as_deref()));
+                }
+            }
             Event::UserEvent(UserEvent::MenubarFiles(answer)) => native.files_picked(target, &answer),
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 if let Some((n, over)) = wakes.note(Instant::now()) {
