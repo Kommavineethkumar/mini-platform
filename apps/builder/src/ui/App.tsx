@@ -152,6 +152,7 @@ const loadRapid = () => import("./Rapid");
 const loadFanOut = () => import("./FanOut");
 const loadTeamShelf = () => import("./TeamShelf");
 const loadTeamAsks = () => import("./TeamAsks");
+const loadTeamSame = () => import("./TeamSame");
 const loadTeamRules = () => import("./TeamRules");
 const loadTeamView = () => import("./TeamAppView");
 const loadTeamDialog = () => import("./TeamDialog");
@@ -943,7 +944,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     outcome.current = null;
     declined.current = false;
     const engine = await loadEngine();
-    const catalog = readCatalog(loadedActions);
+    const catalog = readCatalog(loadedActions, base.id);
     // Watch it work: a new turn starts with no places; the file the edits are read against is the version being changed.
     clearTimeout(watchDone.current);
     if (watchLab) showWatch([], "running");
@@ -1603,6 +1604,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setArrivalProblem(undefined);
     setArrival({ id: `team-${a.id}`, from: "team", title: a.by, prefill: a.text, asked: a.id });
   };
+  // Two people don't make the same app without knowing it: what a teammate shows or asked for that is like the words being typed.
+  const teamSame = team ? { apps: withoutHanded(team.list(), team).filter((a) => !a.mine), asks: team.asks().filter((a) => !a.mine) } : undefined;
+  const teamSameMod = useLazy(loadTeamSame, atStart && Boolean(teamSame && teamSame.apps.length + teamSame.asks.length));
+  const sameLine = (text: string, more: { onMake?: (a: TeamAsk) => void; done?: () => void }) => team && teamSame && teamSameMod
+    && <teamSameMod.TeamSame text={text} {...teamSame} canWrite={team.canWrite()} onOpen={openShown} {...(more.onMake ? { onMake: more.onMake } : {})}
+      onWant={(a) => { void team.want(a.id, more.done ? true : !a.wanted).then(() => more.done?.()).catch((e: unknown) => setArrivalProblem(e instanceof Error ? e.message : "That didn't work. Try again in a moment.")); }} />;
   const teamViewMod = useLazy(loadTeamView, teamKey !== null);
   const teamDialogMod = useLazy(loadTeamDialog, teamOpen);
   seen.current = useSideRows(host.side, host.store, {
@@ -2137,8 +2144,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
+          {...(!arrival?.asked && teamSameMod ? { same: (text: string) => sameLine(text, arrival ? {} : { onMake: (a) => {
+            // The person's own words stay: they are for a teammate now, too.
+            const id = `team-${a.id}`;
+            startTyped.current.set(startKey, ""); startTyped.current.set(id, text);
+            setArrivalProblem(undefined); setArrival({ id, from: "team", title: a.by, prefill: text, asked: a.id });
+          } }) } : {})}
           {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
-            {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} />}
+            {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}

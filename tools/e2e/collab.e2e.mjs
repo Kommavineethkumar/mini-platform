@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext } from "../../ui/shell/src/state/openLink.ts"; export { activityId, activityValue, changedItems, newsLine, nextEntry, parseSlot, thinned } from "../../ui/shell/src/state/teamActivityLogic.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { isOver, parseStatus, statusEntryId, statusValue, statusWords } from "../../ui/shell/src/state/teamStatusLogic.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext, linkContext, parseOpenLink, placeParams } from "../../ui/shell/src/state/openLink.ts"; export { encodeLink, linkIsHere, linkOfParams, placeOf } from "../../apps/canvas/src/links.ts"; export { inviteLink, invitePlaceOf, readInvite } from "../../apps/creative/src/invite.ts"; export { chatLink } from "../../apps/agent/src/core/chatLink.ts"; export { itemLine } from "./src/conversations.ts"; export { activityId, activityValue, changedItems, newsLine, nextEntry, parseSlot, thinned } from "../../ui/shell/src/state/teamActivityLogic.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { isOver, parseStatus, statusEntryId, statusValue, statusWords } from "../../ui/shell/src/state/teamStatusLogic.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3502,6 +3502,55 @@ async function boardReviewWorkflow(opts) {
 }
 
 /**
+ * Every kind of link an app writes, made on A's computer and on B's and followed on the other: it leads to that person's own copy of
+ * the workspace or project, though each Mini has another account id in front of it, and the app then takes it for the place it is
+ * open in. The links come from the apps' own writers and the answer from the shell's own reader; no window is driven.
+ */
+async function linksBothWays(key) {
+  const project = (await pcall("POST", `/workspaces/${WS}/projects`, opToken, { name: "Links" })).project.id;
+  const secret = (await pcall("POST", `/orgs/${ORG}/workspaces`, opToken, { name: "Not theirs" })).workspace.id;
+  const place = (h, prj) => ({ account: h.acct, org: ORG, workspace: h.wsId, ...(prj ? { project: prj } : {}) });
+  const writers = {
+    canvas: (at) => sdk.encodeLink(["me:1", "me:2"], null, sdk.placeOf(at)),
+    creative: (at) => sdk.inviteLink("s-e2e", sdk.invitePlaceOf(at)),
+    agent: (at) => (at.project ? null : sdk.chatLink("conv_e2e", at.workspace)),
+    item: (at) => sdk.itemLink({ app: APP, key, workspace: at.workspace, project: at.project }),
+    task: (at) => sdk.itemLine({ kind: "task", id: "tsk_e2e", workspace: at.workspace, project: at.project }),
+    project: (at) => sdk.itemLine({ kind: "project", id: project, workspace: at.workspace, project: at.project }),
+  };
+  const apps = new Map(["canvas", "creative", "agent", "notes", "teamboard", "portal", APP.split(".").pop()].map((n) => [`dev.mini.${n}`, { id: `dev.mini.${n}`, enabled: true, manifest: { name: n, views: [{ id: "main" }], entry: { ui: "ui/index.html" } } }]));
+  /** Where the shell of `h` would open a link, and with which params (openUrl.ts `openLink`). */
+  const follow = (h, tree, text) => {
+    const link = sdk.parseOpenLink(text, apps);
+    must(link.ok && link.place, `${h.label} cannot read the link`, { text, link });
+    const at = (link.item === undefined ? sdk.linkContext : sdk.itemLinkContext)(tree, null, link.place);
+    return { at, params: at && link.item === undefined ? sdk.placeParams(link.appId, link.params, at) : link.params };
+  };
+  let opened = 0;
+  for (const [from, to] of [[A, B], [B, A]]) {
+    const tree = await until(`${to.label} to have the new project`, async () => {
+      const t = (await to.call("GET", "/api/v1/contexts")).json;
+      return t.accounts.some((x) => x.orgs.some((o) => o.workspaces.some((w) => w.id === to.wsId && w.projects?.some((p) => p.id.endsWith(project))))) && t;
+    }, 20000, 300);
+    for (const [kind, write] of Object.entries(writers)) for (const prj of [undefined, project]) {
+      const text = write(place(from, prj));
+      if (text === null) continue;
+      const got = follow(to, tree, text);
+      must(got.at?.workspace === to.wsId && got.at.account === to.acct && (got.at.project ?? "").endsWith(prj ?? "") && !got.at.project === !prj, `a ${kind} link from ${from.label} does not lead ${to.label} to their own copy`, { text, got });
+      if (kind === "canvas") must(sdk.linkIsHere(sdk.linkOfParams(got.params), sdk.placeOf(got.at)), "Canvas would turn the link away", got);
+      if (kind === "creative") must(canon(sdk.readInvite(got.params)?.place) === canon(sdk.invitePlaceOf(got.at)), "Creative would read another place", got);
+      opened++;
+    }
+    // A workspace the two are not in, and one that does not exist: nowhere, whoever's account is in front.
+    for (const ws of [secret, `${WS}-none`]) for (const [kind, write] of Object.entries(writers)) {
+      const got = follow(to, tree, write({ ...place(from), workspace: `${from.acct}/${ws}` }));
+      must(got.at === null, `a ${kind} link leads ${to.label} to a workspace they are not in`, got);
+    }
+  }
+  return opened;
+}
+
+/**
  * What Mini itself shares over any app (collaboration-framework.md, "Shared items"): who has what open (`core/people`), and an
  * item's discussion, which is an open channel found by its title plus an index entry (`core/items`). Sent with the shell's token
  * the way state/coreRooms.ts and state/itemThread.ts send it. Titles and index ids come from the shell's own module. What comes of a
@@ -3558,6 +3607,7 @@ async function sharedItems() {
   const there = sdk.itemLinkContext(treeB, null, { workspace: read.workspace });
   must(there?.workspace === B.wsId && there.account === B.acct, "the link does not lead B to the workspace", there);
   must(sdk.itemLinkContext(treeB, null, { workspace: `${WS}-none` }) === null, "a link leads to a workspace B is not in");
+  m.linksOpened = await linksBothWays(key);
 
   // Two people change the entry at once: the second is told what is there now, and puts its change on top.
   const seq = wrote.applied[0].seq;

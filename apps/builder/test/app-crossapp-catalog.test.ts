@@ -177,3 +177,14 @@ describe("the ranking on other apps than Mini's own", () => {
     for (const [a, b] of [["notes", "note"], ["planned", "plan"], ["meetings", "meeting"], ["bills", "bill"], ["groceries", "grocery"], ["recipes", "recipe"]] as const) expect(stem(a)).toBe(stem(b));
   });
 });
+
+describe("the app that is being changed", () => {
+  it("is not offered its own records as another app's, and only a plan is told to write them down", () => {
+    const ids = LISTED.map((a) => a.id), self = readCatalog(LISTED)[0]?.id.split(".").slice(0, -2).join(".") ?? "";
+    expect(ids.some((id) => id.startsWith(`${self}.`))).toBe(true);
+    expect(readCatalog(LISTED, self).some((a) => a.id.startsWith(`${self}.`))).toBe(false);
+    expect(readCatalog(LISTED, "com.other").length).toBe(CATALOG.length);
+    expect(catalogText(CATALOG, "my tasks and notes")).toContain("In the brief's MINI line");
+    expect(catalogText(CATALOG, "my tasks and notes", false, false)).not.toContain("brief");
+  });
+});

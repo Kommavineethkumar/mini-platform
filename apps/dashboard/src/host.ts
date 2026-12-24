@@ -1,5 +1,6 @@
 // The real HostApi: the SDK for what it covers (invoke, activity, kv, views), plain fetch with the app token for the rest.
 import { mini } from "@mini/sdk";
+import type { Context } from "@mini/types";
 import type { Bridge } from "./bridge";
 import { DAY_ACTION, DashError, asDashError, hasApp, parseActions, parseActivity, parseRequests, parseWidgets, widgetsFromApps, type AppSummary, type HostApi, type OpenArgs, type PressOptions, type RequestsResult, type WidgetList } from "./client";
 
@@ -42,10 +43,10 @@ export function createHost(bridge: Bridge): HostApi {
     return body as T;
   }
 
-  const unwrap = async (action: string, input: unknown, wait: boolean, o?: PressOptions) => {
+  const unwrap = async (action: string, input: unknown, wait: boolean, o?: PressOptions, at?: Context) => {
     try {
       if (wait) return await mini.call(action, input, o);
-      const r = await mini.invoke(action, input);
+      const r = await (at ? mini.invoke(action, input, { context: at }) : mini.invoke(action, input));
       if (r.status === "ok") return r.output;
       if (r.status === "pending") throw new DashError("pending", "This needs your approval first. Open Requests to allow it, then refresh.", true);
       throw new DashError(r.error.code, r.error.message);
@@ -53,8 +54,8 @@ export function createHost(bridge: Bridge): HostApi {
   };
 
   /** Every action a tile, the widget builder or a pinned button names goes through here. */
-  const named = (action: string, input: unknown, wait: boolean, o?: PressOptions) =>
-    action === DAY_ACTION ? Promise.reject(new DashError("forbidden", "The day with its titles cannot be shown in a widget. Use Schedule's Up next widget.")) : unwrap(action, input, wait, o);
+  const named = (action: string, input: unknown, wait: boolean, o?: PressOptions, at?: Context) =>
+    action === DAY_ACTION ? Promise.reject(new DashError("forbidden", "The day with its titles cannot be shown in a widget. Use Schedule's Up next widget.")) : unwrap(action, input, wait, o, at);
   const listed = async () => parseActions(await get("/api/v1/actions?context=current"));
 
   let requestsDenied = false;
@@ -78,7 +79,7 @@ export function createHost(bridge: Bridge): HostApi {
     },
     async widgetWatch(list) { try { await post("/api/v1/widgets/watch", { holder: "dashboard", keys: list }); } catch { /* an older host: nothing to watch */ } },
     async actions() { try { return (await listed()).filter((a) => a.id !== DAY_ACTION); } catch (e) { throw asDashError(e); } },
-    invokeRead: (a, i) => named(a, i, false),
+    invokeRead: (a, i, at) => named(a, i, false, undefined, at),
     invokePerson: (a, i, o) => named(a, i, true, o),
     async readDay(input) { return (await listed().catch(() => [])).some((a) => a.id === DAY_ACTION) ? unwrap(DAY_ACTION, input, false) : null; },
     async activity(limit) { try { return parseActivity(await mini.activity.list({ limit })); } catch (e) { throw asDashError(e); } },
@@ -107,7 +108,7 @@ export function createHost(bridge: Bridge): HostApi {
       }
     },
     appIconUrl: (id) => `${bridge.hostUrl() ?? mini.hostUrl}/api/v1/apps/${encodeURIComponent(id)}/icon`,
-    openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.beside ? { arrive: "glow" as const } : {}), ...(a.params !== undefined ? { params: a.params } : {}) }); },
+    openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.beside ? { arrive: "glow" as const } : {}), ...(a.params !== undefined ? { params: a.params } : {}), ...(a.context ? { context: a.context } : {}) }); },
     async askAgent(prompt, attachments) {
       // The shell's chooser decides who takes `ask.agent`; "Always use this" is remembered there.
       const unconfirmed = () => new DashError("handoff_unconfirmed", "Couldn’t confirm the handoff. Check Agent and Requests before trying again.");

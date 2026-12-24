@@ -818,7 +818,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-offer .offer-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-offer .offer-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .creative-offer .offer-cards { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.creative-offer .offer-cards legend { padding: 0; }
 .creative-offer .offer-count { margin: 0; font-size: var(--fs-sm); }
 .creative-offer .offer-list { list-style: none; margin: 0; padding: var(--sp-1) 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 40vh; overflow: hidden auto; }
 .creative-offer .offer-why { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
