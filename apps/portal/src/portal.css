@@ -131,6 +131,8 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 /* A row that stacks: who or what it is, then its state and buttons under it. */
 .pt-stack { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-05) 0; }
 .pt-stack-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* The buttons of a heading's row: they stay together, at its right edge, on whichever line they fall. */
+.pt-headacts { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
 .pt-pills { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1) 0; }
 .portal-cellacts { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .portal-reveal { display: contents; }
