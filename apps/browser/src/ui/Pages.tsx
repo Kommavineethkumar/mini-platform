@@ -1175,7 +1175,7 @@ export function folderGoneText(name: string, count: number): string {
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
  * opens it as it is now. A private or Agent tab shows no counts.
  */
-export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, onOpenGroup, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; onOpenBeside?(url: string): void; onOpenGroup?(name: string, urls: string[]): Promise<{ opened: number; name: string }>; viewer?: ListViewer }) {
+export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, onOpenGroup, onEdit, viewer }: { onOpen(url: string): void; /** Open a bookmark's sheet: its name, address and folder. */ onEdit?(bookmark: Bookmark): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; onOpenBeside?(url: string): void; onOpenGroup?(name: string, urls: string[]): Promise<{ opened: number; name: string }>; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
   useEffect(() => { void loadBookmarkOrder(); }, []);
   const order = shownBookmarkOrder.value;
@@ -1257,7 +1257,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   }), []);
   /** One Undo at a time: each change takes the place of the one before it. */
   const clearReceipts = () => { setRenamed(null); setRemoved(null); setFolderGone(null); setMoved(null); };
-  // A bookmark's own menu (right-click or its More button): Open in new tab, Open beside this tab, Copy address.
+  // A bookmark's own menu (right-click or its More button): Open in new tab, Open beside this tab, Copy address, Edit.
   const rowMenu = useRowMenu();
   const openBackground = onOpenBackground && ((url: string) => { void onOpenBackground(url).catch(() => setOpenProblem("Could not open that bookmark in the background.")); });
   const ways: OpenWays = { background: openBackground, beside: onOpenBeside };
@@ -1676,7 +1676,9 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
           </div>
           {openProblem && <p role="alert">{openProblem}</p>}
           {groupOpened && <p role="status">{groupOpened}</p>}
-          {menuRow && <PageRowMenu menu={rowMenu} label="Bookmark actions" url={menuRow.url} ways={ways} />}
+          {menuRow && <PageRowMenu menu={rowMenu} label="Bookmark actions" url={menuRow.url} ways={ways}>
+            {onEdit && <MenuItem icon="edit" onClick={rowMenu.pick(() => onEdit(menuRow))}>Edit bookmark…</MenuItem>}
+          </PageRowMenu>}
           {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} asGroup={openAllAsk.asGroup} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
           <div ref={rowsBox}>
           {renamed && receipt("renamed", `Renamed “${renamed.from}” to “${renamed.to}”.`, () => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true))}

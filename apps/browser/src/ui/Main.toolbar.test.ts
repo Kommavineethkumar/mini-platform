@@ -1648,3 +1648,35 @@ it("a bookmark removed from the star's sheet comes back in its folder and place 
     bookmarks.value = { folders: [], items: [] };
   }
 });
+
+it("a bookmark's address is changed from its row on the Bookmarks page, and never to one another bookmark has", async () => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const saved = { id: "moved", title: "Ferries", url: "https://ferries.fixture.invalid/2025", folder: null, addedAt: 1, private: true as const };
+  const other = { id: "other", title: "Other", url: "https://other.fixture.invalid/", folder: null, addedAt: 2 };
+  const before = { folders: [], items: [saved, other] };
+  const dialog = () => root.querySelector('[role="dialog"][aria-label="Edit bookmark"]');
+  const field = () => must(must(dialog()).querySelectorAll("input")[1]);
+  const save = async (text: string) => {
+    await act(() => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { must([...must(dialog()).querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")).click(); });
+  };
+  try {
+    await mini.kv.set(key, before);
+    bookmarks.value = before;
+    await call("toolbar.commit", { text: "mini://bookmarks", row: null, alt: false, meta: false });
+    await act(async () => { must(root.querySelector<HTMLButtonElement>('button[aria-label="More for Ferries"]')).click(); });
+    await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Edit bookmark…")).click(); });
+    expect(field().value).toBe(saved.url);
+    await save("other.fixture.invalid");
+    await vi.waitFor(() => expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("Another bookmark already has this address."));
+    expect(await mini.kv.get(key)).toEqual(before);
+    await save("ferries.example/2026");
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(await mini.kv.get(key)).toEqual({ folders: [], items: [{ ...saved, url: "https://ferries.example/2026" }, other] });
+  } finally {
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});

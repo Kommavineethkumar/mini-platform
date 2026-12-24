@@ -108,6 +108,17 @@ export function renameBookmark(s: BookmarksState, id: string, title: string): Bo
   return { ...s, items: s.items.map((x) => (x.id === id ? { ...x, title: t } : x)) };
 }
 
+/** Whether another bookmark than `id` already has this address. */
+export const bookmarkAddressTaken = (s: BookmarksState, id: string, url: string): boolean => {
+  const key = bookmarkUrlKey(url);
+  return s.items.some((x) => x.id !== id && bookmarkUrlKey(x.url) === key);
+};
+
+/** A saved bookmark after its sheet: its name (blank keeps the old one), its folder and, when given, its address. The rest of it stays. */
+export const editBookmark = (s: BookmarksState, id: string, to: { title: string; folder: string | null; url?: string }): BookmarksState => ({
+  ...s, items: s.items.map((x) => (x.id === id ? { ...x, title: to.title || x.title, folder: to.folder, url: to.url ?? x.url } : x)),
+});
+
 /** BRW-17: a folder's new name; refused (the state unchanged) when blank or another folder already has it. */
 export function renameFolder(s: BookmarksState, id: string, name: string): BookmarksState {
   const n = name.trim();

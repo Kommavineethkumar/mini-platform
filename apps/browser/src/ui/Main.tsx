@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
-import { findBookmark } from "../core/bookmarks";
+import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
 import { toolbarPlaceStep } from "../core/pagePlace";
 import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
@@ -950,9 +950,13 @@ export function Main() {
     const ex = findBookmark(bookmarks.value, t.url);
     // BRW-16: a saved page opens the same sheet to edit it, with Remove.
     // A bookmark saved from a private tab is marked so it is never handed to another app as a kept thing (core/kept.ts).
-    const reviewed = { url: t.url, scope: bookmarkReviewScope(), visit: bookmarkVisit.current };
-    setBookmarkAsk(ex ? { ...reviewed, title: ex.title, edit: { bookmark: { ...ex } } }
-      : { ...reviewed, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
+    if (ex) { editBookmarkAsked(ex); return; }
+    setBookmarkAsk({ url: t.url, scope: bookmarkReviewScope(), visit: bookmarkVisit.current, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
+  }
+  /** The sheet for a saved bookmark, from the star or from its row on the Bookmarks page. */
+  function editBookmarkAsked(saved: Bookmark) {
+    if (bookmarkAsk) return;
+    setBookmarkAsk({ url: saved.url, scope: bookmarkReviewScope(), visit: bookmarkVisit.current, title: saved.title, edit: { bookmark: { ...saved } } });
   }
   const bookmarkAskInScope = (ask: NonNullable<typeof bookmarkAsk>) =>
     ask.scope === bookmarkReviewScope() && ask.visit === bookmarkVisit.current;
@@ -981,14 +985,17 @@ export function Main() {
     let problem: BookmarkSaveProblem | undefined;
     await mutateBookmarks((s) => {
       if (!bookmarkAskInScope(ask)) { problem = "context-changed"; return s; }
-      const current = findBookmark(s, ask.url);
+      const edited = ask.edit?.bookmark;
+      const current = edited ? s.items.find((item) => item.id === edited.id) : findBookmark(s, ask.url);
       // Add is not permission to edit a bookmark saved by another view while this dialog was open.
-      const changed = ask.edit
-        ? current?.id !== ask.edit.bookmark.id || current.title !== ask.title || current.folder !== ask.edit.bookmark.folder
+      const changed = edited
+        ? current?.title !== edited.title || current.folder !== edited.folder || current.url !== edited.url
         : !!current;
       problem = changed ? "bookmark-changed"
-        : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing" : undefined;
-      return problem ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
+        : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing"
+          : edited && choice.url && bookmarkAddressTaken(s, edited.id, choice.url) ? "address-taken" : undefined;
+      if (problem) return s;
+      return edited ? bm.edit(s, edited.id, choice) : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
     });
     if (!bookmarkAskInScope(ask)) return "context-changed" as const;
     if (problem) return problem;
@@ -1671,7 +1678,7 @@ export function Main() {
             onOpenBackground={(u, profile) => void openTab(u, { after: tab?.id, activate: false, profile: profile ?? null }).catch(toastErr)}
             onOpenAtChange={(u, profile) => void openNewTabAtChange(u, profile, () => openTab(u, { after: tab?.id, profile: profile ?? null })).catch(toastErr)} />}
           {internal === "bookmarks" && <BookmarksPage viewer={tab} onOpen={(u) => void openTab(u, { after: tab?.id })}
-            onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })} onOpenBeside={beside}
+            onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })} onOpenBeside={beside} onEdit={editBookmarkAsked}
             onOpenGroup={tab?.private ? undefined : (name, urls) => openFolderAsGroup({ name, urls, viewerId: tab?.id })}
             onOpenAtChange={(u) => void openNewTabAtChange(u, tab?.profile, () => openTab(u, { after: tab?.id })).catch(toastErr)} />}
           {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
