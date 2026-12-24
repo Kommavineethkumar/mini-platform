@@ -3,7 +3,7 @@
 import { type FilePatch, readPatch } from "@mini/kit/src/gitPatch";
 import { fenced, MAX_ASK_TEXT, type Sent } from "../handoff/sends";
 import { pathSafety } from "../policy";
-import { specOf, type Change } from "./model";
+import type { Change } from "./model";
 
 /** The host takes 1,000 paths at once, and a renamed file is two. */
 const MAX_FILES = 400;
@@ -13,7 +13,7 @@ const secret = (c: Change): boolean => [c.path, c.from].some((p) => p !== undefi
 const mayGo = (changes: readonly Change[]): Change[] => changes.filter((c) => !c.folder && !secret(c)).slice(0, MAX_FILES);
 
 /** What to ask git for; empty when nothing may be handed over. */
-export const askPaths = (changes: readonly Change[]): string[] => [...new Set(mayGo(changes).flatMap((c) => (c.from ? [c.path, c.from] : [c.path])))].map(specOf);
+export const askPaths = (changes: readonly Change[]): string[] => [...new Set(mayGo(changes).flatMap((c) => (c.from ? [c.path, c.from] : [c.path])))];
 
 /** The names of one part of a patch, with and without the letter git puts in front. */
 const namesOf = (p: FilePatch): string[] => [p.now, p.old].flatMap((n) => (n === undefined ? [] : n[1] === "/" ? [n, n.slice(2)] : [n]));

@@ -92,6 +92,8 @@ export interface OpenOpts {
   placement?: "replace" | "beside";
   /** Preferred empty column index (`0..mode-1`) when filling a sparse split. */
   column?: number;
+  /** With "beside": the panes the window has room for, and the one that asked. With no room left another one gives its place, never that one. */
+  full?: { panes: number; stays: string | null };
 }
 export interface Change { layout: ShellLayout; id: string | null; closed: ViewItem[] }
 
@@ -143,13 +145,15 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
     slots[at >= 0 ? at : slots.length - 1] = item;
     return { layout: packSlots(l, slots, mode), id: item.id, closed: [] };
   }
-  if (opts.placement === "beside" && mode < 3) {
+  const asker = opts.placement === "beside" && opts.full && mode >= opts.full.panes ? cols.findIndex((c) => c.id === opts.full?.stays) : -1;
+  const aside = asker >= 0 ? cols[asker + 1] ?? cols[asker - 1] : undefined;
+  if (opts.placement === "beside" && mode < 3 && !aside) {
     mode = (mode + 1) as Mode;
     const slots = [...columnSlots(l, l.mode), item];
     return { layout: packSlots(l, slots, mode), id: item.id, closed: [] };
   }
-  // Replace the focused column, or the last one when focus is elsewhere.
-  const victim = cols.find((c) => c.id === opts.focusedId) ?? cols[cols.length - 1]!;
+  // Replace the one next to the pane that asked, else the focused column, or the last one when focus is elsewhere.
+  const victim = aside ?? cols.find((c) => c.id === opts.focusedId) ?? cols[cols.length - 1]!;
   const items = l.items.map((i) => (i === victim ? { ...item, ...(victim.col !== undefined ? { col: victim.col } : {}), size: victim.size } : i));
   return { layout: { ...l, items }, id: item.id, closed: [victim] };
 }

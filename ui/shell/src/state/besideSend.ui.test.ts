@@ -9,7 +9,7 @@ vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
 });
-const { apps, closeView, focusedId, handleEvent, layout, openView, winW } = await import("./store");
+const { apps, closeView, focusedId, focusView, handleEvent, layout, openView, winW } = await import("./store");
 const { sendIntent } = await import("../frame/IntentChooser");
 
 const TERMINAL = "dev.mini.terminal", BROWSER = "dev.mini.browser", EDITOR = "dev.mini.editor";
@@ -29,7 +29,7 @@ beforeEach(() => {
     }
     return { ok: true, json: async () => (url.includes("/api/v1/intents") ? { handlers: [handler] } : {}) };
   }));
-  apps.value = [app(TERMINAL), app(BROWSER), app(EDITOR)];
+  apps.value = [app(TERMINAL), app(BROWSER), app(EDITOR), app("dev.mini.notes")];
   layout.value = { mode: 1, items: [] } as ShellLayout; focusedId.value = null;
   openView({ appId: TERMINAL });
 });
@@ -41,6 +41,18 @@ it("opens beside the sender after a press, and brings one that is open forward w
   expect(cols()).toEqual([TERMINAL, BROWSER]);
   await send(true, true);
   expect(cols()).toEqual([TERMINAL, BROWSER]);
+});
+
+it("with no room for one more pane, another one gives its place and the sender stays", async () => {
+  for (const [width, panes] of [[1200, [EDITOR, TERMINAL]], [1200, [TERMINAL, EDITOR]], [1600, [EDITOR, TERMINAL, "dev.mini.notes"]], [1600, [EDITOR, "dev.mini.notes", TERMINAL]]] as const) {
+    for (const i of [...layout.value.items]) closeView(i.id);
+    winW.value = width;
+    for (const appId of panes) openView({ appId, placement: "beside" });
+    focusView(columns(layout.value).find((c) => c.appId === TERMINAL)?.id ?? "");
+    await send(true, true);
+    expect(cols(), panes.join()).toHaveLength(panes.length);
+    expect(cols(), panes.join()).toEqual(expect.arrayContaining([TERMINAL, BROWSER]));
+  }
 });
 
 it("opens in front, as before, without the wish", async () => {

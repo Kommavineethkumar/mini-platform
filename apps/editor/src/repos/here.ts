@@ -5,23 +5,19 @@
 // The rest of the Editor names files from the workspace folder, and git from its repository. `gitHere` stands between the two, so
 // that nothing else has to know: paths lose the project's folder on the way out and have it again in the answer. A write names the
 // repository it was shown (`repo`), so it goes there even when another project came to the front meanwhile.
+import { gitFolders, holderOf } from "@mini/kit/src/gitFolders";
+import { patchUnder } from "@mini/kit/src/gitPatchUnder";
 import { mini } from "@mini/sdk";
 import type { Git } from "@mini/sdk";
 import type { GitBranch, GitDiff, GitDiffOptions, GitFileCommit, GitLogOptions, GitStatus } from "@mini/types";
 import { fsx } from "../files";
 import { basename, dirname, IGNORE_DIRS, join, toHostPath } from "../paths";
-import { patchUnder } from "./patchUnder";
 
-/** Folders under the workspace folder that are looked in for projects: this deep, and no more than this many. */
-const DEEP = 2, MOST_LISTED = 120, AT_ONCE = 8;
 /** Projects that are asked for their changes at most. */
 export const MOST_REPOS = 40;
 
 export interface RepoSeen { dir: string; branch: string | null; changed: number }
 
-/** The deepest of `dirs` that holds `path`. */
-export const holderOf = (path: string, dirs: readonly string[]): string | null =>
-  dirs.reduce<string | null>((best, d) => (path.startsWith(`${d}/`) && d.length > (best?.length ?? 0) ? d : best), null);
 /** What a person calls the project in `dir`: its folder's name, or all of the way to it when another one has the same. */
 export const repoName = (dir: string, all: readonly string[]): string => (all.some((d) => d !== dir && basename(d) === basename(dir)) ? dir : basename(dir));
 
@@ -30,25 +26,7 @@ const noRepo = (e: unknown): boolean => {
   return x?.detail?.reason === "not_a_repository" || /not (?:inside )?a git repository/i.test(String(x?.message ?? ""));
 };
 
-/** The folders under the workspace folder that are repositories of their own; none when it is one itself. */
-async function reposBelow(): Promise<string[]> {
-  const out: string[] = [];
-  let left = MOST_LISTED, level = [""];
-  for (let deep = 0; deep <= DEEP && level.length; deep++) {
-    const next: string[] = [], now = level.slice(0, left);
-    left -= now.length;
-    for (let i = 0; i < now.length; i += AT_ONCE) {
-      const some = now.slice(i, i + AT_ONCE), held = await Promise.all(some.map((d) => fsx.list(d).catch(() => [])));
-      for (const [k, dir] of some.entries()) {
-        const entries = held[k] ?? [];
-        if (entries.some((e) => e.name === ".git")) { if (!dir) return []; out.push(dir); continue; }
-        for (const e of entries) if (e.kind === "dir" && !e.name.startsWith(".") && !IGNORE_DIRS.has(e.name)) next.push(join(dir, e.name));
-      }
-    }
-    level = next;
-  }
-  return out.sort((a, b) => a.localeCompare(b));
-}
+const reposBelow = () => gitFolders((dir) => fsx.list(dir), (name) => IGNORE_DIRS.has(name));
 
 class RepoHere {
   /** The repository's folder inside the workspace folder; "" is that folder itself. */
