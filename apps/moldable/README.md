@@ -49,8 +49,10 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   of the app's own (`src/teamBook.ts`, `src/core/teamPages.ts`): an entry for each page's title and one for each snippet, so two
   people in different snippets never meet, and changes to different lines of one snippet are joined. When two people change the
   same words, both stay: the other person's in the snippet, one's own in a new snippet below it, with a note. Words that no longer
-  have a place (the page was removed while they waited) go into a page of the person's own. A person's own pages never leave the
-  device; "Share a copy" puts a copy there after saying what goes. The page view is the same one, over a small `PageEdits`.
+  have a place (the page was removed while they waited) go into a page of the person's own. Duplicate and Undo add a snippet under
+  an id of its own, so neither writes over anyone; a delete is refused when a teammate changed the snippet just before it. While a
+  word is being composed (an input method) a teammate's change waits, then joins. A person's own pages never leave the device;
+  "Share a copy" puts a copy there after saying what goes. The page view is the same one, over a small `PageEdits`.
 - **A teammate's script runs only on a press.** Shared pages run in a `Session` apart from the person's own: no variables from
   Play, no examples in the Examples tab, and a view one defines is saved as a tool only by "Add to my Tools". Results stay in this
   view and are never sent. A result says when its script has changed since. What comes from the room is checked, bounded and
@@ -74,7 +76,8 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
 - `await` is not allowed inside callbacks run by built-ins (`map`, `forEach`, `sort`); use a `for` loop.
 - Work done inside built-in functions is not counted or stoppable: `"x".repeat(1e9)` or a catastrophic regular expression can
   freeze the UI tab (the Agent worker has a memory limit and timeout). Shortcut: acceptable for a person's own scripts; upgrade
-  by running the playground in a Worker, all the more now that a shared page can hold a script someone else wrote.
+  by running the playground in a Worker, all the more now that a shared page can hold a script someone else wrote: nothing of it
+  runs before the press on Run, and what was typed is saved within half a second, but the tab has to be opened again.
 - Frames are exact for synchronous code and best effort after an `await`.
 - A tool is the text of its `defineView` functions, so it cannot use variables of the script that made it; if it does, the
   Tools surface shows "View turned off after an error: x is not defined" and you inline it.
