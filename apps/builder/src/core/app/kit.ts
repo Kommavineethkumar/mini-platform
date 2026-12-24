@@ -193,9 +193,6 @@ const APP_CSS: ReadonlyArray<readonly [name: string, rules: readonly string[]]> 
   ],
 ];
 
-/** Classes that only mean something on another kit class: in an app made before styles, they go when that class goes. */
-const NEEDS: Readonly<Record<string, string>> = { primary: "button", quiet: "button", danger: "button", icon: "button", wide: "page", big: "result" };
-
 /** The whole kit, as every new app gets it. */
 export const APP_KIT_CSS = [...VARS_CSS, ...BASE_CSS, ...CLASS_CSS.flatMap(([, rules]) => rules), ...APP_CSS.flatMap(([, rules]) => rules)].join("\n");
 
@@ -403,11 +400,15 @@ export function helpersFor(script: string): string {
   // A plain declaration, a destructured one (`const { save } = store`), one later in a list (`let items = [], uid = …`)
   // or an import: adding a second would not parse, and then none of the script would run.
   let listed: Set<string> | undefined;
+  const listedOnce = () => {
+    listed ??= listedNames(script);
+    return listed;
+  };
   const declares = (name: string) =>
     new RegExp(`\\b(?:function\\*?|const|let|var|class)\\s+${name}\\b`).test(script) ||
     new RegExp(`\\b(?:const|let|var)\\s*[{[][^=;]*(?<![\\w$.])${name}\\b[^=;]*[}\\]]\\s*=`).test(script) ||
     new RegExp(`\\bimport\\b[^;]*(?<![\\w$.])${name}\\b[^;]*\\bfrom\\b`).test(script) ||
-    (listed ??= listedNames(script)).has(name);
+    listedOnce().has(name);
   const wanted = new Set<string>();
   const want = (name: string) => {
     if (wanted.has(name) || declares(name)) return;

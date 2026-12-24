@@ -1,7 +1,7 @@
 // AGT-02 (ask and watch a run): the step a live run's sidebar row names, and the footer line under a finished run.
 import { describe, expect, it } from "vitest";
 import type { FileRecord, Run, Step } from "../src/core/types";
-import { LIVE_STEP_MAX, WORKING, changesLine, liveRowTitle, liveStepTitle, runChanges, runEnd, runSummaryLine, stepCount } from "../src/ui/run/summary";
+import { LIVE_STEP_MAX, WORKING, changesLine, liveRowTitle, liveStepTitle, retryWords, runChanges, runEnd, runSummaryLine, stepCount } from "../src/ui/run/summary";
 import { dur as realDur } from "../src/ui/common";
 import { chatEntries, publishSidebar } from "../src/ui/sidebar";
 
@@ -212,5 +212,17 @@ describe("the footer line", () => {
     // A run that ended in another way keeps its recorded end, open step or not.
     expect(runEnd({ status: "stopped", startedAt: 0, endedAt: 450, steps: waited })).toBe(450);
     expect(runEnd({ status: "interrupted", startedAt: 0, endedAt: 450, steps: waited.slice(0, 1) })).toBe(450);
+  });
+});
+
+describe("retryWords", () => {
+  const first = { attempt: 1, startedAt: 0, endedAt: 10, error: "upstream", errorClass: "transient" as const };
+  it("says a model call is tried again, only while nothing has come back", () => {
+    const thinking = { id: "m", kind: "model" as const, title: "Model", status: "running" as const, startedAt: 0 };
+    expect(retryWords({ steps: [thinking], attempts: [first, { attempt: 2, startedAt: 10 }] })).toBe("The model did not answer. Trying again…");
+    expect(retryWords({ steps: [thinking], attempts: [{ ...first, errorClass: "rate_limit" }, { attempt: 2, startedAt: 10 }] })).toBe("The model is busy. Trying again…");
+    expect(retryWords({ steps: [thinking], attempts: [first, { attempt: 2, startedAt: 10, fallback: true }] })).toBe("The model did not answer. Trying another one…");
+    expect(retryWords({ steps: [{ ...thinking, endedAt: 12 }], attempts: [first, { attempt: 2, startedAt: 10 }] })).toBeUndefined();
+    expect(retryWords({ steps: [thinking] })).toBeUndefined();
   });
 });

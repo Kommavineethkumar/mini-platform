@@ -766,8 +766,8 @@ describe("6 · Inspector", () => {
     expect(body.getAttribute("aria-label")).toBe("Run");
     expect(body.textContent).toContain("Tidy my notes");
     expect(body.textContent).toContain("1 action of 25 allowed");
-    expect(body.textContent).toContain("Act · ask");
-    await click(btn("Open trace", body));
+    expect(body.textContent).toContain("Mode" + "Work");
+    await click(btn("See steps", body));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "r1" } });
     expect(must(body.querySelector(".ag-checkpoint-list"), "the checkpoint list").textContent).toContain("Before the edit");
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
@@ -1124,7 +1124,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     const bar = byLabel("Filter chats", root)!;
     const titles = () => [...root.querySelectorAll(".ag-list .row .t")].map((t) => t.textContent).sort();
     const pressed = () => [...bar.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
-    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Needs you", "Unread"]);
+    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running"]); // nothing needs you and nothing is unread
     expect(pressed()).toEqual(["All"]);
     expect(titles()).toEqual(["Long task", "Orion", "Quiet chat"]);
     await click(btn("Bots", bar));
@@ -1134,7 +1134,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await click(btn("Running", bar));
     expect(titles()).toEqual(["Long task"]);
     expect(root.querySelector(".ag-list .row .ag-status-dot.running")).not.toBeNull();
-    await click(btn("Unread", bar));
+    // One chosen earlier stays while it is chosen, though nothing passes it any more.
+    await act(async () => { c.setChatFilter("unread"); });
+    expect(pressed()).toEqual(["Unread"]);
     expect(titles()).toEqual([]);
     expect(root.querySelector(".ag-list")!.textContent).toContain("Nothing unread.");
     await click(btn("Show all chats", root));
@@ -1229,7 +1231,7 @@ describe("8 · Tasks and the side panel", () => {
     await settle(20);
     expect(open).toHaveBeenCalledExactlyOnceWith(bot.id, expect.any(Function));
     expect(onOpenChat).toHaveBeenCalled();
-    expect(btn("Trace", row)).toBeTruthy();
+    expect(btn("See steps", row)).toBeTruthy();
   });
 
   it("the panel's switcher shows the mode, moves with Home and End, and opens the full view", async () => {

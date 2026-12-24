@@ -3,10 +3,12 @@
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
+import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { useHeld } from "./drafts";
+import { StepFail } from "./StepFail";
+import { useLab } from "./useLab";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
 /** The plain name each icon choice reads out, instead of its kit id. */
@@ -22,7 +24,7 @@ const BLANK: Recipe = { id: "", title: "", description: "", icon: "wand", catego
 
 /** A Bot trigger step as it is edited: the Bot (by id; the title is only shown), the event, and which inputs go in the payload. */
 interface BotDraft { botId: string; botTitle: string; event: string; send: string[]; extra: Record<string, unknown> }
-interface StepDraft { action: string; label: string; input: string; ask?: boolean; bot?: BotDraft }
+interface StepDraft { action: string; label: string; input: string; ask?: boolean; onFail?: OnFail; bot?: BotDraft }
 
 const TEMPLATE = /^\{\{\s*([a-zA-Z0-9_]+)\s*\}\}$/;
 function botDraft(input: Record<string, unknown> | undefined): BotDraft {
@@ -44,7 +46,7 @@ export interface RecipeForm {
 const formOf = (r: Recipe): RecipeForm => ({
   title: r.title, description: r.description, icon: r.icon, category: r.category, mode: r.mode, prompt: r.prompt, picked: r.actions,
   inputs: r.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })),
-  steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })),
+  steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })),
 });
 
 /**
@@ -56,6 +58,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   onDraft?: (form: RecipeForm | null) => void; onHeld?: (held: boolean) => void; asking?: boolean; onKeep?: () => void;
 }) {
   const base = recipe ?? BLANK;
+  const failLab = useLab("labsStepRetry");
   const [asSaved] = useState(() => JSON.stringify(formOf(base)));
   const [start] = useState<RecipeForm>(() => ({ ...formOf(base), ...draft }));
   const [title, setTitle] = useState(start.title);
@@ -140,13 +143,13 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     const parsedSteps: RecipeStep[] = steps.map((s, i) => {
       if (s.bot) {
         const payload = { ...s.bot.extra, ...Object.fromEntries(s.bot.send.filter((n) => inputs.some((x) => x.name === n)).map((n) => [n, `{{${n}}}`])) };
-        return { action: BOT_TRIGGER, input: { botId: s.bot.botId, ...(s.bot.botTitle ? { botTitle: s.bot.botTitle } : {}), event: s.bot.event.trim() || STEP_EVENT, ...(Object.keys(payload).length ? { payload } : {}) }, ...(s.label.trim() ? { label: s.label.trim() } : {}) };
+        return { action: BOT_TRIGGER, input: { botId: s.bot.botId, ...(s.bot.botTitle ? { botTitle: s.bot.botTitle } : {}), event: s.bot.event.trim() || STEP_EVENT, ...(Object.keys(payload).length ? { payload } : {}) }, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.onFail ? { onFail: s.onFail } : {}) };
       }
       let input: Record<string, unknown> = {};
       if (s.input.trim()) {
         try { input = JSON.parse(s.input); } catch { throw new Error(`Step ${i + 1}: the input is not valid JSON.`); }
       }
-      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}) };
+      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}) };
     });
     return validateRecipe({
       ...base,
@@ -267,6 +270,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
               <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
               {inputs.length > 0 && <div class="rc-sub">Send these inputs with the event:</div>}
               {inputs.map((i) => <Checkbox key={i.name} checked={s.bot!.send.includes(i.name)} label={i.label || i.name} sub={`{{${i.name}}}`} onChange={(v) => setBot(n, { send: v ? [...new Set([...s.bot!.send, i.name])] : s.bot!.send.filter((x) => x !== i.name) })} />)}
+              {failLab && <StepFail n={n + 1} action={s.action} actions={actions} value={s.onFail} onChange={(onFail) => setStep(n, { onFail })} />}
             </div>
           ) : (
             <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
@@ -277,6 +281,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
               <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
               <TextArea label="Input (JSON, templates allowed)" value={s.input} onInput={(v) => setStep(n, { input: v })} rows={3} mono />
               <Checkbox checked={!!s.ask} label="Ask me first, every run" sub="Run asks about this step before anything runs; a routine skips it." onChange={(v) => setStep(n, { ask: v })} />
+              {failLab && <StepFail n={n + 1} action={s.action} actions={actions.some((a) => a.id === own.id) ? actions : [...actions, own]} value={s.onFail} onChange={(onFail) => setStep(n, { onFail })} />}
             </div>
           ))}
         </div>

@@ -261,7 +261,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                 <Segmented label="Tone" items={TONES} value={TONES.some((t) => t.value === d.persona) ? d.persona : ""} onChange={(persona) => edit({ persona })} />
               </div>
               <Select label="Model" value={models.some((o) => o.value === d.model) ? d.model : ""} options={models} onChange={(model) => edit({ model })}
-                hint={s.models.length ? "A model for this bot only; chats keep the composer's." : "No models yet: add one in Settings › Models."} />
+                hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Models."} />
               <fieldset class="bot-create-group">
                 <legend class="lbl">How much it may do</legend>
                 {modes.map((m) => <Radio key={m.value} name={`${id}-mode`} checked={d.mode === m.value} onChange={() => edit({ mode: m.value })} label={m.label} sub={m.sub} />)}

@@ -7,7 +7,7 @@ import {
   flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
   settledCount, sortFirstParty, stepInfo, workspacePlan,
 } from "../onboarding/logic";
-import { framesOf, layoutSummary, tilesOf } from "../map/logic";
+import { framesOf, layoutSummary, slotWord, tilesOf } from "../map/logic";
 
 const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 
@@ -216,5 +216,14 @@ describe("map", () => {
     expect(layoutSummary(undefined, [])).toMatch(/No layout/);
     expect(layoutSummary({ mode: "1", panes: [] }, [])).toMatch(/Empty/);
     expect(tilesOf(undefined, {})).toEqual([]);
+  });
+  it("names this computer and Mini's own pages in plain words, never by an id", () => {
+    const tree = { local: [{ id: "w1", name: "Personal" }], accounts: [], active: { workspace: "w1" } } as unknown as Parameters<typeof framesOf>[0];
+    expect(framesOf(tree)[0]!.group).toBe("On this computer");
+    expect(framesOf(tree, "this computer")[0]!.group).toBe("On this computer");
+    const layout: Layout = { mode: "1", panes: [{ id: "a", appId: "core", viewId: "relay", slot: "pane" }], dock: null, sidebarPanel: null };
+    expect(tilesOf(layout, {}, (id) => (id === "relay" ? "Use Mini remotely" : id)).map((t) => [t.app, t.title])).toEqual([["Mini", "Use Mini remotely"]]);
+    expect(layoutSummary(layout, tilesOf(layout, {}, () => "Map"))).toBe("One pane: Map. Saved with the workspace.");
+    expect(["pane", "sidebar-panel"].map(slotWord)).toEqual(["Pane", "Sidebar panel"]);
   });
 });

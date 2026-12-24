@@ -4792,9 +4792,10 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   1.0.0 is new. Mini is trying it out for 18 more hours and keeps the version before it ready, in case it fails to start."
 - Behind a Labs switch, off: "Roll back a new version" (core `labs.librollback`, appended at the end of LABS, with its signal,
   labs.ui test and Settings search words). It adds Roll back to that note, with a confirmation; on yes the shell calls
-  `api.started(app, false, "you chose Roll back in the Library")`, the only request that rolls back, and says "<app> is back on
-  <version>." or, with the failure tone, that nothing was changed. Off because the host has no rollback request of the
-  person's own: this one is recorded in the update history, the update error and the activity log as a failed start.
+  `api.rollBackApp(app)` (`POST /apps/{id}/rollback`, the person's own request) and says "<app> is back on <version>.", or why
+  the host refused. The update history and the activity log say the person rolled it back, no update error is kept, and
+  `auto-safe` does not put that version in again. On a host without the request it says that rolling back needs a newer Mini;
+  it never reports the version as failing to start. (Until 2026-12-24 it did, through `api.started` with ok false.)
 - Built, LIB-13 (frame/sidebar/Widgets.tsx, `pausedByAppOff` in state/widgetsModel.ts): a sidebar widget whose app is off
   keeps its tile, its subtitle reads "Paused", the body says "<widget> is paused while <app> is off.", and the existing status
   line keeps Turn on. A widget that is gone (not just off) is not called paused.
@@ -5059,8 +5060,9 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   alone under a "‹ Settings" button, which has the keyboard; the button (or Escape outside a field) goes back to the list with
   that section's row focused. A link that names a section opens on it. Wider, nothing changes.
 - On by default: SET-11, SET-35 and SET-37 work in the web UI, need nothing from the Rust host, send nothing new off the device and
-  give the agent nothing new. SET-34 is behind the lab because it needs the host: crates/mini-contract's manifest schema refuses a
-  setting of type json and its `SettingDef` keeps no `min` or `max`, so no installed app can reach the form with either yet.
+  give the agent nothing new. SET-34 is behind the lab because it was built before the host could carry it. Since 2026-12-24 the
+  manifest schema takes a setting of type json and `SettingDef` keeps `min` and `max`, and the host checks both on save
+  (CONTRACT § 2 "Settings"). With the lab off a json setting is named but not edited, and the form never sends it.
 - Code: ui/shell/src/pages/settings/ThemePacks.tsx, packContrast.ts (`packWeakestContrast`, `contrastLine`), SettingsUi.tsx
   (`Setting` `lock`, `OrgLock`, `orgLockText`, `activeOrgName`), settingsUi.css, Notifications.tsx, Background.tsx, Developer.tsx,
   index.tsx (`data-drill`, the back bar, focus), styles.css (the 440px drill-down), search.ts; pages/library/typedFields.ts,
@@ -5071,7 +5073,7 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   (not run here: no Chrome in this environment).
 - Left: SET-11's live preview of a dropped pack (the picker already previews the chosen pack). SET-35's policy-note panel ("Read
   why"), "who" finer than the organisation and "when" (the policy carries neither), and the org banner on Privacy (another lane
-  owns Privacy's data rows). SET-34 shows nothing until the host's schema and `SettingDef` carry `json`, `min` and `max`.
+  owns Privacy's data rows). SET-34: no bundled app declares a json setting or a range yet.
 
 ## Flows SYN-04, SYN-05, SYN-07, SYN-10 and SYN-11: Relay devices, session details, chip menu, last connected, follow host apps (on by default, no Labs entry)
 - What was there on main: Remembered devices listed with scope, dates and an immediate Forget; Paired devices with Revoke; the top-bar

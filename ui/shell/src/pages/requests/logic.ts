@@ -216,7 +216,7 @@ export interface DetailView {
   checks: { ok: boolean | "warn"; text: string }[];
 }
 
-const TITLE: Record<string, string> = { taskTitle: "Task", input: "Input", args: "Arguments", constraints: "Limits asked for", item: "Item", sideEffect: "Effect", site: "Site", host: "Site", domain: "Site", field: "Field", fields: "Fields", name: "Name", kind: "Kind", reason: "Why", path: "Path", url: "Address", command: "Command", capabilities: "Capabilities", newCapabilities: "New permissions", usedBy: "Used by", loggedTo: "Logged to" };
+const TITLE: Record<string, string> = { taskTitle: "Task", actionTitle: "Action", appName: "App", input: "Input", args: "Arguments", constraints: "Limits asked for", item: "Item", sideEffect: "Effect", site: "Site", host: "Site", domain: "Site", field: "Field", fields: "Fields", name: "Name", kind: "Kind", reason: "Why", path: "Path", url: "Address", command: "Command", capabilities: "Capabilities", newCapabilities: "New permissions", usedBy: "Used by", loggedTo: "Logged to" };
 const TEXT_KEYS = ["explanation", "description", "message", "text", "why"];
 const SECRET = /pass(word)?|secret|token|api[-_]?key|otp|totp/i;
 const SKIP = new Set(["checks", ...TEXT_KEYS]);
@@ -235,6 +235,14 @@ export function scalar(v: unknown, depth = 0): string {
     return Object.entries(o).filter(([k]) => !SECRET.test(k)).map(([k, x]) => `${k}: ${scalar(x, depth + 1)}`).join(" · ");
   }
   return String(v);
+}
+
+/** Rows Mini keeps for its own books (ids, the card it draws the request from): true, but no help in deciding. */
+const TECHNICAL = new Set(["card", "context", "bind", "invocation", "whereKind", "kinFrom", "runId"]);
+const TECHNICAL_LABELS = new Set([...TECHNICAL].flatMap((k) => [label(k), `${label("input")} · ${label(k)}`]));
+/** The rows a person decides by, and the ones that wait under Technical details. Nothing is left out. */
+export function splitDetailRows(rows: DetailView["rows"]): { plain: DetailView["rows"]; technical: DetailView["rows"] } {
+  return { plain: rows.filter(([k]) => !TECHNICAL_LABELS.has(k)), technical: rows.filter(([k]) => TECHNICAL_LABELS.has(k)) };
 }
 
 /** Render a request's free-form `detail` as a sentence, key/value rows and checks. Secret-looking fields are never shown. */
