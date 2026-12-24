@@ -273,15 +273,15 @@ export function choicesOf(m: Members | null, seen: readonly Person[], me: string
 
 // ---------------------------------------------------------------------------------------------------------- open comments
 
-const lastWord = (n: Note): string => (n.replies.at(-1) ?? n).author.id;
-/** Comments whose last word is somebody else's: those on the revision shown first, by page, then the others, newest revision first. */
-export function openComments(notes: readonly Note[], me: string, revision: number): Note[] {
-  return notes.filter((n) => lastWord(n) !== me).sort(openOrder(revision));
+/** Comments that nobody has resolved: those on the revision shown first, by page, then the others, newest revision first. */
+export function openComments(notes: readonly Note[], resolved: (id: string) => boolean, revision: number): Note[] {
+  return notes.filter((n) => !resolved(n.id)).sort(openOrder(revision));
 }
 const openOrder = (revision: number) => (a: Note, b: Note): number =>
   Number(b.revision === revision) - Number(a.revision === revision) || b.revision - a.revision || a.anchor.page - b.anchor.page || a.createdAt - b.createdAt || Number(a.id > b.id) - Number(a.id < b.id);
-/** The one after `last`, whether or not that one is still open; from the start again after the end. */
-export function nextOpen(open: readonly Note[], last: Note | undefined, revision: number): Note | undefined {
+/** The one after `last` (or before it, with `back`), whether or not that one is still open; round again at the end. */
+export function nextOpen(open: readonly Note[], last: Note | undefined, revision: number, back = false): Note | undefined {
   const order = openOrder(revision);
+  if (back) return (last && open.filter((n) => order(n, last) < 0).at(-1)) ?? open.at(-1);
   return (last && open.find((n) => order(n, last) > 0)) ?? open[0];
 }

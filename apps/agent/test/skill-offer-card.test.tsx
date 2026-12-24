@@ -183,7 +183,7 @@ describe("skill offer card", () => {
   it("confirms the save", async () => {
     const c = controller();
     await show(c, { ...base, phase: "saved", draft });
-    expect(root.querySelector('[role="status"]')?.textContent).toBe("/before-after saved. Type / to use it.");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("/before-after saved. The Agent uses it when a task fits, or type / to pick it.");
   });
 
   it("moves focus into the card only when the pressed button went away with its phase", async () => {

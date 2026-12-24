@@ -1,7 +1,7 @@
 // Answering from the inbox, as pure functions (no signals, no fetch): what a row says, which answers it offers, who an answer
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
 import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
-import { giveBackBody, handoverState, isHandoverNote, looksGoodBody, outcomeNote, readComment, readyNote, requestNote, saidLooksGood, takeBody, wantsBack, type HandoverComment } from "@mini/briefs/handover";
+import { giveBackBody, handoverState, isHandoverNote, looksGoodBody, outcomeNote, progressNote, readComment, readyNote, requestNote, saidLooksGood, takeBody, wantsBack, type HandoverComment, type ProgressKind } from "@mini/briefs/handover";
 import { addressParts, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { parseItemLink, withoutItemLinks, type ItemLink } from "@mini/types/itemLink";
@@ -35,12 +35,17 @@ export function handedOver(n: OrgNotification, me: string | undefined): Handed |
 
 /** An item's "I have this" in its discussion, as `haveBody` writes it. */
 const HAVE = /^@\{user:([^{}\s]+)\} I have this\.$/;
-export interface Outcome { came: "taken" | "returned" | "finished" | "looked"; /** What they wrote with it, for the row. */ note: string }
-/** The answer to something `me` handed to somebody, or asked them to look at: they have it, gave it back, finished it, or say it looks good. Null for any other notification. */
+export interface Outcome { came: "taken" | "returned" | "retaken" | "finished" | "looked" | ProgressKind; /** What they wrote with it, for the row. */ note: string }
+/** How a task goes, as its holder told `me` in one press: the row says the kind, so only what they added is left. */
+function toldOf(body: string, me: string): Outcome | null {
+  const p = progressNote({ id: "", author: { id: "", name: "" }, body, createdAt: 0 });
+  return p?.to === me ? { came: p.kind, note: p.words.replace(/^(?:On track|Stuck|Slower than planned)(?:: |$)/, "").replace(/^\p{Ll}/u, (c) => c.toUpperCase()) } : null;
+}
+/** The answer to something `me` handed to somebody, or asked them about: they have it, gave it back, finished it, say it looks good, or say how it goes. Also a task that whoever gave it to `me` took back. Null for any other notification. */
 export function outcomeOf(n: OrgNotification, me: string | undefined): Outcome | null {
   if (!me) return null;
   if (n.kind === "message") return parseDiscussionTitle(n.title) && HAVE.exec(n.body)?.[1] === me ? { came: "taken", note: "" } : null;
-  return n.kind === "task" ? (outcomeNote(n.body, me) ?? null) : null;
+  return n.kind === "task" ? (outcomeNote(n.body, me) ?? toldOf(n.body, me)) : null;
 }
 
 export interface Asked { asks: "review" | "return" | "change"; /** What they wrote with it, for the row. */ note: string }
@@ -80,9 +85,12 @@ export function requestIn(n: OrgNotification): Request | null {
 /** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review, "has"). */
 export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id: string) => string | undefined): string | undefined {
   if (n.kind !== "message" && n.kind !== "task") return undefined;
-  // The row already says they wrote to the reader, so a leading "@you" only takes room.
-  const words = plainWords((handedOver(n, me) ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? linkedIn(n)?.words ?? n.body, me, nameOf);
-  return words.replace(/^@you\b[,:]?\s*/, "").replace(/: @you$/, "") || words || undefined;
+  // The row already says they wrote to the reader, so a leading "@you" only takes room. What is left starts like the sentence it now is,
+  // and so does the note of a hand-over, which was written after "over to you:".
+  const over = handedOver(n, me);
+  const words = plainWords((over ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? linkedIn(n)?.words ?? n.body, me, nameOf);
+  const rest = words.replace(/^@you\b[,:]?\s*/, ""), first = [...rest][0] ?? "";
+  return (rest === words && !(over && /^\p{Ll}+(?=[\s,.!?]|$)/u.test(rest)) ? rest : first.toUpperCase() + rest.slice(first.length)).replace(/: @you$/, "") || words || undefined;
 }
 
 /** A task's comment as the Portal answers it, or null for anything else. */
@@ -102,7 +110,7 @@ export function answersFor(n: OrgNotification, me: string | undefined): Answers 
   if (n.kind === "message" || n.kind === "task") {
     const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || handedOver(n, me) !== null;
     // Only for words that ask nothing: a question, or work to take, needs more than a thumbs up.
-    const nod = asked || take || came === "taken" || came === "returned" || !showsMarks(n) ? undefined : came === "finished" || came === "looked" ? "Thanks" as const : isQuestion(n) ? undefined : "Got it" as const;
+    const nod = asked || take || came === "taken" || came === "returned" || came === "stuck" || !showsMarks(n) ? undefined : came === "finished" || came === "looked" ? "Thanks" as const : isQuestion(n) ? undefined : "Got it" as const;
     return { reply: true, take, back: asked === "return", ...(asked === "review" ? { good: true as const } : {}), ...(nod ? { nod } : {}) };
   }
   const holder = n.kind === "task_assigned" ? addressParts(n.assignee) : null;
@@ -210,6 +218,9 @@ export function givenTarget(n: OrgNotification, task: TaskNow, comments: readonl
 /** Asking a teammate about a task the reader gave them. Closed once it is with somebody else. */
 export const heldTarget = (who: { id: string; name: string }, task: TaskNow): Target =>
   personOf(task.assignee) === who.id ? { to: who, reads: tells(who) } : { reads: "", closed: `${who.name} does not have this task any more.` };
+/** Asking a teammate again to look at something. Closed once they answered. */
+export const lookTarget = (who: { id: string; name: string }, answered: boolean): Target =>
+  answered ? { reads: "", closed: `${who.name} already answered this.` } : { to: who, reads: tells(who) };
 
 // ---------------------------------------------------------------- what is sent
 

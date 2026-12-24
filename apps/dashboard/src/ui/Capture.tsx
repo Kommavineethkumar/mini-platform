@@ -46,7 +46,7 @@ export function readAnswer(to: Dest, r: SentIntent): { keep: boolean; said?: Sai
 async function deliver(store: Store, to: Dest, text: string, when?: When): Promise<{ keep: boolean; said?: Said; none?: boolean }> {
   try {
     if (to === "ask") {
-      const how = await store.host.askAgent(text.trim());
+      const how = await store.host.askAgent(text.trim(), undefined, true);
       // With no model the question waits in the Agent's box, where a model can be connected: say so, and it is not asked yet.
       const waits = (how === "intent" || how === "view") && store.agentModel.peek() !== true && (await store.loadAgentModel()) === false;
       if (how !== "cancelled" && !waits) store.noteSetup("asked");
@@ -173,7 +173,7 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
       <textarea ref={box} name="question" rows={1} class="c-in cap-in" value={text} placeholder={placeholder} aria-label={label} aria-describedby={blank ? undefined : hintId}
         onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey} onPaste={(e) => { if (!now().trim() && isLong(e.clipboardData?.getData("text/plain") ?? "")) setPasted(true); }} />
       <div class="c-bar">
-        {blank ? idle((t) => void send("ask", t, false), busy) : (
+        {blank ? !said && idle((t) => void send("ask", t, false), busy) : (
           <fieldset class="cap-to" aria-label="Where it goes">
             {DESTS.map((d) => (
               <Button key={d} size="sm" icon={DEST[d].icon} kind={d === to ? "primary" : undefined} label={d === to ? `${DEST[d].label}, what Enter does` : DEST[d].label} onClick={() => void send(d, now(), true)}>

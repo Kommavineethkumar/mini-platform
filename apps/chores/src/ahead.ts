@@ -19,10 +19,12 @@ export function turnsAhead(entries: readonly SharedEntry[], chore: string, me: s
     const c = readShared(own, me, day)[0];
     if (!c) break;
     if (c.row.due && c.row.due > day) { day = c.row.due; continue; }
-    turns.push({ day, ...(c.turn ? { who: c.turn } : {}) });
+    // Whoever is on it now does it, whose turn it was or not.
+    const does = c.on ?? c.turn;
+    turns.push({ day, ...(does ? { who: does } : {}) });
     // As if it was done then. With nobody to do it, the day still counts.
-    const who = c.turn?.id ?? "";
-    own.push({ id: doneId(chore, day, who), value: { name: c.turn?.name ?? "" }, by: who, at: 0 });
+    const who = does?.id ?? "";
+    own.push({ id: doneId(chore, day, who), value: { name: does?.name ?? "" }, by: who, at: 0 });
     day = addDays(day, 1);
   }
   return turns;

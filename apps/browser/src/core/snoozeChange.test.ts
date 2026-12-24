@@ -102,6 +102,8 @@ describe("what comes next for a page that is away", () => {
     expect(nextStep(open, wait, signIn(2), NOW)).toEqual({ do: "stuck", why: "signin" });
     expect(nextStep(open, wait, { fails: 2, problem: { code: "gone", since: NOW, at: NOW } }, NOW)).toEqual({ do: "stuck", why: "gone" });
     expect(nextStep(open, undefined, { fails: 1, problem: { code: "gone", since: NOW, at: NOW } }, NOW)).toEqual({ do: "stuck", why: "unreadable" });
+    expect(nextStep(dated, wait, { fails: 2, problem: { code: "moved", since: NOW, at: NOW } }, NOW)).toEqual({ do: "stuck", why: "moved" });
+    expect(stuckKeepsDate(dated, "moved")).toBe(false);
     expect(stuckKeepsDate(dated, "signin")).toBe(true);
     expect(stuckKeepsDate(open, "signin")).toBe(false);
     expect(stuckKeepsDate(dated, "gone")).toBe(false);
@@ -112,6 +114,8 @@ describe("what comes next for a page that is away", () => {
     expect(nextStep(open, wait, down, NOW + GIVE_UP_MS - 1)).toEqual({ do: "rest" });
     expect(nextStep(open, wait, down, NOW + GIVE_UP_MS)).toEqual({ do: "stuck", why: "unreadable" });
     expect(nextStep(dated, wait, down, NOW + GIVE_UP_MS)).toEqual({ do: "rest" });
+    // The computer was offline all that time: the page did nothing wrong.
+    expect(nextStep(open, wait, { fails: 0, problem: { code: "no_connection", since: NOW, at: NOW } }, NOW + 9 * GIVE_UP_MS)).toEqual({ do: "rest" });
   });
 });
 

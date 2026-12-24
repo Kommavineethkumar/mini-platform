@@ -25,7 +25,7 @@ export interface SnoozeChange {
  * signin, unreadable, restless: Mini cannot tell whether it changes (a sign-in, a site that lets no one look, a page that is
  * different at every look).
  */
-export type BackWhy = "changed" | "date" | "gone" | "signin" | "unreadable" | "restless";
+export type BackWhy = "changed" | "date" | "gone" | "moved" | "signin" | "unreadable" | "restless";
 /** new: lines that came. gone: lines that went. now: a line that says something else (`was`). The page's own words: draw them as text. */
 export interface BackChange { kind: "new" | "gone" | "now"; text: string; was?: string }
 /** On a tab that is back, until the person has seen it (ui/SnoozeBack.tsx). */
@@ -37,7 +37,7 @@ export const OPEN_ENDED_MS = 365 * DAY_MS;
 /** The latest day of the one-press choice. */
 export const defaultLatest = latestAhead;
 
-const WHYS: readonly BackWhy[] = ["changed", "date", "gone", "signin", "unreadable", "restless"];
+const WHYS: readonly BackWhy[] = ["changed", "date", "gone", "moved", "signin", "unreadable", "restless"];
 export const CHANGES_KEPT = 12, CHANGE_CHARS = 280;
 const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 export const isSnoozeChange = (v: unknown): v is SnoozeChange =>
@@ -180,13 +180,15 @@ const CONFIRM_MS = 10 * 60_000;
 /** Without a latest day, a page that cannot be read for this long comes back. */
 export const GIVE_UP_MS = 3 * DAY_MS;
 /** These pass by themselves more often than not. Everything else a second try will not get past. */
-const PASSING = new Set(["offline", "site_error", "slow_down", "looks_wrong"]);
-const whyOf = (code: string, seen: boolean): BackWhy => (code === "sign_in" ? "signin" : code === "gone" && seen ? "gone" : "unreadable");
+const PASSING = new Set(["offline", "slow", "site_error", "slow_down", "looks_wrong", "mini_error"]);
+const whyOf = (code: string, seen: boolean): BackWhy => (code === "sign_in" ? "signin" : seen && (code === "gone" || code === "moved") ? code : "unreadable");
 
 export function nextStep(c: SnoozeChange, wait: Wait | undefined, watch: WatchFacts | undefined, now: number): NextStep {
   if (!watch) return { do: "begin" };
   const p = watch.problem;
   if (p) {
+    // This computer is offline: that says nothing about the page, however long it lasts.
+    if (p.code === "no_connection") return { do: "rest" };
     // A page Mini never could read is said at once, while the person is still there; later one bad answer is not enough.
     if (!PASSING.has(p.code)) {
       if (!wait || watch.fails >= 2) return { do: "stuck", why: whyOf(p.code, !!wait) };
@@ -200,8 +202,8 @@ export function nextStep(c: SnoozeChange, wait: Wait | undefined, watch: WatchFa
   const early = wait.looks < 2 || !!wait.pending;
   return { do: early && (wait.quick ?? 0) < QUICK_MAX && now - wait.at >= QUICK_MS ? "look" : "rest" };
 }
-/** With a latest day Mini keeps to it and says so; a page that is gone is news either way. */
-export const stuckKeepsDate = (c: SnoozeChange, why: BackWhy): boolean => c.latest && why !== "gone";
+/** With a latest day Mini keeps to it and says so; a page that is gone, or whose address leads elsewhere, is news either way. */
+export const stuckKeepsDate = (c: SnoozeChange, why: BackWhy): boolean => c.latest && why !== "gone" && why !== "moved";
 
 // ------------------------------------------------------------------ the words
 
@@ -243,6 +245,7 @@ const leading = (b: SnoozeBack): BackChange | undefined => b.changes?.find((c) =
 export function changedWords(name: string, b: SnoozeBack): string {
   const c = leading(b);
   if (b.why === "gone") return `${name} is back: the page isn’t there any more.`;
+  if (b.why === "moved") return `${name} is back: its address leads to another page now.`;
   if (b.why !== "changed" || !c) return `${name} is back`;
   return c.kind === "gone" ? `${name} no longer says ${quoted(c.text, 90)}` : `${name} changed: ${quoted(c.text, 90)}`;
 }
@@ -254,6 +257,7 @@ export function backLine(b: SnoozeBack): string {
     return !c ? "This page changed while it was away." : c.kind === "gone" ? `This page no longer says ${quoted(c.text, 140)}` : `This page now says ${quoted(c.text, 140)}`;
   }
   if (b.why === "date") return "Mini saw no change, so this page is back on the day you chose.";
+  if (b.why === "moved") return "This page’s address leads to another page now, so Mini brought it back.";
   if (b.why === "gone") return "There’s no page at this address any more, so Mini brought it back.";
   return b.why === "signin" ? "This page needs a sign-in now, so Mini can’t see whether it changed." : b.why === "restless" ? "This page is different every time it’s opened, so Mini can’t wait for a change." : "Mini can’t look at this page by itself, so it’s back.";
 }

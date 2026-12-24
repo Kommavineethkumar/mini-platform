@@ -18,7 +18,7 @@ monthly, and notifies on a match ([Apple's guide](https://support.apple.com/guid
 | Every sentence goes to Apple Intelligence: some languages, some regions, daily limits | "When it says “Sold out”" and "when anything changes" are checked on the computer, with no model, in any language. Only words that need a reader go to one, the person's own, and only after a yes |
 | The alert says that an update was found | The alert quotes the line that made it true and opens the page at it |
 | No history of what changed | The last 40 checks are kept, with the lines that were new and gone |
-| Silent when a page needs a sign-in or stops answering | Every failure has a reason, and one `trouble` event after a few in a row; another when it is back |
+| Apple's guide does not say what happens when a page needs a sign-in or stops answering | Every failure has a reason in plain words and one thing to do; one notice, however many pages it hit; and every watch says when its page was last really read |
 | No published end for a forgotten watch | Every watch has a last day (90 days unless chosen), and says when it ends |
 | Once an hour at most | Every 15 minutes at most |
 | "It is on sale" is reported although it was so when you asked | The first look is at once: "This is so already" is said there and then |
@@ -52,6 +52,7 @@ event is still kept.
    The worker opens it with `host.webview` in a view instance of its own (`mini-page-watch`): hidden, muted, downloads held, in the
    private store, so it is signed in nowhere and keeps nothing. It is read once its text holds still, and always closed. What worked
    is remembered (`via`). The plain request still goes first: only it says that a page is gone.
+   A page that asks to prove you are human is not opened this way: Mini leaves it to the person.
 
 Under `mini serve`, which has no window, step 2 is not there and such a page is `empty` or `refused`.
 
@@ -91,6 +92,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
+| `browser.prices.read.v1` | `{url}` | `{title, prices}`: every price on the page that is paid again and again ([shop-prices.md](shop-prices.md)). Looks once, within the same limits, and keeps nothing |
 | `browser.watch.tick.v1` | `{}` | The scheduler's own. Refused for agents and other apps |
 
 * `every`: `hour` (default), `day`, `week`, `month`, `30m`, `6h`, `2d` or minutes; 15 minutes to 31 days. `at: "08:00"` with a day or more.
@@ -99,7 +101,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 * `ref`: the maker's own name for what the watch is about, given back with each event.
 * `call`: for an app, one of **its own** actions; the Browser runs it with `{event}` on a match.
 
-A **watch** is `Watch` in `core/types.ts`, plus `means`, `when` ("every day at 08:00") and `problemSays`. `status` is `on`, `paused`, `done`
+A **watch** is `Watch` in `core/types.ts`, plus `means`, `when` ("every day at 08:00"), `checkedSays`, `note`, `problemSays` and `trouble`. `status` is `on`, `paused`, `done`
 (matched, and was to tell once) or `ended` (its last day passed). `met` is whether it held at the last good check.
 
 A **check** has a `result`: `match`, `true` (it holds, as before), `no`, `unsure` (the model could not say), `first`, `again` (a second look
@@ -113,12 +115,46 @@ Errors: `invalid_input` with `detail.reason` `needs_model` (with `means`; ask th
 
 ## When a page cannot be read
 
-Codes and one plain sentence for each are in `core/health.ts`: `offline`, `site_error`, `gone`, `refused`, `slow_down`, `sign_in`,
-`not_a_page`, `too_large`, `empty`, `looks_wrong`, `not_public`, `no_model`, `model_failed`.
+A watch never goes quiet without saying so. `core/health.ts` decides what is wrong, `core/trouble.ts` has the words and says when they
+are worth a notice. Every watch an action answers has `checkedSays` ("Checked 5 min ago", "Last checked yesterday"), a `note` when checks
+were missed, and `trouble` (`title`, `says`, `todo` and the one `fix` to offer) while its page cannot be read. Draw those; they need no
+other words beside them.
 
-A failed check remembers nothing of what came, so what happens meanwhile is still found later. The next try comes after 20 minutes,
-then 40, then further and further apart up to a day; `Retry-After` is kept to. `trouble` is told once, after three failures, or two when
-waiting will not help (`gone`, `sign_in`).
+| Code | Told by | Stays until the person acts |
+| --- | --- | --- |
+| `sign_in` | 401, a redirect to a sign-in address, a short page with a password box | yes |
+| `human_check` | The marks of the usual "prove you are human" pages, or a page that says so. Mini never answers one, and does not open the page out of sight to get past it | yes |
+| `gone` | 404, 410, a short page whose title says so, a page sent on to the site's front page | yes |
+| `moved` | A redirect to another address with less than half of the page as it was. The same page at a new address is no trouble, and an address that always led on ("latest post") cannot move | yes |
+| `part_gone` | For watches of one part of a page: the rest is there, the part is not | yes |
+| `refused` | 403, 451 and the other 4xx | yes |
+| `unsafe` | The host could not trust the site's certificate | yes |
+| `too_large`, `not_a_page`, `not_public` | The host's limit, the content type, the address | yes |
+| `blocked` | The organisation's policy (`core/orgRules.ts`), asked before the page is, and again for where it led | yes |
+| `not_allowed`, `no_model` | The person or a rule took a permission away; no model is set up | yes |
+| `offline`, `no_site`, `slow`, `site_error`, `slow_down` | No answer, no such name, no answer in time, 5xx or a page "down for maintenance", 429 | no |
+| `empty`, `looks_wrong`, `mini_error`, `model_failed` | Nothing on the page, a check that broke in Mini or at the model | no |
+| `no_connection` | Two or more sites were asked in one go and not one answered. It counts against none of the pages; after three such sites the rest are not asked | no |
+
+**A failure is never a change.** A failed check remembers nothing of what came, so the page is still compared with the last time it was
+really read, and what happened meanwhile is found at the next good check.
+
+**The next try.** What may pass comes again after 20 minutes, then 40, then further and further apart up to a day. What will not pass is
+looked at once more (after 20 minutes, a check for people after an hour), and from then on once a day. `blocked` asks the policy once an hour
+and never the site. Without a connection it is every 15 minutes. `Retry-After` is kept to.
+
+**The notice.** At the second look for what will not pass; for the rest after four checks' time, at least 3 hours and at most a day. One
+notice names every page that is due one, and there is at most one an hour over all watches. The same trouble is said once more after a week
+and then only in the list; a page that comes and goes is said once a day at most; a lost connection never is. `tell: "quiet"` gets no notice.
+The `trouble` and `recovered` events are for features: `trouble` is kept once, after three failures, or two for what will not pass.
+
+**Missed checks.** Mini closed, background work paused, the computer asleep, or Mini locked (what is kept of a watch cannot be read then, so nothing is checked): `note` says so while a check is overdue, and for a day
+afterwards it says between which times nothing was checked (`gap`).
+
+To see each one: `apps/browser/test-pages/watch`, a shop page that breaks in every way.
+
+What cannot be told: a site that answers "200, all well" at the same address with a long page of its own about an error, or that shows a
+visitor half an article. Those are compared like any page.
 
 ## One check, step by step
 
@@ -130,7 +166,7 @@ waiting will not help (`gone`, `sign_in`).
    began. A watch the person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
 4. The notice (one for everything that matched in the same go), then every sink in `tell.ts`.
 
-Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>` (the lines of the last good check, 120,000 characters) and
+Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.trouble` (the last notice about pages that cannot be read), `.page.<id>` (the lines of the last good check, 120,000 characters) and
 `.checks.<id>`.
 
 ## Where the rest goes
@@ -138,15 +174,44 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 | Part | Where |
 | --- | --- |
 | Setup and managing screens | Call `plan`, `create`, `edit`, `pause`, `remove`, `list` and `results`. `alreadyTrue` and `needs_model` are the two answers to design for |
-| Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading` |
+| Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading`, or fails with `part_gone` |
 | Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
-| What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
+| What is said about failures | `trouble`, `checkedSays` and `note` on every watch; the `trouble` and `recovered` events; `core/trouble.ts` for the words. A feature that finds a new way to fail adds a code there and in `core/types.ts` |
 | A daily summary | `tell: "quiet"`, or the events of the day from `events` |
-| A recipe, a table | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
+| A log in Tables or Notes | [A log](#a-log): `log/`, and `<WatchLog watch={watch} />` (`ui/WatchLog.tsx`) as a row of a screen that shows one watch |
+| A recipe | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
 | A snoozed tab that comes back when its page changes | [snooze-until-change.md](snooze-until-change.md): a watch with `tell: "off"`, which only the Browser itself can make. It tells nobody, keeps no events and is in no list unless it is asked for by `id` or `ref` |
 | Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
 | Battery and memory | `conditions` in `worker.ts` |
+
+## A log
+
+"Keep a log" on a watch builds up the page's own history, as dated rows in a CSV table or dated lines in a note. `log/core.ts` decides
+what is worth a row and how it reads; `log/log.ts` keeps the rows and sends them.
+
+* **Setting it up** is one choice: a new table, a new note, or one the person has. The new ones carry the page's name. What the page says
+  now is the first row. Only the person starts, moves or stops a log; no action does it, so no agent and no other app can.
+* **What a row says.** Three lines or fewer are a value of their own (a rate, a place in a ranking), also a bare figure that is no "change"
+  for the watch. Of a longer page it is what is new on it, or gone; with a question, the words that made it true.
+* **When.** "Only when it changes" (the default), or "At every check", which also writes "No change" and "Not yet". A check that could not
+  read the page writes nothing.
+* **Times** are those of the time zone the log began in, as `2026-12-24 16:58`, so the rows stay in order on a journey. Once the person is
+  somewhere else, the screen says whose times they are.
+* **A row is never lost or doubled.** It is kept in one write before it is sent, and leaves only when Tables or Notes said that it has it.
+  It is sent again with `once`, and what is there already is left out. At most 500 wait; after that the newest are left out and counted.
+* **When it cannot be written** the line on the watch says why. What passes by itself (the file has changes in Tables that are not saved,
+  Excel or LibreOffice has it open) is tried again at the next check. What does not (the file was moved, renamed or deleted, the note is
+  in Trash or full) is told once, and the rows go to the place the person chooses then. A file is never made again by itself.
+* **What the person wrote stays.** Tables appends to the file ([`apps/tables/README.md`](../../apps/tables/README.md)), Notes adds under
+  the last line, or under a heading of the log's own in a note that was there before. In a table, columns go by their names: the person
+  may move, rename or add some.
+* **The page's words are data.** In a table a cell that a spreadsheet would run begins with an apostrophe; in a note they make no link to
+  another note, no tag and no code.
+* A watch that was to tell once goes on when a log is started. When the watch is removed, the log ends and what was written stays.
+
+Not to .xlsx: a worker cannot open a zip. Stored in `storage.kv`: `browser.watch.log.<id>` (the person's choice, written by the screen
+alone) and `browser.watch.logged.<id>` (the rows that wait and how many were written, changed by compare-and-swap).
 
 ## Permissions
 

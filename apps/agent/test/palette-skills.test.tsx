@@ -16,9 +16,9 @@ afterEach(() => render(null, root));
 
 const SKILLS: SkillInfo[] = [
   { id: "profile:triage", name: "triage", description: "Sort the inbox\nby what needs you", source: "profile" },
-  { id: "app:dev.mini.notes:summarize", name: "summarize", description: "Summarize a note", source: "app:dev.mini.notes" },
-  { id: "app:dev.mini.other:triage", name: "triage", description: "Shadowed copy", source: "app:dev.mini.other", shadowed: true },
-  { id: "team:acme:review", name: "review", description: "Team review checklist", source: "team:acme", scope: "workspace" },
+  { id: "app:dev.mini.notes:summarize", name: "summarize", description: "Summarize a note", source: "app:dev.mini.notes", bundled: true },
+  { id: "app:dev.mini.other:triage", name: "triage", description: "Shadowed copy", source: "app:dev.mini.other", bundled: true, shadowed: true },
+  { id: "team:acme:review", name: "review", description: "Team review checklist", source: "team:acme", scope: "workspace", hash: "h1" },
 ];
 
 function controller() {
@@ -71,6 +71,8 @@ describe("starting a skill from a palette", () => {
 
   it("reads the skills again for the shell when none are known yet", async () => {
     const c = controller();
+    // The person has read the team's skill (core/skillChoices.ts).
+    await c.mini.kv.set("skill-choices", { v: 1, off: [], read: { "team:acme:review": "h1" } });
     const listed = await c.paletteSkills();
     expect(listed.map((s) => s.name)).toEqual(["triage", "summarize", "triage", "review"]);
     expect(skillsForPalette(listed).skills.map((s) => s.name)).toEqual(["triage", "summarize", "review"]);

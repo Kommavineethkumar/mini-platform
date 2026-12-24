@@ -112,7 +112,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 const SHOWS_ONE: Readonly<Record<string, string>> = { "show.note": "opens notes", "show.task": "opens tasks", "show.event": "opens events" };
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = Object.hasOwn(SHOWS_ONE, intent) ? SHOWS_ONE[intent] : intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "task.link" ? "keeps links on tasks" : intent === "make.app" ? "makes apps" : `takes ${choiceNoun(intent, data)}`;
+  const what = Object.hasOwn(SHOWS_ONE, intent) ? SHOWS_ONE[intent] : intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "task.link" ? "keeps links on tasks" : intent === "pick.dates" ? "takes dates from a page" : intent === "make.app" ? "makes apps" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -123,10 +123,10 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "make.app"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "make.app", "pick.dates"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names, a text to find, a link for a task and a thing to make an app from, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names, a text to find, a link for a task, a thing to make an app from and the dates of a page, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -212,6 +212,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
   "open.places": { verb: "Open the places in", noun: "places in files", one: "places in files", doing: "opening places in files" },
   "find.text": { verb: "Find in", noun: "text to find", one: "text to find", doing: "finding text in files" },
+  "pick.dates": { verb: "Add dates to", noun: "dates", one: "dates from a page", doing: "adding dates from a page" },
   "commit.message": { verb: "Use in", noun: "commit messages", one: "a commit message", doing: "using commit messages" },
   "open.pdf": { verb: "Open with", noun: "PDFs", one: "a PDF", doing: "opening PDFs" },
   "open.review": { verb: "Open with", noun: "document reviews", one: "a document review", doing: "opening document reviews" },

@@ -75,6 +75,8 @@ export interface SbEntry {
   selected?: boolean;
   /** Kin (CONTRACT § 3.4 `from`): where the entry came from, as the app published it. Drawn only by Rooms with the Kin lab on. */
   from?: PublishedKin[];
+  /** Set by the shell on an event a project is given: the team's project whose schedule it is on (state/projects.ts `ProjectItem.place`). */
+  place?: string;
 }
 
 /** A stable key across apps. */

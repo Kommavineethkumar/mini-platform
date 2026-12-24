@@ -7,6 +7,7 @@ export interface InstalledPage {
   /** A message from the shell. */
   hear(data: Record<string, unknown>): void;
   button(text: string): unknown;
+  find(selector: string): Element | null;
   text(id: string): string | null | undefined;
   /** A press as the browser reports one (`byPerson`), or one the page's own script made. */
   press(text: string, byPerson?: boolean): void;
@@ -25,6 +26,7 @@ export function openInstalledPage(made: Uint8Array, url: string, parent: object,
   return {
     hear: (data) => { win.dispatchEvent(new win.MessageEvent("message", { source: parent as never, data })); },
     button,
+    find: (selector) => win.document.querySelector(selector) as unknown as Element | null,
     text: (id) => win.document.getElementById(id)?.textContent,
     press: (text, byPerson = true) => {
       const e = new win.MouseEvent("click", { bubbles: true });
