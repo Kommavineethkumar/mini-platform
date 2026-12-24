@@ -191,7 +191,7 @@ describe("teamboard.tasks.list.v1", () => {
   it("lists everything with names, columns and the board's columns", async () => {
     const { ctx } = await seeded();
     const r = await list({}, ctx);
-    expect(r.board).toEqual({ workspace: "Engineering", project: "Mini 1.4", columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] });
+    expect(r.board).toEqual({ workspace: "Engineering", project: "Mini 1.4", projectId: "prj_1", columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] });
     expect(r.tasks.map((t) => t.title)).toEqual(["Port reader mode", "Release notes", "Triage parity rows", "Tab sleeping"]);
     expect(r.tasks[1]!.notes!.endsWith("…")).toBe(true);
     expect(r.tasks[2]!.assignee).toBe("agent:Parity agent");

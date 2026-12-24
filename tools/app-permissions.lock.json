@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.63.0",
+    "version": "1.64.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -151,7 +151,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.14.0",
+    "version": "0.15.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -160,7 +160,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -184,7 +184,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -224,7 +224,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.28.0",
+    "version": "1.29.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -233,7 +233,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.18.1",
+    "version": "1.19.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -307,7 +307,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.25.0",
+    "version": "0.26.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -364,7 +364,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.57.0",
+    "version": "1.58.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -476,7 +476,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -487,7 +487,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -568,7 +568,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.64.0",
+    "version": "0.65.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -635,7 +635,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.38.0",
+    "version": "1.39.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

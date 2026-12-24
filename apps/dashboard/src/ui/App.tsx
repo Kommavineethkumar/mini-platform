@@ -3,7 +3,7 @@ import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, Icon, MenuItem, MenuSep, Toast, Toolbar as KitToolbar, ToolbarButton, inShell, Waiting } from "@mini/kit";
 import { signal } from "@preact/signals";
 import { historyKey } from "../core/history";
-import { StoreCtx, catalogDrag, editing as editSignal, modal, toBar, wrapOpen } from "./ctx";
+import { StoreCtx, catalogDrag, editing as editSignal, modal, toBar, weekAhead, wrapOpen } from "./ctx";
 import { Grid } from "./Grid";
 import { ForEveryone, MoreMenu } from "./MoreMenu";
 import { Suggested, cards } from "./Suggested";
@@ -31,6 +31,7 @@ const loadChoices = () => import("./ChoicesDialog");
 const loadCalm = () => import("./CalmToggle");
 const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
+const loadWeek = () => import("./WeekAheadCard");
 const loadTeam = () => import("./TeamToday");
 const loadTeamLinks = () => import("./TeamLinksEditor");
 const loadSince = () => import("./Since");
@@ -142,6 +143,7 @@ function EditMore({ store }: { store: Store }) {
         <MenuItem icon="wand" onClick={pick(open({ t: "builder" }))}>Build widget…</MenuItem>
         <MenuItem icon="layers" onClick={pick(open({ t: "presets" }))}>Layouts…</MenuItem>
         <MenuItem icon="download" onClick={pick(open({ t: "io" }))}>Export or import…</MenuItem>
+        {weekAhead.value?.hidden && <MenuItem icon="cal" onClick={pick(() => { weekAhead.peek()?.show(); store.say("The week ahead is back at the top of your Dashboard."); })}>Show The week ahead</MenuItem>}
         {teamHere(store) && store.teamHidden.value && <MenuItem icon="users" onClick={pick(() => { store.showTeam(true); store.say("Team today is back at the top of your Dashboard."); })}>Show Team today</MenuItem>}
         {teamHere(store) && <ShowHidden store={store} pick={pick} />}
         {/* Their place is Team today's own menu; while that is hidden, here. */}
@@ -218,6 +220,9 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // Wrap up the day (Labs): never on a dashboard the organization fixed. While its card is open the shelves wait the same way.
   const wrapOn = Boolean(doc && !store.editing.value && !store.fixed.value && labOn(store.mine.value, "labsWrapup"));
   const wrapMod = useLazy(loadWrapUp, wrapOn);
+  // The week ahead (Labs): the same, and it stays (drawing nothing) while editing, where the bar's menu brings it back once hidden.
+  const weekOn = Boolean(doc && !store.fixed.value && labOn(store.mine.value, "labsWeekahead"));
+  const weekMod = useLazy(loadWeek, weekOn);
   // Team today: in a team workspace, unless the person hid it. While the checklist shows it waits behind one button, too.
   const teamOn = teamHere(store);
   useEffect(() => { if (noticesOn) void store.loadTeam(); }, [store, noticesOn]);
@@ -261,6 +266,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {doc && <PulseStrip store={store} />}
           {doc && <FirstCard store={store} />}
           {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
+          {weekOn && weekMod && <weekMod.WeekAheadCard store={store} waits={setupOn || (wrapOn && wrapOpen.value)} />}
           {teamWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setTeamAnyway(true)}>Show Team today</Button></div>}
           {((teamShown && !teamWaits) || datesShown || goalsShown) && (
             <div class="tops">

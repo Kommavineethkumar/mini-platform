@@ -39,6 +39,19 @@ it("keeps the person's working hours to its own card in the same way", async () 
   expect(await h.readHours?.({})).toBeNull();
 });
 
+it("and the time set aside for tasks, which carries their names", async () => {
+  const BLOCKS = "schedule.blocks.list.v1", h = host();
+  here = [{ id: BLOCKS, sideEffect: "none" }];
+  await expect(h.invokeRead(BLOCKS, {})).rejects.toMatchObject({ code: "forbidden" });
+  await expect(h.invokePerson(BLOCKS, {})).rejects.toMatchObject({ code: "forbidden" });
+  expect(await h.actions()).toEqual([]);
+  expect(calls).toEqual([]);
+  await h.readBlocks?.({ from: "2026-01-15" });
+  expect(calls).toEqual([{ action: BLOCKS, input: { from: "2026-01-15" } }]);
+  here = [];
+  expect(await h.readBlocks?.({})).toBeNull();
+});
+
 it("does not ask a Schedule that has no such action", async () => {
   here = [{ id: "schedule.events.list.v1", sideEffect: "none" }];
   expect(await host().readDay?.({})).toBeNull();
