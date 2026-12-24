@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { type AwayRow, awayOpen, awaySince, awayTimes, awayTitle, awayWords, changedWords, endOf, todayWords } from "../src/away";
-import { KEY, MAX_HISTORY, type RunRecord } from "../src/core";
+import { KEY, LISTED_RUNS, type RunRecord } from "../src/core";
 import { didOf } from "../src/runDid";
 import { CHAT_BUSY, WHEN_NEEDED, tellAsked, tellAtFirst, tellChoices, tells } from "../src/tellWhen";
 import worker from "../src/worker";
@@ -48,10 +48,10 @@ describe("what ran by itself since", () => {
     expect(words(own?.rows[0])).toContain("One run did not finish, a later one did.");
   });
 
-  it("says “at least” when every kept run is one of them", () => {
-    const a = since([routine("a", Array.from({ length: MAX_HISTORY }, (_, i) => run(i + 1)))]);
-    expect(a && awayTitle(a, false)).toBe(`Since you last looked: at least ${MAX_HISTORY} runs`);
-    expect(a?.rows[0] && awayTimes(a.rows[0], "1 min ago")).toBe(`Ran at least ${MAX_HISTORY} times, last 1 min ago`);
+  it("says “at least” when every run the list carries is one of them", () => {
+    const a = since([routine("a", Array.from({ length: LISTED_RUNS }, (_, i) => run(i + 1)))]);
+    expect(a && awayTitle(a, false)).toBe(`Since you last looked: at least ${LISTED_RUNS} runs`);
+    expect(a?.rows[0] && awayTimes(a.rows[0], "1 min ago")).toBe(`Ran at least ${LISTED_RUNS} times, last 1 min ago`);
   });
 });
 

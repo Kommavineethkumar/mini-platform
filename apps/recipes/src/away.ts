@@ -1,6 +1,6 @@
 // "Since you last looked" on top of the Routines tab (ui/Away.tsx draws it): what ran by itself since the person last had the
 // tab open, how it went and what it changed, a line per routine. From the runs each routine already keeps. Pure.
-import { type Routine, type RunFailure, type RunRecord, MAX_HISTORY, localParts, runFailure } from "./core";
+import { type Routine, type RunFailure, type RunRecord, LISTED_RUNS, localParts, runFailure } from "./core";
 import type { DidStep, RunDid } from "./runDid";
 import { namesOf } from "./runDid";
 import { maskSecrets } from "./readable";
@@ -44,7 +44,7 @@ export function awaySince<R extends AwayRoutine>(routines: readonly R[], since: 
     if (!runs.length) return [];
     const latest = routine.history.find((r) => r.status !== "skipped");
     const failed = latest && runs.includes(latest) ? runFailure(latest) : null;
-    return [{ routine, runs, more: routine.history.length >= MAX_HISTORY && runs.length === routine.history.length, ...(failed ? { failed } : {}) }];
+    return [{ routine, runs, more: routine.history.length >= LISTED_RUNS && runs.length === routine.history.length, ...(failed ? { failed } : {}) }];
   });
   if (!rows.length) return null;
   const last = (r: AwayRow<R>) => r.runs[0]?.at ?? 0;
@@ -127,7 +127,7 @@ export function todayWords(routines: readonly { tzOffsetMinutes: number; history
     const day = (ms: number) => { const p = localParts(ms, r.tzOffsetMinutes); return `${p.y}-${p.m}-${p.d}`; };
     const history = r.history ?? [], today = history.filter((h) => byItself(h) && day(h.at) === day(now)).length;
     n += today;
-    more ||= history.length >= MAX_HISTORY && today === history.length;
+    more ||= history.length >= LISTED_RUNS && today === history.length;
   }
   return !n ? "" : `${more ? "At least " : ""}${plural(n, "run")} by ${n === 1 ? "itself" : "themselves"} today`;
 }

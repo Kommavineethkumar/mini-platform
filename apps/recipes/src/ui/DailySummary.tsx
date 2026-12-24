@@ -2,7 +2,7 @@
 // at once. While it is on, a line over the list says so. Its message opens "Since you last looked" (Away.tsx) at the time it counts from.
 import { Button, Checkbox, Dialog, LinkButton, TimeField, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { deviceTzOffset, deviceZone, validateSchedule } from "../core";
 import { type DailySummary, SUMMARY_AT, formOf, inSummary, saysWhenWell } from "../dailySummary";
 import { type RoutineRow, api, explain } from "./api";
@@ -32,6 +32,7 @@ export function DailySummaryDialog({ s, rows, onClose, onChanged }: { s: Summary
   const [now, setNow] = useState<ReadonlySet<string>>(() => new Set(asked.filter((r) => !inSummary(r)).map((r) => r.id)));
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  const asks = useId();
   const [error, setError] = useState<string | null>(null);
   const next: DailySummary = { at, tzOffsetMinutes: deviceTzOffset(), ...(deviceZone() ? { timeZone: deviceZone() } : {}) };
 
@@ -59,10 +60,10 @@ export function DailySummaryDialog({ s, rows, onClose, onChanged }: { s: Summary
         <div class="ds-switch"><span aria-hidden="true">Tell me in one summary a day</span><Toggle on={on} label="Tell me in one summary a day" onChange={setOn} /></div>
         {on && <TimeField label="At" value={at} onInput={setAt} />}
         {on && asked.length > 0 && (
-          <fieldset class="ds-now">
-            <legend class="lbl">Still tell me at once about</legend>
+          <div class="ds-now" role="group" aria-labelledby={asks}>
+            <div class="lbl" id={asks}>Still tell me at once about</div>
             {asked.map((r) => <Checkbox key={r.id} checked={now.has(r.id)} label={r.label} onChange={(v) => setNow((was) => { const set = new Set(was); if (v) set.add(r.id); else set.delete(r.id); return set; })} />)}
-          </fieldset>
+          </div>
         )}
         {error && <div class="rc-err" role="alert">{error}</div>}
       </div>

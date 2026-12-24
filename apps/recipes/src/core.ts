@@ -292,6 +292,8 @@ export const DEFERRED_NOTE = "Deferred during Focus";
 /** The note on scheduled runs the person asked to skip (skip.ts). */
 export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
+/** Of these, a list of routines carries the newest: as many as this may not be all of them. */
+export const LISTED_RUNS = 10;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
 export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;

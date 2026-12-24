@@ -53,6 +53,7 @@ import {
   validZone,
   zoneOffsetAt,
   resolveTz,
+  LISTED_RUNS,
   MAX_HISTORY,
   PAUSE_AFTER_FAILURES,
   type ActivityRow,
@@ -198,7 +199,7 @@ async function listRoutinesOnly(ctx: WorkerCtx): Promise<Routine[]> {
 async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[] })[]> {
   const routines = await listRoutinesOnly(ctx);
   const history = await kv.many<RunRecord[]>(ctx, routines.map((r) => KEY.history + r.id));
-  return routines.map((r) => ({ ...r, history: (history.get(KEY.history + r.id) ?? []).slice(0, 10).map(againName) }));
+  return routines.map((r) => ({ ...r, history: (history.get(KEY.history + r.id) ?? []).slice(0, LISTED_RUNS).map(againName) }));
 }
 
 // ---------------------------------------------------------------- routines and the host's scheduler
@@ -884,7 +885,7 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history:
       if (r.when && h.pausedReason === FLOOD_REASON && !r.history[0]?.missed) {
         const history = addMissed((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [], "paused", undefined, cur, newId("run"), h.lastAt ?? Date.now(), MAX_HISTORY);
         await kv.set(ctx, KEY.history + r.id, history);
-        cur = { ...cur, history: history.slice(0, 10).map(againName) };
+        cur = { ...cur, history: history.slice(0, LISTED_RUNS).map(againName) };
       }
       const { history: _h, ...plain } = cur;
       await saveRoutine(ctx, plain);
