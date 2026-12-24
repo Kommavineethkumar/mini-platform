@@ -1,0 +1,26 @@
+/* The plan card on Today: its heading row, and the form that adds an hour. */
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0 0 var(--sp-35); }
+.card-head > h2:first-child { margin: 0; }
+.card-head > h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+
+/* One row with the fields' feet level: the intention takes what is left, the rest is as wide as it needs. Open, "More options"
+   takes a row of its own and the button follows it. */
+.plan-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); }
+.plan-form > .plan-what { flex: 1 1 220px; min-width: 0; }
+.plan-form > :has(> input[type="time"]) { flex: 0 0 150px; }
+.plan-form > .set-disc { flex: none; }
+.plan-form > .set-disc[open] { flex: 1 0 100%; }
+.plan-form > button { flex: none; height: var(--field-h); padding-block: 0; }
+.plan-form > .actions { flex: none; margin: 0; }
+.plan-form > .actions > button { height: var(--field-h); padding-block: 0; }
+/* The kit limits a time's text to its field and clips it; in this form the field is wide enough, so nothing needs cutting. */
+.plan-form input[type="time"] { width: 100%; }
+.plan-form input[type="time"]::-webkit-datetime-edit { overflow: visible; }
+.taken-note { display: block; margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .plan-form > .plan-what { flex-basis: 100%; }
+  .plan-form > :has(> input[type="time"]) { flex: 1 1 130px; }
+  .plan-form > button { flex: 1 0 100%; }
+}
+@media (pointer: coarse) { .plan-form > button, .plan-form > .actions > button { height: 44px; } }

@@ -21,6 +21,11 @@ const view = (props: { hours?: Row[]; expectedOutput?: string; energy?: string }
     expectedOutput={props.expectedOutput ?? ""} setExpected={noop} category={categories[0]} setCategory={noop}
     energy={props.energy ?? "Medium"} setEnergy={noop} />;
 const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
+/** Opens an hour's menu and gives its rows. */
+const menu = async (hour: string) => {
+  await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="More for ${hour}"]`)?.click());
+  return [...document.querySelectorAll('[role="menuitem"]')].map(b => b.textContent);
+};
 const labelled = (scope: ParentNode, text: string) => [...scope.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));
 const sections = () => [...host.querySelectorAll("section")];
 // By its heading, not its place: between 9 and 10 the planned hour also has a card of its own above the others.
@@ -53,14 +58,11 @@ describe("Capital Today, decluttered", () => {
     expect(sections()[0].querySelector<HTMLDetailsElement>("details.set-disc")?.open).toBe(true);
   });
 
-  it("keeps Start Focus timer in the row, reachable by keyboard, and shows it on hover or focus", async () => {
+  it("keeps one button and one menu on a row, with Start Focus timer, moving, editing and deleting in the menu", async () => {
     await act(() => render(view({ hours: [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
-    const start = button("Start Focus timer");
-    if (!start) throw new Error("Expected the Focus start control");
-    expect(start.classList.contains("row-extra")).toBe(true);
-    expect(start.hidden).toBe(false);
-    expect(start.tabIndex).toBeGreaterThanOrEqual(0);
-    expect(button("Close out")).toBeDefined();
+    const row = host.querySelector("article");
+    expect([...row?.querySelectorAll("button") ?? []].map(b => b.getAttribute("aria-label"))).toEqual(["Close out Draft", "More for Draft"]);
+    expect(await menu("Draft")).toEqual(["Start Focus timer", "Move to another time", "Edit intention", "Delete hour"]);
   });
 
   it("shows one notice at a time: the Focus result wins over the close-out reminder", async () => {
@@ -73,7 +75,8 @@ describe("Capital Today, decluttered", () => {
     await act(() => { reminders.click(); });
     expect(host.querySelectorAll('p[role="status"]')).toHaveLength(1);
     expect(host.querySelector('p[role="status"]')?.textContent).toContain("An hour has ended");
-    await act(async () => { button("Start Focus timer")?.click(); });
+    await menu("Draft");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent === "Start Focus timer")?.click(); });
     const notes = host.querySelectorAll('p[role="status"]');
     expect(notes).toHaveLength(1);
     expect(notes[0].textContent).toBe("Focus start cancelled.");
@@ -114,6 +117,6 @@ describe("Capital Today, decluttered", () => {
       { id: "h2", date: day(), startTime: "09:00", intention: "Next", category: "Learning", status: "planned" },
     ] }), host));
     const rows = [...host.querySelectorAll("article p")].map(p => p.textContent);
-    expect(rows).toEqual(["Completed · Learning", "Planned · Learning"]);
+    expect(rows).toEqual(["Planned · Learning", "Completed · Learning"]);
   });
 });

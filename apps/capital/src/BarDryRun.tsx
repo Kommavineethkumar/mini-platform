@@ -7,6 +7,7 @@
 // the bar closed, or the action is about to run).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { clockOf } from "./dayTime";
 import { capitalDryRun, dryCaption, dryDetail, dryTarget, dryUndo, type CapitalDryContext, type CapitalDryRun, type DryAsk, type DryTarget } from "./barPreview";
 
 /** The part of `mini.bar` Capital uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
@@ -69,9 +70,15 @@ export function dryMarkFor(drawn: DrawnDryRun | null, tab: string): DryMark | nu
 
 /** The dashed ghost row a new hour, opportunity or task would be. Hidden from screen readers: the strip says the same. */
 export function DryGhost({ ghost }: { ghost: NonNullable<DryMark["ghost"]> }) {
+  if (ghost.time) return (
+    <article class="dry-ghost tl-row" aria-hidden="true">
+      <span class="time">{clockOf(ghost.time)}</span><span class="tl-mark"/>
+      <div class="tl-body"><strong>{ghost.title}</strong><p>{ghost.meta}</p></div>
+    </article>
+  );
   return (
     <article class="dry-ghost" aria-hidden="true">
-      <strong>{ghost.time && <><span class="time">{ghost.time}</span> · </>}{ghost.title}</strong>
+      <strong>{ghost.title}</strong>
       <p>{ghost.meta}</p>
     </article>
   );

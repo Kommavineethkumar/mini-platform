@@ -72,19 +72,26 @@ it("sends one exact Capital-to-Focus start and does not mistake an approval for 
     await act(() => render(<TodayView closeHourId={null} hours={[{ id: "hour-fixture", date, startTime: "09:00", intention: "Draft", category: "Writing" }]}
       act={async () => true} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
       energy="Medium" setEnergy={noop} />, host));
-    const start = [...host.querySelectorAll("button")].find(b => b.textContent === "Start Focus timer");
-    if (!start) throw new Error("Expected the Focus start control");
-    await act(() => { start.click(); start.click(); });
+    // Start Focus timer is in the row's menu.
+    const menuItem = async () => {
+      if (!document.querySelector('[role="menu"]')) await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="More for Draft"]')?.click());
+      const start = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Start Focus timer");
+      if (!start) throw new Error("Expected the Focus start control");
+      return start;
+    };
+    const first = await menuItem();
+    await act(() => { first.click(); first.click(); });
     expect(mocks.send).toHaveBeenCalledTimes(1);
     expect(mocks.send).toHaveBeenCalledWith({ intent: "focus.start", data: {
       title: "Draft", minutes: 60, linkedHourId: "hour-fixture", category: "Writing", expectedWorkspace: "local:one",
     } });
-    expect(start.disabled).toBe(true);
+    expect((await menuItem()).disabled).toBe(true);
     await act(async () => { finish({ ok: false, status: "pending", handler: "dev.mini.focus" }); });
     expect(host.textContent).toContain("Focus is waiting for approval in Requests.");
     expect(host.textContent).not.toContain("Install Focus");
     mocks.send.mockResolvedValueOnce({ ok: true, status: "ok", output: { session: { status: "active", linkedHourId: "hour-fixture" } } });
-    await act(async () => { start.click(); });
+    const again = await menuItem();
+    await act(async () => { again.click(); });
     expect(mocks.send).toHaveBeenCalledTimes(2);
     expect(host.textContent).toContain("Focus timer started.");
   } finally {

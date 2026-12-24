@@ -1,0 +1,14 @@
+/* Hours from earlier days that were never closed: a quiet line, then a short list. */
+.left-line { margin: 0 0 var(--sp-3); font-size: var(--fs-body); }
+.left-open > p { margin: 0 0 var(--sp-3); font-size: var(--fs-body); }
+.left-value { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); font-size: var(--fs-sm); }
+/* The kit's segments keep the kit's look, clear of Capital's own buttons. */
+.left-value .mini-seg > button, .left-value .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.left-value .mini-seg > button { min-width: var(--hit-sm); }
+.left-open ul { margin: 0; padding: 0; list-style: none; }
+.left-open li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--hair); }
+.left-what { display: grid; flex: 1 1 200px; min-width: 0; font-size: var(--fs-body); }
+.left-what > strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.left-what > .quiet { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.left-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.left-all { margin: var(--sp-3) 0 0; }
