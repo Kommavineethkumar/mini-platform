@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
-import { formatShortcut, Button, Disclosure, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, NO_WORKING_DAYS, WORKING_HOURS, readWorkingDays, useFocusScope, useListMotion } from "@mini/kit";
+import { formatShortcut, Button, Disclosure, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, NO_WORKING_DAYS, WORKING_HOURS, readWorkingDays, useFocusScope, useListMotion, actionsHere } from "@mini/kit";
 import type { WorkingDays } from "@mini/kit";
 import { namesById } from "./boardPeople";
 import { assignedUserId, assigneeKind, assigneeName, explain, indexFromY } from "./core";
@@ -15,6 +15,7 @@ import type { NoteTodo, PickedTodo } from "./noteTodos";
 import { dayLabel, isDay } from "./plan";
 import { moveDates, putBack } from "./planDates";
 import type { DateBoard } from "./planDates";
+import { onBack } from "./onBack";
 import { NOT_ADDED, WAITS, ask, place as here } from "./PlanTime";
 import { placeAll, placedWords, takeBackAll } from "./planPlaces";
 import type { PlacedTask } from "./planPlaces";
@@ -72,7 +73,7 @@ function useAround(day: string, picks: readonly Planned[]) {
     const read = async () => {
       const mine = ++turn, current = () => live && mine === turn;
       // Which actions are here is asked first, so an app that is not installed is never asked.
-      const answer = await mini.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {}).catch(() => null);
+      const answer = await actionsHere<{ actions?: { id?: unknown }[] }>(mini).catch(() => null);
       if (!current()) return;
       const have = new Set((Array.isArray(answer?.actions) ? answer.actions : []).map((a) => String(a?.id)));
       const can = canPlan(answer), wanted = holds.current;
@@ -92,10 +93,8 @@ function useAround(day: string, picks: readonly Planned[]) {
     };
     again.current = read;
     void read();
-    const offShown = mini.on("visibility", (visible) => { if (visible) void read(); });
-    const onFocus = () => void read();
-    window.addEventListener("focus", onFocus);
-    return () => { live = false; offShown(); window.removeEventListener("focus", onFocus); };
+    const off = onBack(() => void read());
+    return () => { live = false; off(); };
   }, [day, picked]);
   return { schedule: ids.has(EVENTS), able, focus: ids.has(FOCUS), busy, working, planned, read: () => again.current(), minute: now.getHours() * 60 + now.getMinutes() };
 }

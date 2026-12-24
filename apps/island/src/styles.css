@@ -189,7 +189,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-sub { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-end { flex: none; font-size: var(--fs-sm); color: var(--ink2, var(--ink)); font-variant-numeric: tabular-nums; }
 .row[data-ended] .row-end { color: var(--muted); }
-.row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 34px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
+.row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 30px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
 .row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
 .act { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, none); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .act:hover { background: var(--sel-strong); }
@@ -210,8 +210,12 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .dock .row:hover .act-more:disabled, .dock .row:focus-within .act-more:disabled { opacity: var(--op-disabled); }
 .row-rest { flex-shrink: 0; display: block; width: 100%; border: 0; background: transparent; padding: 6px 10px 6px 34px; text-align: left; font: inherit; font-size: var(--fs-sm); color: var(--muted); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; } /* style-ok: the left padding lines the text up with the row titles past their icon */
 .row-rest:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
-.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
-.row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 34px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* Under a progress line the buttons start a row of their own: they line up with the words above them, as the details do. */
+.row-bar + .act { margin-inline-start: 30px; }
+:root[data-pointer="coarse"] .dock .row :is(.act, .x, .row-more), :root[data-pointer="coarse"] .row-rest { min-height: var(--hit); }
+:root[data-pointer="coarse"] .dock .row :is(.x, .row-more) { width: var(--hit); }
+.row-body { flex-basis: 100%; padding: 0 8px 4px 30px; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 30px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .row-kv span { min-width: 0; overflow-wrap: anywhere; }
 .row-kv span:first-child { color: var(--muted); }
 .row-kv span:last-child { text-align: end; }
@@ -233,7 +237,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ih .note strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .ih .off { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); max-width: 280px; }
 .ih .keys { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-loose); color: var(--muted); }
-.ih kbd { display: inline-block; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-meta)/var(--lh) var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
+.ih kbd { display: inline-block; margin-inline: 1px; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-meta)/var(--lh) var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
 .ih .none { display: none; }
 .ih .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
 

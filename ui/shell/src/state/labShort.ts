@@ -286,6 +286,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   quietcards: "Marks the started cards that nobody has touched for a few days.",
   sinceyou: "Says what changed on a board since you last had it open.",
   tasksfromlist: "Turns pasted lines into tasks, after you check them.",
+  taskline: "Reads a date, a person and a time out of the line you type for a new task.",
   columnroom: "Shows when a column holds more cards than you want in it.",
   severaltasks: "Move, hand over or date a few tasks in one go, with an undo.",
   dueahead: "A strip of the next 14 days with how many tasks are due on each.",
@@ -324,6 +325,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
   branchwork: "Change branch, and the Editor offers the files you had open on it.",
+  seevalue: "Adds a line that prints a variable, and shows its value beside that line when you run it.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   pageafter: "Shows your page before and now under the answer that changed it.",
   yourpage: "Marks the lines behind your page's errors, and looks again after each save.",
@@ -333,6 +335,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   calmboard: "Softens the widgets that say the same as when you last looked.",
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   weekahead: "Says how full each day of your week is, what is due and what does not fit.",
+  weekreview: "Sums up your week, ready to write up in Notes.",
   // Terminal
   sessionnote: "Keep what you ran as a note, after you have looked it over.",
   termsetups: "Save your open tabs and folders, and open them again in one press.",
@@ -349,6 +352,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cmdlist: "A list of the commands you ran, how each ended, and a way back to it.",
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
   afterfail: "After a failure: open the errors, ask the Agent or run it again.",
+  afterpull: "After a git pull: see what came in and what to do before the project runs again.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
   readaloud: "Listen to a PDF with a voice on this computer.",

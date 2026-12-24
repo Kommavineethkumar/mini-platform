@@ -166,7 +166,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
       <div role="alert"><b class="ho-title">{isAssignedTo(task, unsent.to) ? `${unsent.name} has this task now, but your note was not sent.` : `Your note to ${unsent.name} was not sent, and somebody else has this task now.`}</b> <span class="muted">{unsent.error}</span></div>
       {unsent.lines.map((l) => <p key={l} class="ho-words">{l}</p>)}
       <div class="ho-acts">
-        {isAssignedTo(task, unsent.to) && <Button kind="primary" size="sm" disabled={sending} busy={sending} onClick={() => void again(unsent)}>{sending ? "Sending…" : "Send the note again"}</Button>}
+        {isAssignedTo(task, unsent.to) && <Button size="sm" disabled={sending} busy={sending} onClick={() => void again(unsent)}>{sending ? "Sending…" : "Send the note again"}</Button>}
         <Button size="sm" disabled={sending} onClick={() => { if (!busy.current) setUnsent(null); }}>Leave it out</Button>
       </div>
     </section>
@@ -175,7 +175,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
       <div class="ho-head"><Avatar name={giver ?? ""} size={22} /><b class="ho-title">{giver} asked for this back</b></div>
       {canEdit && known(s.giver) && <>
         <div class="ho-acts">
-          <Button kind="primary" size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>
+          <Button size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>
           <Button size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I still have this</Button>
         </div>
         <p class="ho-note">{giver} will be told your answer.</p>
@@ -190,7 +190,7 @@ export function useHandOver({ task, data, comments, meId, api, isOpen, locked, u
       {h?.know && <p class="ho-words"><span class="muted">Good to know</span> {h.know}</p>}
       {canEdit && <>
         <div class="ho-acts">
-          <Button kind="primary" size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I have this</Button>
+          <Button size="sm" disabled={sending || locked} busy={sending && !form} onClick={() => void take(s.giver)}>I have this</Button>
           {h && <Button size="sm" disabled={sending || locked} onClick={() => { if (!busy.current) onAsk(h.id); }}>Ask</Button>}
           {h && known(s.giver) && <Button size="sm" disabled={sending || locked} onClick={() => open({ mode: "back", to: s.giver, stands: "", next: "", why: "" })}>Give back</Button>}
         </div>

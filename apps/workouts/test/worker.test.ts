@@ -3,6 +3,7 @@ import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
+import { newlyAside } from "../src/aside";
 import { addDays } from "../src/days";
 import type { Actions } from "../src/worker";
 import worker from "../src/worker";
@@ -122,6 +123,31 @@ describe("looking back", () => {
     expect((await run("workouts.current.get.v1", {})).current).toBeNull();
     await log("ran 5 km");
     expect(await recent()).toEqual(["12-23 Run: 5 km"]);
+  });
+});
+
+describe("what is kept but cannot be read", () => {
+  const aside = (key: string): unknown[] => [...host.kv].filter(([k]) => k.startsWith(`aside:${key}:`)).map(([, v]) => v);
+  it("is put aside whole before a change writes over it", async () => {
+    const bad = { exercises: { v: 2, byId: { squat: "Squat" } }, plans: { v: 2, byId: { a: "Leg day" } }, current: { v: 2, sets: [5] }, "month:2026-12": { v: 2, days: { "2026-12-01": "Squat 100 kg" } } };
+    restore();
+    start(undefined, structuredClone(bad));
+    await run("workouts.setup.set.v1", { restSeconds: 60 }); // touches none of them
+    await log("ran 5 km");
+    for (const [key, value] of Object.entries(bad)) expect(aside(key), key).toEqual([value]);
+    await log("ran 6 km");
+    expect([...host.kv.keys()].filter((k) => k.startsWith("aside:"))).toHaveLength(4);
+  });
+  it("is put aside too when only some of a list can be read, and when a workout begins over it", async () => {
+    const month = { v: 1, items: [{ id: "a", date: "2026-12-01", at: 1, lifts: "Squat 100 kg" }] };
+    restore();
+    start(undefined, { "month:2026-12": structuredClone(month), current: { v: 2, sets: [5] } });
+    await log("ran 5 km");
+    await run("workouts.start.v1", {});
+    expect([aside("month:2026-12"), aside("current")]).toEqual([[month], [{ v: 2, sets: [5] }]]);
+    // The person hears of it once.
+    const cap = <T>(c: string, op: string, args: unknown): Promise<T> => host.ctx.cap<T>(c, op, args);
+    expect([await newlyAside(cap), await newlyAside(cap)]).toEqual([true, false]);
   });
 });
 
