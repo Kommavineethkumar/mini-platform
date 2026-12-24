@@ -43,6 +43,8 @@ export interface TaskGraphCardProps {
   handoffOffer?: ComponentChildren;
 }
 
+/** A status on its own, in a pill, starts with a capital like every other pill; inside a sentence it does not. */
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 const names = (nodes: GraphNode[]) => nodes.map((n) => n.title).join(", ");
 const quoted = (nodes: GraphNode[]) => nodes.map((n) => `“${n.title}”`).join(", ");
 
@@ -76,8 +78,8 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
   ];
   return (
     <section style={card} aria-label={`Task graph: ${graph.title}`} data-mini-region="task-graph">
-      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0, flexWrap: "wrap" }}>
-        <div style={titleStyle}>{graph.title}</div>
+      <div class="tg-head">
+        <div style={{ ...titleStyle, flex: "1 1 14rem" }}>{graph.title}</div>
         <Pill kind={running ? "progress" : "neutral"} dot={running}>{running ? "Running" : "Task graph"}</Pill>
         <Segmented label="Show the steps as" items={VIEWS} value={view} onChange={setView} />
       </div>
@@ -106,7 +108,7 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
                 <span style={{ flex: 1, minWidth: 0, fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{n.title}</span>
                 <Pill kind="neutral">{KIND_WORD[n.kind]}</Pill>
-                <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{statusWord(n.status)}</Pill>
+                <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{capital(statusWord(n.status))}</Pill>
               </div>
               <div style={meta}>{describeNode(graph, n)}</div>
               <NodeBody node={n} actions={actions} />
@@ -187,7 +189,7 @@ function NodeGraph({ graph, actions }: { graph: TaskGraph; actions: NodeActions 
                   aria-label={`${n.title}: ${statusWord(n.status)}`} onKeyDown={(e) => onKey(e, id)} onFocus={(e) => { if (e.target === e.currentTarget) setCurrent(id); }}>
                   <div class="tg-node-title">{n.title}</div>
                   <div class="tg-node-pills">
-                    <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{statusWord(n.status)}</Pill>
+                    <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{capital(statusWord(n.status))}</Pill>
                     <Pill kind="neutral">{KIND_WORD[n.kind]}</Pill>
                   </div>
                   {waits.length > 0 && <div class="tg-node-waits">Waits on {quoted(waits)}</div>}

@@ -685,7 +685,7 @@ export function describeNode(graph: TaskGraph, n: GraphNode): string {
     }
     case "running": return n.kind === "read" ? "Running (read-only)." : "Running; each change asks for permission.";
     case "done": return n.kind === "read" ? "Done. Verified by reading only; nothing was changed." : "Done. The approved change was applied.";
-    case "error": return uncertainApply(n) ? UNKNOWN_APPLY : `Failed: ${n.error ?? "unknown error"}. Retry it; finished steps are kept.`;
+    case "error": return uncertainApply(n) ? UNKNOWN_APPLY : `Failed: ${(n.error ?? "unknown error").replace(/[.\s]+$/, "")}. Retry it; finished steps are kept.`;
     case "stopped": return uncertainApply(n) ? UNKNOWN_APPLY : "Stopped before it finished. Retry it to run it again.";
     case "interrupted": return uncertainApply(n) ? UNKNOWN_APPLY : n.error ?? "Interrupted. Retry it to run it again.";
     case "outcome_unknown": return UNKNOWN_APPLY;

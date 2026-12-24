@@ -1058,6 +1058,9 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-inspector { display: flex; flex-direction: column; flex: none; width: 320px; min-height: 0; background: var(--side); border-left: 1px solid var(--hair); }
 .ag-inspector-sheet { display: flex; flex-direction: column; min-height: 0; background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); border-radius: var(--c-dlg-r, var(--r-xl)); }
 .ag-inspector-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); }
+/* The panel scrolls; its cards keep their height. A card that clips its corners (.plan-card, .review-card, .todo) may shrink
+   to nothing in a column, and a plan under a long goal showed as a sliver. */
+.ag-inspector-body > :is(*) { flex: none; }
 /* A fold's own children do not get the panel's gap: each step's diff stands off the one above it. */
 .ag-step-diffs > * { margin-block: var(--sp-2) 0; }
 .ag-step-diffs > summary { margin-block: 0; }
@@ -1069,6 +1072,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-bgtasks pre:empty { display: none; }
 .ag-bgtasks .btn { align-self: flex-start; }
 .ag-ctx-breakdown { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ag-ctx-breakdown > :is(.btn) { align-self: flex-start; }
 .ag-ctx-bar { display: flex; height: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ag-ctx-bar > * { height: 100%; min-width: 1px; background: var(--agent); }
@@ -1078,7 +1082,17 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-ctx-legend { display: grid; grid-template-columns: 1fr auto; gap: 3px var(--sp-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); color: var(--ink2); font-variant-numeric: tabular-nums; }
 .ag-pin-list, .ag-rule-list, .ag-checkpoint-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .ag-pin-list li, .ag-rule-list li, .ag-checkpoint-list li { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); background: var(--wash); overflow-wrap: anywhere; }
-.ag-checkpoint-list li { border-left: 2px solid var(--agent-line); border-radius: 0 var(--r-md) var(--r-md) 0; }
+/* A row's second line: what it holds and when, under its name rather than run on after a dot. */
+.ag-row-sub { display: block; margin-top: var(--sp-05); font-size: var(--fs-meta); }
+/* A goal's criterion, met or not: the plan's step mark, not a character of the text font. */
+.ag-goal-mark { flex: none; box-sizing: border-box; width: var(--sp-35); height: var(--sp-35); margin-top: var(--sp-05); display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid var(--muted); border-radius: var(--r-xs); color: var(--ok-ink); }
+.ag-goal-mark[data-met] { border-color: var(--ok-ink); background: var(--ok-wash); }
+/* A path on one line: the folders shorten first, the file's name last (PathName.tsx). */
+.ag-path { display: flex; min-width: 0; white-space: pre; }
+.ag-path > :is(.ag-path-dir, .ag-path-name) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ag-path-dir { flex: 0 9999 auto; color: var(--muted); }
+.ag-path-dir[data-cuts] { min-width: 1em; }
+.ag-path-name { flex: 0 1 auto; }
 
 /* ---------------------------------------------------------------- power composer and queue */
 .ag-plus-menu, .ag-mention-menu { min-width: 200px; max-width: min(340px, calc(100vw - 24px)); max-height: 300px; overflow: auto; padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); }
@@ -1168,6 +1182,11 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .diff-no, .diff-hunk-act { margin: 0; padding: 0; border: 0; border-radius: var(--r-2xs); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .diff-no { width: 100%; text-align: right; }
 .diff-hunk-act { margin-inline-start: var(--sp-2); font-family: var(--sans); color: var(--link); }
+/* A hunk's header stays in sight while its lines scroll sideways, and its long context shortens before its buttons do. */
+.diff-scroll { container-type: inline-size; }
+.diff-hunk-bar { position: sticky; left: var(--sp-25); display: inline-flex; align-items: center; max-width: calc(100cqw - 2 * var(--sp-25)); vertical-align: top; }
+.diff-hunk-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.diff-hunk-bar > button { flex: none; }
 :is(.diff-no, .diff-hunk-act):hover { color: var(--ink); text-decoration: underline; }
 :is(.diff-no, .diff-hunk-act):focus-visible { outline-offset: 0; }
 .diff-comment { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-top: 1px solid var(--hair); background: var(--wash); font-size: var(--fs-sm); }
@@ -1656,6 +1675,9 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-cp-files { font-size: var(--fs-meta); }
 .ag-cp-mark { padding-left: var(--sp-2); color: var(--agent-ink); }
 .ag-ctx-file { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); }
+.ag-ctx-file > :is(svg) { flex: none; }
+.ag-ctx-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ag-ctx-file-text > .muted { font-size: var(--fs-meta); }
 .explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible, .step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* Secondary actions shown on hover or focus are always shown on touch (no hover) and in forced colours (below). */
 @media (hover: none), (pointer: coarse) { :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { position: static; opacity: 1; pointer-events: auto; } }
@@ -1920,6 +1942,12 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-change-letter.k-agent { color: var(--agent-ink); }
 .ag-change-stat { flex: none; white-space: nowrap; }
 .ag-change-acts { flex: none; display: inline-flex; gap: 1px; opacity: 0; }
+/* With a pointer, a row at rest keeps no empty room for its buttons: they come in at its end when it is pointed at, holds
+   the keyboard or is open, and the name has that room until then (they stay in the tab order while unseen). */
+@media (hover: hover) {
+  .ag-change-row { position: relative; min-height: var(--hit); box-sizing: border-box; }
+  .ag-change:not(.open) .ag-change-row:not(:hover, :focus-within) .ag-change-acts { position: absolute; inset-inline-end: 0; pointer-events: none; }
+}
 .ag-change-row:hover .ag-change-acts, .ag-change-row:focus-within .ag-change-acts, .ag-change.open .ag-change-acts { opacity: 1; }
 @media (hover: none) { .ag-change-acts { opacity: 1; } }
 .ag-change.open { padding-bottom: var(--sp-15); }
@@ -1928,7 +1956,15 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-commit { display: flex; flex-direction: column; gap: var(--sp-15); }
 .ag-commit textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; font: inherit; }
 .ag-commit-acts { display: flex; align-items: center; gap: var(--sp-15); }
-.ag-worktree-box { display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.ag-changes :is(.mini-check) { font-size: var(--fs-sm); }
+.ag-worktree-box { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.ag-worktree-box > div:not([class]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; }
+.ag-worktree-box > :is(.btn) { align-self: flex-start; }
+/* A question's last answer ends its row, whichever question it is. */
+.ag-changes-confirm > :is(.mini-check) { flex: 1 1 100%; }
+.ag-changes-confirm > .mini-check + :is(.btn) { margin-inline-start: auto; }
+/* What could not be read, then the way to try again: one step apart. */
+.ag-changes > .muted:has(> .btn) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); overflow-wrap: anywhere; }
 /* AGT-25: the "Done in the worktree" card at the end of a worktree thread (WorktreeDoneCard.tsx). */
 .ag-wt-done { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--agent-line); border-radius: var(--r-xl); background: var(--raised); font-size: var(--fs-sm); }
 .ag-wt-done-head { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
@@ -1954,6 +1990,10 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-timeline-day { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-2) 0 var(--sp-05); }
 .ag-timeline-ev { position: relative; display: flex; align-items: flex-start; gap: var(--sp-2); padding: 3px 0; }
 .ag-timeline-ev::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 1px; background: var(--hair); }
+/* The line joins the marks: it starts at a day's first one and ends at the last, not in the air past them. */
+.ag-timeline-day + .ag-timeline-ev::before { top: var(--sp-2); }
+.ag-timeline-ev:is(:last-child, :has(+ .ag-timeline-day))::before { bottom: auto; height: var(--sp-2); }
+.ag-timeline-day + .ag-timeline-ev:is(:last-child, :has(+ .ag-timeline-day))::before { content: none; }
 .ag-timeline-dot { position: relative; flex: none; width: 19px; height: 19px; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; background: var(--side, var(--fill2)); color: var(--muted); border: 1px solid var(--hair); }
 .ag-timeline-ev.k-error .ag-timeline-dot { color: var(--danger-ink); }
 .ag-timeline-ev.k-approval .ag-timeline-dot, .ag-timeline-ev.k-question .ag-timeline-dot, .ag-timeline-ev.k-run .ag-timeline-dot { color: var(--agent); }
@@ -2320,6 +2360,8 @@ button.todo-strip:hover { background: var(--hover); }
 /* AGT-07: the task graph as node boxes in dependency layers (TaskGraphCard, `layoutGraph`). Layers run left to right
    with a connector between them; a graph wider than the pane scrolls sideways inside its own box. A box's edge takes
    its status tone; the focused box (one roving tab stop, arrow keys between boxes) shows the focus ring. */
+/* The title keeps a readable width: beside the kind and the view switch, in the side panel, it was a word a line. */
+.tg-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); min-width: 0; }
 .tg-graph { list-style: none; margin: 0; display: flex; align-items: stretch; gap: var(--sp-15); overflow-x: auto; padding: var(--sp-05); min-width: 0; }
 .tg-layer { display: flex; align-items: center; gap: var(--sp-15); flex: 1 0 11rem; max-width: 19rem; min-width: 0; }
 .tg-col { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); flex: 1; min-width: 0; }
