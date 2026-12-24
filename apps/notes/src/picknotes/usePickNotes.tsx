@@ -167,6 +167,8 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
   /** Before a job: the open note's words are saved, and it is closed first when its note is about to leave the list. */
   const settle = async (closing: (id: string) => boolean): Promise<boolean> => {
     if (host.composing()) return refuse("Finish typing in the open note first.");
+    // A job that ended in another workspace never showed what it did: none of its notes belong in this list.
+    changed.current = { saved: new Map(), gone: new Set() };
     const s = selRef.current;
     if (await (s.kind === "note" && closing(s.id) ? host.back() : host.flush())) return true;
     return refuse("The open note could not be saved, so nothing was changed. Look at that note first.");
