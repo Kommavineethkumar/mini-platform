@@ -1,17 +1,19 @@
 // Answering from the inbox, as pure functions (no signals, no fetch): what a row says, which answers it offers, who an answer
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
-import { canWrite, mentionToken, outsideHosts, type Names } from "@mini/sdk/conversations";
-import { handoverState, isHandoverNote, takeBody, type HandoverComment } from "@mini/briefs/handover";
+import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
+import { handoverState, isHandoverNote, outcomeNote, takeBody, type HandoverComment } from "@mini/briefs/handover";
 import { addressParts, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { withoutItemLinks } from "@mini/types/itemLink";
 
 /** The most that fits in a task's comment, in characters (the Portal's own limit). */
 export const COMMENT_LIMIT = 4000;
 
 const MENTION = /@\{(?:user:)?([^{}\s]+)\}/g;
-/** Each `@{id}` as a name, on one line; an id is never shown. `me` reads as "you". */
+/** Each `@{id}` as a name, on one line; an id is never shown. `me` reads as "you", and a task or project sent alone "Shared a task". */
 export function plainWords(body: string, me?: string, nameOf: (id: string) => string | undefined = () => undefined): string {
-  return body.replace(MENTION, (_, id: string) => (id === me ? "@you" : id.startsWith("bot:") ? "@bot" : `@${nameOf(id) ?? "teammate"}`)).replace(/\s+/g, " ").trim();
+  const { text, items } = splitItems(body), only = items.length && !text.replace(MENTION, "").trim();
+  return withoutItemLinks(only ? `${text} ${itemsWords(items)}` : text).replace(MENTION, (_, id: string) => (id === me ? "@you" : id.startsWith("bot:") ? "@bot" : `@${nameOf(id) ?? "teammate"}`)).replace(/\s+/g, " ").trim();
 }
 
 /** The words that hand an item over in its discussion (`handoverBody` in itemThreadLogic.ts), and the note after them. */
@@ -30,11 +32,21 @@ export function handedOver(n: OrgNotification, me: string | undefined): Handed |
   return first.includes(`{${me}}`) || first.includes(`{user:${me}}`) ? { note: more.join(" ") } : null;
 }
 
-/** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review). */
+/** An item's "I have this" in its discussion, as `haveBody` writes it. */
+const HAVE = /^@\{user:([^{}\s]+)\} I have this\.$/;
+export interface Outcome { came: "taken" | "returned" | "finished"; /** What they wrote with it, for the row. */ note: string }
+/** The answer to something `me` handed to somebody: they have it, gave it back or finished it. Null for any other notification. */
+export function outcomeOf(n: OrgNotification, me: string | undefined): Outcome | null {
+  if (!me) return null;
+  if (n.kind === "message") return parseDiscussionTitle(n.title) && HAVE.exec(n.body)?.[1] === me ? { came: "taken", note: "" } : null;
+  return n.kind === "task" ? (outcomeNote(n.body, me) ?? null) : null;
+}
+
+/** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review, "has"). */
 export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id: string) => string | undefined): string | undefined {
   if (n.kind !== "message" && n.kind !== "task") return undefined;
   // The row already says they wrote to the reader, so a leading "@you" only takes room.
-  const words = plainWords(handedOver(n, me)?.note ?? n.body, me, nameOf);
+  const words = plainWords((handedOver(n, me) ?? outcomeOf(n, me))?.note ?? n.body, me, nameOf);
   return words.replace(/^@you\b[,:]?\s*/, "") || words || undefined;
 }
 
@@ -64,6 +76,34 @@ export interface Target {
 }
 
 const personOf = (a: unknown): string | undefined => { const p = typeof a === "string" ? addressParts(a) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
+
+/** One thing said, for a person who is about to answer. */
+export interface Line { id: string; who: string; words: string; /** What the row is about. */ here?: true }
+/** Lines shown above the box: what came just before the words answered, and what came after. */
+const BEFORE = 3, AFTER = 2;
+/** The lines around the one with this id; the last ones when it is not among them. Nothing when that line is all there is. */
+function around(lines: readonly Line[], id: string | undefined): Line[] {
+  const at = id ? lines.findIndex((l) => l.id === id) : -1;
+  if (at < 0) return id ? [] : lines.slice(-BEFORE);
+  const out = lines.slice(Math.max(0, at - BEFORE), at + 1 + AFTER).map((l) => (l.id === id ? { ...l, here: true as const } : l));
+  return out.length > 1 ? out : [];
+}
+/** What was said in a conversation around a message, oldest first. An id is never shown. */
+export function linesOfTalk(n: Extract<OrgNotification, { kind: "message" }>, conv: MailItem, said: readonly Message[], me: string): Line[] {
+  const names: Names = conv.names ?? {}, nameOf = (id: string) => names[`user:${id}` as Address];
+  const lines = [...said].sort((a, b) => a.seq - b.seq).flatMap((m): Line[] => {
+    if (m.notice) return []; // from the Portal itself
+    const words = m.body ? plainWords(m.body, me, nameOf) : "", id = personOf(m.from);
+    return words ? [{ id: m.id, who: id === me ? "You" : (names[m.from as Address] ?? (m.id === n.messageId ? n.sender : "Someone")), words }] : [];
+  });
+  return around(lines, n.messageId);
+}
+/** The last comments of a task, or those around the one that mentions the reader, oldest first. */
+export function linesOfTask(comments: readonly HandoverComment[], me: string, commentId?: string): Line[] {
+  const nameOf = (id: string) => comments.find((c) => c.author.id === id)?.author.name;
+  const lines = [...comments].sort((a, b) => a.createdAt - b.createdAt).flatMap((c): Line[] => { const words = plainWords(c.body, me, nameOf); return words ? [{ id: c.id, who: c.author.id === me && !c.from ? "You" : c.author.name, words }] : []; });
+  return around(lines, commentId);
+}
 
 /** Answering a message: the writer is named in the answer, because a reply alone tells nobody. In a direct message it does not have to be. */
 export function messageTarget(n: Extract<OrgNotification, { kind: "message" }>, conv: MailItem, said: readonly Message[], me: string): Target {

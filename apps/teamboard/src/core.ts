@@ -68,6 +68,8 @@ export interface Task extends TaskAssignee {
   writtenBy?: string[];
   /** A personal board's task only: who gave it its assignee, the same way (`me`, or the app or agent whose action did). */
   assignedVia?: string;
+  /** A personal board's task only: the import that made it, and which task of that file it is (bringBoard.ts). */
+  brought?: { by: string; key: string };
   /** Who gave the task its assignee: a person, or a lead bot. */
   assignedBy?: Address | null;
   /** The task a lead bot split this one from. */
