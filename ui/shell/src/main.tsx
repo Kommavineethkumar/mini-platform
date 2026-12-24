@@ -2,6 +2,7 @@ import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/
 import { handleNativePageFocus } from "./state/menusCore";
 import { receiveFullScreen } from "./state/fullScreen";
 import { receiveWindowKey } from "./state/windowKey";
+import { receiveMaximized } from "./state/windowState";
 import { render } from "preact";
 import { installAssetRecovery } from "./state/assetRecovery";
 installAssetRecovery(); // before any lazy import can fail: a gone chunk or a missing main stylesheet reloads onto the current build
@@ -89,6 +90,7 @@ function bootShell() {
       islandShape(m: unknown): boolean;
       fullScreen(on: unknown): boolean;
       windowKey(on: unknown): boolean;
+      maximized(on: unknown): boolean;
       screenShared(on: unknown): boolean;
     };
   }).__MINI_SHELL__ = {
@@ -151,6 +153,8 @@ function bootShell() {
     fullScreen: receiveFullScreen,
     // The window became or resigned key (state/windowKey.ts): the chrome and the sidebar selection dim while it is not.
     windowKey: receiveWindowKey,
+    // The window was maximized or restored, on Windows (state/windowState.ts).
+    maximized: receiveMaximized,
     // Glance-safe (Labs, state/glanceSafeStore.ts): the screen is being shared. A slot for the desktop; none sends it yet.
     screenShared: receiveScreenShared,
   };

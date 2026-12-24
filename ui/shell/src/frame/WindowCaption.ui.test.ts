@@ -7,7 +7,7 @@ import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { receiveFullScreen, resetFullScreenForTest } from "../state/fullScreen";
-import { sizeSaysMaximized, windowMenuAt } from "../state/windowState";
+import { receiveMaximized, resetMaximizedForTest, sizeSaysMaximized, windowMaximized, windowMenuAt } from "../state/windowState";
 import { useBandRooms } from "./BrowserBand";
 import { FRAMES } from "./frames/registry";
 import { BootDrag, WindowCaption } from "./WindowCaption";
@@ -70,6 +70,18 @@ describe("the window buttons on Windows", () => {
     expect(at(1535, 815)).toBe(true);
     expect(at(768, 816)).toBe(false);
     expect(at(1536, 700)).toBe(false);
+  });
+
+  it("go by the desktop's own word once it has one, whatever the size says", () => {
+    show();
+    size(1200, 800);
+    act(() => { expect(receiveMaximized(true)).toBe(true); });
+    expect(names()).toEqual(["Minimize", "Restore", "Close"]);
+    expect(receiveMaximized("yes")).toBe(false);
+    expect(windowMaximized.value).toBe(true);
+    act(() => { receiveMaximized(false); });
+    expect(names()).toEqual(["Minimize", "Maximize", "Close"]);
+    resetMaximizedForTest();
   });
 
   it("offer the way out of full screen in the middle, never Restore", () => {
