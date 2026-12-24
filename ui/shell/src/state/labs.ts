@@ -2453,7 +2453,7 @@ export const LABS: readonly Lab[] = [
     id: "datetime",
     name: "Time for your dates",
     sentence: "Press a trip, a bill or a chore in Schedule to set aside an hour before it. When the date moves in its app, Schedule offers to move your time too. Needs Dates from your apps. Only you see these times.",
-    where: "Schedule: press a date from another app",
+    where: "Schedule: press a date from another app; Trips, Bills and Chores: \"Set aside time\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsDateTime" },
   },
   {
