@@ -42,6 +42,9 @@ describe("findPeople", () => {
     expect(find("+44 (0)20 7946 0958")).toEqual(["Asha Rao"]);
     expect(find("98765 99999")).toEqual([]);
   });
+  it("finds someone by a name on their page that has no card, last", () => {
+    expect(findPeople(people, "asha", new Map([["王小明", "Asha Park\nTomas"]])).map((p) => p.name)).toEqual(["Asha Rao", "Tasha Bell", "王小明"]);
+  });
   it("does not change the list it is given, and is quick on a full one", () => {
     const before = people.map((p) => p.name);
     find("a");

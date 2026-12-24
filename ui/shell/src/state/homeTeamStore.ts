@@ -59,15 +59,16 @@ export function pressedHere(row: TeamRow & { kind: "here" | "talk" }): void {
 // ------------------------------------------------------------------ the rows
 
 /**
- * The inbox's unread rows of this workspace or project. A mention in an item's discussion is that discussion's row, except for
- * someone who may only look: they read a discussion once they are mentioned in it, so the mention is what they can open.
+ * The inbox's unread rows of this workspace or project. A mention in the discussion of an item of this very place is that
+ * discussion's row (a workspace's Home has none for its projects' items), except for someone who may only look: they read a
+ * discussion once they are mentioned in it, so the mention is what they can open.
  */
 function notesHere(now: number): TeamNote[] {
   const scope = activeTeamScope.value, at = inboxTeam.value;
   if (!scope || !at) return [];
   const mine = (it: InboxItem): boolean => {
     const n = it.note;
-    if (it.account !== scope.account || n.readAt !== null || !n.workspaceId || bare(n.workspaceId) !== bare(scope.workspaceId) || (scope.capabilities.canWrite && isDiscussion(n))) return false;
+    if (it.account !== scope.account || n.readAt !== null || !n.workspaceId || bare(n.workspaceId) !== bare(scope.workspaceId) || (scope.capabilities.canWrite && isDiscussion(n) && bare(n.projectId ?? "") === bare(scope.projectId ?? ""))) return false;
     if (scope.kind === "project" && bare(n.projectId) !== bare(scope.projectId)) return false;
     // What the person's own bot did is not a teammate's doing; the Agent and "Right now" say it.
     return !(n.kind === "task_work" && scope.self && n.assignee.startsWith(`bot:${scope.self.id}/`));
