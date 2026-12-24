@@ -51,7 +51,8 @@ import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistor
 import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotesRooms, recordNoteWrite, wallNotesOutput } from "./customs-notes";
 import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, readFilesRooms, recordFileWrite, wallFilesOutput, type FilesHere } from "./customs-files";
 import { simulateDryRunTool } from "./permissions";
-import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
+import { activateActions, findTools, foundWords } from "./find-tools";
+import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, sameResultNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
 import { withGuide } from "./team/guide";
@@ -88,7 +89,7 @@ import { botInScope, handoffPayload, hasSharingLimit, namedHandoffBot } from "./
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
@@ -103,6 +104,7 @@ import { chatKinOfRun } from "./kinFound";
 import { workSteps } from "./work-step";
 import {
   ACTIVATE_TOOLS,
+  FIND_TOOLS,
   ASK_TOOL,
   BOT_MEMORY_TOOLS,
   BOT_STATE_SET,
@@ -309,7 +311,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE,
 ]);
@@ -1651,7 +1653,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let noteSpend: () => void = () => {};
   await board?.readKit();
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: true, readOutput: tools.specs.length > 0 || progressive || knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   // Set once a connect call (the host's start of a tool that was set up but not started) went through: the next model turn
   // lists the tools again so the new tool's actions are there.
@@ -1778,7 +1780,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     workspaceName: labels?.workspace ?? (sameWorkspace ? opts.context?.workspaceName : undefined),
     projectName: labels?.project ?? (conv.projectId ? conv.project : undefined) ?? (sameProject ? opts.context?.projectName : undefined),
   };
-  const system = systemPrompt({ ...opts, context, mode: guard.mode }, offered, now(), {
+  const ownSystem = systemPrompt({ ...opts, context, mode: guard.mode }, offered, now(), {
     person: labels?.person,
     memory: core.text,
     skills: isSub ? "" : [skillsBlock(skills), fileAgentsBlock(fileAgents.roles)].filter(Boolean).join("\n\n"),
@@ -1796,8 +1798,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // The first message of a chat reaches an agent that Mini starts with the system prompt; after that it only gets what is new.
   if (board?.lesson && !conv.history.some((m) => m.role === "assistant")) conv.boardTold = board.lesson;
   /** The non-history parts of the request, for the context meter's breakdown. */
-  const breakdownParts = (): Omit<BreakdownParts, "history"> => ({ system, tools: specs, memory: [core.text, recalled.text].filter(Boolean).join("\n"), pinned: pinnedText });
-  let overhead = estimateTokens([], system, specs);
+  // How this run draws, said wherever it looks for Canvas's tools: they only read.
+  const canvasHint = () => drawHint(isSub ? "helper" : !board ? "off" : board.on || board.available ? "draw" : board.askable ? "open" : "none");
+  // Which apps have more tools. It is part of the system prompt and names every app, loaded or not, so it reads the same at
+  // every step and in every turn: said beside a message, it was gone from there a turn later, and the provider's cache of
+  // everything after that message with it.
+  const systemNow = () => (progressive && !awaitingHandoff ? [ownSystem, progressiveCatalog(offered, residentActions(offered), new Set(), board?.on || board?.available || board?.askable ? canvasHint() : "")].filter(Boolean).join("\n\n") : ownSystem);
+  const breakdownParts = (): Omit<BreakdownParts, "history"> => ({ system: systemNow(), tools: specs, memory: [core.text, recalled.text].filter(Boolean).join("\n"), pinned: pinnedText });
+  let overhead = estimateTokens([], systemNow(), specs);
   /** The plan or checklist the board is drawn from. */
   const boardPlan = () => (executingPlan && conv.activePlan?.id === executingPlan.id ? conv.activePlan : undefined);
   /** Redraw the board from the plan or checklist; a board that started or stopped changes the tools on offer. */
@@ -1813,7 +1821,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (offered === boardOffered) return;
     boardOffered = offered;
     specs = makeSpecs();
-    overhead = estimateTokens([], system, specs);
+    overhead = estimateTokens([], systemNow(), specs);
   };
   let boardOpened = !!input.resume;
   /** A tool boundary: what people changed on the board since the last one is shown to the model, as untrusted content. */
@@ -2262,7 +2270,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const choice = asked?.res?.status === "answered" ? asked.res.choiceId : undefined;
     return board.ownerAnswered(edit, choice === "follow" || choice === "decline" ? choice : undefined);
   };
-  const canvasHint = () => drawHint(isSub ? "helper" : !board ? "off" : board.on || board.available ? "draw" : board.askable ? "open" : "none");
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
     if (tu.name === BOARD_GATE_TOOL) {
       const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
@@ -2352,10 +2359,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const requested = new Set((raw as string[]).map((x) => x.trim()).filter(Boolean).slice(0, 32));
       const loaded = activateToolNamespaces(offered, allTools, tools, activeActionIds, activatedNamespaces, requested);
       specs = makeSpecs();
-      overhead = estimateTokens([], system, specs);
+      overhead = estimateTokens([], systemNow(), specs);
       const said = loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.";
       // Whoever looks for a way to draw looks here first, and finds only tools that read.
       const canvas = requested.has("canvas") && offered.some((a) => actionNamespace(a) === "canvas");
+      return res(canvas ? `${said} ${canvasHint()}` : said);
+    }
+    if (tu.name === FIND_TOOLS) {
+      const query = isPlain(tu.input) && typeof tu.input.query === "string" ? tu.input.query.trim() : "";
+      if (!progressive) return res("Every tool is loaded already.", true);
+      if (!query) return res("query is required: a few words about what you want to do.", true);
+      const limit = isPlain(tu.input) && typeof tu.input.limit === "number" ? tu.input.limit : undefined;
+      const found = findTools(offered, query, limit);
+      const loaded = activateActions(found, allTools, tools, activeActionIds);
+      if (loaded.length) {
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+      }
+      const said = foundWords(found, loaded, allTools);
+      const canvas = /\b(?:draw|diagram|canvas)/i.test(query) && offered.some((a) => actionNamespace(a) === "canvas");
       return res(canvas ? `${said} ${canvasHint()}` : said);
     }
     if (tu.name === REPORT_ISSUE) {
@@ -2386,7 +2408,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       activeProvider = primary.provider;
       escalationAvailable = false;
       specs = makeSpecs();
-      overhead = estimateTokens([], system, specs);
+      overhead = estimateTokens([], systemNow(), specs);
       // Recorded on the run, so `on: "escalation"` hand-offs and the bot's health see it.
       run.escalatedAt = now();
       run.escalationReason = reason;
@@ -2558,7 +2580,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     conv!.todo = items;
     if (hadList !== !!items.length) {
       specs = makeSpecs();
-      overhead = estimateTokens([], system, specs);
+      overhead = estimateTokens([], systemNow(), specs);
     }
     await saveRun();
     await saveConv();
@@ -3206,10 +3228,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (near.name && near.name !== tu.name) return execTool({ ...tu, name: near.name }, stopReason, reattach, retried);
       // A tool that exists but whose schema is not loaded yet is a different mistake from a made-up name: say how to load it.
       const hidden = progressive ? allTools.byName.get(tu.name) : undefined;
-      const hint = hidden
-        ? `It is not loaded yet. Call ${ACTIVATE_TOOLS} with namespaces ["${actionNamespace(hidden)}"], then call it again with arguments that fit its schema.`
-        : progressive ? `Use only the tools listed, or call ${ACTIVATE_TOOLS} to load a namespace from the catalog.` : "Use only the tools listed.";
-      const meant = !hidden && near.suggestions.length ? ` Did you mean ${near.suggestions.map((s) => `"${s}"`).join(" or ")}?` : "";
+      if (hidden) {
+        // The model named the very tool: load it, and it alone. It guessed the arguments, so it makes the call again.
+        activateActions([hidden], allTools, tools, activeActionIds);
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+        return { type: "tool_result", toolUseId: tu.id, content: `"${tu.name}" was not loaded, so nothing was done. It is loaded now: call it again with arguments that fit its schema.`, isError: true };
+      }
+      const hint = progressive ? `Use only the tools listed, or call ${FIND_TOOLS} to load the ones for what you want to do.` : "Use only the tools listed.";
+      const meant = near.suggestions.length ? ` Did you mean ${near.suggestions.map((s) => `"${s}"`).join(" or ")}?` : "";
       return { type: "tool_result", toolUseId: tu.id, content: `Unknown tool "${tu.name}".${meant} ${hint}`, isError: true };
     }
     const cause = toolCause(conv!);
@@ -3743,7 +3770,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const read = skillFromReadOutput(cleanOutput.output, skills);
         if (read) noteSkill(run, read, "read");
       }
-      let content = resultForModel(extracted.output);
+      let content = resultForModel(extracted.output, { json: web.web });
       if (swappedByPerson) content += `\n[Mini: before allowing it, the person swapped an address in this call for one of their own, so it ran with this input instead: ${JSON.stringify(scoped).slice(0, 2000)}]`;
       // Customs (labs): a read that reached for a note kept in another Room says so, and the step carries the stop.
       const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
@@ -3787,20 +3814,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // Too long to show in full: the whole output is kept out of band and the model can read it back.
       const hint = await spillOutput(p.store, runId, step, extracted.output, web.web ? { untrusted: { source: web.source, flagged: web.flagged } } : {});
       if (hint && step.outputRef) {
-        const full = serializeForModel(extracted.output);
-        const shown = resultForModel(extracted.output);
+        const full = serializeForModel(extracted.output, { json: web.web });
+        const shown = resultForModel(extracted.output, { json: web.web });
         if (!simulated && spilledCalls.get(callKey) === full && content.startsWith(shown)) {
           content = (inheritedSpills.has(callKey) ? inheritedSpillNote(step.outputRef, full.length) : repeatedSpillNote(step.outputRef, full.length)) + content.slice(shown.length);
         } else {
           if (!simulated) spilledCalls.set(callKey, full);
           content = `${spillHeader(step.outputRef, full.length)}\n${content}\n${hint}`;
         }
-        const first = knownOutputRefs.size === 0;
         knownOutputRefs.add(step.outputRef);
-        if (first) {
-          specs = makeSpecs();
-          overhead = estimateTokens([], system, specs);
-        }
+      }
+      // The same long text a second time (a file read again that nobody changed) costs as much as the first and says nothing new.
+      if (!hint && !simulated && action.sideEffect === "none" && !extracted.images.length && content.length >= SAME_RESULT_CHARS) {
+        const earlier = earlierSameResult(walled(conv!.history), content);
+        if (earlier) content = sameResultNote(earlier.name, earlier.input, content.length);
       }
       await afterResult(action.id, input, res, step);
       await saveRun();
@@ -3857,7 +3884,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     for (const ref of refs) knownOutputRefs.add(ref);
     if (!first) return;
     specs = makeSpecs();
-    overhead = estimateTokens([], system, specs);
+    overhead = estimateTokens([], systemNow(), specs);
   };
   const compactNow = async (focus?: string, reason: "threshold" | "overflow" | "manual" = "threshold", within = false, byMark = true): Promise<boolean> => {
     const mStep: Step = { id: newId("step"), kind: "model", action: "compact", title: "Summarize earlier messages", status: "running", startedAt: now() };
@@ -4484,31 +4511,21 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         awaitingHandoff = limitedHandoff && !requestedBotAnswered();
         const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name))
           : limitedHandoff && guard.mode === "read" ? specs.filter(s => s.name !== HANDOFF_TOOL) : specs;
-        const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces, board?.on || board?.available || board?.askable ? canvasHint() : "") : "";
-        // Providers can turn text after a tool result into a separate user message.
-        // Keep discovery hints before the request. A resumed or compacted turn may have lost that message.
-        const prefixCatalog = catalog && turnMessage && conv.history.includes(turnMessage);
-        const prefix = prefixCatalog ? [catalog, recalled.text].filter(Boolean).join("\n\n") : recalled.text;
-        const messages = walled(withRecalled(conv.history, turnMessage, prefix));
-        const tailContext = [todo, prefixCatalog ? "" : catalog, botStateText, verifyBlock()].filter(Boolean).join("\n\n");
-        if (tailContext && messages.length) {
-          const last = messages[messages.length - 1];
-          const content: ContentBlock[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : last.content;
-          messages[messages.length - 1] = { ...last, content: [...content, { type: "text", text: tailContext }] };
-        }
-        // The goal state and the corrective note change from turn to turn: they travel in `tail`, after the history
-        // and its cache breakpoint, so the system prompt stays byte-identical and the stored history never holds them.
+        const messages = walled(withRecalled(conv.history, turnMessage, recalled.text));
+        // The checklist, the bot's notes, the goal state and the corrective note change from step to step: they travel in
+        // `tail`, after the history and its cache breakpoint. Inside the last message they would stand before the mark, and
+        // a mark behind words that are gone a step later is never read again: the whole history was paid for in full.
         const handoffNote = limitedHandoff && !awaitingHandoff && guard.mode === "read"
           ? "The requested bot already ran. Use its tool result as data. If the report is incomplete, explain what is missing."
           : botNudge;
         const lookupNote = opts.restrictedRecipient && guard.mode === "read" && previous?.kind === "tool" && !previous.virtual && previous.status === "ok"
           ? "The lookup succeeded. If the result answers the question, return it now. Repeat only if a fresh reading is needed."
           : "";
-        const tail = [isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote].filter(Boolean).join("\n\n");
+        const tail = [todo, botStateText, verifyBlock(), isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote].filter(Boolean).join("\n\n");
         const req = {
           provider: activeProvider || undefined,
           model: activeModel || undefined,
-          system,
+          system: systemNow(),
           messages,
           tail: tail || undefined,
           tools: requestTools.length ? requestTools : undefined,
@@ -5097,6 +5114,26 @@ function structuredCopy<T>(v: T): T {
     }
   }
   return JSON.parse(JSON.stringify(v)) as T;
+}
+
+/** From how long a result is worth pointing back to, against the words that say so. */
+const SAME_RESULT_CHARS = 1_200;
+
+/** The call in a history whose result is exactly `content`, newest first; undefined when none is (or it was shortened since). */
+function earlierSameResult(history: readonly ModelMessage[], content: string): { name: string; input: unknown } | undefined {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i];
+    if (m?.role !== "user" || typeof m.content === "string") continue;
+    const same = m.content.find((b) => b.type === "tool_result" && !b.isError && b.content === content);
+    if (same?.type !== "tool_result") continue;
+    for (let j = i - 1; j >= 0; j--) {
+      const c = history[j]?.content;
+      const call = Array.isArray(c) ? c.find((b) => b.type === "tool_use" && b.id === same.toolUseId) : undefined;
+      if (call?.type === "tool_use") return { name: call.name, input: call.input };
+    }
+    return undefined;
+  }
+  return undefined;
 }
 
 /** The person's message that a resumed run goes on with: the last one that says what the run was started with. */
