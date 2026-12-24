@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Disclosure, Field, KV, Section, TextArea } from "@mini/kit";
+import { Button, Disclosure, Field, IconButton, KV, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Note, Page, run, useBusy, PageHead } from "../kitx";
 import { ROLE_LABEL, can, type OrgRole } from "../perms";
@@ -98,7 +98,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
 
   return (
     <Page>
-      <PageHead title="Organisation" sub="Your name, colour and logo appear on invitations and at the top of this app." right={editable ? <Button kind="primary" disabled={busy || !dirty || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
+      <PageHead title="Organisation" sub="Your name, colour and logo appear on invitations, in Mini's workspace menu and on exported slides." right={editable ? <Button kind="primary" disabled={busy || !dirty || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
       {!editable && <Note icon="lock">Only owners and admins can change the organisation.</Note>}
       <div class="portal-orggrid">
         <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 560 }}>
@@ -109,8 +109,11 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
             <div class="lbl">Colour</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
               {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
-              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
-              {color && editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => edit({ color: "" })}>Clear</Button>}
+              {/* The clear button sits in the field, so that choosing a colour never pushes anything to another line. */}
+              <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+                <input class="inp mono" aria-label="Colour as hex" placeholder="No colour" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 118, paddingRight: "var(--sp-8)", fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
+                {color && editable && <span style={{ position: "absolute", right: 2, display: "inline-flex" }}><IconButton icon="x" size={12} label="Clear the colour" disabled={busy} onClick={() => edit({ color: "" })} /></span>}
+              </span>
             </div>
             {colorBad && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Use a hex colour such as #1f4fd1.</div>}
           </div>

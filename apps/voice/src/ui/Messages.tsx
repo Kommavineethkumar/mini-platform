@@ -3,10 +3,11 @@
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, IconButton, LinkButton, Spinner, ago, useListMotion } from "@mini/kit";
+import { Button, Icon, IconButton, LinkButton, MenuItem, Popover, Spinner, ago, useListMotion } from "@mini/kit";
 import type { VoiceCall } from "@mini/sdk/voice-session";
 import { changeMessage, messageLine, MESSAGES_KEY, readMessages, shownFirst, spokenOf, unheard, unheardCount, updateMessages, type VoiceMessage } from "../core/messages";
-import { replayMessage } from "../core/liveBits";
+import { COPY_FAILED, copyWords, replayMessage, wordsToSend } from "../core/liveBits";
+import { sendTo } from "./sendTo";
 
 /** The kept messages, read again whenever they change. */
 export function useMessages(): VoiceMessage[] {
@@ -21,11 +22,18 @@ export function useMessages(): VoiceMessage[] {
   return list;
 }
 
-export function MessageList({ list: kept, call, busy, saying = "" }: { list: readonly VoiceMessage[]; call: (name: VoiceCall, args?: unknown) => Promise<unknown>; /** A session is on, so nothing can be played over it. */ busy: boolean; /** The words being read aloud now, so the message they came from offers Stop. */ saying?: string }) {
+/** "Send to…" for a message: its words with the answer, and the way back to it here, which works until it is deleted. */
+function sendMessage(m: VoiceMessage) {
+  const w = wordsToSend(m.text, m.reply ?? "", m.who);
+  if (w) void sendTo(w.title, w.text, { view: "main", params: { message: m.id } });
+}
+
+export function MessageList({ list: kept, call, busy, saying = "", show = null }: { /** A message to bring into view (somebody pressed the way back to it). */ show?: { id: string } | null; list: readonly VoiceMessage[]; call: (name: VoiceCall, args?: unknown) => Promise<unknown>; /** A session is on, so nothing can be played over it. */ busy: boolean; /** The words being read aloud now, so the message they came from offers Stop. */ saying?: string }) {
   const [msg, setMsg] = useState("");
   /** The message just deleted, for Undo. */
   const [gone, setGone] = useState<VoiceMessage | null>(null);
   const [all, setAll] = useState(false);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const list = gone ? kept.filter((m) => m.id !== gone.id) : kept;
   const undo = useRef<HTMLLIElement>(null);
   // Deleting takes the row's button away with the keyboard on it: Undo is what comes next.
@@ -38,6 +46,16 @@ export function MessageList({ list: kept, call, busy, saying = "" }: { list: rea
   const keys = rows.map((m) => m.id);
   if (gone) keys.splice(wasAt, 0, "deleted");
   useListMotion(listEl, keys);
+  // Asked for by its id: all of them show, and that one comes into view with the keyboard on it. Once per ask.
+  const shown = useRef<object | null>(null);
+  useEffect(() => {
+    if (!show || shown.current === show || !list.some((m) => m.id === show.id)) return;
+    const li = [...(listEl.current?.children ?? [])].find((x) => x.getAttribute("data-flip-key") === show.id);
+    if (!li) { setAll(true); return; }
+    shown.current = show;
+    li.scrollIntoView?.({ block: "center" });
+    li.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  });
   if (list.length === 0 && !gone) return null;
   const deleted = gone && <li key="deleted" data-flip-key="deleted" ref={undo} class="msg-gone"><span role="status">Message deleted.</span> <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></li>;
   const hidden = list.length - rows.length;
@@ -76,8 +94,15 @@ export function MessageList({ list: kept, call, busy, saying = "" }: { list: rea
                 {m.state !== "left" && <span class="msg-state">{m.state === "sending" ? <Spinner size={12} /> : m.state === "failed" ? <Icon name="warn" size={13} /> : m.state === "waiting" ? <Icon name="clock" size={13} /> : null}<span>{messageLine(m)}</span></span>}<span class="faint num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span>
                 <span class="msg-acts">{spokenOf(m) && (saying !== "" && spokenOf(m).startsWith(saying) ? <Button size="sm" icon="stop" label={`Stop playing the message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} onClick={() => void call("end")}>Stop</Button> : <Button size="sm" kind={fresh ? "" : "ghost"} icon="play" label={`Play message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} disabled={busy} onClick={() => void play(m)}>Play</Button>)}
                 {m.state === "failed" && <Button size="sm" kind="ghost" icon="refresh" onClick={() => again(m)}>Send again</Button>}
+                <IconButton icon="more" label={`More for the message “${m.text.slice(0, 60)}”`} haspopup="menu" expanded={menu?.id === m.id} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu?.id === m.id ? null : { id: m.id, x: r.right - 200, y: r.bottom + 4 }); }} />
                 <IconButton icon="trash" label={`Delete message “${m.text.slice(0, 60)}”`} onClick={() => void remove(m)} /></span>
               </div>
+              {menu?.id === m.id && (
+                <Popover x={menu.x} y={menu.y} width={200} label={`More for the message “${m.text.slice(0, 60)}”`} onClose={() => setMenu(null)}>
+                  <MenuItem icon="copy" onClick={() => { setMenu(null); void copyWords(wordsToSend(m.text, m.reply ?? "", m.who)?.text ?? "").then((ok) => setMsg(ok ? "Copied the message." : COPY_FAILED)); }}>Copy</MenuItem>
+                  <MenuItem icon="send" onClick={() => { setMenu(null); sendMessage(m); }}>Send to…</MenuItem>
+                </Popover>
+              )}
             </li>
             </Fragment>
           );

@@ -54,16 +54,14 @@ describe("the pages events link to", () => {
     expect(out.items.map((i) => [i.id, i.open.params?.day])).toEqual([["daily", "2024-02-06"], ["yearly", "2025-01-20"], ["ended", "2024-01-22"]]);
   });
 
-  it("leaves out events only the person can see, unread, unless they let other readers have them", async () => {
+  it("leaves out Only me events unless the person lets other readers have them", async () => {
     const kv = { [`${ONLY_ME}/e/mine`]: saved({ title: "Doctor", link: "https://clinic.example.com/" }), [`${TEAM}/e/ours`]: saved({ link: "https://meet.example.com/x" }) };
     const held = await ask(kv);
     expect(held.out.items.map((i) => i.id)).toEqual(["ours"]);
-    expect(held.reads).toEqual([`${TEAM}/e/ours`]);
     expect((await ask(kv, { settings: { chatReadsPrivate: true } })).out.items.map((i) => i.id).sort()).toEqual(["mine", "ours"]);
-    // A personal workspace's whole schedule is the person's own.
+    // A personal workspace's schedule is private as a whole, but none of it was marked Only me.
     const own = { [`${PERSONAL}/e/a`]: saved({ link: "https://meet.example.com/x" }) }, context = { workspace: "local:home" };
-    expect((await ask(own, { context })).out).toEqual({ items: [] });
-    expect((await ask(own, { context, settings: { chatReadsPrivate: true } })).out.items).toHaveLength(1);
+    expect((await ask(own, { context })).out.items).toHaveLength(1);
   });
 
   it("tells nobody but the Browser acting for the person, and reads nothing for them", async () => {

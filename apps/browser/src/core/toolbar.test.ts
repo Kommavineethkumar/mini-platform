@@ -32,6 +32,7 @@ describe("toolbarState", () => {
     expect(s.security).toBe("secure");
     expect(s.web).toBe(true);
     expect(toolbarState({ ...base, url: "http://example.com" }).security).toBe("insecure");
+    expect(toolbarState({ ...base, url: "http://example.com", noConnection: true }).security).toBe("none");
   });
   it("hands over the page title for the muted part of the field, capped, and never on a blank tab or when it only repeats the field", () => {
     expect(toolbarState(base).title).toBe("PR 18");

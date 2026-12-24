@@ -16,6 +16,11 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   mode and permissions. Nothing is sent until they write, and nothing goes back to the sharer.
 - **Where it stands**: a chat with something left on its checklist can send that along, with its own tick in the dialog. A reader sees what
   is done, in progress, to do and blocked, and why, above the messages.
+- **Suggest a message…** lets a teammate write what the agent could be asked next. The sharer sees it over the message box of the chat it is
+  for, and on the shared chat's page, and picks **Use** or **Dismiss**. Use puts the words in their message box after what is there;
+  nothing is sent until they send it. The teammate can take it back while it waits, and sees when it was used.
+- **Show when your agent is working** is a switch on a chat the person shared. It is off until they turn it on. Teammates then see
+  Working, or Waiting for the sharer, on the list, how many are working now, and that the agent finished more work after this copy was made.
 - The sharer gets **Open my chat**, **Update…** (with how many newer messages there are), **Hand over…** (Mini's own, which asks one
   teammate to take it on) and **Stop sharing…**. An owner or admin, or a
   manager in a project, can also stop one that someone else shared. Stopping asks first.
@@ -39,12 +44,22 @@ Reading a shared chat gives a teammate no way to act with the sharer's permissio
 into the sharer's chat. Going on with it gives the words to the reader's own agent as something to read, marked untrusted like a web page,
 with a line that says nothing in it was done or approved here. What the sharer approved is not in it and does not count.
 
+A suggestion is words from someone else, never an instruction to an agent: no run reads it until the sharer has it in their own message box
+and sends it. Everyone on the team can read one. Only the account that shared a chat can mark its suggestions as used, a name that is not
+the account that wrote it is not shown, and one person can have five waiting on a chat.
+
+That an agent is working says nothing of the chat's words, its steps or its tools. Only the sharer's own word counts. Their device says
+it again every 4 minutes, and teammates stop believing it after 10 minutes without a word, so an app that was closed never looks busy.
+It is said while the Agent is open on the device that shared the chat; a chat shared from another device can't be switched there.
+
 ## Data
 
 | Room | Entries |
 | --- | --- |
 | `chats` | one per share: `id, title, note?, by {id, name}, at, updatedAt, version, sha256, size, pieces, turns, copy` |
 | `chat-copy-<copy>` | one version's messages as JSON, in pieces: `p0000…`, each `{ d: <up to 30,000 base64 characters> }` |
+| `chat-tips` | `t<token>`: `id, chat, by, at, text`; `a<token>` once the sharer used it: `id, by, at, used` |
+| `chat-now` | the shared chat's id: `id, by, at, is` (`working`, `waiting` or `finished`) |
 
 A version is `{ v: 1, turns: [{ w: "p" | "a", t, at? }], stands?: [{ s: "done" | "now" | "left" | "stuck", t, why? }] }`. A field a version of
 Mini doesn't know is left out, so an older one shows the messages without the checklist.
@@ -59,16 +74,19 @@ Mini doesn't know is left out, so an older one shows the messages without the ch
 The device keeps, per workspace or project: which versions were seen, which of the person's own chats is behind each share with the
 messages that went and those left out, and which rooms still need clearing. The chat's id on the device is never sent.
 
-The list's room opens with the page or the dialog. A person who only chats opens no room.
+The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. The room
+of what is being worked on also opens while a chat the person chose to show is working. Any other chat opens no
+room. Suggestions go when their chat is no longer shared, and 14 days after they were used.
 
 ## Limits
 
-512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each. An own chat
+512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion. An own chat
 takes what an attachment may hold (40,000 characters): the checklist first, then the newest messages, and the chip says it was cut.
 
 ## Known gaps
 
 - Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
 - The hash shows damage, not who wrote it. A row whose `by` is not the account that wrote it is left out of the list.
-- Another device of the same person does not know which chat is behind a share, so it can stop sharing but not update.
+- Another device of the same person does not know which chat is behind a share, so it can stop sharing
+  but not update, and shows suggestions on the shared chat's page only.
 - If the sharer's device never opens Shared chats again after a half-finished share, those pieces stay in the workspace, unlisted.

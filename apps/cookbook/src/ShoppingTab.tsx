@@ -49,7 +49,7 @@ export function ShoppingTab({ list, shared, side, onSide, desk, onList, hasPlan,
   const note = onShared ? notice(shared) : "";
   return (
     <>
-      {shared && <SideSwitch label="Whose list" side={side} onSide={onSide} toBuy={there} />}
+      {shared && <SideSwitch label="Whose list" place={shared.place} side={side} onSide={onSide} toBuy={there} />}
       {!onShared ? <ShoppingPage key="yours" shop={own} desk={desk} basics empty={planned} more={movable ? [{ label: "Move to the shared list", icon: "users", onSelect: () => setMoving(true) }] : []} />
         : !shared.shop ? (shared.unreachable
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared list shows here once it can. Your own is under Yours." />

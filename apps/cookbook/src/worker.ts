@@ -17,6 +17,7 @@ import {
   BASICS_MAX, capital, changeLine, findLines, type GroupOut, groupsOf, isLeft, type ItemOut, itemOut, type Line, lineText, linesOf, listText, needsOf, type Put, put, takeOut, THING_MAX, typedNeeds,
 } from "./shopping";
 import { change, read, refuse, type State, takeBack } from "./store";
+import { toBuy, type ToBuyOut } from "./toBuy";
 
 /** One of this app's own actions that takes a change back, for the view's toast and the launcher's Undo. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -42,6 +43,7 @@ export type Actions = {
   "cookbook.week.remove.v1": { input: { meal: string; date: string }; output: Said & { meal: MealOut } };
   "cookbook.week.needs.v1": { input: { from?: string; days?: number }; output: { meals: NeededMeal[]; leftOut: string[] } };
   "cookbook.shopping.list.v1": { input: Record<string, never>; output: ListOut };
+  "cookbook.shopping.needed.v1": { input: { from?: string; days?: number }; output: ToBuyOut };
   "cookbook.shopping.add.v1": { input: ShopInput; output: Said & { added: ItemOut[]; already: string[]; leftOut: string[]; left: number } };
   "cookbook.shopping.tick.v1": { input: Which & { ticked?: boolean }; output: Said & { item: ItemOut; left: number } };
   "cookbook.shopping.change.v1": { input: { id: string; name?: string; amount?: string; group?: string }; output: Said & { item: ItemOut } };
@@ -198,7 +200,8 @@ export default defineWorker<Actions>({
     if (!f.name) throw refuse("Give the dish a name.");
     const dish = withFields({ v: 1, id: newId("d"), name: f.name, serves: SERVES, ingredients: [], steps: [], tags: [], at: Date.now() }, f);
     const { undo } = await change(ctx, { dishes: [dish.id] }, (s) => { freeName(s, dish.name); s.dishes[dish.id] = dish; });
-    const about = listed([dish.ingredients.length ? counted(dish.ingredients.length, "ingredient") : "", dish.steps.length ? counted(dish.steps.length, "step") : ""].filter(Boolean));
+    const needs = dishOut(dish).ingredients.filter((i) => !i.heading).length;
+    const about = listed([needs ? counted(needs, "ingredient") : "", dish.steps.length ? counted(dish.steps.length, "step") : ""].filter(Boolean));
     return { dish: dishOut(dish), message: `Added ${dish.name}${about ? ` with ${about}` : ""}.`, ...undoOf(undo, `Take back ${dish.name}`) };
   },
 
@@ -282,6 +285,14 @@ export default defineWorker<Actions>({
   async "cookbook.shopping.list.v1"(_input, ctx) {
     const s = await read(ctx, { shopping: true }), groups = groupsOf(s.shopping, today()), open = left(s);
     return { groups, left: open, ticked: linesOf(s.shopping).length - open, text: listText(groups) };
+  },
+
+  async "cookbook.shopping.needed.v1"(input, ctx) {
+    const from = dayFrom(input?.from, "from"), count = daysOf(input?.days), days = daysFrom(from, count);
+    const s = await read(ctx, { days, dishes: await dishesPlanned(ctx, days), shopping: true }), meals = mealsBetween(s, from, count);
+    // What was read is only a copy: it is put on that one, to add up, and nothing is written.
+    const { leftOut } = shopFor(s, meals, false);
+    return { from, to: addDays(from, count - 1), dinners: meals.filter((m) => m.dish).map((m) => `${mealOut(m, s.rows, s.shopping.meals).name} (${dayInWords(m.date, today())})`), ...toBuy(groupsOf(s.shopping, today())), leftOut };
   },
 
   async "cookbook.shopping.add.v1"(input, ctx) {

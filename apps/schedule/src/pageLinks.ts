@@ -1,9 +1,8 @@
 // Which events name a web page (`schedule.page.links.v1`), for the Browser's count of what links to the page in front: their
 // join link and the addresses in their title and notes. Pure: the worker reads the rooms.
 //
-// An event is named once, by the next time it happens; one that is over by its last time, for a month. Events only the person
-// can see are left out unless they let other readers have them (the same setting as `schedule.events.list.v1`): a busy block
-// has no words and so no pages.
+// An event is named once, by the next time it happens; one that is over by its last time, for a month. The worker leaves out Only
+// me events first, unless the person lets other readers have them.
 import { pageLinksCollector, pagesIn, type PageLinks } from "@mini/sdk/page-links";
 import { dayWords } from "./eventsText";
 import { LIMITS, addDays, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
@@ -26,10 +25,9 @@ function timeOf(s: Stored, now: number): Occurrence | undefined {
   return expandEvents([s], { start: addDays(today, -PAST_DAYS), end: now }).sort(byStart).at(-1);
 }
 
-/** `includePrivate`: whether events only the person can see may be named. `incomplete`: a room held more events than were read. */
-export function eventPageLinks(events: Stored[], now: number, opts: { includePrivate: boolean; incomplete?: boolean }): PageLinks {
+/** `incomplete`: a room held more events than were read. */
+export function eventPageLinks(events: Stored[], now: number, incomplete = false): PageLinks {
   const rows = events.flatMap((s) => {
-    if (s.private && !opts.includePrivate) return [];
     const e = s.value;
     const pages = [...(isJoinLink(e.link) ? [e.link] : []), ...pagesIn(e.title), ...pagesIn(e.notes)];
     const at = pages.length ? timeOf(s, now) : undefined;
@@ -46,5 +44,5 @@ export function eventPageLinks(events: Stored[], now: number, opts: { includePri
     seen.add(at.eventId);
     found.add({ id: at.eventId, title: clean(at.value.title, LIMITS.title) || "An event", kind: "Event", sub: dayWords(at.day), open: { view: "main", params: { eventId: at.eventId, day: at.day } } }, pages);
   }
-  return { ...found.answer(), ...(opts.incomplete ? { more: true } : {}) };
+  return { ...found.answer(), ...(incomplete ? { more: true } : {}) };
 }

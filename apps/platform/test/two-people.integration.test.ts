@@ -65,13 +65,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     await mini.say("Who can finish the top row?");
     const room = async (name: string) => (await ben.call("GET", `/collab/project/${t.project}/${name}?account=${ben.account}&org=${t.org}&app_id=core`));
     const messages = async () => { const c = (await mini.portal("GET", "conversations?kind=channel")).conversations[0]; return (await mini.portal("GET", `conversations/${c.id}/messages`)).messages; };
-    /** Claude asks, Asha says yes to the card she sees, and Claude asks again, as an agent does. */
-    const allowed = async (action: string, input: Record<string, unknown>) => {
-      const ask = await asha.asAgent("Claude", action, input);
+    /** Claude asks, its person says yes to the card they see, and Claude asks again, as an agent does. */
+    const allowed = async (action: string, input: Record<string, unknown>, who = asha) => {
+      const ask = await who.asAgent("Claude", action, input);
       expect(ask).toMatchObject({ status: "pending", request: expect.any(String) });
-      const request = (await asha.call("GET", "/requests")).find((r: { id: string }) => r.id === ask.request);
-      await asha.call("POST", `/requests/${ask.request}/decide`, { decision: "allow_once" });
-      return { card: request.detail.card, done: await asha.asAgent("Claude", action, input) };
+      const request = (await who.call("GET", "/requests")).find((r: { id: string }) => r.id === ask.request);
+      await who.call("POST", `/requests/${ask.request}/decide`, { decision: "allow_once" });
+      return { card: request.detail.card, done: await who.asAgent("Claude", action, input) };
     };
 
     const said = await allowed("platform.team.discussion.reply.v1", { ...item, text: "I can. @Ben, by Friday?", mention: ["Ben"] });
@@ -95,11 +95,95 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     const his = await ben.asAgent("Claude", "platform.team.items.v1", { show: "with_me" });
     expect(his.output.items).toEqual([expect.objectContaining({ key: KEY, discussion: expect.objectContaining({ with: expect.objectContaining({ to: "You", from: "Asha", via: "Claude", me: true }) }) })]);
 
+    // Ben's agent says he is done: Asha reads what he did, and it is with nobody.
+    const finished = await allowed("platform.team.item.done.v1", { ...item, note: "The top row is done" }, ben);
+    expect(finished.card).toMatchObject({ what: { text: "Mark as done 'Launch board'" }, preview: { text: "The top row is done" }, undo: { state: "partly" } });
+    expect(finished.done).toMatchObject({ output: { changed: true } });
+    expect((await messages()).at(-1)).toMatchObject({ from: `user:${ben.id}`, body: "The top row is done" });
+    expect((await room("items")).entries[ID].value).not.toHaveProperty("with");
+    // And Asha's closes it, for both, with its name on it.
+    const closed = await allowed("platform.team.discussion.resolve.v1", item);
+    expect(closed).toMatchObject({ card: { what: { text: "Resolve the discussion of 'Launch board'" } }, done: { output: { changed: true } } });
+    expect((await room("items")).entries[ID].value).toMatchObject({ count: 4, resolved: { by: asha.id, byName: "Asha", via: "Claude" } });
+
     // Vic may only look, and what an agent calls by another title is nobody's yes.
     await expect(vic.action("platform.team.discussion.reply.v1", { ...item, text: "Hi" })).rejects.toThrow(/Vic may look here but not write/);
     await expect(vic.action("platform.team.shelf.remove.v1", item)).rejects.toThrow(/may look at this shelf but not change it/);
     await expect(asha.action("platform.team.shelf.remove.v1", { ...item, title: "Old notes" })).rejects.toThrow(/is called “Launch board” here/);
     expect(await asha.action("platform.team.shelf.remove.v1", item)).toMatchObject({ removed: true });
     expect((await room("shelf")).entries[ID]?.tomb ?? true).toBe(true);
+  } finally { await t.end(); }
+}, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says what the team did while its person was away, with where each thing is from", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    const mini = shell(t, ben), hers = shell(t, asha);
+    const board = (p: Person, method: string, path: string, body?: unknown) => p.call(method, `/portal/${p.account}/${path}`, body);
+    const mine = (await board(asha, "POST", `projects/${t.project}/tasks`, { title: "Asha's own" })).task;
+    await hers.say("I left the top row");
+    const away = new Date().toISOString();
+    await new Promise((r) => setTimeout(r, 20));
+
+    await mini.keep("Read this first");
+    await mini.say(`@{user:${asha.id}} the top row is done`);
+    const task = (await board(ben, "POST", `projects/${t.project}/tasks`, { title: "Write the notes", assignee: `user:${asha.id}` })).task;
+    const doing = (await board(ben, "GET", `projects/${t.project}/board`)).board.columns[1];
+    await board(ben, "POST", `tasks/${task.id}/move`, { column: doing.id });
+    await board(ben, "POST", `tasks/${mine.id}/comments`, { body: "Nice" });
+    await board(asha, "PATCH", `tasks/${mine.id}`, { notes: "Her own change" });
+
+    const read = async () => (await hers.portal("GET", "conversations?kind=channel")).conversations.map((c: { unread: unknown }) => c.unread);
+    const before = await read();
+    const r = await asha.asAgent("Claude", "platform.team.recap.v1", { since: away });
+    expect(r.status).toBe("ok");
+    expect(r.output).toMatchObject({ place: { name: "Launch" }, gaps: [], untrusted: { source: "your team" } });
+    expect(r.output.discussions).toEqual([expect.objectContaining({ app: APP, key: KEY, title: "Launch board", messages: [expect.objectContaining({ from: "Ben", text: "@Asha the top row is done" })] })]);
+    expect(r.output.shelf).toEqual([expect.objectContaining({ key: KEY, keptBy: "Ben", note: "Read this first" })]);
+    const did = Object.fromEntries(r.output.tasks.map((x: { title: string; did: { who: string; what: string }[] }) => [x.title, x.did.map((d) => `${d.who} ${d.what}`)]));
+    expect(did).toEqual({ "Write the notes": ["Ben added it", "Ben gave it to you", `Ben moved it from To do to ${doing.name}`], "Asha's own": ["Ben commented on it"] });
+    expect(r.output.forYou).toEqual([expect.objectContaining({ who: "Ben", what: "assigned you", title: "Write the notes", taskId: task.id, read: false })]);
+    expect(await read(), "her read mark stays where it was").toEqual(before);
+
+    // Vic was never in the discussion: he hears that Ben wrote, not what.
+    const v = (await vic.asAgent("Claude", "platform.team.recap.v1", { since: away })).output;
+    expect(v.discussions).toEqual([expect.objectContaining({ key: KEY, lastBy: "Ben", notOpened: true })]);
+    expect(JSON.stringify(v)).not.toContain("top row is done");
+    // Ben's own doings are not news to him, except what Asha did.
+    const b = (await ben.asAgent("Claude", "platform.team.recap.v1", { since: away })).output;
+    expect([b.shelf, b.discussions, b.tasks.map((x: { title: string }) => x.title)]).toEqual([[], [], ["Asha's own"]]);
+  } finally { await t.end(); }
+}, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who is here now and what they show, and that someone left", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    /** What this person's window tells of itself, as ui/shell/src/state/peopleHere.ts sends it. */
+    const beat = (p: Person, live?: Record<string, unknown>) => p.call("POST", `/collab/project/${t.project}/people/presence?account=${p.account}&org=${t.org}&app_id=core`, { session: `s-${p.name}`, ...(live ? { live: { v: 1, since: Date.now(), ...live } } : { bye: true }) });
+    const ask = async (p: Person) => {
+      const r = await p.asAgent("Claude", "platform.team.people.v1");
+      expect(r.status).toBe("ok");
+      return Object.fromEntries(r.output.people.map(({ name, ...rest }: { name: string }) => [name, rest]));
+    };
+    const until = async (p: Person, ok: (r: Record<string, { here?: boolean }>) => boolean) => {
+      for (let i = 0; i < 50; i++) { const r = await ask(p); if (ok(r)) return r; await new Promise((x) => setTimeout(x, 100)); }
+      throw new Error(`never: ${JSON.stringify(await ask(p))}`);
+    };
+
+    await beat(ben, { app: APP, view: "main", key: KEY, title: "Launch board" });
+    await beat(vic, {});
+    const seen = await until(asha, (r) => !!r.Ben?.here && !!r.Vic?.here);
+    expect(seen.Ben).toMatchObject({ here: true, app: APP, item: { app: APP, key: KEY, title: "Launch board" } });
+    expect(seen.Vic).toEqual({ role: "viewer", here: true });
+    expect(seen.Asha).toMatchObject({ you: true });
+    // Vic may only look, and sees who is here as Mini's own window shows him.
+    expect((await until(vic, (r) => !!r.Ben?.here)).Ben).toMatchObject({ item: { key: KEY } });
+    // Ben is not told of himself, and nobody was told that anyone asked.
+    expect((await ask(ben)).Ben).toMatchObject({ you: true });
+
+    await beat(ben);
+    expect((await until(asha, (r) => !r.Ben?.here)).Ben).not.toHaveProperty("item");
   } finally { await t.end(); }
 }, 120_000);
