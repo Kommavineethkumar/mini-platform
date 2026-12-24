@@ -345,6 +345,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   recipeshere: "In any app, find the recipes that use it from the command bar.",
   recipeideas: "Offers a recipe for things you do again and again.",
   pagewatch: "Checks a web page at times you choose and tells you what changed.",
+  recipewhen: "Run a recipe when a file arrives, an event is near or a download ends.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
   routineweek: "See when your routines run over the next seven days.",
