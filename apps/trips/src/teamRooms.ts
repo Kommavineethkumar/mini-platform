@@ -5,7 +5,7 @@
 import { createPast, type Gone, PAST_LIMITS, type Past, pastProblem, pastRoomName, type PastValue } from "@mini/past";
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { handOn, type Invoke } from "./alongside";
+import { handOn, type Invoke, onSchedule, takeOff } from "./alongside";
 import { backWords, didWords } from "./did";
 import { BOOKINGS_MAX, BRING_MAX, DATES_MAX, PLAN_MAX, TODO_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
@@ -37,14 +37,16 @@ const thingProblem = (id: string, v: unknown): string | null => (readRow(id, v) 
 /** As many as a trip can have of each kind. */
 const MOST: Record<string, number> = { "p.": PLAN_MAX, "b.": BOOKINGS_MAX, "k.": BRING_MAX, "d.": DATES_MAX, "j.": TODO_MAX };
 
+/** One press beside a notice. It answers with what came of it. */
+export interface Offer { label: string; run: () => Promise<string> }
 export interface TeamDeps {
   cap: WorkerCtx["cap"];
   collab: MiniCollab;
   onActive: (cb: (active: boolean) => void) => () => void;
   /** What is shown has changed. */
   changed: () => void;
-  /** Something happened that no press is waiting for. */
-  tell: (text: string) => void;
+  /** Something happened that no press is waiting for. `offer`: what the person can do about it with one press. */
+  tell: (text: string, offer?: Offer) => void;
   /** The person changed a shared trip, and the team has it: `words` go on from their name (did.ts). */
   did: (id: string, words: string) => void;
   /** The person's other apps. Left out: there are none. */
@@ -344,14 +346,14 @@ export class TeamTrips {
       if (r !== this.list || !this.scope || r.status === "loading" || r.status === "closed") return;
       const { key } = this.scope, shut = r.status === "access-removed", ctx = this.ctx();
       const listed = new Map((shut ? [] : r.entries()).flatMap((e) => { const l = readListed(e.id, e.value); return l ? [[e.id, l] as const] : []; }));
-      const kept = await allTrips(ctx), left: string[] = [], shown = this.shown?.id;
+      const kept = await allTrips(ctx), left: string[] = [], after: (() => Promise<void>)[] = [], shown = this.shown?.id;
       for (const t of kept) {
         if (t.team?.scope !== key || listed.has(t.id)) continue;
         if (shut || r.status === "live") {
           // What the person put there themselves, and what they packed, does not go with the trip.
           const own = await dropCopy(ctx, t.id, (was) => leftWith(was, newId()));
-          if (own) { left.push(own.name); void handOn(this.deps.invoke, t.id, own).catch(() => {}); }
-          else if (t.id === shown) this.deps.tell(`“${t.name}” is not shared with ${this.place} any more.`);
+          if (own) { left.push(own.name); after.push(() => this.daysGoOn(t, own)); }
+          else after.push(() => this.daysStay(t, t.id === shown));
           this.copies.delete(t.id);
           this.readAt.delete(t.id);
         } else this.copies.add(t.id);
@@ -365,9 +367,29 @@ export class TeamTrips {
         if (!was || was.team?.unread) await keepCopy(ctx, id, (own, there) => (there && !there.team?.unread ? null : { trip: unreadCopy(l, this.whereBy(l.by)), contents: own }));
       }
       for (const name of left) this.deps.tell(`“${name}” is not shared with ${this.place} any more. What you added and packed is in a trip of your own now.`);
+      for (const work of after) void work();
     }).catch(() => {});
     this.deps.changed();
     void this.fill();
+  }
+
+  /** The person's own days on Schedule lead to the trip that stays theirs. */
+  private async daysGoOn(was: Trip, own: Trip): Promise<void> {
+    const { invoke } = this.deps, of = `The days of “${was.name}” on your Schedule`;
+    if (await handOn(invoke, was.id, own)) return;
+    this.deps.tell(`${of} still lead to the shared trip.`, { label: "Try again", run: async () => {
+      if (!await handOn(invoke, was.id, own)) throw refuse("Schedule did not take it. You can change the event there.");
+      return `${of} lead to your own trip now.`;
+    } });
+  }
+  /** Nothing of the trip is the person's, so their days stay on Schedule until they say otherwise: they may be away all the same. */
+  private async daysStay({ id, name }: Trip, shown: boolean): Promise<void> {
+    const { invoke } = this.deps, gone = `“${name}” is not shared with ${this.place} any more.`, days = !!(await onSchedule(invoke, id))?.length;
+    if (days) this.deps.tell(`${gone} Its days are still on your Schedule.`, { label: "Take them off", run: async () => {
+      if (!(await takeOff(invoke, id)).off) throw refuse("Its days could not be taken off your Schedule. You can delete them there.");
+      return `Taken off your Schedule: ${name}`;
+    } });
+    else if (shown) this.deps.tell(gone);
   }
 
   /** Reads the trips that are not on screen, the ones never read before first. */

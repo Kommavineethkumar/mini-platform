@@ -1,11 +1,11 @@
 // Two people, or one person on two computers, change a shared trip at the same moment, without a connection, or with an Undo: what the
 // other one did stays. On the rooms as Mini has them (portalRooms.ts), since the simple ones of teamHarness.ts let more through.
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import type { Invoke } from "../src/alongside";
+import { type Invoke, putOn } from "../src/alongside";
 import { addBring, updateBring } from "../src/bring";
-import { type Made, TeamTrips } from "../src/teamRooms";
+import { type Made, type Offer, TeamTrips } from "../src/teamRooms";
 import worker, { type Actions, type TripOut, type Undo } from "../src/worker";
 import { schedule } from "./neighbourApps";
 import { type Device, PortalTeam } from "./portalRooms";
@@ -16,11 +16,15 @@ const going: (() => void)[] = [];
 class Mini {
   readonly host: TestHost = createTestHost({ manifest });
   readonly told: string[] = [];
+  /** What can be pressed beside what was told. */
+  readonly offers: Offer[] = [];
+  /** Schedule takes no change now. */
+  shut = false;
   readonly trips: TeamTrips;
   readonly calendar = schedule();
-  readonly invoke: Invoke = (action, input) => (this.calendar.actions[action as keyof Mini["calendar"]["actions"]] as (i: unknown) => Promise<never>)(input);
+  readonly invoke: Invoke = (action, input) => (this.shut && /create|change/.test(action) ? Promise.reject(new Error("Schedule is still opening.")) : (this.calendar.actions[action as keyof Mini["calendar"]["actions"]] as (i: unknown) => Promise<never>)(input));
   constructor(readonly at: Device) {
-    this.trips = new TeamTrips({ cap: this.host.ctx.cap, collab: at.collab, invoke: this.invoke, changed: () => {}, tell: (t) => { this.told.push(t); }, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } });
+    this.trips = new TeamTrips({ cap: this.host.ctx.cap, collab: at.collab, invoke: this.invoke, changed: () => {}, tell: (t, offer) => { this.told.push(t); if (offer) this.offers.push(offer); }, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } });
     going.push(this.trips.start());
   }
   run<K extends keyof Actions & string>(action: K, input: Actions[K]["input"]): Promise<Awaited<Actions[K]["output"]>> { return this.host.run(worker, action, input) as Promise<Awaited<Actions[K]["output"]>>; }
@@ -221,5 +225,37 @@ describe("one person on two computers", () => {
     laptop.at.back();
     await until("the laptop to be through", async () => { await later(5); return laptop.told.length || JSON.stringify(held("w.u2")).includes(fado); });
     expect(JSON.stringify(held("w.u2"))).toContain(castle);
+  });
+});
+
+describe("the person’s own days on Schedule, once a shared trip is gone for them", () => {
+  const leads = (who: Mini): unknown[] => [...who.calendar.held.values()].map((e) => [e.value.title, e.value.from?.back?.params?.trip]);
+  const onBens = (): Promise<unknown> => putOn(ben.invoke, { id: lisbon, name: "Lisbon", from: "2030-09-12", to: "2030-09-15" }, "2030-01-01");
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2030, 0, 1) }); });
+  afterEach(() => { vi.useRealTimers(); });
+  it("are for what stays theirs of it, and it says so when Schedule did not take that, with a way to try again", async () => {
+    await ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" });
+    await onBens();
+    ben.shut = true;
+    await asha.trips.stop(lisbon);
+    await until("both to be said", () => ben.told.length === 2);
+    expect(ben.told[1]).toBe("The days of “Lisbon” on your Schedule still lead to the shared trip.");
+    expect(leads(ben)).toEqual([["Lisbon", lisbon]]);
+    ben.shut = false;
+    expect(ben.offers.map((o) => o.label)).toEqual(["Try again"]);
+    expect(await ben.offers[0]?.run()).toBe("The days of “Lisbon” on your Schedule lead to your own trip now.");
+    const own = (await ben.run("trips.list.v1", {})).trips.map((t) => t.id);
+    expect(leads(ben)).toEqual([["Lisbon", own[0]]]);
+    expect(own).not.toContain(lisbon);
+  });
+  it("stay when nothing of it is theirs, and one press takes them off", async () => {
+    await onBens();
+    await asha.trips.stop(lisbon);
+    await until("it to be said", () => ben.told.length);
+    expect(ben.told).toEqual(["“Lisbon” is not shared with Mini HQ any more. Its days are still on your Schedule."]);
+    expect(leads(ben)).toEqual([["Lisbon", lisbon]]);
+    expect(ben.offers.map((o) => o.label)).toEqual(["Take them off"]);
+    expect(await ben.offers[0]?.run()).toBe("Taken off your Schedule: Lisbon");
+    expect(leads(ben)).toEqual([]);
   });
 });
