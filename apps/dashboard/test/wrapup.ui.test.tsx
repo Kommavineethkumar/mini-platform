@@ -85,6 +85,43 @@ it("on: says what is finished, open and first tomorrow, and every line opens its
   expect(h.opened.at(-1)).toMatchObject({ app: "dev.mini.schedule" });
 });
 
+it("names tomorrow's first event from the day Schedule gives the Dashboard, without reading its widget", async () => {
+  const h = host();
+  const asked: unknown[] = [];
+  h.readDay = async (input) => { asked.push(input); return { events: [{ title: "Dentist", start: "2026-01-15T08:15", mine: true, private: true }] }; };
+  let widget = 0;
+  h.widgetRead = async () => { widget++; return { status: "ok", data: null }; };
+  const m = await mountLab(root, { host: h, settings: ON });
+  store = m.store;
+  expect(card()?.textContent).toContain("Dentist");
+  expect(asked).toEqual([{ from: "2026-01-15", to: "2026-01-15" }]);
+  expect(h.reads.some((r) => r.action.startsWith("schedule."))).toBe(false);
+  expect(widget).toBe(0);
+  // What is on the card is kept nowhere.
+  expect(JSON.stringify([...m.mem])).not.toContain("Dentist");
+});
+
+it("says only that something is there when the person turned the titles off, and does not ask the widget instead", async () => {
+  const h = host();
+  h.readDay = async () => ({ events: [{ title: "A private event", start: "2026-01-15T09:30", busy: true }] });
+  h.data["dev.mini.schedule/next"] = { kind: "timeline", items: [{ id: "x", title: "Dentist", time: at(9, 30, 15).getTime() }] } as never;
+  store = (await mountLab(root, { host: h, settings: ON })).store;
+  expect(card()?.textContent).toContain("A private event");
+  expect(card()?.textContent).not.toContain("Dentist");
+});
+
+it("a Schedule that refuses the day, or has none, is asked for the list and named by its widget", async () => {
+  for (const readDay of [async () => null, async () => { throw new Error("Refused"); }]) {
+    const h = host();
+    h.readDay = readDay;
+    h.answers["schedule.events.list.v1"] = { events: [{ title: "A private event", start: "2026-01-15T09:30", busy: true }] };
+    h.data["dev.mini.schedule/next"] = { kind: "timeline", items: [{ id: "x", title: "Dentist", time: at(9, 30, 15).getTime() }] } as never;
+    store = (await mountLab(root, { host: h, settings: ON })).store;
+    expect(card()?.textContent).toContain("Dentist");
+    render(null, root); store.dispose(); store = undefined;
+  }
+});
+
 it("waits for its hour, asks for nothing before it, and goes at midnight", async () => {
   vi.setSystemTime(at(15, 50));
   const h = host();
@@ -209,7 +246,7 @@ function boardHost(tasks: T[], picks: string[] = [], o: { project?: string } = {
   const rows = tasks.map((t) => ({ columnId: "a", updatedAt: 5, ...t })), plan = new Map<string, string[]>(), presses: { action: string; input: Record<string, unknown> }[] = [];
   const gate: { fail?: (action: string, input: Record<string, unknown>) => unknown; asks?: { yes: () => void; no: () => void } | "next" } = {};
   const read = h.invokeRead.bind(h);
-  h.actions = async () => [{ id: "teamboard.today.pick.v1", appId: "dev.mini.teamboard", title: "", sideEffect: "local" }];
+  h.actions = async () => [{ id: "teamboard.today.pick.v1", appId: "dev.mini.teamboard", title: "", sideEffect: "local" }, { id: "teamboard.task.update.v1", appId: "dev.mini.teamboard", title: "", sideEffect: "external" }];
   h.invokeRead = async (action, input) => {
     if (action === "teamboard.today.list.v1") { h.reads.push({ action, input }); return { day: "2026-01-14", tasks: picks.map((id) => ({ id })) }; }
     if (action === "teamboard.tasks.list.v1" && !(h.answers[action] instanceof Error)) { h.reads.push({ action, input }); return structuredClone({ board: { workspace: "Acme", project: o.project ?? null, columns: [{ id: "a", name: "To do" }, { id: "z", name: "Done" }] }, tasks: rows }); }

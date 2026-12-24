@@ -381,11 +381,14 @@ it("does not fall back to copying a download after the popup closes", async () =
   const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
-  const copy = () => document.querySelector<HTMLButtonElement>('[aria-label="Copy the location of fixture.pdf"]');
+  const copy = async () => {
+    await act(() => document.querySelector<HTMLButtonElement>('[aria-label="More for fixture.pdf"]')?.click());
+    return [...document.querySelectorAll<HTMLButtonElement>(".dl-more button")].find(b => b.textContent === "Copy file location");
+  };
   const mount = () => act(() => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
   try {
     await mount();
-    const old = copy();
+    const old = await copy();
     if (!old) throw new Error("Missing copy location control");
     await act(() => old.click());
     expect(writeText).toHaveBeenCalledExactlyOnceWith("/fixture/fixture.pdf");
@@ -394,7 +397,8 @@ it("does not fall back to copying a download after the popup closes", async () =
     expect(fallback).not.toHaveBeenCalled();
     await act(() => render(null, root));
     await mount();
-    await act(async () => { copy()?.click(); });
+    const again = await copy();
+    await act(async () => { again?.click(); });
     expect(writeText).toHaveBeenCalledTimes(2);
     expect(writeText).toHaveBeenLastCalledWith("/fixture/fixture.pdf");
   } finally {

@@ -60,7 +60,9 @@ function whyNot(s: Exclude<Step, { kind: "leave" }>, t: Task | undefined, b: Boa
   if (t.done) return s.kind === "done" ? "same" : `${quoted(t.title)} is done by now, so it was left as it is.`;
   if (s.kind === "done") return b.review || t.blocked || t.column !== s.from ? `${quoted(t.title)} has changed since, so it was left as it is.` : null;
   if (s.kind === "due" && t.due === s.to) return "same";
-  return t.due === s.was ? null : `${quoted(t.title)} has a new due date by now, so it was left as it is.`;
+  if (t.due !== s.was) return `${quoted(t.title)} has a new due date by now, so it was left as it is.`;
+  // Another name can mean another thing to do by now, so the person sees it as it reads today first.
+  return t.title === s.title ? null : `${quoted(s.title)} is called ${quoted(t.title)} by now, so it was left as it is.`;
 }
 
 /** Makes the steps. `made` is told of each change as soon as it is one, so that a closed window loses nothing. */

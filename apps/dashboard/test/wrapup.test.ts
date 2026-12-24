@@ -73,12 +73,25 @@ describe("what is open, and tomorrow", () => {
 
   it("names the first event that starts tomorrow, not one that is still running", () => {
     const out = { events: [{ title: "Conference", start: "2026-01-13T09:00" }, { title: "Late", start: "2026-01-15T15:00" }, { title: "A private event", busy: true, start: "2026-01-15T09:30" }] };
-    expect(firstTomorrow(out, NOW)).toEqual({ at: at(9, 30, 15), title: "A private event", busy: true, more: 1 });
+    expect(firstTomorrow(out, NOW)).toMatchObject({ at: at(9, 30, 15), title: "A private event", busy: true, more: 1 });
     const schedule = { installed: true, out };
     expect(tomorrow(input({ schedule }))?.[0]).toMatch(/A private event \| 1 more after it$/);
     const next = { kind: "timeline" as const, items: [{ title: "Dentist", time: at(9, 30, 15) }] };
     expect(tomorrow(input({ schedule, next }))?.[0]).toMatch(/Dentist/);
     expect(buildWrap(input({ schedule: { installed: true, out: { events: [] } } }), NOW).tomorrow).toEqual({ lines: [], empty: "Nothing on your schedule tomorrow." });
+  });
+
+  it("opens the one thing a line is about, and the app when it is about several", () => {
+    const opens = (i: WrapInput) => { const w = buildWrap(i, NOW); return Object.fromEntries([...w.waits, ...(w.tomorrow?.lines ?? [])].map((l) => [l.id, l.open])); };
+    const run = (id: string) => ({ id, status: "waiting", startedAt: at(9) }), ask = (id: string) => ({ id, kind: "action", summary: "x", risk: "low" as const, createdAt: at(9) });
+    const events = [{ id: "e1", title: "Dentist", start: "2026-01-15T09:30" }];
+    const one = opens(input({ requests: { ok: true, requests: [ask("q1")] }, runs: { installed: true, out: { runs: [run("r1")] } }, board: board([task("t5", { due: "2026-01-15" })], "ok"), schedule: { installed: true, out: { events } } }));
+    expect(one).toEqual({
+      requests: { app: "core", view: "requests", params: { request: "q1" } }, waiting: { app: "dev.mini.agent", view: "run", params: { runId: "r1" } },
+      "due-tomorrow": { app: "dev.mini.teamboard", view: "main", params: { task: "t5" } }, first: { app: "dev.mini.schedule", view: "main", params: { eventId: "e1", day: "2026-01-15" } },
+    });
+    const two = opens(input({ requests: { ok: true, requests: [ask("q1"), ask("q2")] }, runs: { installed: true, out: { runs: [run("r1"), run("r2")] } } }));
+    expect(two).toEqual({ requests: { app: "core", view: "requests" }, waiting: { app: "dev.mini.agent", view: "main" } });
   });
 
   it("does not call tomorrow empty when Schedule says it could not read all its events", () => {

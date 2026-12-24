@@ -5,9 +5,11 @@
 // Rules:
 //   - Only the person's own tasks. On a team's board the Board was asked for theirs alone; on a personal one a bot's are left out.
 //   - A due date changes only when it is today or past. A task that was only picked for today (Board, "Plan today") goes into
-//     the plan of the day it is carried to, on this device, and its own date, or having none, stays as it is.
+//     the plan of the day it is carried to, on this device, and its own date, or having none, stays as it is. So does one that
+//     only had a time set aside today that is over; planning a new time for it is Schedule's (closeDay.ts).
 //   - Nothing happens before the press, and the press says what it does. A task nobody decided about stays as it is.
 import type { OpenTarget } from "./types";
+import type { Planned } from "./closeDay";
 import { dayAfter, dayOf } from "./days";
 
 export const BOARD_APP = "dev.mini.teamboard";
@@ -105,31 +107,36 @@ export function dueWords(due: string, today: string): string {
 export interface SettleItem {
   id: string; title: string;
   due: string; column: string; picked: boolean;
-  /** Why it is here: "Due today", "Was due Monday", "Picked for today". */
+  /** Why it is here: "Due today", "Was due Monday", "Picked for today", "Planned for 11:00 today". */
   note: string;
+  /** The time set aside for it today that is over. */
+  passed?: Planned;
   /** Whether the press can carry it to another day, and whether it can mark it done. */
   canMove: boolean; canDone: boolean;
   open: OpenTarget;
 }
-export interface SettleOf { board: Board; picks: readonly string[]; today: string; /** This Board can put a task in the plan of a later day. */ canPick: boolean; carried: Carried }
+export interface SettleOf { board: Board; picks: readonly string[]; /** Times set aside today that are over. */ passed?: readonly Planned[]; today: string; /** This Board can put a task in the plan of a later day. */ canPick: boolean; carried: Carried }
 
-/** The person's open tasks that were for today: what they picked, then what is due today, then what was due before, the latest first. */
-export function settleItems({ board, picks, today, canPick, carried }: SettleOf): SettleItem[] {
-  const at = new Map(picks.map((id, i) => [id, i])), told = dayIn(carried, today);
+const clock = (p: Planned | undefined): number => (p ? Number(p.start.slice(11, 13)) * 60 + Number(p.start.slice(14, 16)) : 0);
+/** The person's open tasks that were for today: what they picked, then what is due today, then what was due before, the latest first, then what had a time today. */
+export function settleItems({ board, picks, passed = [], today, canPick, carried }: SettleOf): SettleItem[] {
+  const at = new Map(picks.map((id, i) => [id, i])), times = new Map(passed.map((p) => [p.task, p])), told = dayIn(carried, today);
   const left = new Set(told?.left ?? []), moved = new Map((told?.moved ?? []).map((m) => [m.id, m]));
   const settled = (t: Task): boolean => {
     const m = moved.get(t.id);
     // An answer from before the move still has the old date; one from after it is believed, whoever changed it again.
     return left.has(t.id) || (!!m && (m.kind === "pick" || m.stamp === null || t.changed < m.stamp || (m.kind === "due" && t.due === m.to)));
   };
-  const rank = (t: Task): [number, number] => { const i = at.get(t.id); return i !== undefined ? [0, i] : [1, -daysFrom(today, t.due)]; };
-  return board.tasks.filter((t) => !t.done && !t.bot && (at.has(t.id) || (!!t.due && t.due <= today)) && !settled(t))
+  const isDue = (t: Task): boolean => !!t.due && t.due <= today;
+  const rank = (t: Task): [number, number] => { const i = at.get(t.id); return i !== undefined ? [0, i] : isDue(t) ? [1, -daysFrom(today, t.due)] : [2, clock(times.get(t.id))]; };
+  return board.tasks.filter((t) => !t.done && !t.bot && (at.has(t.id) || isDue(t) || times.has(t.id)) && !settled(t))
     .map((t, i) => ({ t, i, r: rank(t) })).sort((a, b) => a.r[0] - b.r[0] || a.r[1] - b.r[1] || a.i - b.i)
     .map(({ t }): SettleItem => {
-      const picked = at.has(t.id), dated = !!t.due && t.due <= today;
+      const picked = at.has(t.id), dated = isDue(t), time = times.get(t.id);
+      const why = picked || !time ? "Picked for today" : `Planned for ${new Date(time.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} today`;
       return {
-        id: t.id, title: t.title, due: t.due, column: t.column, picked,
-        note: dated ? dueWords(t.due, today) : t.due ? `Picked for today, ${dueWords(t.due, today).replace(/^Due/, "due")}` : "Picked for today",
+        id: t.id, title: t.title, due: t.due, column: t.column, picked, ...(time ? { passed: time } : {}),
+        note: dated ? dueWords(t.due, today) : t.due ? `${why}, ${dueWords(t.due, today).replace(/^Due/, "due")}` : why,
         canMove: !board.readOnly && (dated || canPick), canDone: !board.readOnly && !board.review && !t.blocked,
         open: { app: BOARD_APP, view: "main", params: { task: t.id } },
       };

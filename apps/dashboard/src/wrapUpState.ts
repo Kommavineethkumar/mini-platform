@@ -5,9 +5,10 @@
 import { signal } from "@preact/signals";
 import { mini } from "@mini/sdk";
 import { DashError, asDashError } from "./client";
+import { CHECKIN_APP, PLANNED_TODAY, plannedOf } from "./core/closeDay";
 import { AGENT_APP, BRIEFING_SOURCES, FOCUS_APP, SCHEDULE_APP, TEAMBOARD_APP } from "./core/briefing";
 import {
-  CARRY_KEY, PICK_TASKS, UPDATE_TASK, addMoved, boardOf, morningOf, parseCarried, picksOf, undoable, withDay, dayIn,
+  CARRY_KEY, PICK_TASKS, UPDATE_TASK, addMoved, boardOf, morningOf, parseCarried, undoable, withDay, dayIn,
   type Board, type CarriedDay, type Step,
 } from "./core/settle";
 import { runSettle, runUndo, type SettleBoard, type SettleEnd } from "./core/settleRun";
@@ -19,6 +20,8 @@ import type { Store } from "./store";
 export const READ_AGAIN_MS = 5 * 60_000;
 /** An app that takes longer than this no longer holds up the others. */
 export const SLOW_MS = 2_500;
+/** Back on this window, an older answer is asked for again this soon. */
+const SOON_MS = 20_000;
 const SAVE_MS = 400;
 const NOTES_APP = "dev.mini.notes", DASHBOARD_APP = "dev.mini.dashboard";
 
@@ -41,6 +44,8 @@ export class WrapUp {
   readonly busy = signal(false);
   readonly running = signal<Running | null>(null);
   readonly told = signal<Told | null>(null);
+  /** Check-ins is here to write one. */
+  readonly canCheckin = signal(false);
   /** Goes up when another window changed what is kept, so that a field here shows it. */
   readonly outside = signal(0);
   /** The line just ticked off, still shown (and still possible to untick) until the next minute tick. */
@@ -58,7 +63,6 @@ export class WrapUp {
   private kept = 0;
   private gone = false;
   private stopper: AbortController | null = null;
-  private canPick: boolean | null = null;
   /** Tasks seen open here, by day: one of them that is done later that day was finished that day. */
   private open = { day: "", ids: new Set<string>() };
   private off: () => void;
@@ -139,13 +143,19 @@ export class WrapUp {
   private tasks(): Promise<unknown> { return this.store.readOther("teamboard.tasks.list.v1", { limit: TASKS_ASKED, ...(this.personal() ? {} : { assignee: "me" }) }); }
   private decl(app: string, widget?: string) { return this.store.decls.peek().find((w) => w.appId === app && (!widget || w.id === widget)); }
 
-  /** What was picked for today, and whether this Board can put a task in a later day's plan (asked once, and only with something picked). */
-  private async plan(): Promise<Pick<WrapInput, "picks" | "canPick">> {
+  /** What was picked for today, which of today's times are over, and what this Board can do. A missing or odd answer says nothing. */
+  private async plan(): Promise<Pick<WrapInput, "picks" | "passed" | "canPick" | "fixed">> {
+    const { store } = this, all = await store.host.actions().catch(() => null), ids = new Set(all?.map((a) => a.id));
+    if (!this.gone) this.canCheckin.value = !!all?.some((a) => a.appId === CHECKIN_APP);
     if (!this.decl(TEAMBOARD_APP)) return {};
-    const picks = await this.store.readOther("teamboard.today.list.v1", {}).catch(() => null);
-    if (this.canPick === null && picksOf(picks, dayOf(this.now())).length) this.canPick = await this.store.host.actions().then((all) => all.some((a) => a.id === PICK_TASKS), () => null);
-    return { picks, canPick: this.canPick === true };
+    const [picks, passed] = await Promise.all([
+      store.readOther("teamboard.today.list.v1", {}).catch(() => null),
+      ids.has(PLANNED_TODAY) ? store.readOther(PLANNED_TODAY, {}).catch(() => null) : null,
+    ]);
+    return { picks, passed: plannedOf(passed, this.now()), canPick: ids.has(PICK_TASKS), fixed: !!all?.length && !ids.has(UPDATE_TASK) };
   }
+  /** The person went to another app, or the Dashboard was off screen: what is shown may be over, so the next read comes sooner. */
+  stale(now = false): void { this.readAt = now ? -Infinity : Math.min(this.readAt, this.now() - READ_AGAIN_MS + SOON_MS); }
 
   /** Read the sources when they are due (or `force`), each on its own: one that fails or is slow never takes the others with it. */
   async read(force = false): Promise<void> {
@@ -162,7 +172,7 @@ export class WrapUp {
       this.saw(got.board, day);
       this.input.value = {
         requests: got.requests !== undefined ? got.requests : had?.requests ?? null, runs: src("runs"), focus: src("focus"), notes: src("notes"), board: src("board"), schedule: src("schedule"),
-        picks: "picks" in got ? got.picks : had?.picks, canPick: got.canPick ?? had?.canPick ?? false,
+        picks: "picks" in got ? got.picks : had?.picks, passed: got.passed ?? had?.passed ?? [], canPick: got.canPick ?? had?.canPick ?? false, fixed: got.fixed ?? had?.fixed ?? false,
         ...(got.next ?? had?.next ? { next: got.next ?? had?.next } : {}),
       };
     };
@@ -178,9 +188,12 @@ export class WrapUp {
     };
     const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
     const schedule = async (): Promise<void> => {
-      const s = await ask(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget, () => store.readOther("schedule.events.list.v1", { from: tomorrow, to: tomorrow }));
+      const day = { from: tomorrow, to: tomorrow };
+      let titled = false;
+      const s = await ask(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget, async () => { const out = await store.readDay(day); titled = out !== null; return out ?? store.readOther("schedule.events.list.v1", day); });
       const widget = this.decl(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget);
-      if (widget && firstTomorrow(s.out, now)?.busy) got.next = (await store.readApp(widget, undefined).catch(() => undefined)) as WidgetData | undefined;
+      // The day names its events, or the person asked that it does not: only a Schedule without it needs its widget's word.
+      if (!titled && widget && firstTomorrow(s.out, now)?.busy) got.next = (await store.readApp(widget, undefined).catch(() => undefined)) as WidgetData | undefined;
       keep("schedule")(s);
     };
     await Promise.all([
@@ -189,7 +202,7 @@ export class WrapUp {
       // Two days back, then only today's are used: today can be longer than 24 hours.
       ask(FOCUS_APP, BRIEFING_SOURCES.focus.widget, () => store.readOther("focus.digest.list.v1", { sinceDays: 2, limit: 200 })).then(keep("focus")),
       ask(NOTES_APP, "todos", () => store.readOther("notes.todos.ticked.v1", { since: midnight.getTime() })).then(keep("notes")),
-      Promise.all([this.plan(), ask(TEAMBOARD_APP, BRIEFING_SOURCES.due.widget, () => this.tasks())]).then(([p, b]) => { got.picks = p.picks; got.canPick = p.canPick; keep("board")(b); }),
+      Promise.all([this.plan(), ask(TEAMBOARD_APP, BRIEFING_SOURCES.due.widget, () => this.tasks())]).then(([p, b]) => { Object.assign(got, p); keep("board")(b); }),
       schedule(),
     ]);
     if (this.gone || seq !== this.seq) return;
@@ -222,7 +235,7 @@ export class WrapUp {
     this.stopper = stopper;
     const waits = (asking: boolean) => () => { const r = this.running.peek(); if (r) this.running.value = { ...r, asking }; };
     // The person's own press: when a rule of Mini asks first, they answer it in Requests, and this waits for the answer.
-    const press = (action: string, input: unknown) => store.pressOther(action, input, { onPending: waits(true), onAllowed: waits(false), signal: stopper.signal }).finally(waits(false));
+    const press = (action: string, input: unknown) => store.changeOther(action, input, { onPending: waits(true), onAllowed: waits(false), signal: stopper.signal }).finally(waits(false));
     return {
       read: async () => { const b = boardOf(await this.tasks()); if (!b) throw new DashError("internal", "Its answer could not be read."); return b; },
       update: (input) => press(UPDATE_TASK, input),

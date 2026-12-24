@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.17.0",
+  "version": "1.19.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates, put up a notice for everyone and ask a quick question with answers to choose from.",
   "icon": "icon.svg",
@@ -92,11 +92,15 @@
       "handler": "worker"
     }
   ],
+  "intents": [
+    { "intent": "share.url", "title": "Pin to Dashboard", "view": "main" },
+    { "intent": "share.text", "title": "Pin to Dashboard", "view": "main" }
+  ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets" },
     { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, and do what you press on them, like marking a task done or moving it to another day" },
     { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
-    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent" }
+    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins or Schedule from Wrap up the day" }
   ],
   "widgets": [
     {
@@ -124,7 +128,7 @@
       "key": "labsWrapup",
       "type": "boolean",
       "title": "Labs: Wrap up the day",
-      "description": "From 4 PM until midnight, a card at the top of the Dashboard lists what got done today, from your Board, Focus, Notes and the Agent, to read or copy. Your tasks that were for today and are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; your team sees new due dates. It also shows what comes first on Schedule tomorrow, with one line you can write for the next day. In the morning one line says what came along. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+      "description": "From 4 PM until midnight, a card at the top of the Dashboard lists what got done today, from your Board, Focus, Notes and the Agent, to read or copy. Your tasks that were for today and are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; your team sees new due dates. From the card you can also plan a task again when its time today has passed, and start today's check-in. It shows what comes first on Schedule tomorrow, with one line you can write for the next day. In the morning one line says what came along. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -154,7 +158,7 @@
       "key": "layout",
       "type": "json",
       "title": "Team layout",
-      "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
+      "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, capture (Write it down), needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
       "default": { "items": [] }
     },
     {
