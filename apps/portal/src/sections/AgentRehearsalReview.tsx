@@ -646,7 +646,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
       </section>}
       {direction === "received" && canReceive && !opened.decision && receiptReady && (unknown
         ? <div>
-          <Button disabled={busy} onClick={() => check()}>Check exact rehearsal</Button>
+          <Button disabled={busy} onClick={() => check()}>Check whether the decision was saved</Button>
           {canDismiss && <p>This stops the check on this device. It does not withdraw the original decision.</p>}
           {canDismiss && <Button disabled={busy} onClick={() => check(true)}>Stop checking this decision</Button>}
         </div>

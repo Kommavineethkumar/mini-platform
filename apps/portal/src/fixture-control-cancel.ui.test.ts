@@ -21,14 +21,14 @@ it("does not prepare a release after that test dispatch review is canceled", asy
   try {
     await act(() => render(h(FixtureDispatchControls, { account: "fixture", viewer: "viewer", order: "order", dispatchId: "dispatch", state: "held",
       requesting: { id: "requesting", name: "Requesting team" }, canShareResult: false, onRecorded: vi.fn() }), root));
-    await vi.waitFor(() => expect(button("Review test job release")?.disabled).toBe(false));
-    await act(() => { button("Review test job release")?.click(); });
-    await vi.waitFor(() => expect(button("Confirm test job release")?.disabled).toBe(false));
-    const stale = button("Confirm test job release");
+    await vi.waitFor(() => expect(button("Let the test job run…")?.disabled).toBe(false));
+    await act(() => { button("Let the test job run…")?.click(); });
+    await vi.waitFor(() => expect(button("Let the test job run")?.disabled).toBe(false));
+    const stale = button("Let the test job run");
     await act(() => { button("Cancel review")?.click(); stale?.click(); });
     expect(requestId).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
-    expect(button("Review test job release")?.disabled).toBe(false);
+    expect(button("Let the test job run…")?.disabled).toBe(false);
   } finally {
     await act(() => render(null, root));
     root.remove();

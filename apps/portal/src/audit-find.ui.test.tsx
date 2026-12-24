@@ -5,10 +5,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ list: vi.fn(), exported: vi.fn(), download: vi.fn(), toast: vi.fn() }));
+const world = vi.hoisted(() => ({ list: vi.fn(), exported: vi.fn(), download: vi.fn(), toast: vi.fn(), params: {} as Record<string, string> }));
 vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), audit: world.list, auditCsvExport: world.exported }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: "acct", nav: { section: "audit", params: {} }, people: [{ userId: "usr_sara", name: "Sara Okafor", email: "sara@acme.test" }],
+  account: "acct", nav: { section: "audit", params: world.params }, people: [{ userId: "usr_sara", name: "Sara Okafor", email: "sara@acme.test" }],
   org: { id: "org", name: "Acme", workspaces: [{ id: "acct/ws_design", name: "Design", projects: [] }] },
   nameOf: (id?: string | null) => (id === "usr_sara" ? "Sara Okafor" : id === "usr_kofi" ? "Kofi Mensah" : "Someone"),
 }) }));
@@ -28,7 +28,7 @@ const log = [
 const SEARCH = "Search by person, email or action";
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => { world.list.mockResolvedValue(log); world.download.mockReturnValue(true); });
-afterEach(() => { render(null, root); vi.resetAllMocks(); });
+afterEach(() => { world.params = {}; render(null, root); vi.resetAllMocks(); });
 const rows = () => [...root.querySelectorAll("tbody tr")].map((r) => r.textContent ?? "");
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
 const type = (placeholder: string, value: string) => act(() => {
@@ -47,6 +47,16 @@ it("says who and which workspace an event was about when the portal recorded onl
   expect(rows()[0]).toContain("Sara Okafor");
   expect(rows()[2]).toContain("Kofi Mensah · Design");
   expect(root.textContent).not.toContain("usr_");
+});
+
+it("opens for one person from a link, says who, and Clear leaves everyone", async () => {
+  world.params = { actor: "usr_kofi", range: "all" };
+  await open();
+  expect(world.list).toHaveBeenLastCalledWith("org", expect.objectContaining({ actor: "usr_kofi", since: undefined }));
+  // Kofi is not in the list of people any more: the sentence still names them.
+  expect(root.querySelector("fieldset")?.textContent).toContain("Kofi Mensah,");
+  await act(async () => { button("Clear")?.click(); });
+  await vi.waitFor(() => expect(world.list).toHaveBeenLastCalledWith("org", expect.objectContaining({ actor: undefined })));
 });
 
 it("finds events by a person's name or an email, in more events than it lists at first", async () => {
@@ -233,4 +243,57 @@ it("a person an event was about shows with their picture, and pressing a name le
   // The name that is already chosen is not a button.
   await vi.waitFor(() => expect(rows().some((r) => r.includes("Lena Ruiz"))).toBe(true));
   expect(name("Lena Ruiz")).toBeUndefined();
+});
+
+const wide = (px: number) => vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: px, height: 0, top: 0, left: 0, right: px, bottom: 0, x: 0, y: 0 } as DOMRect);
+const key = (k: string) => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+const pressRow = (i: number) => act(async () => { const row = root.querySelectorAll<HTMLElement>("tbody tr")[i]; row?.focus(); row?.click(); });
+
+it("opens an event beside the log in a wide pane, and the arrows go from one event to the next", async () => {
+  const box = wide(1100);
+  try {
+    await open();
+    const panel = () => root.querySelector<HTMLElement>('aside[aria-label="Event details"]');
+    const said = () => panel()?.querySelector("h2")?.textContent;
+    expect(panel()).toBeNull();
+    await pressRow(0);
+    expect(said()).toBe("The system removed a member: Sara Okafor.");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(panel()?.querySelector("details")?.open).toBe(false);
+    expect(panel()?.querySelector("details")?.textContent).toContain("member.remove");
+    await key("ArrowDown");
+    expect(said()).toMatch(/^The system invited someone: lena@acme\.test/);
+    expect(document.activeElement).toBe(root.querySelectorAll("tbody tr")[1]);
+    await key("ArrowDown"); await key("ArrowDown");
+    expect(said()).toContain("Kofi Mensah");
+    expect(panel()?.querySelector<HTMLButtonElement>('button[aria-label="Older event"]')?.disabled).toBe(true);
+    await key("Escape");
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(root.querySelectorAll("tbody tr")[2]);
+  } finally { box.mockRestore(); }
+});
+
+it("steps into a closed run, and lets go of an event that a filter leaves out", async () => {
+  const box = wide(1100);
+  const by = (id: string, name: string) => ({ ...event(id, "task.create", "task", `tsk_${id}`, { name }), actorKind: "user", actorUserId: "usr_sara" });
+  world.list.mockResolvedValue([event("m1", "member.remove", "user", "usr_kofi"), by("t3", "Fix sign-in"), by("t2", "Write the guide"), by("t1", "Book the room")]);
+  try {
+    await act(async () => { render(<Audit />, root); });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await pressRow(0);
+    await key("ArrowDown");
+    expect(rows()).toHaveLength(5);
+    expect(root.querySelector("aside h2")?.textContent).toBe("Sara Okafor created a task: Fix sign-in.");
+    await act(async () => { chip("People")?.click(); });
+    expect(root.querySelector("aside")).toBeNull();
+  } finally { box.mockRestore(); }
+});
+
+it("opens an event over the log in a narrow pane, with buttons to the next one", async () => {
+  await open();
+  await pressRow(0);
+  const sheet = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("The system removed a member: Sara Okafor."));
+  await act(async () => { sheet()?.querySelector<HTMLButtonElement>('button[aria-label="Older event"]')?.click(); });
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("lena@acme.test"));
 });

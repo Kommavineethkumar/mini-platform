@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Pill, Section, Select, Stat, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -11,8 +12,9 @@ import {
   newComputeSubmission, retryComputeSubmission, type PendingComputeSubmission,
 } from "../computeReceipt";
 import { bare, plural } from "../util";
+import "./admin.css";
 import {
-  SUMMARIZE_OPS, computeSummary, grantBody, jobBody, jobIsOpen, jobStateLine, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated,
+  OP_NAME, SUMMARIZE_OPS, computeSummary, grantBody, jobBody, jobIsOpen, jobStateLine, kindName, resultWords, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated,
   type ComputeJob, type ComputePools, type ComputeSummary, type GrantedPool, type JobDraft, type OwnedPool, type SummarizeOp,
 } from "../compute";
 
@@ -267,11 +269,11 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
         </div>
         <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <Select label="Kind" value={draft.kind} onChange={(v) => setDraft(v === "mock.complete" ? { kind: "mock.complete", prompt: "" } : { kind: "data.summarize", values: "", op: "sum" })}
-            options={pool.accepts.map((k) => ({ value: k.kind, label: `${k.kind}: ${k.does}` }))} />
+            options={pool.accepts.map((k) => ({ value: k.kind, label: k.does ? `${kindName(k.kind)}: ${k.does}` : kindName(k.kind) }))} />
           {draft.kind === "data.summarize" ? (
             <>
               <TextArea label="Numbers" rows={2} mono value={draft.values} placeholder="3, 5, 8.5" onInput={(v) => setDraft({ ...draft, values: v })} />
-              <Select label="Summary" value={draft.op} onChange={(v) => setDraft({ ...draft, op: v as SummarizeOp })} options={SUMMARIZE_OPS.map((o) => ({ value: o, label: o }))} />
+              <Select label="Summary" value={draft.op} onChange={(v) => setDraft({ ...draft, op: v as SummarizeOp })} options={SUMMARIZE_OPS.map((o) => ({ value: o, label: OP_NAME[o] }))} />
             </>
           ) : (
             <TextArea label="Test prompt" hint="A stand-in model answers, not a real one. Use it to check that jobs run." rows={3} value={draft.prompt} onInput={(v) => setDraft({ ...draft, prompt: v })} />
@@ -304,13 +306,22 @@ function JobTable({ jobs, stale, onCancel }: { jobs: ComputeJob[]; stale: boolea
   if (jobs.length === 0) return <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{stale ? "No jobs in the last confirmed check." : "No jobs from your team yet."}</div>;
   return (
     <FitTable label="Jobs" rows={jobs} columns={[
-      { key: "k", title: "Kind", width: 130, render: (j) => <span class="mono">{j.kind}</span> },
+      { key: "k", title: "Kind", width: 130, render: (j) => <span title={j.kind}>{kindName(j.kind)}</span> },
       { key: "s", title: "State", narrow: "bare", render: (j) => <span>{stale && "Last confirmed: "}{jobStateLine(j)}</span> },
-      { key: "r", title: "Result", blank: (j) => j.result === null || j.result === undefined, render: (j) => j.result === null || j.result === undefined ? <span class="muted">-</span> : <span class="mono">{JSON.stringify(j.result)}</span> },
+      { key: "r", title: "Result", blank: (j) => j.result === null || j.result === undefined, render: (j) => j.result === null || j.result === undefined ? <span class="muted">-</span> : <JobResult result={j.result} /> },
       { key: "t", title: "Submitted", width: 100, render: (j) => <span class="muted">{ago(j.createdAt)}</span> },
       { key: "a", narrow: "keep", title: <span class="sr-only">Actions</span>, width: 90, align: "right" as const, render: (j) => jobIsOpen(j) ? <Button size="sm" disabled={stale} onClick={() => onCancel(j)}>Cancel</Button> : null },
     ]} />
   );
+}
+
+/** The result in words, and the record itself for whoever needs it. */
+function JobResult({ result }: { result: unknown }) {
+  const words = resultWords(result);
+  return <div style={{ minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
+    {words ?? <span class="muted">In a form Mini cannot show in words.</span>}
+    <details class="adm-tech"><summary>Technical details</summary><div class="mono" style={{ fontSize: "var(--fs-sm)" }}>{JSON.stringify(result)}</div></details>
+  </div>;
 }
 
 // ---------------------------------------------------------------- a pool this org runs
@@ -346,46 +357,52 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
           {draining && <> · <Pill kind="warn" dot>Finishing up: no new jobs, waiting jobs still run</Pill></>}
         </div>
         <Note icon="eye">You see counts for each team, never a team's inputs or results.</Note>
-        <FitTable label="Teams" rows={pool.teams} columns={[
+        {pool.teams.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No team can use this pool yet. Give one a share below.</div> : <FitTable label="Teams" rows={pool.teams} columns={[
           { key: "n", title: "Team", render: (t) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{t.name}</b> },
           { key: "c", title: "Running", width: 110, render: (t) => `${t.counts.running} of ${t.maxConcurrent}` },
           { key: "q", title: "Waiting", width: 110, render: (t) => `${t.counts.queued} of ${t.maxQueued}` },
           { key: "d", title: "Done / failed", width: 120, render: (t) => `${t.counts.done} / ${t.counts.failed}` },
           { key: "a", narrow: "keep", title: <span class="sr-only">Actions</span>, width: 90, align: "right" as const, render: (t) => <Button size="sm" onClick={() => take(t.id, t.name)}>Remove</Button> },
-        ]} />
-        <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-          <b style={{ fontSize: "var(--fs-body)" }}>Give a team a share</b>
+        ]} />}
+        <AddTo what="Give a team a share" open={pool.teams.length === 0}>
           <Field label="Team" hint="The organisation's name in links (its slug)." value={g.team} onInput={(v) => setG({ ...g, team: v })} />
           <div style={{ display: "flex", gap: "var(--sp-25)" }}>
             <Field label="Running at once" value={g.maxConcurrent} onInput={(v) => setG({ ...g, maxConcurrent: v })} />
             <Field label="Waiting at most" value={g.maxQueued} onInput={(v) => setG({ ...g, maxQueued: v })} />
           </div>
           {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
-          <div><Button kind="primary" disabled={busy} onClick={grant}>Save share</Button></div>
-        </Card>
-        <FitTable label="Runners" rows={pool.runners} columns={[
+          <div><Button disabled={busy} onClick={grant}>Save share</Button></div>
+        </AddTo>
+        {pool.runners.length > 0 && <FitTable label="Runners" rows={pool.runners} columns={[
           { key: "n", title: "Runner", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
           { key: "s", title: "State", width: 130, narrow: "bare", render: (r) => { const st = runnerState(r); return <Pill kind={st.tone} dot>{st.label}</Pill>; } },
           { key: "k", title: "Accepts", render: (r) => r.accepts.map((a) => a.kind).join(", ") || "nothing" },
           { key: "x", title: "Never accepts", render: (r) => <span class="muted">{r.refuses.join(", ")}</span> },
           { key: "l", title: "Seen", width: 90, render: (r) => <span class="muted">{r.lastSeen ? ago(r.lastSeen) : "never"}</span> },
-          { key: "a", narrow: "keep", title: <span class="sr-only">Actions</span>, width: 90, align: "right" as const, render: (r) => r.status === "ready" ? <Button size="sm" onClick={() => run({ done: "Runner draining" }, () => api.drainComputeRunner(account, pool.id, r.id), onChange)}>Drain</Button> : null },
-        ]} />
+          { key: "a", narrow: "keep", title: <span class="sr-only">Actions</span>, width: 170, align: "right" as const, render: (r) => r.status === "ready" ? <Button size="sm" label={`Stop taking new jobs on ${r.name}`} onClick={() => run({ done: `${r.name} finishes the job it has and takes no new ones` }, () => api.drainComputeRunner(account, pool.id, r.id), onChange)}>Stop taking new jobs</Button> : null },
+        ]} />}
         {pool.runners.length === 0 && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No runners yet. Jobs wait until one is added.</div>}
-        <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-          <b style={{ fontSize: "var(--fs-body)" }}>Add a runner</b>
+        <AddTo what="Add a runner" open={pool.runners.length === 0 || token !== null}>
           <Field label="Name" value={runnerName} onInput={setRunnerName} />
-          <div><Button kind="primary" disabled={busy || !runnerName.trim()} onClick={addRunner}>Add runner</Button></div>
+          <div><Button disabled={busy || !runnerName.trim()} onClick={addRunner}>Add runner</Button></div>
           {token && (
             <Note icon="key">
               Runner token, shown once: <span class="mono">{token}</span> <CopyButton text={token} />
               <div>It opens only this pool's claim and clean-up calls. Keep it with the runner.</div>
             </Note>
           )}
-        </Card>
+        </AddTo>
       </div>
     </Section>
   );
+}
+
+/** A form under the list it adds to: open while that list is empty, one press away after. */
+function AddTo({ what, open, children }: { what: string; open: boolean; children: ComponentChildren }) {
+  return <details class="adm-addto" open={open}>
+    <summary>{what}</summary>
+    <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>{children}</Card>
+  </details>;
 }
 
 function NewPool({ account, org, onChange }: { account: string; org: string; onChange: () => Promise<void> }) {

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, LinkButton, Pill, Sheet, Table, ago } from "@mini/kit";
 import * as api from "../portal";
 import { eventsPerHourLabel } from "../chartWords";
@@ -8,7 +8,7 @@ import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
 import { bare, fmtTime, hourlyBuckets, plural } from "../util";
-import { auditAbout, auditBeyond, auditPackage, auditPerson, auditRuns, auditWords, byDay, dayWords, isAuditNoun, runAbout, runWords, timeWords, type AuditNames, type AuditRun } from "../adminWords";
+import { auditAbout, auditBeyond, auditPackage, auditPerson, auditRuns, auditSentence, auditWhere, auditWords, byDay, dayWords, isAuditNoun, runAbout, runWords, timeWords, type AuditNames, type AuditRun } from "../adminWords";
 import { AUDIT_GROUPS, auditGroup, auditGroupCounts, eventMatches, portalTerms, type AuditGroup } from "../auditFilter";
 import { usePackageNames } from "./common";
 import type { AuditRow } from "../types";
@@ -24,6 +24,9 @@ const linkWords = (action = ""): string => `about one ${isAuditNoun(action) ? ac
 /** The recorded target ("task tsk_01a2…"), for the tooltip and Technical details: the table itself says names, not ids. */
 const targetText = (r: AuditRow): string => [r.targetKind, r.targetId].filter(Boolean).join(" ");
 
+/** From this width an event's details stand beside the log instead of over it. */
+const BESIDE = 980;
+
 /** A line of the table: one event, or the head of a run of equal ones. `within` marks an event shown under its run. */
 type Line = AuditRun & { within?: boolean };
 /** Under this width "What" has no column of its own and goes under "Did". */
@@ -35,7 +38,7 @@ export function Audit() {
   const s = useSession();
   // Device and other detail links can change the filters while the log is already open.
   const linked = s.nav?.section === "audit" ? s.nav.params : {};
-  return <ScopedAudit key={JSON.stringify([s.account, s.org.id, linked.action, linked.target, linked.range])} session={s} linked={linked} />;
+  return <ScopedAudit key={JSON.stringify([s.account, s.org.id, linked.action, linked.target, linked.actor, linked.range])} session={s} linked={linked} />;
 }
 
 function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSession>; linked: Record<string, string> }) {
@@ -45,9 +48,9 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
     active.current = true;
     return () => { active.current = false; };
   }, []);
-  const [actor, setActor] = useState("");
+  const [actor, setActor] = useState(linked.actor ?? "");
   // The name that was pressed: someone who left is not in the list of people, but the log still names them.
-  const [pressed, setPressed] = useState("");
+  const [pressed, setPressed] = useState(() => (linked.actor ? s.nameOf(linked.actor) : ""));
   const [text, setText] = useState("");
   const [range, setRange] = useState(() => RANGES.find((r) => r.value === linked.range)?.value ?? START_RANGE);
   // What a link asked for, in the portal's own terms. The sentence says it, and Clear drops it.
@@ -105,6 +108,10 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
     run.rows.length > 1 && openRuns.has(run.key) ? [run, ...run.rows.map((r) => ({ key: r.id, first: r, rows: [r], within: true }))] : [run]);
   const lineAbout = (l: Line) => runAbout(l.rows.map(beyond));
   const press = (l: Line) => (l.rows.length > 1 ? toggleRun(l.key) : setOpen(l.first));
+  const [whole, wholeWidth] = useWidth<HTMLDivElement>();
+  const beside = wholeWidth >= BESIDE;
+  const logBox = useRef<HTMLDivElement | null>(null);
+  const wholeLog = useCallback((el: HTMLDivElement | null) => { logBox.current = el; whole(el); }, [whole]);
   const [log, logWidth] = useWidth<HTMLDivElement>();
   const narrow = logWidth > 0 && logWidth <= NARROW, slim = narrow && logWidth <= SLIM;
   const when = (l: Line, cls: string) => <span class={`num muted ${cls}${l.within ? " adm-run-in" : ""}`} title={fmtTime(l.first.at)}>{timeWords(l.first.at)}</span>;
@@ -142,6 +149,35 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   if (res.data !== undefined) counts.current = auditGroupCounts(matched);
   const chips = AUDIT_GROUPS.filter((g) => g.value === "all" || g.value === group || counts.current[g.value] > 0);
   const rows = group === "all" ? matched : matched.filter((r) => auditGroup(r.action) === group);
+  // An event that the filters no longer show takes its details with it.
+  const shown = open && rows.find((r) => r.id === open.id);
+  const moved = useRef(false);
+  /** The next event down (older) or up (newer). One inside a closed run opens the run, so its row is there to see. */
+  const step = (by: 1 | -1) => {
+    const at = rows.findIndex((r) => r.id === shown?.id), next = at < 0 ? undefined : rows[at + by];
+    if (!next) return;
+    const run = byDay(rows).flatMap((d) => auditRuns(d.rows)).find((x) => x.rows.length > 1 && x.rows.some((r) => r.id === next.id));
+    if (run && !openRuns.has(run.key)) toggleRun(run.key);
+    moved.current = true;
+    setOpen(next);
+  };
+  const rowOfOpen = () => logBox.current?.querySelector<HTMLElement>('tbody tr[aria-current="true"]');
+  useLayoutEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    // Over the log the sheet keeps the focus; beside it the row takes it, so it scrolls into view and is read out.
+    if (beside && !logBox.current?.querySelector("aside")?.contains(document.activeElement)) rowOfOpen()?.focus();
+    else rowOfOpen()?.scrollIntoView?.({ block: "nearest" });
+  });
+  const closeDetails = () => { const row = beside ? rowOfOpen() : null; setOpen(null); row?.focus(); };
+  const onLogKey = (e: KeyboardEvent) => {
+    if (!beside || !shown || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.target as HTMLElement).closest("input, select, textarea")) return;
+    if (e.key === "Escape") closeDetails();
+    else if (e.key === "ArrowDown") step(1);
+    else if (e.key === "ArrowUp") step(-1);
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
   const pickGroup = (next: AuditGroup) => { filterRevision.current++; setGroup(next); };
   const cutOff = loaded.length >= limit;
   const filtered = !!actor || !!link || !!text.trim() || group !== "all";
@@ -179,6 +215,9 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   const peakAt = hourly.indexOf(peak);
   const peakHour = new Date(Date.now() - (23 - peakAt) * 3_600_000);
 
+  const whoOf = (r: AuditRow): ComponentChildren => (r.actorKind === "user" ? <Who name={whoWords(r)} size={20} /> : whoWords(r));
+  const sentenceOf = (r: AuditRow) => auditSentence(r.actorKind === "agent" ? "An agent" : whoWords(r) === "System" ? "The system" : whoWords(r), r.action, beyond(r));
+
   const actorOptions = [{ value: "", label: "Anyone" }, ...s.people.map((p) => ({ value: p.userId, label: p.name || p.email }))];
   if (actor && !actorOptions.some((o) => o.value === actor)) actorOptions.push({ value: actor, label: pressed });
 
@@ -212,6 +251,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       <Steady busy={res.data === undefined}><Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub={filtered ? "Widen the time range or clear the filters." : "Widen the time range to see older ones."} action={clearButton} />}>
         {() => rows.length === 0 && matched.length > 0 ? <EmptyState icon="filter" title="No events of this kind" sub="The time range and filters above still match events of other kinds." action={<Button onClick={() => pickGroup("all")}>Show all kinds</Button>} />
           : rows.length === 0 ? <EmptyState icon="filter" title="No events match" sub={`None of the ${loaded.length.toLocaleString()} events loaded mention “${typed.trim()}”.`} action={clearButton} /> : (
+          <div ref={wholeLog} class={beside && shown ? "adm-log beside" : "adm-log"} onKeyDownCapture={onLogKey}>
           <div ref={log} class={`portal-table portal-audit${narrow ? " narrow" : ""}`}>
           <div class="muted adm-table-note" aria-live="polite"><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{typed.trim() ? ` with “${typed.trim()}”` : ""}. Select a row for its details.</div>
           {byDay(rows).map((d, i) => <section key={d.day} class="adm-day" aria-label={dayWords(d.day)}>
@@ -221,23 +261,48 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
             onRowClick={press} selected={(l) => l.rows.length === 1 && l.first.id === open?.id} columns={columns} /></div>
           </section>)}
           </div>
+          {beside && shown && <aside class="card adm-event" aria-label="Event details">
+            <EventDetails row={shown} sentence={sentenceOf(shown)} who={whoOf(shown)} where={auditWhere(shown, known, beyond(shown))}
+              head={<><Steps rows={rows} row={shown} onStep={step} /><IconButton icon="x" label="Close details" onClick={closeDetails} /></>} />
+          </aside>}
+          </div>
         )}
       </Async></Steady>
-      {open && (
-        <Sheet title={auditWords(open.action)} sub="Activity" onClose={() => setOpen(null)}
-          footer={<CopyButton text={JSON.stringify(open, null, 2)} label="Copy details" />}>
-          <KV keyWidth={80} rows={[
-            ["Who", open.actorKind === "user" ? <Who name={whoWords(open)} size={20} /> : whoWords(open)],
-            ["What", beyond(open) || "Their own account"],
-            ["When", `${fmtTime(open.at)} (${ago(open.at)})`],
-          ]} />
-          <details class="adm-tech">
-            <summary>Technical details</summary>
-          <pre class="mono" style={{ margin: 0, padding: "var(--sp-3) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--wash)", fontSize: "var(--fs-sm)", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(open, null, 2)}</pre>
-          </details>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}><Icon name="lock" size={12} /> Secret values are never written to the activity log.</div>
+      {!beside && shown && (
+        <Sheet title={sentenceOf(shown)} label="Event details" onClose={closeDetails}
+          footer={<><Steps rows={rows} row={shown} onStep={step} /><span style={{ flex: 1 }} /><Button onClick={closeDetails}>Close</Button></>}>
+          <EventDetails row={shown} who={whoOf(shown)} where={auditWhere(shown, known, beyond(shown))} />
         </Sheet>
       )}
     </Page>
   );
+}
+
+/** To the newer and the older event, for a hand; the arrow keys do the same beside the log. */
+function Steps({ rows, row, onStep }: { rows: readonly AuditRow[]; row: AuditRow; onStep: (by: 1 | -1) => void }) {
+  const at = rows.findIndex((r) => r.id === row.id);
+  return <span style={{ display: "inline-flex" }}>
+    <IconButton icon="up" label="Newer event" disabled={at <= 0} onClick={() => onStep(-1)} />
+    <IconButton icon="down" label="Older event" disabled={at < 0 || at >= rows.length - 1} onClick={() => onStep(1)} />
+  </span>;
+}
+
+/** One event: what happened as a sentence, then who, when and where, then the record as it was written. */
+function EventDetails({ row, sentence, who, where, head }: { row: AuditRow; sentence?: string; who: ComponentChildren; where: string; head?: ComponentChildren }) {
+  const record = JSON.stringify(row, null, 2);
+  return <>
+    {head && <div class="adm-event-head">{head}</div>}
+    {sentence && <h2 class="adm-event-said" aria-live="polite">{sentence}</h2>}
+    <KV keyWidth={80} rows={[
+      ["Who", who],
+      ["When", `${fmtTime(row.at)} (${ago(row.at)})`],
+      ...(where ? [["Where", where] as [string, ComponentChildren]] : []),
+    ]} />
+    <details class="adm-tech">
+      <summary>Technical details</summary>
+      <pre class="mono" style={{ margin: 0, padding: "var(--sp-3) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--wash)", fontSize: "var(--fs-sm)", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{record}</pre>
+      <CopyButton text={record} label="Copy details" />
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}><Icon name="lock" size={12} /> Secret values are never written to the activity log.</div>
+    </details>
+  </>;
 }

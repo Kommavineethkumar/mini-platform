@@ -49,13 +49,13 @@ it("keeps an uncertain review read-only if another window removed its local rece
     await vi.waitFor(() => expect(root.textContent).toContain("Decision not confirmed"));
     expect(fx.receipt).toBeDefined();
     fx.receipt = undefined; // Another window no longer has the saved local check.
-    await click("Check exact rehearsal");
+    await click("Check whether the decision was saved");
     await vi.waitFor(() => expect(root.textContent).toContain("The original request might still arrive"));
     expect(button("Acknowledge")).toBeUndefined();
     expect(button("Request changes")).toBeUndefined();
     expect(button("Stop checking this decision")).toBeUndefined();
     recorded = true;
-    await click("Check exact rehearsal");
+    await click("Check whether the decision was saved");
     await vi.waitFor(() => expect(root.textContent).toContain("Acknowledged"));
     expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
     expect(fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path.endsWith(row.id))).toEqual(

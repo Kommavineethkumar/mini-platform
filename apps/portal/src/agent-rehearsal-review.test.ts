@@ -202,7 +202,7 @@ it("keeps an unconfirmed reviewer decision locked across reopening and reads bac
   await reopen();
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Decision not confirmed"));
   expect(buttonInEvidence("Acknowledge")).toBe(false);
-  await click("Check exact rehearsal");
+  await click("Check whether the decision was saved");
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Stop checking this decision"));
   expect(text()).toContain("The original request might still arrive.");
   recorded = true;
@@ -518,7 +518,7 @@ if (base) it("keeps the preview private and shares once after exact confirmation
     await restartAuthor();
     expect(await marker()).toEqual(privateReceipt);
     await showPrepare(authorAccount,authorId,workspace,service,otherTeams);
-    await click("Check exact share");
+    await click("Check whether it was shared");
     await vi.waitFor(() => expect(text()).toContain("Shared with olga for version 2"));
     expect(await marker()).toBeUndefined();
     const newSent = await readSent();
@@ -547,7 +547,7 @@ if (base) it("keeps the preview private and shares once after exact confirmation
     await act(async () => { render(null, root); });
     await restartAuthor();
     await showPrepare(authorAccount,authorId,workspace,service,otherTeams);
-    await click("Check exact share");
+    await click("Check whether it was shared");
     await vi.waitFor(() => expect(text()).toContain("Portal has no receipt for this request yet"));
     expect(await marker()).toBeDefined();
     await click("Stop checking this share");
@@ -589,7 +589,7 @@ if (base) it("keeps the preview private and shares once after exact confirmation
       await click(new RegExp(shared.publication.id.slice(-8)));
       await vi.waitFor(() => expect(evidence()?.textContent).toContain("Decision not confirmed"));
       expect(buttonInEvidence("Acknowledge")).toBe(false);
-      await click("Check exact rehearsal");
+      await click("Check whether the decision was saved");
       await vi.waitFor(() => expect(text()).toContain("The original request might still arrive."));
       expect(await marker()).toEqual(exactMarker);
       expect(decisions).toBe(1);
@@ -798,7 +798,7 @@ if (base) it("shows a failed review and its exact recovered decision to both tea
   await click("Confirm decision");
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Decision not confirmed"));
   expect(JSON.stringify([...fx.receipts.values()])).not.toContain(note);
-  await click("Check exact rehearsal");
+  await click("Check whether the decision was saved");
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Changes requested"));
   const reviewedDigest = evidence()?.querySelector("code")?.getAttribute("title");
   expect(reviewedDigest).toMatch(/^[a-f0-9]{64}$/);
@@ -998,7 +998,7 @@ if (process.env.MINI_P122_PORTAL && process.env.MINI_P122_FOLLOW_UP_FILE) {
     await openAuthor();
     await click(new RegExp(originalId.slice(-8)));
     await click("Prepare follow-up rehearsal");
-    await click("Check exact share");
+    await click("Check whether it was shared");
     await vi.waitFor(() => expect(text()).toContain("Find it in Sent rehearsals."));
     const after = await received();
     const priorIds = new Set(before.rehearsals.map((row: { id: string }) => row.id));
@@ -1209,7 +1209,7 @@ it.each([false, true])("retries the saved rehearsal share check without sending 
   await vi.waitFor(() => expect(fx.kv.get.mock.calls).toHaveLength(2));
   expect(fx.kv.get.mock.calls[1]).toEqual(fx.kv.get.mock.calls[0]);
   await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeNull());
-  if (saved) await vi.waitFor(() => expect(text()).toContain("Check the exact share for version 2."));
+  if (saved) await vi.waitFor(() => expect(text()).toContain("Mini could not tell whether your last share, for version 2, went through."));
   else expect(text()).toContain("Offline rehearsal loaded. Nothing shared.");
   expect(fx.request).not.toHaveBeenCalled();
   expect(fx.kv.compareExchange).not.toHaveBeenCalled();

@@ -512,7 +512,7 @@ function OperatorServer({ session: s }: { session: Session }) {
             <div class="adm-server-stats">
               {tiles.map(([k, v]) => <Card key={k} style={{ padding: "var(--sp-4)" }}><Stat n={typeof v === "number" ? fmtValue(k, v) : String(v)} label={pretty(k)} /></Card>)}
             </div>
-          ) : <EmptyState icon="server" title="No statistics reported" />;
+          ) : <EmptyState icon="server" title="No numbers yet" sub="Counts of people, workspaces and apps show here once this server reports them." />;
         }}
       </Async>
       <OrganisationDirectory account={s.account} />
