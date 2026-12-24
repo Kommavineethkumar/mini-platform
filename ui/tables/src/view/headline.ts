@@ -71,7 +71,7 @@ function lead(sheet: Sheet, a: Answer, now: number): Omit<Headline, "said"> {
   }
   if (a.kept && q.groupsWhere) {
     const { groups, of } = a.kept, rows = a.rows.length - (a.dropped?.rows ?? 0);
-    return { ...out, title: `${cap(noun(2))} with ${resultWords(sheet, m, q.groupsWhere)}`, big: `${groups.toLocaleString("en-US")} of ${of.toLocaleString("en-US")}`, from: groups ? `from ${rows.toLocaleString("en-US")} of ${many(a.rows.length, "row")}` : "Nothing lies within this limit", press: null };
+    return { ...out, title: `${cap(noun(2))} with ${resultWords(sheet, m, q.groupsWhere)}`, big: `${groups.toLocaleString("en-US")} of ${of.toLocaleString("en-US")}`, from: groups ? `from ${rows === a.rows.length ? "all" : `${rows.toLocaleString("en-US")} of`} ${many(a.rows.length, "row")}` : "Nothing lies within this limit", press: null };
   }
   return out;
 }

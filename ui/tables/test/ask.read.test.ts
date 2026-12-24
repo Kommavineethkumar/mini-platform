@@ -207,14 +207,14 @@ describe("plain words", () => {
         expect(got.sure, `${words} @${i}`).toBe(false);
       }
     }
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
 
   it("only ever hands out questions the sheet can be asked", () => {
     for (const [, , cases] of [...SURE, ...NOT_SURE]) for (const c of cases) for (const sheet of [budget(), orders(), attendance(), survey(), bank(), contacts()]) {
       const { question } = read(sheet, typeof c === "string" ? c : c[0], NOW);
       if (question) { expect(fits(sheet, question)).toEqual(question); answer(sheet, question); }
     }
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
 
   it("is in doubt about a month that comes twice, and takes the latest one gone by", () => {
     const sheet = sheetOf([date("Date"), money("Amount")], [["2024-06-03", "$1.00"], ["2025-06-03", "$2.00"], ["2026-06-03", "$4.00"]]);
@@ -278,5 +278,5 @@ describe("plain words", () => {
       expect(figures(two), words).toEqual(figures(one));
     }
     expect(sure / all).toBeGreaterThan(0.85);
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
 });

@@ -11,6 +11,8 @@ export interface Telling {
   more: number[];
 }
 const LONG = 60;
+/** Headings of what a row is about, rather than whose or what kind it is. */
+const names = (heading: string): boolean => splitName(heading).some((w) => /^(name|title|item|what|description|task|job|subject)$/.test(w));
 
 export function telling(sheet: Sheet, not: number): Telling {
   return once(sheet, `telling:${not}`, () => {
@@ -23,7 +25,7 @@ export function telling(sheet: Sheet, not: number): Telling {
       if (length > LONG || splitName(c.name).some((w) => /^(note|notes|comment|comments|remarks|email|mail|phone|url|link|address)$/.test(w))) return [];
       const id = isId(sheet, i);
       // Something different in nearly every row names it; a kind of thing says more about it.
-      return [{ i, name: (id ? 1 : 4) + (different / filled) * 4 + (isWho(sheet, i) ? 1 : 0), more: id ? 1 : different <= 12 ? 5 : 4 }];
+      return [{ i, name: (id ? 1 : 4) + (different / filled) * 4 + (names(c.name) ? 2 : isWho(sheet, i) ? 1 : 0), more: id ? 1 : different <= 12 ? 5 : 4 }];
     });
     const best = list.filter((c) => c.name > 0).sort((a, b) => b.name - a.name || a.i - b.i)[0];
     return { name: best?.i ?? null, more: list.filter((c) => c !== best).sort((a, b) => b.more - a.more || a.i - b.i).slice(0, 3).map((c) => c.i) };

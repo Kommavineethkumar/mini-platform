@@ -24,7 +24,8 @@ const left = () => (desk.front ? desk.unsaved(desk.front) : -1);
 const said = () => host.toasts.at(-1)?.text;
 const CSV = "Item,Cost\npear,10\nfig,9\napple,100\n";
 beforeEach(() => { host.reset(); host.put("a.csv", CSV); host.put("b.xlsx", book({ One: [["x", "y"], ["1", "2"]], Two: [["p", "total"], ["5", "=SUM(A1)"]] })); desk = fresh(); });
-afterEach(settle);
+// What a desk still has to write must not land in the storage of the next test, on a busy machine either.
+afterEach(async () => { desk.flush(); await new Promise((r) => setTimeout(r, 25)); });
 
 describe("saving", () => {
   it("puts what was typed in the file, and Undo puts the first bytes back with the changes unsaved again", async () => {

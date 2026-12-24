@@ -8,6 +8,8 @@ import { many } from "./words";
 /** One step of time, and its place among the groups of the answer. */
 export interface Step { g: Group; i: number }
 const COLUMNS = 31;
+/** What stands beside the figure of a step. A count of rows is not said twice. */
+const beside = (g: Group): string => { const rows = many(g.rows.length, "row"), said = rows.startsWith(`${g.shown} `); return g.partShown ? (said ? rows : `${g.shown} · ${rows}`) : said ? rows.slice(g.shown.length + 1) : rows; };
 
 export function TimeChart({ steps, look, level, chosen, onChoose, label }: { steps: readonly Step[]; look?: Look; /** The average of the steps, drawn as a line across. */ level?: { value: number; shown: string }; chosen: number | null; onChoose: (g: number | null) => void; label: string }) {
   const plot = useRef<HTMLDivElement>(null), [width, setWidth] = useState(600), [over, setOver] = useState<number | null>(null), [stop, setStop] = useState(0);
@@ -55,7 +57,7 @@ export function TimeChart({ steps, look, level, chosen, onChoose, label }: { ste
 
   return (
     <div class="tb-time">
-      <p class="tb-tell" aria-hidden="true">{tell && <><span class="tb-dim">{over === null && picked < 0 ? (below ? "Lowest: " : "Highest: ") : ""}{tell.g.label}</span> <b>{tell.g.partShown ?? tell.g.shown}</b> <span class="tb-dim">{tell.g.partShown ? `${tell.g.shown} · ` : ""}{many(tell.g.rows.length, "row")}</span></>}</p>
+      <p class="tb-tell" aria-hidden="true">{tell && <><span class="tb-dim">{over === null && picked < 0 ? (below ? "Lowest: " : "Highest: ") : ""}{tell.g.label}</span> <b>{tell.g.partShown ?? tell.g.shown}</b> <span class="tb-dim">{beside(tell.g)}</span></>}</p>
       <div class="tb-chart">
         <div class="tb-ticks" aria-hidden="true" style={{ width: `${Math.max(...ticks.map((t) => t.length)) + 0.5}ch` }}>{scale.ticks.map((t, i) => <span key={t} style={{ bottom: `${share(t, scale) * 100}%` }}>{ticks[i]}</span>)}</div>
         {/* biome-ignore lint/a11y/useSemanticElements: a picture whose parts are buttons, not a set of form fields */}

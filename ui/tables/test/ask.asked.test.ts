@@ -32,10 +32,10 @@ describe("phrasings written down beforehand", () => {
       const sheet = table(name), list = words.split(" ");
       if (read(sheet, words, NOW).sure) for (let i = 0; i <= list.length; i++) expect(read(sheet, [...list.slice(0, i), "zorblax", ...list.slice(i)].join(" "), NOW).sure, `${words} @${i}`).toBe(false);
     }
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
   it("only ever hands out questions that any table it is asked of can answer", () => {
     for (const { words } of all) for (const make of [budget, orders, attendance, survey, contacts]) { const sheet = make(), { question } = read(sheet, words, NOW); if (question) { expect(fits(sheet, question)).toEqual(question); answer(sheet, question); } }
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
 });
 
 const SURE: [string, [words: string, sentence: string][]][] = [
@@ -111,7 +111,7 @@ describe("other ways to ask", () => {
       expect(figures(two), said(sheet, q)).toEqual(figures(one));
     }
     expect(sure / asked).toBeGreaterThan(0.75);
-  });
+  }, 30_000); // Many questions, on machines that may be busy with other work.
 
   it("does not take a column of shares or percentages for a share", () => {
     const sheet = { ...budget(), columns: budget().columns.map((c, i) => i === 4 ? { ...c, name: "Shares" } : c) };

@@ -7,7 +7,7 @@ import { type Also, canShare, mended, type Part, say } from "../ask";
 import type { Every, Question, Sheet } from "../types";
 import { ColumnChoice, columnOption, ConditionPanel, LimitPanel, MarkPanel, type OptionGroup, Options, under, usePanelWidth } from "./Choices";
 import { canBeLimited, meanChoices, otherWays, periodChoices, pickSizes, pickWays, shareName } from "./further";
-import { cap, columnsFor, EVERY, everyName, groupersOf, measureHint, measureName, type Of, orderNames, suits, withFilter, withGroup, withMeasure } from "./words";
+import { columnsFor, EVERY, everyName, groupersOf, measureHint, measureName, type Of, orderNames, suits, withFilter, withGroup, withMeasure } from "./words";
 import "./tables.css";
 
 export interface SentenceProps { sheet: Sheet; question: Question; onChange: (q: Question) => void }

@@ -130,7 +130,7 @@ export class Draft {
     return MONEY_ROW.has(w) && this.sheet.columns.some((_, i) => isMoneyColumn(this.sheet, i));
   }
   /** Money that cannot be added up is in the table, so whatever else would be added up may not be what was meant. */
-  private get lost(): boolean { return this.sheet.columns.some((_, i) => isLostMoney(this.sheet, i)); }
+  private get lost(): boolean { return once(this.sheet, "lost", () => this.sheet.columns.some((_, i) => isLostMoney(this.sheet, i))); }
   /** The one column of figures, when a table has no other. */
   onlyFigure(): { col: number; sure: boolean } | null {
     if (this.lost) this.doubt = true;

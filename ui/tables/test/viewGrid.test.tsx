@@ -3,11 +3,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RowSort } from "../src/types";
-import type { GridHandle, GridProps } from "../src/view/Grid";
+import { Grid, type GridHandle, type GridProps } from "../src/view/Grid";
 import { huge, spending } from "./viewSheet";
-
-vi.mock("../src/ask", () => import("./viewAsk"));
-const { Grid } = await import("../src/view/Grid");
 
 let root: HTMLDivElement;
 const size = { w: 900, h: 400 };

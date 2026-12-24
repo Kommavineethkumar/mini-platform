@@ -55,6 +55,32 @@ const BY_CATEGORY = "Add up Cost for each Category";
 beforeEach(() => { host.reset(); forgetPlaces(); fx.limitMs = 20_000; fx.notes = null; host.put("trip.csv", CSV); root = document.createElement("div"); document.body.append(root); });
 afterEach(async () => { unmount(); for (const p of everyPlace()) p.desk.flush(); root.remove(); document.getElementById("mini-overlay-root")?.replaceChildren(); await wait(1); });
 
+describe("questions that are more than a figure for each of something", () => {
+  it("shows the few rows that were asked for, in their order in the table too, and goes to the one that is pressed", async () => {
+    await open();
+    await press("Cost");
+    expect(items()[0]).toBe("bus");
+    await ask("3 highest cost");
+    expect(all(".tb-told-t").map((t) => t.textContent)).toEqual(["rug", "train", "lamp"]);
+    expect([figure(), items()]).toEqual(["", ["rug", "train", "lamp"]]);
+    await press("Close the answer");
+    // The order they had chosen is back.
+    expect(items()[0]).toBe("bus");
+  });
+  it("leaves only the rows of the groups within a limit", async () => {
+    await open();
+    await ask("categories with cost over 20 in total");
+    expect(figure()).toBe("2 of 3");
+    expect(items()).toEqual(["train", "bus", "lamp", "rug", "taxi"]);
+    expect(document.querySelector('.answer > [role="status"]')?.textContent).toBe("Categories with results over $20: 2 of 3, from 5 of 8 rows");
+  });
+  it("leads with the share that was asked about", async () => {
+    await open();
+    await ask("what percentage of cost is food");
+    expect([figure(), text(".tb-from")]).toEqual(["10%", "$16.50 of $164.50"]);
+  });
+});
+
 describe("one press", () => {
   it("offers a few questions, answers the pressed one, and gives the table back as it was", async () => {
     await open();

@@ -250,7 +250,7 @@
 .tb-told-n { flex: none; min-width: 1.4ch; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: end; }
 .tb-told-l { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .tb-told-t { overflow-wrap: anywhere; font-weight: var(--fw-medium); }
-.tb-told-m { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.tb-told-m { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .tb-told-v { flex: none; max-width: 55%; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: end; }
 .tb-few.one .tb-told-t { font-size: var(--fs-lead); }
 .tb-few.one .tb-told-v { font-size: var(--fs-head); letter-spacing: var(--track-head); }

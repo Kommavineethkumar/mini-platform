@@ -3,7 +3,7 @@ import type { Filter, Question } from "../../types";
 import { codeOf, keysOf, NUMBER, wordsOf } from "../cells";
 import { fits } from "../fits";
 import { canBeLatest, orderOf } from "../groups";
-import { ALIKE, COMMON, MEMBERS, PEOPLE, QUIET, SPENDING } from "../lexicon";
+import { ALIKE, COMMON, MEMBERS, PEOPLE, QUIET, ROW, ROW_OF, SPENDING } from "../lexicon";
 import { plain } from "../line";
 import { isMoneyColumn, isPieces, outgoing, single, splitName } from "../names";
 import { keep } from "../rows";
@@ -178,7 +178,7 @@ export function finish(draft: Draft, typed: string): Reading {
 
 /** What to name as not understood: the words nobody knows here, when there are any. "Where" and a heading in "where the job is zebra" are not at fault. */
 function strange({ line, hollow }: Draft, missed: string[]): string[] {
-  const odd = new Set(line.marks.flatMap((w, i) => /^\p{L}/u.test(w) && !/^[CVNTQD]\d+$/.test(w) && !COMMON.has(w) && !QUIET.has(w) ? [line.raws[i]] : []));
+  const odd = new Set(line.marks.flatMap((w, i) => /^\p{L}/u.test(w) && !/^[CVNTQD]\d+$/.test(w) && !COMMON.has(w) && !QUIET.has(w) && !ROW.has(single(w)) && !ROW_OF.has(single(w)) ? [line.raws[i]] : []));
   const left = missed.filter((w) => odd.has(w) || hollow.includes(w));
   return left.length ? left : missed;
 }
