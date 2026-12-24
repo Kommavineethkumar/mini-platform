@@ -383,7 +383,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   box-shadow: var(--c-card-sh, var(--card-shadow));
   overflow: hidden;
 }
-.recent li + li { border-top: 1px solid var(--hair); }
+.recent li + li { border-top: 1px solid var(--hair-0); }
 .recent li { display: flex; align-items: center; position: relative; }
 .recent .ropen {
   display: flex;
@@ -413,7 +413,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   border-radius: var(--c-tile-r, var(--r-sm));
   color: var(--ink2);
   background: var(--fill2);
-  box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-tile-sh, none);
 }
 .rbody { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
 .recent .rt { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
