@@ -153,7 +153,7 @@ function Said({ desk, snap, here, note, first, onDelete }: { desk: Desk; snap: S
 function ThreadMenu({ desk, thread, onTask }: { desk: Desk; thread: Thread; onTask?: () => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null), pick = (fn: () => void) => () => { setAt(null); fn(); };
   return <>
-    <IconButton icon="more" size={14} label="More for this comment" expanded={!!at} onClick={(e: MouseEvent) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, b.right - 200), y: b.bottom + 6 }); }} />
+    <IconButton icon="more" size={14} label="More for this comment" expanded={!!at} onClick={(e: MouseEvent) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); desk.lookForBoard(); setAt(at ? null : { x: Math.max(8, b.right - 200), y: b.bottom + 6 }); }} />
     {at && <Popover x={at.x} y={at.y} width={200} label="More for this comment" onClose={() => setAt(null)}>
       {onTask && <MenuItem icon="kanban" onClick={pick(onTask)}>Make a task</MenuItem>}
       <MenuItem icon="link" onClick={pick(() => desk.copyCommentLink(thread.id))}>Copy link</MenuItem>

@@ -128,12 +128,12 @@ export async function makeTask(o: MakeTask): Promise<Outcome> {
 /** Whose Board: a switch of workspace in between cannot send a call to another one. */
 const inPlace = (s: CollabScope) => (s.account ? { context: { account: s.account, ...(s.orgId ? { org: s.orgId } : {}), workspace: s.workspaceId, ...(s.projectId ? { project: s.projectId } : {}) } } : {});
 
-/** Whether the Board app is here and makes tasks. */
-export async function boardHere(): Promise<boolean> {
+/** Whether the Board app is here and makes tasks; null when that could not be asked. */
+export async function boardHere(): Promise<boolean | null> {
   try {
     const list = rec(await mini.cap<unknown>("actions.invoke", "list", {}))?.actions, ids = new Set(Array.isArray(list) ? list.map((a) => str(rec(a)?.id)) : []);
     return ids.has(LIST_TASKS) && ids.has(CREATE_TASK);
-  } catch { return false; }
+  } catch { return null; }
 }
 /** What `teamboard.tasks.list.v1` answered, or null when it is not a list of tasks. */
 export function readBoard(answer: unknown): BoardRead | null {

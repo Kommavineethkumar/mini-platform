@@ -871,6 +871,19 @@ const names = () => [...root.querySelectorAll(".ed-cm-pick")].map((x) => text(x)
 const openFirst = async () => { await more(); await press([...document.querySelectorAll('[role="menuitemcheckbox"], [role="menuitem"]')].find((x) => text(x).startsWith("Comments"))); await until(() => expect(threads().length).toBeGreaterThan(0)); await press(threads()[0]?.querySelector(".ed-cm-head")); };
 const menuOf = async () => { await press(button("More for this comment")); return [...document.querySelectorAll('[role="menuitem"]')]; };
 
+describe("the Board app comes later", () => {
+  it("offers a task as soon as a comment's menu is opened with it there", async () => {
+    mocks.cap.mockResolvedValue({ actions: [] });
+    wrote("w:ws-a", "plan.txt", 2, "Hello");
+    await mount(); await open("plan.txt"); await openFirst();
+    expect((await menuOf()).map(text)).toEqual(["Copy link"]);
+    board();
+    await press(button("More for this comment")); // closes it
+    await menuOf();
+    await until(() => expect([...document.querySelectorAll('[role="menuitem"]')].map(text)).toEqual(["Make a task", "Copy link"]));
+  });
+});
+
 describe("naming a teammate", () => {
   it("offers people from the keyboard, says what happens, and sends who it is", async () => {
     board();

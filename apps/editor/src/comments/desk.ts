@@ -186,7 +186,7 @@ export class Desk {
       if (!raw) this.keepSeen(); // from now on, what arrives is new
       this.room = room;
       this.keepMe();
-      void task.boardHere().then((here) => { if (this.room === room && here) { this.board = true; this.changed(); } });
+      this.lookForBoard();
       const again = () => { if (this.room === room) this.arrived(); };
       this.offs = [room.subscribe("change", again), room.subscribe("access", again), room.subscribe("status", again), room.subscribe("unsent", again), room.subscribe("presence", () => { if (this.room === room) this.changed(); })];
       this.arrived();
@@ -354,6 +354,12 @@ export class Desk {
   }
 
   // ---------------------------------------------------------------- the panel
+
+  /** Asked again as a comment's menu opens: the Board app may have been added or taken away since. */
+  lookForBoard(): void {
+    const room = this.room;
+    if (room) void task.boardHere().then((here) => { if (this.room === room && here !== null && here !== this.board) { this.board = here; this.changed(); } });
+  }
 
   private later(name: string, ms: number, fn: () => void): void {
     clearTimeout(this.timers[name]);
