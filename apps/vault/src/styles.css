@@ -292,7 +292,7 @@ h1, h2, h3, p { margin: 0; }
   margin: 0 0 var(--sp-25);
   border-radius: var(--c-group-r, var(--r-md));
   background: var(--wash);
-  box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-group-sh, none);
 }
 .fields > div {
   display: grid;
@@ -301,7 +301,7 @@ h1, h2, h3, p { margin: 0; }
   align-items: center;
   padding: 7px var(--sp-25);
 }
-.fields > div + div { border-top: 1px solid var(--hair); }
+.fields > div + div { border-top: 1px solid var(--hair-0); }
 .fields dt { color: var(--muted); font-size: var(--fs-sm); }
 .fields dd {
   margin: 0;
@@ -335,9 +335,9 @@ h1, h2, h3, p { margin: 0; }
 .totp-card {
   margin-top: var(--sp-3);
   padding: var(--sp-3);
-  border-radius: var(--c-card-r, var(--r-md));
+  border-radius: var(--c-group-r, var(--r-md));
   background: var(--wash);
-  box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-group-sh, none);
 }
 .totp-heading {
   display: flex;
@@ -678,7 +678,7 @@ h1, h2, h3, p { margin: 0; }
 .change-body h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 20px; color: var(--ink2); }
 .change-step.now h4 { color: var(--ink); font-weight: var(--fw-semibold); }
 .change-body p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
-.change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); }
+.change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, none); }
 .change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
 .change-ask p + p { margin-top: var(--sp-15); }
 /* On a login whose new password waits in a note of its own (KeptNote). */
