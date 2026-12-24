@@ -2252,6 +2252,9 @@ export function startPageEffects() {
 
 // ---------------------------------------------------------------- navigation
 
+/** The engine's own word that an address did not open ("Could not open <address>: net::ERR_CONNECTION_REFUSED"). */
+const ADDRESS_FAILED = /\bERR_[A-Z_]+$/;
+
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
@@ -2302,6 +2305,9 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
       endLoad(info.wvId, pending);
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) {
         setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed: (e as Error).message || "The page could not load." });
+      } else if (pages.value[tabId]?.wvId === info.wvId && loads.loadVersion.get(tabId) === loadVer && ADDRESS_FAILED.test((e as Error).message)) {
+        // The engine told of this load on its way to failing (Chromium does). It is still the last one asked for, so the page says so.
+        setPage(tabId, { loading: false, progress: undefined, failed: (e as Error).message });
       }
       throw e;
     }
