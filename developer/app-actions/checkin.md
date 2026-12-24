@@ -11,7 +11,7 @@ Agree on check-in days and on questions of your team’s own, share project chec
 | [List recurring project checks](#list-recurring-project-checks) | Recurring checks with when they run next, what each run gathered, what failed and who saw the result. | Reads |
 | [Schedule a recurring project check](#schedule-a-recurring-project-check) | Saves and schedules the previewed check for the current project. | Changes |
 | [Pause or resume a recurring project check](#pause-or-resume-a-recurring-project-check) | Pauses or resumes a recurring project check. | Changes |
-| [Remind on a check-in day](#remind-on-a-check-in-day) | Runs on the timer a person turned on for a project's check-in days: half an hour before, it shows one line in Mini unless they have checked in or said Not today. | Changes |
+| [Remind on a check-in day](#remind-on-a-check-in-day) | Runs on the timer a person turned on. | Changes |
 | [Remove a recurring project check](#remove-a-recurring-project-check) | Removes a recurring project check and its schedule. | Changes |
 | [Post a check-in](#post-a-check-in) | Posts a project check-in or saves one locally. | Sends |
 | [Run a recurring project check](#run-a-recurring-project-check) | Runs this week's window or retries the explicitly selected failed period of a recurring project check. | Sends |
@@ -124,7 +124,7 @@ const out = await ctx.invoke("checkin.check.pause.v1", { checkId: "<its id>", pa
 
 `checkin.days.remind.v1`
 
-Runs on the timer a person turned on for a project's check-in days: half an hour before, it shows one line in Mini unless they have checked in or said Not today. Called any other way it does nothing.
+Runs on the timer a person turned on. For a project's check-in days it shows one line in Mini half an hour before, unless they have checked in or said Not today. In a personal workspace it shows one line at the time they chose, unless they have checked in that day. Called any other way it does nothing.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
