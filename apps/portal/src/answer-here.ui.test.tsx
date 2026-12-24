@@ -538,7 +538,7 @@ it("lists an ask and its reminder once, and one answer reads both", async () => 
 });
 
 it("shows a message from another app without its link, and offers to open what it is about", async () => {
-  notices = [notice({ kind: "message", taskId: undefined, title: "the session “Launch names”", conversationId: "c1", messageId: "m1", body: "@{user:ben} Please look at a card: Is the blue right?\nmini://open?app=dev.mini.creative&item=boxes&ws=w&prj=p" })];
+  notices = [notice({ kind: "message", title: "the session “Launch names”", conversationId: "c1", messageId: "m1", body: "@{user:ben} Please look at a card: Is the blue right?\nmini://open?app=dev.mini.creative&item=boxes&ws=w&prj=p" })];
   await mount();
   expect(text()).toContain("Please look at a card: Is the blue right?");
   expect(text()).not.toContain("mini://");
