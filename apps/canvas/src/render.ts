@@ -4,6 +4,7 @@ import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
+import { isSourceLine } from "./fromLine";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
@@ -216,15 +217,15 @@ export { TEXT_SIZE };
 const layouts = new Map<string, string[]>();
 
 /** Lines of a text shape, wrapped to its width. Cached: text is laid out once and drawn every frame. */
-function layout(g: CanvasRenderingContext2D, text: string, width: number): string[] {
-  const key = `${g.font}|${Math.round(width)}|${text}`;
+function layout(g: CanvasRenderingContext2D, text: string, width: number, edge: number): string[] {
+  const key = `${g.font}|${Math.round(width)}|${Math.round(edge)}|${text}`;
   const hit = layouts.get(key);
   if (hit) {
     layouts.delete(key);
     layouts.set(key, hit);
     return hit;
   }
-  const lines = wrapLines(text, width, (t) => g.measureText(t).width);
+  const lines = wrapLines(text, width, (t) => g.measureText(t).width, edge);
   if (layouts.size >= 2000) {
     let drop = Math.max(1, Math.floor(layouts.size * 0.25));
     for (const k of layouts.keys()) {
@@ -312,7 +313,7 @@ export function nameWithin(name: string, width: number, measure: (t: string) => 
 /** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
 function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
   const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = TEXT_SIZE * LINE;
-  const lines = fitLines(layout(g, text, width), box.h, step, width, (t) => cachedTextWidth(g, t));
+  const lines = fitLines(layout(g, text, width, box.w), box.h, step, width, (t) => cachedTextWidth(g, t));
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
   g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
@@ -526,7 +527,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     if (s.stroke !== "none" && maxPx >= 6) { g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = stroke; g.strokeRect(m[4], m[5], s.w, s.h); }
     return;
   }
-  const showText = !editing && zoom >= 0.22 && pxH >= 14;
+  // A text box one line high is all words: it shows them for as long as the words around it show.
+  const showText = !editing && zoom >= 0.22 && pxH >= (s.kind === "text" ? 6 : 14);
   if (!plain) {
     g.save();
     g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -558,12 +560,12 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
-    g.fillStyle = pal.ink;
+    g.fillStyle = isSourceLine(s) ? pal.muted : pal.ink;
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     g.textBaseline = "top";
     g.save();
     g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
-    layout(g, s.text, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
+    layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
   // While a frame is being named, the field stands where its name is drawn.

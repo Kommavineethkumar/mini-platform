@@ -513,6 +513,11 @@ pub fn menubar_pictures_script(offered: &[crate::screen_picture::Want]) -> Strin
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarPictures && window.__MINI_SHELL__.menubarPictures({})", js_json(&json!(ids)))
 }
 
+/// Hand the menu bar popover one part of what the person picked in the file dialog (`crate::menubar_files::answers`).
+pub fn menubar_files_script(answer: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarFiles && window.__MINI_SHELL__.menubarFiles({})", js_json(answer))
+}
+
 /// Hand the menu bar popover the picture it asked for, or why there is none (`crate::screen_picture::answer`).
 pub fn menubar_picture_script(answer: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarPicture && window.__MINI_SHELL__.menubarPicture({})", js_json(answer))

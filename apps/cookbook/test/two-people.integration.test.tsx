@@ -73,6 +73,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await ben.press("I’ll cook Dal");
     await asha.says("Ben cooks"); await vic.says("Ben cooks"); await ben.says("You cook");
     expect(vic.control("I’ll cook")).toBeUndefined();
+    await asha.press("I’m in for Dal");
+    await ben.says("Asha is in"); await vic.says("Asha is in"); await asha.says("You are in");
+    expect(vic.control("I’m in")).toBeUndefined(); expect(ben.control("I’m in")).toBeUndefined();
 
     // Ben has the whole dish without having it among his own, and none of what Asha wrote for herself.
     await ben.press("Dal");
@@ -87,7 +90,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await asha.says("Took Dal off today.");
     await asha.press("Undo");
     await until("Ben's page with it again", () => ben.control("More for Dal"));
-    expect(ben.root.querySelector(".meal-cooks")?.textContent).toContain("You cook");
+    expect(ben.root.querySelector(".meal-cooks")?.textContent).toContain("You cook"); await ben.says("Asha is in");
 
     // What it needs goes on the shared list, once, and the mark on the dinner shows everywhere.
     await ben.press("Add this week to shopping");
@@ -106,7 +109,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what",
   try {
     await t.of("Asha").action("cookbook.dish.add.v1", { name: "Dal", serves: 4, ingredients: ["200 g lentils"], steps: ["Cook the lentils."], notes: "Mum's way" });
     await t.of("Asha").action("cookbook.dish.add.v1", { name: "Soup", serves: 2 });
-    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openCookbook(mini); await page.press("Shared"); return { mini, ...page }; };
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openCookbook(mini); await page.press("Studio"); return { mini, ...page }; };
     const inDialog = async (name: string) => { (await until(name, () => [...document.querySelectorAll<HTMLElement>("[role=dialog] :is(button, input)")].find((e) => ((e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").startsWith(name) && !(e as HTMLButtonElement).disabled))).click(); };
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
     await vic.says("Nothing is in it yet.");
