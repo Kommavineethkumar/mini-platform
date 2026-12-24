@@ -1,3 +1,5 @@
 .surface-page { position: relative; height: max(460px, calc(100 * var(--dvh) - 240px)); border: 1px solid var(--hair); border-radius: var(--r-xl); overflow: hidden; background: var(--ground); }
 .surface-page > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
 .surface-page > .frame-note { position: absolute; inset: 0; }
+/* In a card (Diagnostics), the page fills the foot of it: one line above, the card's own edge on the other three sides, not a box in a box. */
+.set-group > .surface-page { margin: var(--sp-2) calc(-1 * var(--sp-4)) calc(-1 * var(--sp-05)); border-width: 1px 0 0; border-color: var(--hair-0); border-radius: 0 0 var(--c-group-r, var(--r-xl)) var(--c-group-r, var(--r-xl)); }

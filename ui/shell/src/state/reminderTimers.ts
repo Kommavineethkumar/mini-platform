@@ -6,7 +6,7 @@ import { api, explain } from "../api/client";
 import { lockedNow, presenting } from "./audience";
 import { screenShared } from "./glanceSafeStore";
 import { activityState, receiveActivity, shellActivities } from "./islandActivities";
-import { ADD_MS, ADD_TIME, CANCEL, NEAR_MS, REMINDERS_APP, REMINDER_FIRE, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, timerName, type Timer } from "./reminderTimersModel";
+import { ADD_MS, ADD_TIME, CANCEL, LATE_MS, NEAR_MS, REMINDERS_APP, REMINDER_FIRE, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, timerName, type Timer } from "./reminderTimersModel";
 import { dropHabits } from "./reminderWent";
 import { appById, eventTaps, navigate, toast } from "./store";
 
@@ -35,7 +35,7 @@ export async function readReminderTimers(): Promise<void> {
 const timeIsUp = (text: string): string => { const said = `Time is up: ${timerName(text)}`; return [...said].length > 80 ? "Time is up" : said; };
 /** Its time has come, to the second. The host's own timer looks once a minute and shows it if no window did; whichever is first takes it off. */
 const due = (t: Timer) => void api.invoke({ action: REMINDER_FIRE, input: { id: t.id, due: true } }).catch(() => { /* the host's timer shows it */ });
-const put = (t: Timer) => api.invoke({ action: REMINDER_SET, input: { id: t.id, text: t.text, at: new Date(t.at).toISOString() } });
+const put = (t: Timer) => api.invoke({ action: REMINDER_SET, input: { id: t.id, text: t.text, at: new Date(t.at).toISOString(), ...(t.about ? { about: t.about } : {}) } });
 const failed = (e: unknown) => toast(explain(e), { icon: "warn" });
 
 async function addTime(t: Timer): Promise<void> {
@@ -103,11 +103,12 @@ export function wireReminderTimers(): void {
     const timer = setTimeout(() => { turn.value++; }, Math.min(wait + 50, 2 ** 31 - 1));
     return () => clearTimeout(timer);
   });
-  // Each one's end, apart from what is drawn: one put away, or one that ends while Mini is locked, still comes on time.
+  // Each one's end, apart from what is drawn: one put away, or one that ends while Mini is locked, still comes on time,
+  // and one that ended just before this window opened comes now.
   effect(() => {
     void turn.value;
     const now = Date.now();
-    const timers = known.value.filter((t) => t.at > now && t.at - now <= NEAR_MS).map((t) => setTimeout(() => due(t), t.at - now));
+    const timers = known.value.filter((t) => now - t.at < LATE_MS && t.at - now <= NEAR_MS).map((t) => setTimeout(() => due(t), Math.max(0, t.at - now)));
     return () => { for (const x of timers) clearTimeout(x); };
   });
 }
