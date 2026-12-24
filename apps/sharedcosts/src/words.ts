@@ -38,6 +38,14 @@ export function settleWords(day: string | undefined, today: string, name = dayIn
   return on === "today" ? "Settle up today" : `${day < today ? "Was to be settled" : "Settle up"} by ${on}`;
 }
 
+interface Found { kind: string; value: number; mine: number }
+/** What a search found comes to: "3 costs found, ₹84 in all. Your share is ₹28". A payment is counted and never added to the costs. `mine` is left out for who is not in the group. */
+export function foundWords(found: readonly Found[], code: string, say: Say, inIt: boolean): string {
+  const spent = found.filter((f) => f.kind === "cost"), paid = found.length - spent.length, all = (of: "value" | "mine"): string => say(spent.reduce((n, f) => n + f[of], 0), code);
+  if (!spent.length) return paid ? `${countWord(paid, "payment")} found.` : "";
+  return `${countWord(spent.length, "cost")} found, ${all("value")} in all${paid ? `, and ${countWord(paid, "payment")}` : ""}.${inIt ? ` Your share is ${all("mine")}.` : ""}`;
+}
+
 /** "₹32,000 of the ₹50,000 budget spent, ₹18,000 left", "₹2,000 over the ₹50,000 budget". */
 export function budgetWords(spent: number, budget: number, code: string, say: Say): string {
   const all = say(budget, code), left = budget - spent;

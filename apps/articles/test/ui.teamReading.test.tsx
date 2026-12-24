@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The reading list a workspace shares, over a room in memory: "Ben" is the person here, and what Asha does comes in from outside.
-import type { CollabScope } from "@mini/sdk";
+import type { CollabScope, SharedInfo } from "@mini/sdk";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("@mini/sdk", async () => (await import("./ui.setup")).sdk);
@@ -11,13 +11,14 @@ import { createTeam } from "./teamRoom";
 import { all, button, calls, host, key, must, press, root, row, settle, start, stop } from "./ui.setup";
 
 const team = createTeam();
-let shown: ({ key: string; title: string } | null)[], did: unknown[][], open: ((key: string) => void) | undefined;
-beforeEach(() => { shown = []; did = []; open = undefined; });
+let shown: ({ key: string; title: string } | null)[], did: unknown[][], open: ((key: string) => void) | undefined, heard: ((i: SharedInfo) => void) | undefined, talks: number;
+beforeEach(() => { shown = []; did = []; open = undefined; heard = undefined; talks = 0; });
 afterEach(() => { stop(); team.reset(); forgetWhole(); vi.restoreAllMocks(); });
 
 const by = (url: string, title: string, why = "", who = { id: "asha", name: "Asha" }, at = Date.now() - 3_600_000) => must(toShare({ url, title, site: "River Notes", why }, who, at), url);
 const RIVER = by("https://river.example/floods", "How rivers move", "The part on floods is ours");
 const SEA = by("https://sea.example/tide", "The tide table", "", { id: "cy", name: "Cy" }, Date.now() - 7_200_000);
+const QUIET: SharedInfo = { available: false, comments: 0, unread: 0, resolved: false };
 const put = (a: { id: string; value: SharedArticle }) => team.put("reading", a.value.who.id, articleKey(a.id), a.value);
 async function begin(o: { scope?: CollabScope | null; width?: number; params?: unknown; change?: Parameters<typeof start>[0] extends infer P ? P extends { change?: infer C } ? C : never : never } = {}) {
   await start({
@@ -28,7 +29,7 @@ async function begin(o: { scope?: CollabScope | null; width?: number; params?: u
       const call = f.mini.call;
       Object.assign(f.mini, {
         collab: team.collab, context: { workspace: "acc/ws" },
-        shared: { show: (i: (typeof shown)[number]) => { shown.push(i); }, did: (...a: unknown[]) => { did.push(a); }, onOpen: (cb: (key: string) => void) => { open = cb; return () => { open = undefined; }; } },
+        shared: { info: () => QUIET, onInfo: (cb: (i: SharedInfo) => void) => { heard = cb; cb(QUIET); return () => { heard = undefined; }; }, discuss: () => { talks += 1; }, show: (i: (typeof shown)[number]) => { shown.push(i); }, did: (...a: unknown[]) => { did.push(a); }, onOpen: (cb: (key: string) => void) => { open = cb; return () => { open = undefined; }; } },
         // As the real worker does: a saved copy's id is made from its address.
         call: async (action: string, input: { url?: string }) => {
           const out = await call(action, input) as { page: SavedPage };
@@ -217,4 +218,21 @@ it("says what went wrong and keeps the person's line", async () => {
   expect(must(document.querySelector('[role="dialog"]')).textContent).toContain("It is on the list already.");
   expect(team.all("reading")).toMatchObject([{ by: "asha", value: { why: "Mine first" } }]);
   expect(host.now.opened).toEqual([]);
+});
+
+it("leads from the end of a shared article to its discussion, and only where Mini has one", async () => {
+  put(RIVER);
+  await begin();
+  await toList();
+  await press(row(`shared:${RIVER.id}`));
+  await settle(5);
+  const discuss = () => [...must(document.querySelector(".team-read")).querySelectorAll("button")].find((b) => b.textContent?.startsWith("Discuss"));
+  expect(discuss()).toBeUndefined();
+  await act(async () => { must(heard)({ ...QUIET, available: true }); });
+  expect([must(discuss()).textContent, must(discuss()).getAttribute("aria-label")]).toEqual(["Discuss", null]);
+  await act(async () => { must(heard)({ ...QUIET, available: true, comments: 2, unread: 1 }); });
+  expect([must(discuss()).textContent, must(discuss()).getAttribute("aria-label")]).toEqual(["Discuss2", "Discuss, 2 messages"]);
+  await press(must(discuss()));
+  expect(talks).toBe(1);
+  await key("Escape");
 });
