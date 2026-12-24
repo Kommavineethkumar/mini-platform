@@ -98,7 +98,7 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   stops. A record that this person removed is kept there for a week, so they hear when someone puts it back. `room.removedBy(id)` says who removed a record. A record is put back only while it is gone, so it never goes over one
   that someone else brought back first.
 - Comments are entries of one more room, `<key>.comments`: the table, the record's id and the words, 1,000 letters at most. Who said it is the
-  Portal's word, not part of the entry. The record itself is not touched, so nobody's edit meets a comment. They are not sent while the
+  Portal's word; the entry also holds the name they had, shown only once Mini no longer knows them. The record itself is not touched, so nobody's edit meets a comment. They are not sent while the
   Portal is away: a question that arrives a day later answers nothing. When the connection goes at that very moment, it waits and says
   **Not sent yet**. The room takes 2,000; close to that, those on records that are gone make place. They are deleted with the shared records.
   An app's own code is not given them, and does not write any: the line answers only a person's key or press. The Agent does not read them.

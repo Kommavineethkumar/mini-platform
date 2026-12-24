@@ -9,6 +9,13 @@ takes it out again.
 | A launch | From agreeing what is in it to looking back | Launch day |
 | A weekly team | How you work, a weekly meeting and a look back | First weekly meeting |
 | Something to find out | A question, conversations and what you learned | Share it by |
+| An event | The place, the people, the day itself and what is left after it | Day of the event |
+| Work for a client | What was agreed, a weekly update and handing it over | Hand it over by |
+| Hiring somebody | What the job is, fair conversations and a decision | Decide by |
+
+Each set also brings a first step or two for everybody new, which open its notes. The last three name what people will ask about, and the
+preview asks who looks after each. The note for a hiring set says that everybody in the place can read it, so what is thought of a
+person is kept somewhere else.
 
 ## Where it is
 

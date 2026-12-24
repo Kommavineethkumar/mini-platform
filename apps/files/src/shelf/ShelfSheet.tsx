@@ -3,6 +3,7 @@ import { Banner, Button, EmptyPanel, Field, Icon, Sheet, useListMotion } from "@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fileIcon, fileTone, relativeTime } from "../core";
 import { focusFell, useRowKeys } from "../focus";
+import { useSwapped } from "../motion";
 import { AskDialog } from "./AskDialog";
 import { filterNeeds } from "./asks";
 import { Detail, SAVED_MARK } from "./Detail";
@@ -74,10 +75,13 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
   // A teammate's link to a file that is not here (any more). Offline the list may just not have it yet.
   const missing = !file && !gone && sent !== undefined && pick === first && (host.state === "live" || host.state === "offline");
   const list = useRef<HTMLUListElement>(null);
-  const pane = useRef<HTMLElement>(null);
+  const pane = useRef<HTMLElement>(null), side = useRef<HTMLDivElement>(null);
   const jump = useRef<"pane" | "row">();
   useListMotion(list, shown.map((r) => r.id));
   const [quiet, setQuiet] = useState("");
+  // Another file, or one that is no longer shared. Narrow, the list comes back in its place.
+  useSwapped(pane, `${pick ?? ""} ${gone ? "gone" : ""}`);
+  useSwapped(side, narrow && pick !== undefined ? "away" : "here");
   const said = useSaid([
     ...rows.map((r) => ({ id: `${r.id}:${r.version}`, words: r.by.id === host.me?.id ? "" : `${r.by.name} ${r.version > 1 ? "updated" : "shared"} ${r.name}` })),
     ...asks.needs.flatMap((n) => [{ id: n.ask.id, words: n.mine ? "" : `${n.ask.by.name} ${n.forMe ? "asks you" : "asked"} for a file: ${n.ask.what}` },
@@ -135,7 +139,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
             {told === false && !host.readOnly && !!host.me && rows.length > 0 && <p class="shelf-note" role="note"><Icon name="info" size={13} /><span>Teammates see which shared files you open. A file counts as opened after 2 seconds, or when you save a copy. <button type="button" class="shelf-link" onClick={() => { setTold(true); void device.change("told", (all) => { all.opens = 1; }).catch(() => {}); }}>Got it</button></span></p>}
             {!rows.length && !gone && !missing && !asks.needs.length && !hadNeeds.current ? <EmptyPanel icon="users" title="Nothing shared yet" secondary={askFor} body={host.readOnly ? `Files that people in ${host.team} share show up here.` : `Open a file, then pick “Share with ${host.team}” in its More menu. A copy shows up here for everyone in ${host.team}.`} />
               : <div class="shelf-split">
-                {(both || !detail) && <div class="shelf-side">
+                {(both || !detail) && <div ref={side} class="shelf-side">
                   <div class="shelf-top">
                     {wantsFilter && <Field ariaLabel="Filter shared files" icon="search" value={query} onInput={setQuery} placeholder={sorted.length ? "Filter by name, group or person" : "Filter by name, person or why"} />}
                     {askFor && <Button size="sm" kind="ghost" icon={askFor.icon} haspopup="dialog" onClick={askFor.onClick}>{askFor.label}</Button>}

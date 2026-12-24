@@ -95,8 +95,8 @@ export interface Draft {
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
 }
 
-/** Where a version went: this person's own Mini, people it was shared with, or a file. */
-export type SentTo = "mini" | "shared" | "file";
+/** Where a version went: this person's own Mini, people it was shared with, or a file. `asked`: an admin has it and has not said yes, so nobody else has it yet. */
+export type SentTo = "mini" | "shared" | "file" | "asked";
 /** One version that left Builder (core/published.ts). What it was made of is kept, so it can be put back whatever the chat did since. */
 export interface SentVersion {
   version: string;
