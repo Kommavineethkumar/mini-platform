@@ -80,10 +80,12 @@ export function TheirTimeField({ value, addresses, onValue, onEnter }: { value: 
   const id = useFieldId("their-time"), listId = useId(), now = useMinute();
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null);
   const rows = useMemo(() => (open ? findPlaces(value.text) : []), [open, value.text]);
   const offer = useMemo(() => addresses.map((a) => placeInAddress(a.value)).find(Boolean), [addresses]);
   const listed = rows.length > 0, row = rows[at];
+  // Near the end of the page the list would open out of sight, under the bar with Save.
+  useEffect(() => { if (listed) list.current?.scrollIntoView?.({ block: "nearest" }); }, [listed, rows.length]);
   const pick = (p: Place) => { onValue({ text: p.name, zone: p.zone }); setOpen(false); input.current?.focus(); };
   const key = (e: KeyboardEvent) => {
     if (e.isComposing) return;
@@ -105,7 +107,7 @@ export function TheirTimeField({ value, addresses, onValue, onEnter }: { value: 
         onBlur={() => setOpen(false)} onKeyDown={key} />
       {listed && (
         // The press must not take focus from the field, which closes the list.
-        <div class="pp-place-list" id={listId} role="listbox" aria-label="Places" onMouseDown={(e) => e.preventDefault()}>
+        <div class="pp-place-list" ref={list} id={listId} role="listbox" aria-label="Places" onMouseDown={(e) => e.preventDefault()}>
           {rows.map((p, i) => (
             <div key={`${p.name} ${p.zone}`} id={`${listId}-${i}`} class="pp-place-row" role="option" aria-selected={i === at} onMouseMove={() => { if (i !== at) setAt(i); }} onClick={() => pick(p)}>
               <span>{p.name}</span>{p.sub && <span class="pp-quiet">{p.sub}</span>}

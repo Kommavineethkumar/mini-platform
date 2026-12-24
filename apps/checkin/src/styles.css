@@ -5,7 +5,7 @@ h1 { font-family: var(--font-display, var(--font)); font-size: var(--fs-head); f
 h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; margin: var(--sp-25) 0 0; color: var(--ink); }
 
 /* The view switcher is the only chrome when hosted: the shell already names the app. */
-.viewbar { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-3); margin-bottom: var(--sp-1); border-bottom: 1px solid var(--hair); }
+.viewbar { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid transparent; }
 /* The views scroll in their own strip when large text makes them wider than the page, so the page never slides sideways. */
 .viewbar > .mini-seg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 /* Weekly check has no line for messages above it, which gives the other two views their gap. */
@@ -25,7 +25,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   padding: var(--sp-4);
   border-radius: var(--c-card-r, var(--r-lg));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 .composer > .actions:first-child {
   padding-bottom: var(--sp-3);
@@ -45,10 +45,10 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   border-radius: var(--c-card-r, var(--r-lg));
   padding: var(--sp-35) var(--sp-4);
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   transition: box-shadow var(--t-swap, 0ms), background var(--t-swap, 0ms);
 }
-.entry:hover { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
+.entry:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .entry-head, .signoff { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-2); }
 .entry-head { margin-bottom: var(--sp-1); }
 .entry-head strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
@@ -98,7 +98,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
   padding: var(--sp-25) var(--sp-3);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 /* The remove control rests hidden and shows on hover or keyboard focus; touch screens always show it. */
 .signoff .ib { opacity: 0; transition: opacity var(--t-swap, 0ms); }
@@ -111,9 +111,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 @media (forced-colors: active) { .entry, .composer, .checks li, .signoff { border: 1px solid CanvasText; box-shadow: none; } .signoff .ib { opacity: 1; } .viewbar { border-color: CanvasText; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-/* Under a look a card's rest edge and its hover edge both resolve to the look's one card shadow, so the hover vanished; the hover edge is a stronger hairline again. */
+/* Under a look a card's rest edge and its hover edge both resolve to the look's one card shadow, so the hover vanished; the hover is the kit's own lift again. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .entry:hover { box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px 0 var(--hair); } /* style-ok: the hover hairline, one step darker than the look's one card shadow that rest and hover would otherwise share */
+  :where(:root[data-look]:not([data-contrast="more"])) .entry:hover { box-shadow: var(--card-lift); }
 }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 /* Recent check-ins heading, with a quiet streak line beside it. */
@@ -137,7 +137,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
   padding: var(--sp-35) var(--sp-4);
   border-radius: var(--c-card-r, var(--r-lg));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 .lab-card p { margin: 0; }
 .lab-card h2 { margin: 0; }

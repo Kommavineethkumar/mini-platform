@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { didWords } from "./did";
 import { problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isId, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, readListed, reads, roomOf, rowsFor, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isId, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -21,8 +21,8 @@ const READ_AGAIN_MS = 60_000;
 /** A list that did not open is tried again after this long, and then again after a longer while. */
 const AGAIN_MS = 5000, AGAIN_MOST_MS = 5 * 60_000;
 
-/** What a change was made on: an undo gives way to what a teammate did since, and so does a form that was open meanwhile. */
-export interface Made { undo?: boolean; read?: { id: string; was: string | null } }
+/** What a change was made on: an undo gives way to what a teammate did since, and so does a form (`was`: what it showed, from `shownOf`). */
+export interface Made { undo?: boolean; read?: { id: string; was: string } }
 
 export interface TeamDeps {
   cap: WorkerCtx["cap"];
@@ -55,7 +55,7 @@ export class TeamTrips {
   readonly copies = new Set<string>();
   private list: Room | null = null;
   private readonly rooms = new Map<string, { room: Promise<Room>; open: Room | null; holds: number }>();
-  /** How each entry read after this view last wrote it. */
+  /** How each entry read as this view last sent it: a teammate's change that was put together with it is not in there. */
   private readonly wrote = new Map<string, string | null>();
   private readonly readAt = new Map<string, number>();
   private busy = 0;
@@ -98,16 +98,20 @@ export class TeamTrips {
     const l = this.listed(id);
     return !!l && this.canWrite && (l.by.id === this.scope?.self?.id || this.scope?.role === "owner" || this.scope?.role === "admin");
   }
-  /** How an entry of a trip's room (`t`, `p.<id>`, `b.<id>`, `k.<id>`) reads now, for a form that opens on it. Undefined while the room is not open. */
-  readsNow(trip: string, row: string): string | null | undefined {
-    const r = this.rooms.get(trip)?.open;
-    return r?.get("t") ? reads(row, r.get(row)?.value) : undefined;
-  }
   /** Whether the team shares a trip with this key. Null when that cannot be said, without a connection. */
   async has(id: string): Promise<boolean | null> {
     await this.first;
     if (this.listed(id)) return true;
     return !this.scope || this.list?.status === "live" ? false : null;
+  }
+  /** Whether a change to a trip goes through its room. The list of shared trips takes a moment to open, and this waits for it. */
+  async owns(id: string): Promise<boolean> {
+    if (this.copies.has(id)) return true;
+    const { trip } = await openTrip(this.ctx(), id);
+    if (!trip.team) return false;
+    const there = await this.has(id);
+    if (there || this.copies.has(id)) return true;
+    throw there === null ? this.plain(offline()) : refuse(`“${trip.name}” is not shared with you any more.`);
   }
   /** Keeps the room of the trip on screen open. */
   show(id: string | null): void {
@@ -187,7 +191,12 @@ export class TeamTrips {
       }) };
       h = made;
       this.rooms.set(id, made);
-      made.room.catch(() => { if (this.rooms.get(id) === made) this.rooms.delete(id); });
+      made.room.catch(() => {
+        if (this.rooms.get(id) !== made) return;
+        this.rooms.delete(id);
+        // The next time it is shown it is opened again.
+        if (this.shown?.id === id) this.shown = null;
+      });
     }
     const held = h;
     held.holds++;
@@ -250,13 +259,14 @@ export class TeamTrips {
       if (r !== this.list || !this.scope || r.status === "loading" || r.status === "closed") return;
       const { key } = this.scope, shut = r.status === "access-removed", ctx = this.ctx();
       const listed = new Map((shut ? [] : r.entries()).flatMap((e) => { const l = readListed(e.id, e.value); return l ? [[e.id, l] as const] : []; }));
-      const kept = await allTrips(ctx), left: string[] = [];
+      const kept = await allTrips(ctx), left: string[] = [], shown = this.shown?.id;
       for (const t of kept) {
         if (t.team?.scope !== key || listed.has(t.id)) continue;
         if (shut || r.status === "live") {
           // What the person put there themselves, and what they packed, does not go with the trip.
           const own = await dropCopy(ctx, t.id, (was) => leftWith(was, newId()));
           if (own) left.push(own.name);
+          else if (t.id === shown) this.deps.tell(`“${t.name}” is not shared with ${this.place} any more.`);
           this.copies.delete(t.id);
           this.readAt.delete(t.id);
         } else this.copies.add(t.id);
@@ -302,6 +312,8 @@ export class TeamTrips {
   // ---------------------------------------------------------------- changes
 
   private teammate(r: Room, user: string | undefined): string { return goingIn(r.entries()).find((p) => p.id === user)?.name ?? "a teammate"; }
+  /** Who changed an entry last, unless that was the person: then a teammate's change was put together with theirs. */
+  private changer(r: Room, user: string | undefined): string | null { return user !== undefined && user === this.scope?.self?.id ? null : capital(this.teammate(r, user)); }
   private plain(e: unknown): unknown {
     switch (codeOf(e)) {
       case "collab_forbidden": return refuse(`You can look at what is shared with ${this.place}, not change it.`, "conflict");
@@ -343,14 +355,14 @@ export class TeamTrips {
         const there = r.get(c.id), now = reads(c.id, there?.value), mine = `${id}/${c.id}`;
         // The copy was behind the room: it is read again, and the change made on that.
         if (now !== c.was) return false;
-        if (made.undo && this.wrote.has(mine) && this.wrote.get(mine) !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this since, so it was not undone.`);
-        if (made.read?.id === c.id && made.read.was !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this while you had it open. Close it and look at it again.`);
+        if (made.undo && this.wrote.has(mine) && this.wrote.get(mine) !== now) { const by = this.changer(r, there?.by); throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone."); }
+        if (made.read?.id === c.id && made.read.was !== shownOf(c.id, thingOf(before, c.id) ?? {})) { const by = this.changer(r, there?.by); throw refuse(`${by ? `${by} changed this` : "This was changed"} while you had it open. Close it and look at it again.`); }
         // Two people's changes go together field by field, but only one of them can bring the tent.
         const on = !there ? { ifSeq: 0 } : c.claims && !there.pending ? { ifSeq: there.seq } : { base: there.value };
         ops.push(c.value ? { op: "set", id: c.id, value: c.value, ...on } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
       }
       try { await this.send(r, ops); } catch (e) { if (codeOf(e) === "collab_conflict" && changes.length === 1 && changes[0]?.claims) return false; throw e; }
-      for (const c of changes) this.wrote.set(`${id}/${c.id}`, reads(c.id, r.get(c.id)?.value));
+      for (const c of changes) this.wrote.set(`${id}/${c.id}`, reads(c.id, c.value ?? undefined));
       if (changes.some((c) => c.id === "t")) await this.rename(after.trip);
       this.did(r, id, didWords(changes, made.undo));
       await this.mirror(id);

@@ -112,7 +112,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   cursor: text;
   border-radius: var(--r-pill);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
   color: var(--faint);
 }
 .search-row:focus-within {
@@ -329,7 +329,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   padding: var(--sp-2) var(--sp-25);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 /* The card opens its checkpoint, or shows what an item in Trash is: it answers the pointer as a row does. */
 .checkpoint-card:has(> button.checkpoint-main:hover) { background-image: linear-gradient(var(--hover), var(--hover)); }
@@ -365,7 +365,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 }
 @media (pointer: coarse) { .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; } }
 
-.name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--c-field-r, var(--r-md)); background: transparent; color: inherit; font: inherit; }
+.name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid transparent; border-radius: var(--c-field-r, var(--r-md)); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); color: inherit; font: inherit; }
 .name-ending { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .name-ending .btn { flex: none; }
 
