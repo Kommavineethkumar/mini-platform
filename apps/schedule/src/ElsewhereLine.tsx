@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Chip } from "@mini/kit";
 import { whenFound } from "./elsewhere";
 import { iconFor } from "./about";
-import { type Occurrence } from "./model";
+import type { Occurrence } from "./model";
 
 /** How many show at first, and once "more" is pressed: past that, a longer word finds it sooner than a longer list. */
 const FEW = 3, MANY = 20;
