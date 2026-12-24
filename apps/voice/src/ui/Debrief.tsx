@@ -99,9 +99,9 @@ export function Debrief({ platform, handoffs: v, asked, onAsked, shown = true, o
   const canShare = !!team || hasProjects;
   useEffect(() => s.setTeam(team), [s, team]);
   const resting = ["idle", "cancelled", "failed", "published", "transcribe_failed"].includes(st.phase);
-  /** The handoff that is open, and how the list was left: which one was open, and what was done to it. */
-  const [open, setOpen] = useState<string | null>(null);
-  const [left, setLeft] = useState<{ key: string; said: string } | null>(null);
+  /** The handoff that is open, and at which question or task, and how the list was left: which one was open, and what was done to it. */
+  const [open, setOpen] = useState<{ key: string; point?: string } | null>(null);
+  const [left, setLeft] = useState<{ key: string; point?: string; said: string } | null>(null);
   // What was new when this view opened stays marked while it is open; the mark on the mode switch goes at the first look.
   const [since, setSince] = useState<number | null>(null);
   useEffect(() => setSince((was) => (v?.seen === null || v?.seen === undefined ? null : was ?? v.seen)), [v?.seen]);
@@ -119,8 +119,8 @@ export function Debrief({ platform, handoffs: v, asked, onAsked, shown = true, o
   // A handoff Mini asked for waits for the room, and for a recording to end. It opens over a draft, which stays as it is under it.
   const drafting = ["draft", "previewing", "publish_failed"].includes(st.phase), free = resting || drafting;
   const ready = !!v?.team && v.status !== "loading" && v.status !== "closed";
-  useEffect(() => { if (asked && shown && ready && free) { setLeft(null); setRead((was) => [...was, asked]); setOpen(asked); onAsked?.(); } }, [asked, shown, ready, free]);
-  const page = v?.team && open && free ? { key: open, handoff: v.status === "access-removed" ? undefined : v.list.find((h) => h.key === open) } : null;
+  useEffect(() => { if (asked && shown && ready && free) { setLeft(null); setRead((was) => [...was, asked]); setOpen({ key: asked }); onAsked?.(); } }, [asked, shown, ready, free]);
+  const page = v?.team && open && free ? { ...open, handoff: v.status === "access-removed" ? undefined : v.list.find((h) => h.key === open.key) } : null;
   useNamed(shown ? page?.handoff : undefined);
   // The page went and left the draft it was opened over: the keyboard goes back into it.
   const draftEl = useRef<HTMLElement>(null);
@@ -142,14 +142,14 @@ export function Debrief({ platform, handoffs: v, asked, onAsked, shown = true, o
   if (v && page) {
     return (
       <div class="vbody debrief">
-        <HandoffPage key={page.key} v={v} handoff={page.handoff} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, said }); setOpen(null); }} />
+        <HandoffPage key={page.key} v={v} handoff={page.handoff} point={page.point} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, point: page.point, said }); setOpen(null); }} />
       </div>
     );
   }
 
   // Someone who may only read comes for what is in the list, so it stands first.
   const listFirst = listed && v?.phase === "open" && !v.canWrite;
-  const list = listed && v && <HandoffList key="handoffs" v={v} isNew={(h) => since !== null && !h.mine && h.at > since && !read.includes(h.key)} said={left?.said ?? ""} focusKey={left?.key ?? null} onOpen={(key) => { setLeft(null); setRead([...read, key]); setOpen(key); }} />;
+  const list = listed && v && <HandoffList key="handoffs" v={v} isNew={(h) => since !== null && !h.mine && h.at > since && !read.includes(h.key)} said={left?.said ?? ""} back={left} onOpen={(key, point) => { setLeft(null); setRead([...read, key]); setOpen({ key, point }); }} />;
 
   return (
     <div class="vbody debrief" data-phase={st.phase}>
