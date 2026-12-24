@@ -1,11 +1,12 @@
 // One habit: how it is going in three numbers, and its past weeks as a calendar where any day can be put right.
 import { mini } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, Skeleton, Stat, useDelayed } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { Button, ErrorNote, IconButton, RollingTally, Skeleton, Stat, useDelayed, useListMotion } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { type DayState, dayWords, type HabitView, type HistoryView, sinceStart, todayWords } from "./core";
 import { dateOfMonth, longDate, parseDate, shortMonth, shortWeekday } from "./days";
 import { type OnDay, useDayMenu } from "./DayMarks";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
+import { Counted } from "./motion";
 import { type OnTick, Tick } from "./Tick";
 import { explain } from "./useHabits";
 import type { Actions } from "./worker";
@@ -25,7 +26,9 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
   const days = sinceStart(history), last = days.length - 1;
   const [stop, setStop] = useState(last);
   const { open, menu } = useDayMenu(habit, (date) => days.find((d) => d.date === date), onDay);
-  const at = Math.min(stop, last);
+  const at = Math.min(stop, last), table = useRef<HTMLTableElement>(null);
+  // More weeks, asked for with a press: the calendar settles as a whole.
+  useListMotion(table, [], { view: days[0]?.date });
   const onKeyDown = (e: KeyboardEvent) => {
     const to = e.altKey || e.ctrlKey || e.metaKey ? null : moveFrom(at, e.key, days.length);
     if (to === null) return;
@@ -36,7 +39,7 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
   return (
     <>
       <p class="sr-only" id="weeks-text">{history.text}</p>
-      <table class="cal" aria-label="Past weeks" aria-describedby="weeks-text">
+      <table ref={table} class="cal" aria-label="Past weeks" aria-describedby="weeks-text">
         <thead><tr><td />{Array.from({ length: 7 }, (_, i) => <th key={i} scope="col">{shortWeekday(i)}</th>)}</tr></thead>
         <tbody onKeyDown={onKeyDown}>
           {Array.from({ length: Math.ceil(days.length / 7) }, (_, w) => {
@@ -81,15 +84,15 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
         </span>
       </header>
       <div class="now card">
-        <p class="num">{todayWords(habit)}</p>
+        <p class="num"><Counted text={todayWords(habit)} /></p>
         {status === "active" && <Tick habit={habit} onTick={onTick} />}
       </div>
       <ErrorNote error={error} />
       <div class="detail">
         <div class="stats">
-          <Stat n={run.count} unit={run.count === 1 ? run.unit.slice(0, -1) : run.unit} label="in a row now" size={26} />
-          {history && <Stat n={history.best.count} unit={history.best.count === 1 ? history.best.unit.slice(0, -1) : history.best.unit} label="best run" size={26} />}
-          <Stat n={last30.done} unit={last30.of ? `of ${last30.of}` : last30.done === 1 ? "day" : "days"} label="in the last 30 days" size={26} />
+          <Stat n={<RollingTally value={run.count} />} unit={run.count === 1 ? run.unit.slice(0, -1) : run.unit} label="in a row now" size={26} />
+          {history && <Stat n={<RollingTally value={history.best.count} />} unit={history.best.count === 1 ? history.best.unit.slice(0, -1) : history.best.unit} label="best run" size={26} />}
+          <Stat n={<RollingTally value={last30.done} />} unit={last30.of ? `of ${last30.of}` : last30.done === 1 ? "day" : "days"} label="in the last 30 days" size={26} />
         </div>
         <section class="weeks" aria-label="Past weeks">
           {history ? <>
