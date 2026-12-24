@@ -9,6 +9,7 @@ import { signedBy } from "./checkinBody";
 import { LeftOffCard, useLeftOff } from "./LeftOffCard";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
+import { RoundUpPage } from "./RoundUpPage";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
 import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
@@ -66,6 +67,7 @@ export function App() {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return; // the search is behind it
       const input = searchBox.current?.querySelector("input");
       if (!input) return;
       e.preventDefault();
@@ -589,7 +591,7 @@ export function App() {
       }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} shared={sharedFeed} onNotice={setNotice} onOpen={id => { setSearch(""); weeks.pick(null); marked.open(id); }} />}
-      <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}</div>
+      <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}</div>
       {feedError && <div class="actions">
         <ErrorNote error={feedError} />
         <Button disabled={retryingFeed === ctx} onClick={() => void retryFeed()}>

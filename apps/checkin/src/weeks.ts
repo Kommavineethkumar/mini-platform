@@ -4,7 +4,7 @@
 // A week starts on Monday at the person's own midnight. A week with several check-ins goes by its last one, and says when they
 // differed. Posts this app writes by itself (a weekly check, a release snapshot) carry a health nobody chose, so they are not counted.
 import { healthLabel, type Health, type Update } from "./core";
-import { isCapped } from "./checkinBody";
+import { isAutomatic, isCapped } from "./checkinBody";
 import { dateWords } from "./days";
 
 export const WEEKS = 8;
@@ -20,14 +20,12 @@ export function weekStart(at: number, add = 0): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) + 7 * add).getTime();
 }
 
-const automatic = (u: Update): boolean => /^Weekly check \d{4}-W\d{2}:/.test(u.title ?? "") || u.body.startsWith("Release snapshot captured.");
-
 /** The last eight weeks, oldest first, this week last. */
 export function healthWeeks(feed: readonly Update[], now: number, shared: boolean): Week[] {
   const oldest = isCapped(feed, shared) ? Math.min(...feed.map(u => u.createdAt)) : -Infinity;
   return Array.from({ length: WEEKS }, (_, i) => {
     const start = weekStart(now, i + 1 - WEEKS), end = weekStart(now, i + 2 - WEEKS);
-    const mine = feed.filter(u => u.createdAt >= start && u.createdAt < end && !automatic(u));
+    const mine = feed.filter(u => u.createdAt >= start && u.createdAt < end && !isAutomatic(u));
     const last = mine.reduce<Update | null>((a, u) => (!a || u.createdAt > a.createdAt ? u : a), null);
     return { start, end, health: last?.health ?? null, count: mine.length, differed: mine.some(u => u.health !== last?.health), known: !!last || start >= oldest };
   });

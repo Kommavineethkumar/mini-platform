@@ -361,6 +361,13 @@
       "title": "Labs: How it is going, week by week",
       "description": "Above the check-ins, a small strip shows the health the check-ins gave in each of the last 8 weeks (on track, at risk, off track or no check-in), with one plain sentence about it. Weeks start on Monday. A week with several check-ins goes by its last one, with a dot when they differed; weekly checks and release snapshots Mini posts are not counted. Press a week to see only its check-ins, and Show all weeks to go back. Needs two weeks with check-ins to show. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsRoundUp",
+      "type": "boolean",
+      "title": "Labs: Weekly round-up",
+      "description": "Round-up, beside Recent check-ins, gathers this week's or last week's check-ins into one page: what is completed, what is up next and what is in the way, by person or by section, with each person's health in words and counts. A line written in several check-ins shows once, where that person's latest one put it. Updates in another form show in full under Other updates, and the page lists the check-ins it used. Copy it as text or as Markdown. It only rearranges what people wrote and sends nothing. Weeks start on Monday, and only the check-ins the app loads are counted. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "capabilities": [

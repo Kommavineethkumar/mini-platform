@@ -138,3 +138,14 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .weeks-picked { align-items: center; padding-top: var(--sp-2); border-top: 1px solid var(--hair-0); }
 @media (min-width: 640px) { .week-word, .week-date { max-width: none; } }
 @media (forced-colors: active) { .week[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } .week-plot { border: 1px solid CanvasText; } .week-differed { background: CanvasText; } }
+/* Weekly round-up: a small button at the end of the feed's heading, and the page it opens. */
+.feed-head > .streak:has(+ .btn) { margin-inline-start: auto; }
+.roundup { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.roundup-p { margin: 0; }
+.roundup-group { display: flex; flex-direction: column; gap: var(--sp-2); }
+.roundup-group + .roundup-group { padding-top: var(--sp-3); border-top: 1px solid var(--hair-0); }
+.roundup-group h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.roundup-group h4 { margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.roundup-list { margin: 0; padding-inline-start: var(--sp-4); }
+.roundup-list > li::marker { color: var(--faint); }
+.roundup-said { flex: 1; min-width: 0; }
