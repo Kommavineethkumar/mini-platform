@@ -32,6 +32,8 @@ type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item
 type NewKind = "login" | "api_key" | "note";
 type FormState = { name: string; site: string; username: string; password: string; totpSecret: string; notes: string; provider: string; key: string; text: string; /** Of a secure note that starts from a form (noteForms.ts). */ fields: NoteValues };
 type LiveCode = { code: string; period: number; secondsRemaining: number; expiresAt: number; hideAt: number };
+/** Moved by a key, so the ring shows: WebKit leaves it out when a script moves the focus. */
+const BY_KEY = { focusVisible: true } as FocusOptions;
 const blankForm = (): FormState => ({ name: "", site: "", username: "", password: "", totpSecret: "", notes: "", provider: "", key: "", text: "", fields: {} });
 const holdsTyped = ({ fields, ...rest }: FormState): boolean => [...Object.values(rest), ...Object.values(fields)].some(value => value !== "");
 const appItems = (items: VaultItemMeta[]): Item[] => items.map(item => ({
@@ -898,9 +900,9 @@ export function App() {
     if (to === null) return;
     e.preventDefault();
     // Past the rows drawn so far (End, or down from the last of them): drawn first, then given the keyboard.
-    if (to < drawnItems.length) { drawn()[to]?.focus(); return; }
+    if (to < drawnItems.length) { drawn()[to]?.focus(BY_KEY); return; }
     rows.ensureShown(to + 1);
-    setTimeout(() => drawn()[to]?.focus(), 0);
+    setTimeout(() => drawn()[to]?.focus(BY_KEY), 0);
   }
 
   /** From the search on to what it found: Down goes to the first item, Enter opens it, Escape empties the box. */
@@ -910,7 +912,7 @@ export function App() {
     const first = e.key === "ArrowDown" || (e.key === "Enter" && query.trim()) ? listRef.current?.querySelector<HTMLElement>("[data-flip-key] .item") : null;
     if (!first) return;
     e.preventDefault();
-    first.focus();
+    first.focus(BY_KEY);
     if (e.key === "Enter") first.click();
   }
 
