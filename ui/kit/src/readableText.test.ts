@@ -1,7 +1,5 @@
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { unreadable, unreadableIn } from "./testing/readableText";
+import { unreadableIn } from "./testing/readableText";
 
 const kinds = (css: string) => unreadableIn(css).map((u) => u.kind);
 
@@ -28,4 +26,3 @@ describe("the readability check", () => {
     expect(kinds(".x:not(:disabled) { color: var(--accent); }")).toEqual(["ink"]);
   });
 });
-void dirname; void fileURLToPath; void unreadable;

@@ -31,10 +31,16 @@ function rgb(theme: Theme, value: string, depth = 0): Rgb | null {
   return p && p.alpha === 1 ? p.rgb : null;
 }
 
+/** A fill as it lies on the page: a wash (--sel) is painted over --raised first. */
+function ground(theme: Theme, token: string): Rgb {
+  const p = parseColor(ACCENT[theme][token] ?? THEMES[theme].get(token) ?? ""), under = rgb(theme, "var(--raised)")!;
+  return p ? blendOver(p.rgb, p.alpha, under) : rgb(theme, `var(${token})`) ?? under;
+}
+
 /** A fill colour used as an ink, and the ink that reads. */
 export const INK_FOR: Record<string, string> = { "--accent": "--accent-text", "--sys-accent": "--accent-text", "--agent": "--agent-ink", "--warn": "--warn-ink", "--progress": "--progress-ink", "--info": "--info-ink", "--ok": "--ok-ink", "--danger": "--danger-ink", "--ns-coral": "--agent-ink", "--ns-emerald": "--ok-ink" };
 /** A raw fill under light text, and the fill made for text. */
-export const FILL_FOR: Record<string, string> = { "--accent": "--accent-fill", "--sys-accent": "--accent-fill", "--ok": "--ok-fill" };
+export const FILL_FOR: Record<string, string> = { "--accent": "--accent-fill", "--sys-accent": "--accent-fill", "--ok": "--ok-fill", "--danger": "--badge-red", "--sel": "--accent-fill" };
 
 const SURFACES = ["--ground", "--side", "--raised"];
 /** The last compound of a selector names a drawn mark, not text. */
@@ -61,7 +67,7 @@ export function unreadableIn(source: string, file = "css"): Unreadable[] {
     const bg = last(/(?:^|[;\s])background(?:-color)?\s*:\s*([^;]+)/g);
     const fill = bg && /^var\((--[\w-]+)\)$/.exec(bg)?.[1];
     if (/^var\(--on-accent\)$|^#fff(?:fff)?$|^white$/.test(color) && fill && FILL_FOR[fill]) {
-      const low = (Object.keys(THEMES) as Theme[]).map((t) => [t, contrastRatio([1, 1, 1], rgb(t, `var(${fill})`)!)] as const).filter(([, r]) => r < need);
+      const low = (Object.keys(THEMES) as Theme[]).map((t) => [t, contrastRatio([1, 1, 1], ground(t, fill))] as const).filter(([, r]) => r < need);
       if (low.length) out.push({ at, selector, kind: "on-fill", why: `${low.map(([t, r]) => `${t} ${r.toFixed(2)}`).join(", ")}: use ${FILL_FOR[fill]}` });
       continue;
     }
