@@ -5,10 +5,13 @@
 //   node tools/build-dev-docs.mjs sync        rewrite the generated parts of the pages in place (see below)
 //   node tools/build-dev-docs.mjs check       fail if a generated part is stale, a link is broken, or a page is missing
 //   node tools/build-dev-docs.mjs serve       build, then serve developer/dist on http://127.0.0.1:7430 (--port N)
+//   (both cover developer/actions-list.md and developer/app-actions/, written whole by tools/build-actions-list.mjs)
 //   options: --out DIR (default developer/dist)   --no-check (build even when generated parts are stale)
 //            --dir DIR (pages and order.txt; default developer/, used by tools/build-dev-docs.test.mjs)
 //
-// The sidebar comes from developer/order.txt: a line `# Section` starts a group, any other line is a page file.
+// The sidebar comes from developer/order.txt: a line `# Section` starts a group, any other line is a page file. A line that ends
+// in `/` is a folder of pages (app-actions/): each is a page of the site and in its search, reached from the page that lists
+// them instead of from the sidebar.
 // The site has no runtime dependencies: a small Markdown renderer, a small syntax highlighter and the light/dark tokens
 // read from ui/kit/src/tokens.css, so it looks like Mini.
 //
@@ -25,14 +28,17 @@
 import { createRequire } from "node:module";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stale as staleActions, write as writeActions } from "./build-actions-list.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const cmd = ["build", "sync", "check", "serve"].includes(args[0] ?? "") ? args[0] : "build";
 const opt = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : d; };
 const devDir = resolve(opt("dir", join(root, "developer")));
+/** The pages of what Mini's apps offer are of this repo's apps, so another folder of pages (a test's) has none. */
+const ownPages = devDir === join(root, "developer");
 const outDir = resolve(opt("out", join(devDir, "dist")));
 
 // ================================================================ pages
@@ -42,12 +48,16 @@ export function readOrder() {
   const groups = [];
   for (const l of lines) {
     if (l.startsWith("# ")) groups.push({ title: l.slice(2).trim(), pages: [] });
-    else { if (!groups.length) groups.push({ title: "", pages: [] }); groups.at(-1).pages.push({ file: l }); }
+    else {
+      if (!groups.length) groups.push({ title: "", pages: [] });
+      const inside = l.endsWith("/") && existsSync(join(devDir, l)) ? readdirSync(join(devDir, l)).filter((f) => f.endsWith(".md")).sort().map((f) => ({ file: l + f, quiet: true })) : [{ file: l }];
+      groups.at(-1).pages.push(...inside);
+    }
   }
   return groups;
 }
 
-const slugOf = (file) => basename(file, ".md");
+const slugOf = (file) => file.replace(/\.md$/, "").replace(/\//g, "-");
 const titleOfMd = (md) => /^#\s+(.+)$/m.exec(md)?.[1].trim() ?? "Untitled";
 
 // ================================================================ generated parts
@@ -261,6 +271,15 @@ function loadSdk() {
 const escHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const slugify = (s) => s.toLowerCase().replace(/<[^>]+>/g, "").replace(/`/g, "").replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-");
 
+/** The site is flat: from a page in a folder, `../a.md` is a page beside the folder, `b.md` one in it, and `c/d.md` one in another. */
+function pageOf(href, at) {
+  const m = /^([\w./-]+)\.md(#.*)?$/.exec(href);
+  const file = m && posix.join(posix.dirname(at), m[1]);
+  // One folder down at most: any deeper path is a file of the repo, not a page.
+  return file && !file.startsWith("..") && (at.includes("/") || !m[1].replace(/^\.\//, "").includes("/") || existsSync(join(devDir, `${file}.md`))) ? `${slugOf(file)}.html${m[2] ?? ""}` : null;
+}
+
+let rendering = "x.md";
 function inline(src, known) {
   const codes = [];
   let s = src.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_m, _t, c) => { codes.push(`<code>${escHtml(c.trim())}</code>`); return `\u0000${codes.length - 1}\u0000`; });
@@ -268,10 +287,10 @@ function inline(src, known) {
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt, url) => `<img alt="${alt}" src="${url}">`);
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => {
     let href = url.replace(/&amp;/g, "&");
-    // Only a file beside this one is a page of the site. A path into the repo (../crates/x/NOTES.md) stays a file link,
+    // Only a file in developer/ is a page of the site. A path into the repo (../crates/x/NOTES.md) stays a file link,
     // checked for existence below, instead of becoming NOTES.html, a page that was never built.
-    const m = /^(?:\.\/)?([\w.-]+?)\.md(#.*)?$/.exec(href);
-    if (m) href = `${m[1]}.html${m[2] ?? ""}`;
+    const page = pageOf(href, rendering);
+    if (page) href = page;
     else if (/^\.\.?\//.test(href) || (!/^(https?:|#|mailto:)/.test(href) && !/\.html/.test(href))) known?.add(href);
     const ext = /^https?:/.test(href) ? ' rel="noopener"' : "";
     return `<a href="${escHtml(href)}"${ext}>${text}</a>`;
@@ -337,7 +356,8 @@ export function highlight(codeText, lang) {
 }
 
 /** Markdown to { html, headings, text }. Supports headings, paragraphs, lists (nested), tables, quotes/callouts, code, rules. */
-export function renderMarkdown(md, known) {
+export function renderMarkdown(md, known, at = "x.md") {
+  rendering = at;
   const lines = md.replace(/\r\n/g, "\n").split("\n");
   const headings = [];
   const used = new Map();
@@ -572,7 +592,7 @@ function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;
 function pageHtml({ page, pages, groups, html, headings }) {
   const i = pages.findIndex((p) => p.file === page.file);
   const prev = pages[i - 1], next = pages[i + 1];
-  const nav = groups.map((g) => `${g.title ? `<div class="group">${escHtml(g.title)}</div>` : ""}${g.pages.map((p) => `<a class="navlink" href="${p.url}"${p.file === page.file ? ' aria-current="page"' : ""}><span class="n">${p.n}</span>${escHtml(p.navTitle)}</a>`).join("")}`).join("");
+  const nav = groups.map((g) => `${g.title ? `<div class="group">${escHtml(g.title)}</div>` : ""}${g.pages.filter((p) => !p.quiet).map((p) => `<a class="navlink" href="${p.url}"${p.file === page.file ? ' aria-current="page"' : ""}><span class="n">${p.n}</span>${escHtml(p.navTitle)}</a>`).join("")}`).join("");
   const toc = headings.length > 1 ? `<aside class="toc" aria-label="On this page"><h5>On this page</h5>${headings.map((h) => `<a class="l${h.level}" href="#${h.id}">${escHtml(h.text)}</a>`).join("")}</aside>` : `<aside class="toc"></aside>`;
   const pager = `<div class="pager">${prev ? `<a class="prev" href="${prev.url}"><small>Previous</small>${escHtml(prev.title)}</a>` : "<span></span>"}${next ? `<a class="next" href="${next.url}"><small>Next</small>${escHtml(next.title)}</a>` : ""}</div>`;
   return `<!doctype html>
@@ -641,8 +661,10 @@ function loadPages(sdk, { write }) {
 function build({ check }) {
   const sdk = loadSdk();
   const { groups, pages, problems } = loadPages(sdk, { write: false });
+  // Manifests change many times a day and the pages follow with the next version (sync-versions.mjs), so an older page is said, not refused.
+  if (ownPages) { const old = staleActions(); if (old.length) console.error(`note: ${old.length} pages of the list of actions are older than the manifests (node tools/build-dev-docs.mjs sync)`); }
   const known = new Set();
-  const rendered = pages.map((p) => ({ p, ...renderMarkdown(p.md, known) }));
+  const rendered = pages.map((p) => ({ p, ...renderMarkdown(p.md, known, p.file) }));
   // links to other pages and anchors
   const urls = new Map(pages.map((p) => [p.url, rendered.find((r) => r.p === p)]));
   for (const r of rendered) {
@@ -690,6 +712,7 @@ function build({ check }) {
 if (cmd === "sync") {
   const sdk = loadSdk();
   if (!sdk) { console.error("The typescript package is needed to generate the SDK tables (run pnpm install)."); process.exit(1); }
+  if (ownPages) writeActions();
   const { problems, pages } = loadPages(sdk, { write: true });
   if (problems.length) { console.error(problems.map((p) => `problem: ${p}`).join("\n")); process.exit(1); }
   console.log(`${pages.length} pages synced`);

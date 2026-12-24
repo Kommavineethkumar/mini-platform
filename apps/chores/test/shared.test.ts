@@ -88,6 +88,8 @@ describe("who is on it", () => {
   it("counts no more once it is done, or on the next day", () => {
     expect(one([on("Ben"), did("Asha", TODAY)], late).on).toBeUndefined();
     expect(one([on("Ben", { day: "2026-12-23" })], late).on).toBeUndefined();
+    // Said an hour ago further west, where it is still the day before.
+    expect(one([on("Ben", { day: "2026-12-23" }, new Date(`${TODAY}T01:00`).getTime())], late).on?.name).toBe("Ben");
   });
   it("counts for nothing when somebody else wrote it in a person's name", () => expect(one([entry(onItId(C, "Asha"), { name: "Asha", day: TODAY, round: "2026-12-10" }, "Ben")], late).on).toBeUndefined());
   it("can be said while nobody is, and taken back only by whoever said it", () => {

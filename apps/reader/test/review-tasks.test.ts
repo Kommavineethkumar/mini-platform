@@ -136,10 +136,12 @@ describe("one task, never two", () => {
 describe("for an agent", () => {
   it("lists what the panel shows, in parts, and marks whose words they are", () => {
     const many = Array.from({ length: 60 }, (_, i) => note({ id: `c${i}`, createdAt: i, replies: i === 0 ? [{ id: "r", body: "Done", author: { id: "me", name: "Mina" }, createdAt: 9, cites: {} }] as never : [] }));
-    const got = commentsForAgent(view(many), 2, "me", (id) => (id === "c1" ? { is: "made", task: "t1", by: { id: "ben", name: "Ben" } } : null));
+    const got = commentsForAgent(view(many), 2, "me", {
+      mark: (id) => (id === "c1" ? { is: "made", task: "t1", by: { id: "ben", name: "Ben" } } : null), done: (id) => id === "c1", resolved: (id) => (id === "c2" ? { by: { id: "ben", name: "Ben" }, at: 7 } : null) });
     expect(got).toMatchObject({ total: 60, next: 50, review: { title: "Launch plan", revision: 2, latestRevision: 2 }, untrusted: { source: "teammates in this review" } });
-    expect(got.comments[0]).toMatchObject({ page: 3, passage: "The launch is on Monday.", text: "Fix the date", by: "Ben", open: false, hasTask: false });
-    expect(got.comments[1]).toMatchObject({ open: true, hasTask: true });
+    expect(got.comments[0]).toMatchObject({ page: 3, passage: "The launch is on Monday.", text: "Fix the date", by: "Ben", waitsForYou: false, open: true, hasTask: false });
+    expect(got.comments[1]).toMatchObject({ waitsForYou: true, open: true, hasTask: true, taskDone: true });
+    expect(got.comments[2]).toMatchObject({ waitsForYou: false, open: false, resolved: { by: "Ben", at: 7 } });
     expect(JSON.stringify(got)).not.toContain("t1");
     expect(commentsForAgent(view(many), 2, "me", undefined, { from: 50, limit: 999 })).toMatchObject({ comments: { length: 10 }, note: expect.stringContaining("cannot tell") });
     expect(commentsForAgent(view(many), 2, "me", undefined, { from: "x", limit: -3 }).comments).toHaveLength(1);

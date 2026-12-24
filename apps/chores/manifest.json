@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -226,9 +226,10 @@
                   "enum": [
                     "due",
                     "soon",
-                    "later"
+                    "later", "paused"
                   ]
                 },
+                "pausedBy": { "type": "string", "description": "Who paused it, “You” for the person. It is due for nobody until someone turns it on again" },
                 "when": {
                   "type": "string",
                   "description": "In words, like “due 3 days ago”"
@@ -697,8 +698,8 @@
             "description": "It was marked done on that day before, so nothing was added"
           },
           "undo": {
-            "type": "object",
-            "description": "How to take this change back: one of Chores' own actions and its input, with what it does in a line.",
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of Chores' own actions and its input, with what it does in a line. Null when nothing changed.",
             "properties": {
               "action": {
                 "type": "string"
@@ -1410,8 +1411,8 @@
             ]
           },
           "undo": {
-            "type": "object",
-            "description": "How to take this change back: one of Chores' own actions and its input, with what it does in a line.",
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of Chores' own actions and its input, with what it does in a line. Null when nothing changed.",
             "properties": {
               "action": {
                 "type": "string"

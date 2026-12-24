@@ -39,7 +39,7 @@ export function whatOf(want: string): string {
 export interface Found { recipe: Recipe; /** `all`: it holds every word that matters. `some`: only some of them. */ match: "all" | "some" }
 
 /** A recipe that holds less than this share of what was asked for is about something else. */
-const ENOUGH = 0.3;
+const ENOUGH = 0.28;
 
 /** The recipes that do what is asked for, best first. */
 export function findRecipes(recipes: readonly Recipe[], want: string, limit: number): Found[] {

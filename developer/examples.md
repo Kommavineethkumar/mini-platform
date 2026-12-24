@@ -68,14 +68,80 @@ The manifest describes every action for people and agents:
     "type": "object",
     "properties": {
       "note": {
-        "type": "object"
+        "type": "object",
+        "description": "The note as it is now",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "its first line"
+          },
+          "text": {
+            "type": "string",
+            "description": "all of it, as Markdown"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "updatedAt": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "agentAccess": {
+            "type": "string",
+            "description": "read when agents and apps may not change it. Left out otherwise"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text",
+          "kind",
+          "pinned",
+          "createdAt",
+          "updatedAt"
+        ]
       },
       "restored": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "false when it was not in Trash"
+      },
+      "undo": {
+        "type": "object",
+        "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
       }
     },
     "required": [
-      "note"
+      "note",
+      "restored"
     ]
   },
   "sideEffect": "local",
@@ -128,6 +194,9 @@ async "notes.create.v1"(input, ctx) {
   if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
   await kv.set(ctx, note, input.expectedWorkspace);
   ctx.log("created", note.id);
+  // The way back to what an app made it of. Never a reason for the note not to be there.
+  const way = wayOfCreate(input, ctx.actor);
+  if (way) try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); }
   await publishSidebar(ctx);
   return { id: note.id, note: view(note), undo: undoCreate(note) };
 },

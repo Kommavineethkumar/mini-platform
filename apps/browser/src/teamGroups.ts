@@ -6,19 +6,20 @@
 // a group is a place people go on browsing in, and where they went is not the team's to know.
 import { computed, effect, signal } from "@preact/signals";
 import {
-  TEAM_GROUPS_MAX, TEAM_GROUP_PAGES_MAX, arrivals, arrivedWords, canShareGroup, cleanGroupName, follows, groupEntryId, groupPageEntryId, unshared,
+  TEAM_GROUPS_MAX, TEAM_GROUP_PAGES_MAX, arrivals, arrivedWords, canShareGroup, cleanGroupName, follows, groupEntryId, groupPageEntryId, groupsFor, unshared,
   type TeamGroup, type TeamGroupPage, type TeamGroupRow,
 } from "./core/teamGroups";
+import { addedPages, looked, seenGroupsFrom, untoldPages, type SeenGroups } from "./core/teamGroupNews";
 import { choiceEntryId } from "./core/teamPicks";
 import { uniqueGroupName } from "./core/groupName";
-import { teamOffer } from "./core/teamPages";
+import { teamOffer, type Offer } from "./core/teamPages";
 import type { ShownOffer } from "./core/walkthroughShown";
 import type { Group } from "./core/types";
 import { mini } from "./mini";
 import { dispatch, tabs, uid } from "./state";
 import { activate, openTab } from "./tabActions";
 import { goToPassage } from "./teamPassages";
-import { TEAM_CLOSED, askOfTeam, teamGroups, teamHere, teamPagesStatus, teamPlace, teamWhy } from "./teamPages";
+import { TEAM_CLOSED, askOfTeam, said, teamGroups, teamHere, teamPagesStatus, teamPlace, teamWhy } from "./teamPages";
 
 /** The dialog is asked about this group. */
 /** What the dialog is asked to share: a tab group here, or the pages of a walkthrough (`shown`), which are in no group yet. */
@@ -84,6 +85,24 @@ export async function shareTeamGroup(groupId: string, name: string, offers: read
   return null;
 }
 
+/** Put one page in a group the team shares already. Whoever has the group open gets it there, this person too. Answers why it did not happen, or null. */
+export async function addToTeamGroup(groupId: string, offer: Offer, title: string): Promise<string | null> {
+  const at = teamHere();
+  if (!at?.self) return TEAM_CLOSED;
+  // The dialog may have stood open a while: a group that is gone is not made again by adding to it.
+  const row = teamGroups.peek().find((r) => r.id === groupId);
+  if (!row) return "That tab group is no longer shared. Pick another.";
+  if (row.pages.length >= TEAM_GROUP_PAGES_MAX) return `“${row.name}” is full (${TEAM_GROUP_PAGES_MAX} pages). Pick another.`;
+  if (!groupsFor([row], offer.url).open.length) return `That page is in “${row.name}” already.`;
+  // Its title goes through the same cleaning as the page's own.
+  const named = teamOffer({ url: offer.url, title }), key = groupPageEntryId(groupId, uid("t"));
+  try {
+    await at.room.update(key, { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", at: Date.now(), by: { id: at.self.id, name: at.self.name } } satisfies TeamGroupPage);
+  } catch (e) { return teamWhy(e, "That page was not added.", "The team’s list is full. Remove some pages, then add this one."); }
+  said(at.room, key, `Added to “${row.name}”.`);
+  return null;
+}
+
 /** Open the team's set as a tab group here, or go to the one that follows it already. Nothing loads but the page that comes in front. */
 export async function openTeamGroup(row: TeamGroupRow, viewerId?: string): Promise<void> {
   if (!row.pages.length) { mini.ui.toast("Nobody has a page in this group now."); return; }
@@ -133,7 +152,7 @@ export async function stopTeamGroup(groupId: string): Promise<string | null> {
 
 // ---------------------------------------------------------------- what is new, kept on this computer
 
-const SEEN_KEY = "browser.teamGroupsSeen", SEEN_MAX = 200;
+const SEEN_KEY = "browser.teamGroupsSeen", SEEN_MAX = 200, LOOKED_KEY = "browser.teamGroupsLooked";
 /** The shared groups the person has seen on the list. Null until it was read, so nothing is called new before that is known. */
 const seen = signal<ReadonlySet<string> | null>(null);
 /** The groups teammates shared that the person has neither seen on the list nor opened here. */
@@ -141,8 +160,29 @@ export const newTeamGroups = computed<readonly TeamGroupRow[]>(() => {
   const known = seen.value;
   return known ? teamGroups.value.filter((r) => !r.mine && !known.has(r.id) && !localGroup(r.id)) : [];
 });
+/** The pages the person has seen in each group. Null until it was read. */
+const lookedAt = signal<SeenGroups | null>(null);
+type Added = { row: TeamGroupRow; pages: TeamGroupRow["pages"] };
+const added = (find: (row: TeamGroupRow, all: SeenGroups) => TeamGroupRow["pages"]) => computed<readonly Added[]>(() => {
+  const all = lookedAt.value;
+  return all ? teamGroups.value.map((row) => ({ row, pages: find(row, all) })).filter((x) => x.pages.length) : [];
+});
+/** The pages teammates added to a group since the person last looked into it. */
+export const teamGroupAdded = added(addedPages);
+/** Of those, what the list has not pointed out yet, for the new tab page. */
+export const teamGroupUntold = added(untoldPages);
+function look(rows: readonly TeamGroupRow[], into: boolean): void {
+  const all = lookedAt.peek(), next = all && looked(all, rows, into);
+  if (!all || !next || next === all) return;
+  lookedAt.value = next;
+  void mini.kv.set(LOOKED_KEY, next).catch(() => { /* they count as new once more after a restart */ });
+}
+/** The person has these groups' pages in front of them. */
+export const lookIntoGroups = (rows: readonly TeamGroupRow[]): void => look(rows, true);
+
 /** Everything on the list now has been seen. */
 export function seeTeamGroups(): void {
+  look(teamGroups.peek(), false);
   const known = seen.peek() ?? new Set<string>(), fresh = teamGroups.peek().filter((r) => !known.has(r.id));
   if (!fresh.length) return;
   const next = [...known, ...fresh.map((r) => r.id)].slice(-SEEN_MAX);
@@ -155,8 +195,11 @@ export function startTeamGroups(): () => void {
   void Promise.resolve(mini.kv.get<unknown>(SEEN_KEY)).catch(() => undefined).then((v) => {
     seen.value = new Set([...(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []), ...(seen.peek() ?? [])]);
   });
+  void Promise.resolve(mini.kv.get<unknown>(LOOKED_KEY)).catch(() => undefined).then((v) => { lookedAt.value ??= seenGroupsFrom(v); });
   return effect(() => {
     const { groups, tabs: list } = tabs.value;
+    // In a group that is among the tabs here, a page is seen when it comes.
+    if (lookedAt.value) lookIntoGroups(teamGroups.value.filter((row) => followed(row.id)));
     for (const row of teamGroups.value) {
       const g = groups.find((x) => x.id === row.id), pages = g ? arrivals(g, row, list) : [];
       if (g && pages.length) void hand(row, g, pages.filter((p) => !p.mine));

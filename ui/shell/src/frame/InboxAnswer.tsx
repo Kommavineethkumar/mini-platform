@@ -1,8 +1,8 @@
-// Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back", "Looks good" and "Reply" under what was said, and the box a reply is written in.
+// Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back", "Looks good", "On track" and "Reply" under what was said, and the box a reply is written in.
 // The sending, and what was typed, are state/inboxAnswer.ts.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon } from "@mini/kit";
-import { answerAt, askedIn, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, saysGood, sendAnswer, takeIt, teamOf, typeAnswer } from "../state/inboxAnswer";
+import { answerAt, askedIn, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, saysGood, saysOnTrack, sendAnswer, takeIt, teamOf, typeAnswer } from "../state/inboxAnswer";
 import { NO_ANSWERS, answersFor, type Answers } from "../state/inboxAnswerLogic";
 import type { InboxItem } from "../state/inboxLogic";
 import { isAppNotification } from "@mini/types";
@@ -83,6 +83,8 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
         {can.back && <Button size="sm" busy={a.phase === "giving"} disabled={a.phase !== "idle"} label={`Give back to ${who}`} onClick={() => void go(giveBack)}>Give back</Button>}
         {can.take && <Button size="sm" busy={a.phase === "taking"} disabled={a.phase !== "idle"} label={`${have}, tell ${who}`} onClick={() => void go(takeIt)}>{have}</Button>}
         {can.good && <Button size="sm" busy={a.phase === "looking"} disabled={a.phase !== "idle"} label={`Looks good, tell ${who}`} onClick={() => void go(saysGood)}>Looks good</Button>}
+        {can.how && <Button size="sm" busy={a.phase === "telling"} disabled={a.phase !== "idle"} label={`On track, tell ${who}`} onClick={() => void go(saysOnTrack)}>On track</Button>}
+        {can.how && <Button size="sm" disabled={a.phase !== "idle"} label={`Stuck: tell ${who} what is in the way`} onClick={() => openAnswer(key, true)}>Stuck…</Button>}
         {can.nod && <Button size="sm" busy={a.phase === "nodding"} disabled={a.phase !== "idle"} label={`${can.nod}: ${who} sees a thumbs up`} onClick={() => void go(nod)}>{can.nod}</Button>}
         {can.reply && <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} label={`Reply to ${who}`} onClick={() => openAnswer(key)}>Reply</Button>}
       </div>
@@ -92,8 +94,8 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
 
 /** `ask`: about something the reader gave them; its first words are marked, to be written over or sent as they are. */
 export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask?: boolean; follow: () => () => void; back: () => void }) {
-  const verb = ask ? `Ask ${who}` : `Reply to ${who}`;
-  const a = answerAt(k), field = useRef<HTMLTextAreaElement>(null), id = useId();
+  const a = answerAt(k), verb = a.stuck ? "What is in the way?" : ask ? `Ask ${who}` : `Reply to ${who}`;
+  const field = useRef<HTMLTextAreaElement>(null), id = useId();
   const busy = a.phase !== "idle", closed = a.target?.closed;
   // Opened by a press, or drawn again because its row moved: either way the person is writing here.
   useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(ask ? 0 : el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
@@ -108,7 +110,7 @@ export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask
   return (
     <form class="inbox-say" data-own-escape="" onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); void send(); }}>
       <textarea ref={field} class="inp" rows={2} aria-label={verb} aria-describedby={`${id}-r`} placeholder={verb} value={a.text} readOnly={busy} disabled={!!closed} onInput={(e) => typeAnswer(k, e.currentTarget.value)} />
-      <p class="inbox-reads" id={`${id}-r`} role={closed ? "alert" : undefined}>{closed ?? a.target?.reads ?? (a.notice ? "" : "Checking who can read it")}</p>
+      <p class="inbox-reads" id={`${id}-r`} role={closed ? "alert" : undefined}>{!closed && a.target && a.stuck && "Sent as “I'm stuck: …”. "}{closed ?? a.target?.reads ?? (a.notice ? "" : "Checking who can read it")}</p>
       {a.notice && a.notice !== closed && <ErrorNote error={a.notice} quiet />}
       <div class="inbox-send">
         {a.notice && !a.target && <Button size="sm" kind="ghost" onClick={() => void readTarget(k)}>Try again</Button>}
