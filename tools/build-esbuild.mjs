@@ -5,7 +5,7 @@
 // semantics: shared /shared/v1/kit.css & /shared/v1/fonts/*, mini-boot.js, ui/shell BOOT_PACKS,
 // ?raw imports, import.meta.env.VITE_*, manifest/icon/static copying, and single-file worker.js.
 import { Buffer } from "node:buffer";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
@@ -330,12 +330,26 @@ const NAMED_IMPORT_RE = /^[ \t]*(?:import|export)\s+(?!type\b)([^;"'()]*?)\s*fro
 
 const runtimeOf = (appDir) => JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).mini?.runtime ?? null;
 
+/** The source folders of an app and of the workspace's libraries it uses (a kit name may be asked for by one of those alone). */
+function sourcesOf(appDir, found = new Map()) {
+  const dir = realpathSync(appDir);
+  if (found.has(dir)) return found;
+  found.set(dir, join(dir, "src"));
+  for (const [name, version] of Object.entries(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies ?? {})) {
+    const at = join(dir, "node_modules", name);
+    if (String(version).startsWith("workspace:") && !RUNTIME_MODULES.includes(name) && name !== "@mini/types" && existsSync(join(at, "package.json"))) sourcesOf(at, found);
+  }
+  return found;
+}
+
 /** The names a group's apps import from each module of the runtime, sorted: `{ "@mini/kit": ["Button", …], … }`. */
 export function runtimeNames(appDirs) {
   const names = Object.fromEntries(RUNTIME_MODULES.map((m) => [m, new Set()]));
   for (const name of ["jsx", "jsxs", "Fragment"]) names["preact/jsx-runtime"].add(name); // the JSX transform's own imports
-  for (const dir of appDirs) {
-    const src = join(dir, "src");
+  const found = new Map();
+  for (const dir of appDirs) sourcesOf(dir, found);
+  for (const src of found.values()) {
+    if (!existsSync(src)) continue;
     for (const file of readdirSync(src, { recursive: true })) {
       if (!/\.[jt]sx?$/.test(file) || /\.test\./.test(file)) continue;
       for (const [, clause, from] of readFileSync(join(src, file), "utf8").matchAll(NAMED_IMPORT_RE)) {

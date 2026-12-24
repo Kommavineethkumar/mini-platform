@@ -7,6 +7,7 @@
 //   DISPLAY=:0 node tools/team-window.mjs                                                       stays open until Ctrl+C
 //
 //   --apps dev.mini.notes,dev.mini.canvas   what each of them has installed (Notes when left out)
+//   --as viewer                             what Asha may do in the team: admin, viewer or guest (a member when left out)
 //   --empty                                 the team, and nothing shared yet
 //   --shot FILE                             a picture of the display once the window is up (ImageMagick's `import`)
 //
@@ -31,11 +32,12 @@ export async function loadTs(file) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values: o } = parseArgs({ options: { apps: { type: "string" }, empty: { type: "boolean" }, shot: { type: "string" } } });
+  const { values: o } = parseArgs({ options: { apps: { type: "string" }, empty: { type: "boolean" }, as: { type: "string" }, shot: { type: "string" } } });
+  if (o.as && !["admin", "viewer", "guest"].includes(o.as)) { console.error("--as takes admin, viewer or guest."); process.exit(2); }
   if (!process.env.DISPLAY) { console.error("There is no display. Run it under xvfb-run, as the top of this file shows."); process.exit(2); }
   process.env.MINI_E2E_BINARY ??= join(ROOT, "target/debug/mini");
   const { teamWindow } = await loadTs("tools/e2e/team-window.ts");
-  const w = await teamWindow({ ...(o.apps ? { apps: o.apps.split(",") } : {}), empty: o.empty });
+  const w = await teamWindow({ ...(o.apps ? { apps: o.apps.split(",") } : {}), empty: o.empty, ...(o.as ? { as: o.as } : {}) });
   const stop = async (code) => { await w.end(); process.exit(code); };
   process.on("SIGINT", () => void stop(0));
   process.on("SIGTERM", () => void stop(0));

@@ -35,6 +35,7 @@ const GAVE = /^Handed over to @\{(?:user:)?([^{}:\s]+)\}\.?$/;
 const STANDS = "Where it stands: ", NEXT = "What is next: ", KNOW = "Good to know: ";
 const TOOK = /^I have this\.(?:\s|$)/;
 const BACK = /^Giving this back\.(?:\s|$)/;
+const RETOOK = /^Taking this back\.(?:\s|$)/;
 const FINISHED = /^Finished\.(?:\s|$)/;
 const READY = /^Ready for review\.(?:\s|$)/;
 const ASKED = /^Asked for approval\.(?:\s|$)/;
@@ -108,22 +109,22 @@ export function approvalSaid(comments: readonly HandoverComment[], status: strin
 
 /**
  * What came of what somebody asked of a teammate: the holder of a task they gave has it, gave it back (with why) or finished it
- * (with what was done), or whoever was asked for a look says it looks good.
+ * (with what was done), whoever was asked for a look says it looks good, or whoever gave `giver` a task took it back.
  * Read from the text alone, for a list that has no author to check; undefined unless it names `giver`.
  */
-export function outcomeNote(body: string, giver: string): { came: "taken" | "returned" | "finished" | "looked"; note: string } | undefined {
-  const came = TOOK.test(body) ? "taken" : BACK.test(body) ? "returned" : FINISHED.test(body) ? "finished" : LOOKED.test(body) ? "looked" : undefined;
+export function outcomeNote(body: string, giver: string): { came: "taken" | "returned" | "retaken" | "finished" | "looked"; note: string } | undefined {
+  const came = TOOK.test(body) ? "taken" : BACK.test(body) ? "returned" : RETOOK.test(body) ? "retaken" : FINISHED.test(body) ? "finished" : LOOKED.test(body) ? "looked" : undefined;
   const first = body.split("\n")[0];
   return came && (first.includes(mention(giver)) || first.includes(mention(`user:${giver}`))) ? { came, note: rest(body) } : undefined;
 }
 
 /**
  * What a note asks of the person it names: to look at the work (with what to look at), to give the task back, or to change
- * what was not approved (with why). Read from the text alone; undefined unless it names `me`.
+ * what was not approved, or is not finished yet (with why). Read from the text alone; undefined unless it names `me`.
  */
 export function requestNote(body: string, me: string): { asks: "review" | "return" | "change"; note: string } | undefined {
-  const asks = READY.test(body) ? "review" : WANTED.test(body) ? "return" : SENT_BACK.test(body) ? "change" : undefined;
   const first = body.split("\n")[0];
+  const asks = READY.test(body) ? "review" : WANTED.test(body) ? "return" : SENT_BACK.test(body) || NOT_YET.test(first.trim()) ? "change" : undefined;
   return asks && (first.includes(mention(me)) || first.includes(mention(`user:${me}`))) ? { asks, note: rest(body) } : undefined;
 }
 

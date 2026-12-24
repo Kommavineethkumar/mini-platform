@@ -6,6 +6,10 @@
 .set-group-head:last-child { padding-bottom: var(--sp-3); }
 /* An error said inside a card stands clear of the row above it and of the card's edge below it. */
 .set-group > .mini-error-note { margin: var(--sp-1) 0 var(--sp-35); }
+/* A list that could not load says so as part of its card, on the card's own edge, not in a second card floating inside it. */
+/* biome-ignore lint/complexity/noImportantStyles: ErrorState carries its own room and place inline */
+.set-group .mini-error-state { padding: var(--sp-2) 0 var(--sp-3) !important; justify-content: flex-start !important; }
+.set-group .mini-error-state .mini-error-card { padding: 0; border-radius: 0; background: none; box-shadow: none; }
 /* The card title is an h3 (a heading for assistive tech, SettingGroup): it keeps the text face of the row it
    always was, a step larger than the rows under it, not the browser's heading margins or the kit's display face for headings. */
 .set-group-head .t { margin: 0; font: inherit; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
@@ -154,12 +158,16 @@
 .set-disc-form { display: flex; flex-direction: column; gap: var(--sp-35); padding-top: var(--sp-1); }
 .set-group > .set-disc { border-top: 1px solid var(--hair-0); }
 .set-group > .set-disc:first-child { border-top: 0; }
+/* A summary that wraps keeps clear of the lines above and under it; one line is as tall as it was. */
+.set-group > .set-disc > summary { box-sizing: border-box; padding-block: var(--sp-15); }
 /* A narrow Settings (a half or third pane; styles.css puts the section list on top and each control under its words): every
    control starts at the left edge under its words, and a control wider than the pane (Sidebar layout's six choices) tightens,
    then scrolls inside the row instead of pushing the page wider than its pane. */
 @container (max-width: 620px) {
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .set-layout .set-row > :last-child { max-width: 100%; justify-content: flex-start !important; }
+  /* A quiet button moved under the words starts where they do: its words, not the padding it keeps for its hover. */
+  .set-layout .set-row > .btn.ghost:last-child:not(:first-child) { margin-inline-start: calc(-1 * var(--sp-3)); }
   .set-layout .set-row .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .set-layout .set-row .mini-seg::-webkit-scrollbar { display: none; }
   .set-layout .set-row .mini-seg > button { padding: 0 var(--sp-2); }
@@ -239,3 +247,6 @@
 .set-only { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; font-size: var(--fs-body); color: var(--muted); }
 /* Two notes in a row belong together: closer to each other than to the cards. */
 .set-notes { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* The background editor on a phone: a set of choices wider than its dialog goes under its name and scrolls in itself, not the dialog. */
+[data-backdrop-editor] .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+[data-backdrop-editor] .mini-seg::-webkit-scrollbar { display: none; }

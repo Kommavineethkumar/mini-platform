@@ -19,6 +19,7 @@ import { ChangedSettings } from "./ChangedSettings";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
 import { TipsSoFar } from "./TipsSoFar";
+import { openBringIn } from "../../frame/bringIn/store";
 import { DEFAULTS_KEY, linkChoices } from "../../state/intents";
 import { labBar, labMoving, labSeasons } from "../../state/labSignals";
 import { YourLauncher, launcherSummary } from "./YourLauncher";
@@ -70,6 +71,8 @@ export function General(props: PageProps) {
           <Setting id="reopen-windows" title="Reopen windows and tabs" sub="Bring back what was open when you last closed Mini." control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
+          <Setting id="bring-in" title="Bring your things from other apps" sub="Notes, tasks, calendars, contacts, passwords and more, from files those apps exported. Mini finds the app here for each."
+            control={<Button onClick={() => openBringIn()}>Choose files</Button>} />
           {labMoving.value && (
             <Setting id="move-in" title="Move in from another browser" sub="Bring in the bookmarks your old browser exported."
               control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />

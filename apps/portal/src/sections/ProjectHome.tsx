@@ -21,7 +21,7 @@ import { openBoard } from "./Projects";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows, List } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
-import { meOf, useKeptRows, type Slots } from "./answerParts";
+import { Below, meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
 import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
@@ -67,10 +67,7 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
 
       <ProjectApps row={row} />
 
-      <Section title="Next up" sub={firstOf(home.nextTotal)} right={<>
-        {pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}
-        <Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>
-      </>}>
+      <Section title="Next up" sub={firstOf(home.nextTotal)} right={pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />}
@@ -221,7 +218,7 @@ function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) 
         </span>
         {r.needsMe && <Pill kind="progress">Needs you</Pill>}
       </button>
-      {answer?.actions}{answer?.panel}
+      {answer?.actions}<Below panel={answer?.panel} />
     </li>
   );
 }

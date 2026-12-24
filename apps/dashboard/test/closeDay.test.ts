@@ -16,6 +16,12 @@ describe("planned earlier today", () => {
     expect(planAgain({ id: "a", title: "x".repeat(200) }, { task: "a", start: "2026-12-24T11:00", minutes: 45 }, "2026-12-28", NOW)).toEqual({
       app: "dev.mini.schedule", view: "main", params: { planFor: { app: "dev.mini.teamboard", task: "a", title: "x".repeat(120), minutes: 45, start: "2026-12-28T11:00" }, at: NOW } });
   });
+  it("says whose board the task is on, as the Board said it, so the new time leads back to that one", () => {
+    const from = (board: object) => planAgain({ id: "a", title: "A" }, { task: "a", start: "2026-12-24T11:00", minutes: 45 }, "2026-12-28", NOW, boardOf({ board: { columns: [{ id: "ok", name: "Done" }], ...board }, tasks: [] })?.project).params as { planFor: unknown };
+    expect(from({ projectId: "prj_2" }).planFor).toMatchObject({ project: "prj_2" });
+    expect(from({ projectId: "" }).planFor).toMatchObject({ project: "" });
+    for (const board of [{}, { projectId: 3 }, { projectId: "a b" }]) expect(from(board).planFor).not.toHaveProperty("project");
+  });
   it("Check-ins is told the day and when it was asked, and no word of it", () => {
     expect(writeCheckin(NOW)).toEqual({ app: "dev.mini.checkin", view: "main", params: { fromDay: "2026-12-24", at: NOW } });
   });

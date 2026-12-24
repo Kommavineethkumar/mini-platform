@@ -12,7 +12,7 @@ import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords }
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
 export interface PageBridge {
-  init(): { context: Context; appId: string; collab?: unknown };
+  init(): { context: Context; appId: string; collab?: unknown; /** The version of the app that is open. */ version?: string };
   on(type: string, cb: (m: Record<string, unknown>) => void): void;
   post(type: string, payload: Record<string, unknown>): void;
   raw(method: string, path: string, body?: unknown): Promise<{ status: number; data: unknown; retryAfter?: string | null }>;
@@ -222,7 +222,8 @@ const OPEN_WAIT_MS = 2500;
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>();
   let who = () => ({ id: "", name: "" });
-  const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
+  const { version } = bridge.init();
+  const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
   // One line for a table and never which record: the list is for all the team's apps, and what it says stays there after sharing ends.
   const did: Did = (what, table, many) => {
@@ -230,7 +231,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) } });
   };
   const store = pageStore(o.store, team, o.tables, did);
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}) });
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}) });
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   return store;
 }

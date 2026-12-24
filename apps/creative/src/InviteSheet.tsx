@@ -63,7 +63,7 @@ export function InviteQr({ code, label, size }: { code: QrCode; label: string; s
 
 /** The header's Invite button: shown only with the lab on and a shared room. */
 export function InviteButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
-  return <Button kind="ghost" size="sm" icon="plus" class="invite-button" haspopup="dialog" expanded={open} onClick={onOpen}>Invite</Button>;
+  return <Button kind="ghost" size="sm" icon="plus" class="invite-button" haspopup="dialog" expanded={open} onClick={onOpen}><span class="invite-words">Invite</span></Button>;
 }
 
 type Copied = "link" | "message" | null;

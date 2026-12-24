@@ -58,5 +58,5 @@ export const shelfValue = (e: ShelfEntry): Record<string, unknown> => ({
 export const shelfOrder = (entries: Iterable<ShelfEntry>): ShelfEntry[] =>
   [...entries].sort((a, b) => a.pos - b.pos || b.at - a.at || (a.id < b.id ? -1 : 1));
 
-/** The place in front of everything: what was kept last is what the team is on now. */
-export const firstPos = (order: readonly ShelfEntry[]): number => (order.length ? order[0].pos - 1 : 0);
+/** The place in front of everything: what was kept last is what the team is on now. Never past the edge, where nobody would read it. */
+export const firstPos = (order: readonly ShelfEntry[]): number => (order.length ? Math.max(order[0].pos - 1, -POS_MAX) : 0);

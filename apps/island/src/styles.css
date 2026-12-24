@@ -192,7 +192,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 /* Nothing is running: one line that offers a timer. */
 .card.start { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3); }
-.start-t { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; }
+.start-t { flex: 1 0 auto; font-weight: 600; white-space: nowrap; }
 .act.quiet { background: transparent; box-shadow: none; color: var(--ink2); }
 .act.quiet:hover { background: var(--hover); color: var(--ink); }
 /* At rest a row shows itself and its first two actions. A third, Dismiss (when the row has an action) and the details toggle

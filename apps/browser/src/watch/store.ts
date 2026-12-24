@@ -2,8 +2,9 @@
 // checks, and the events of all. A check is saved in one write, only if the watch is still as it was when the check began: a watch the
 // person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
 import { ruleOf, readRule } from "./core/rule";
+import { addPoint, readPoints } from "./core/shop";
 import type { EventDraft, Settled } from "./core/step";
-import { CHECKS_KEPT, EVENTS_KEPT, type Check, type Memory, type Watch, type WatchEvent } from "./core/types";
+import { CHECKS_KEPT, EVENTS_KEPT, type Check, type Memory, type PricePoint, type Watch, type WatchEvent } from "./core/types";
 
 export interface StoreCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
 
@@ -12,8 +13,12 @@ export const WATCH_KV = {
   events: "browser.watch.events",
   /** What background loads have used today (core/backgroundLimits.ts `Ledger`). */
   ledger: "browser.watch.ledger",
+  /** When the person was last told that pages cannot be checked, and why due checks wait now. */
+  trouble: "browser.watch.trouble",
   page: (id: string) => `browser.watch.page.${id}`,
   checks: (id: string) => `browser.watch.checks.${id}`,
+  /** How the price has moved (core/shop.ts). */
+  prices: (id: string) => `browser.watch.prices.${id}`,
 } as const;
 
 interface List { v: 1; watches: Watch[] }
@@ -36,6 +41,7 @@ export const readMemory = async (ctx: StoreCtx, id: string): Promise<Memory | un
   return m && Array.isArray(m.lines) && (m.via === "fetch" || m.via === "page") ? m : undefined;
 };
 export const readChecks = async (ctx: StoreCtx, id: string): Promise<Check[]> => { const c = await get<Check[]>(ctx, WATCH_KV.checks(id)); return Array.isArray(c) ? c : []; };
+export const readPrices = async (ctx: StoreCtx, id: string): Promise<PricePoint[]> => readPoints(await get(ctx, WATCH_KV.prices(id)));
 export const readEvents = async (ctx: StoreCtx): Promise<WatchEvent[]> => eventsOf(await get<Events>(ctx, WATCH_KV.events)).events;
 
 const TRIES = 12;
@@ -47,7 +53,7 @@ export async function changeWatches<T>(ctx: StoreCtx, plan: (watches: Watch[]) =
     if (!next) return null;
     const checks: Record<string, unknown> = { [WATCH_KV.list]: wrap(raw) }, entries: Record<string, unknown> = { [WATCH_KV.list]: { v: 1, watches: next.watches } satisfies List };
     if (next.events?.length) await addEvents(ctx, next.events, checks, entries);
-    const deleteKeys = (next.drop ?? []).flatMap((id) => [WATCH_KV.page(id), WATCH_KV.checks(id)]);
+    const deleteKeys = (next.drop ?? []).flatMap((id) => [WATCH_KV.page(id), WATCH_KV.checks(id), WATCH_KV.prices(id)]);
     if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks, entries, ...(deleteKeys.length ? { deleteKeys } : {}) }))?.swapped) return next.result;
   }
   throw Object.assign(new Error("The list of watched pages kept changing. Try again."), { code: "conflict" });
@@ -64,7 +70,8 @@ async function addEvents(ctx: StoreCtx, drafts: readonly EventDraft[], checks: R
 /** Save one check. Null when the watch changed or was checked by another call meanwhile: this one then never was. */
 export async function saveCheck(ctx: StoreCtx, before: Watch, s: Settled): Promise<{ watch: Watch; events: WatchEvent[] } | null> {
   for (let i = 0; i < TRIES; i++) {
-    const [raw, log] = await Promise.all([get<List>(ctx, WATCH_KV.list), readChecks(ctx, before.id)]);
+    const [raw, log, points] = await Promise.all([get<List>(ctx, WATCH_KV.list), readChecks(ctx, before.id), s.point ? readPrices(ctx, before.id) : []]);
+    const prices = s.point ? addPoint(points, s.point) : null;
     const watches = listOf(raw), at = watches.findIndex((w) => w.id === before.id), now = watches[at];
     if (!now || now.updatedAt !== before.updatedAt || now.lastAt !== before.lastAt) return null;
     const checks: Record<string, unknown> = { [WATCH_KV.list]: wrap(raw) };
@@ -72,6 +79,7 @@ export async function saveCheck(ctx: StoreCtx, before: Watch, s: Settled): Promi
       [WATCH_KV.list]: { v: 1, watches: watches.map((w, k) => (k === at ? s.watch : w)) } satisfies List,
       [WATCH_KV.checks(before.id)]: [...log, s.check].slice(-CHECKS_KEPT),
       ...(s.memory ? { [WATCH_KV.page(before.id)]: s.memory } : {}),
+      ...(prices ? { [WATCH_KV.prices(before.id)]: prices } : {}),
     };
     const events = s.events.length ? await addEvents(ctx, s.events, checks, entries) : [];
     if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks, entries }))?.swapped) return { watch: s.watch, events };

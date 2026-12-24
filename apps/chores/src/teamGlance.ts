@@ -1,6 +1,7 @@
 // The shared chores where Chores is not open: the launcher's "Mark a chore done", the widget, and an agent that is asked whose turn it is.
 // All of it from the copy on this device (teamCopy.ts), so each says which day that was read. A worker can not write in the team's list,
 // so a shared chore opens in Chores to be marked done. Pure.
+import type { DateItem } from "@mini/sdk/dates";
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { turnsAhead } from "./ahead";
 import { summaryText } from "./core";
@@ -38,8 +39,15 @@ export const teamWaiting = (c: TeamCopy, today: string): WidgetItem[] => ((all) 
   id: `team:${row.id}`, title: row.name, subtitle: [turnText(x, c.me) ?? "Your turn", row.when, asOf(c, today)].filter(Boolean).join(" · "), icon: "bell", open: { app: APP, view: "main", params: { shared: row.id } },
 }));
 
+/** For Schedule: the next day it is this person's turn on each shared chore, in the four weeks to come. Whoever else has a turn is nobody's calendar. */
+export const teamDates = (c: TeamCopy, today: string): DateItem[] => listOf(c, today).flatMap((x): DateItem[] => {
+  const { row } = x, next = turnsAhead(c.entries, row.id, c.me, today, addDays(today, AHEAD)).find((t) => t.who?.id === c.me);
+  if (!next) return [];
+  return [{ id: `team:${row.id}`, title: row.name, day: next.day, detail: [`Your turn in ${c.name}`, row.due && row.due < today && next.day === today ? row.when : row.rhythm].join(", "), open: { view: "main", params: { shared: row.id } } }];
+});
+
 export interface TeamChore {
-  key: string; name: string; status: "due" | "soon" | "later"; when: string; howOften: string; due?: string; lastDone?: string; lastDoneBy?: string[]; turn?: string; onItNow?: string; asksForHand?: { name: string; note?: string }; doneFor?: string; notesForNext?: { name: string; note: string }[]; takeTurns?: string[]; next?: { day: string; who: string }[]; away?: { name: string; back: string }[]; parts?: { name: string; doneBy?: string[] }[]; place?: string; notes?: string;
+  key: string; name: string; status: "due" | "soon" | "later" | "paused"; pausedBy?: string; when: string; howOften: string; due?: string; lastDone?: string; lastDoneBy?: string[]; turn?: string; onItNow?: string; asksForHand?: { name: string; note?: string }; doneFor?: string; notesForNext?: { name: string; note: string }[]; takeTurns?: string[]; next?: { day: string; who: string }[]; away?: { name: string; back: string }[]; parts?: { name: string; doneBy?: string[] }[]; place?: string; notes?: string;
 }
 export interface TeamChores { summary: string; place?: string; readOn?: string; chores: TeamChore[]; count: number; untrusted?: typeof TEAM_WORDS }
 export function teamList(c: TeamCopy | "none" | null, today: string): TeamChores {
@@ -52,8 +60,8 @@ export function teamList(c: TeamCopy | "none" | null, today: string): TeamChores
   const chores = list.map((x): TeamChore => {
     const { row } = x, by = x.history.filter((h) => h.day === row.lastDone).flatMap((h) => [...(h.by ? [name(h.by)] : []), ...(h.with ?? []).map(name)]), away = x.line.flatMap((p) => { const back = x.back.get(p.id); return back ? [{ name: name(p), back }] : []; });
     return {
-      key: row.id, name: row.name, status: row.status === "paused" ? "later" : row.status, when: row.when, howOften: row.rhythm, ...(row.due ? { due: row.due } : {}), ...(row.lastDone ? { lastDone: row.lastDone } : {}), ...(by.length ? { lastDoneBy: by } : {}),
-      ...(x.turn ? { turn: name(x.turn) } : {}), ...(x.on ? { onItNow: name(x.on) } : {}), ...(x.asks ? { asksForHand: { name: name(x.asks.by), ...(x.asks.note ? { note: x.asks.note } : {}) } } : {}), ...(x.helps ? { doneFor: name(x.helps) } : {}), ...(x.notes.length ? { notesForNext: x.notes.map((n) => ({ name: name(n.by), note: n.note })) } : {}), ...(x.line.length ? { takeTurns: x.line.map(name) } : {}), ...(x.line.length > 1 ? { next: next(row.id) } : {}), ...(away.length ? { away } : {}), ...(x.parts.length ? { parts: x.parts.map((p) => ({ name: p.name, ...(p.by.length ? { doneBy: p.by.map(name) } : {}) })) } : {}), ...(row.place ? { place: row.place } : {}), ...(row.notes ? { notes: row.notes } : {}),
+      key: row.id, name: row.name, status: row.status, ...(x.pausedBy ? { pausedBy: name(x.pausedBy) } : {}), when: row.when, howOften: row.rhythm, ...(row.due && row.status !== "paused" ? { due: row.due } : {}), ...(row.lastDone ? { lastDone: row.lastDone } : {}), ...(by.length ? { lastDoneBy: by } : {}),
+      ...(x.turn ? { turn: name(x.turn) } : {}), ...(x.on ? { onItNow: name(x.on) } : {}), ...(x.asks ? { asksForHand: { name: name(x.asks.by), ...(x.asks.note ? { note: x.asks.note } : {}) } } : {}), ...(x.helps ? { doneFor: name(x.helps) } : {}), ...(x.notes.length ? { notesForNext: x.notes.map((n) => ({ name: name(n.by), note: n.note })) } : {}), ...(x.line.length ? { takeTurns: x.line.map(name) } : {}), ...(x.line.length > 1 && row.status !== "paused" ? { next: next(row.id) } : {}), ...(away.length ? { away } : {}), ...(x.parts.length ? { parts: x.parts.map((p) => ({ name: p.name, ...(p.by.length ? { doneBy: p.by.map(name) } : {}) })) } : {}), ...(row.place ? { place: row.place } : {}), ...(row.notes ? { notes: row.notes } : {}),
     };
   });
   const told = list.length ? `${summaryText(list.map((x) => x.row), today).replace(/\.$/, "")}.${mine ? ` ${mine === 1 ? "1 waits" : `${mine} wait`} for the person, whose turn it is.` : ""}${hands ? ` Teammates ask for a hand with ${hands}.` : ""}` : `No chores are shared in ${c.name} yet.`;

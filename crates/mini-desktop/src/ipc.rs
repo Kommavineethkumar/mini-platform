@@ -331,6 +331,8 @@ pub enum WindowOp {
     Grow { edge: GrowEdge, by: f64 },
     /// A pop-out only: keep the window above other windows (`true`), or let it take its normal place again.
     Float(bool),
+    /// A live piece's window only: this tall, in shell CSS pixels. The width stays the person's.
+    Fit(f64),
     /// Put this window into full screen (`true`) or back (`false`). A window already there is left alone.
     FullScreen(bool),
     /// Give the keyboard to the native page this view of the shell shows (its id), where it shows one.
@@ -512,6 +514,10 @@ pub enum ShellIpc {
     MenubarUnfolding,
     /// `{type:"menubar.unfolded"}`: the warm glass the window opens with covers it, so what the desktop draws under the page can show.
     MenubarUnfolded,
+    /// `{type:"menubar.folding"}`: the window goes back into its icon and the glass covers it again: what the desktop draws under the page goes.
+    MenubarFolding,
+    /// `{type:"menubar.folded"}`: it is back in its icon, with nothing of it left to see.
+    MenubarFolded,
     /// `{type:"menubar.size", height}`: how tall the menu bar popover's content is, in points; the window is fitted to it.
     MenubarSize { height: f64 },
     /// `{type:"menubar.picture", what}`: the person pressed for a picture of their screen, for the popover's box (crate::screen_picture).
@@ -647,6 +653,8 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarMicSettings
         | ShellIpc::MenubarUnfolding
         | ShellIpc::MenubarUnfolded
+        | ShellIpc::MenubarFolding
+        | ShellIpc::MenubarFolded
         | ShellIpc::MenubarPicture { .. }
         | ShellIpc::MenubarPictureSettings
         | ShellIpc::MenubarPictureLab { .. }
@@ -725,6 +733,8 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarMicSettings => "menubar.mic.settings",
         ShellIpc::MenubarUnfolding => "menubar.unfolding",
         ShellIpc::MenubarUnfolded => "menubar.unfolded",
+        ShellIpc::MenubarFolding => "menubar.folding",
+        ShellIpc::MenubarFolded => "menubar.folded",
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
         ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
         ShellIpc::MenubarPictureLab { .. } => "menubar.picture.lab",
@@ -1185,6 +1195,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
                 Ok(ShellIpc::Window(WindowOp::Float(on)))
             }
+            Some("fit") => {
+                let h = v.get("h").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x > 0.0 && *x <= MAX_STEP).ok_or_else(|| MiniError::invalid("h must be a positive number."))?;
+                Ok(ShellIpc::Window(WindowOp::Fit(h)))
+            }
             Some("pageKeyboard") => match v.get("instance").and_then(|i| i.as_str()).filter(|i| !i.is_empty() && i.len() <= 128) {
                 Some(i) => Ok(ShellIpc::Window(WindowOp::PageKeyboard(i.to_string()))),
                 None => Err(MiniError::invalid("window pageKeyboard needs the view's instance")),
@@ -1318,6 +1332,8 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("menubar.mic.settings") => Ok(ShellIpc::MenubarMicSettings),
         Some("menubar.unfolding") => Ok(ShellIpc::MenubarUnfolding),
         Some("menubar.unfolded") => Ok(ShellIpc::MenubarUnfolded),
+        Some("menubar.folding") => Ok(ShellIpc::MenubarFolding),
+        Some("menubar.folded") => Ok(ShellIpc::MenubarFolded),
         Some("menubar.size") => {
             let height = v.get("height").and_then(|x| x.as_f64()).filter(|h| h.is_finite() && *h > 0.0).ok_or_else(|| MiniError::invalid("height must be a number above 0."))?;
             Ok(ShellIpc::MenubarSize { height })
@@ -1525,6 +1541,8 @@ mod tests {
     fn window_float_parses_a_boolean_only() {
         assert_eq!(parse(r#"{"type":"window","op":"float","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Float(true)));
         assert_eq!(parse(r#"{"type":"window","op":"float","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::Float(false)));
+        assert_eq!(parse(r#"{"type":"window","op":"fit","h":120}"#).unwrap(), ShellIpc::Window(WindowOp::Fit(120.0)));
+        assert!(parse(r#"{"type":"window","op":"fit","h":-1}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"unsaved","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Unsaved(true)));
         assert!(parse(r#"{"type":"window","op":"unsaved"}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(true)));
@@ -2052,6 +2070,8 @@ mod tests {
         assert_eq!(parse(r#"{"type":"menubar.mic.settings"}"#).unwrap(), ShellIpc::MenubarMicSettings);
         assert_eq!(parse(r#"{"type":"menubar.unfolding"}"#).unwrap(), ShellIpc::MenubarUnfolding);
         assert_eq!(parse(r#"{"type":"menubar.unfolded"}"#).unwrap(), ShellIpc::MenubarUnfolded);
+        assert_eq!(parse(r#"{"type":"menubar.folding"}"#).unwrap(), ShellIpc::MenubarFolding);
+        assert_eq!(parse(r#"{"type":"menubar.folded"}"#).unwrap(), ShellIpc::MenubarFolded);
         assert_eq!(
             parse(r#"{"type":"menubar.size","height":412.5}"#).unwrap(),
             ShellIpc::MenubarSize { height: 412.5 }
@@ -2258,6 +2278,8 @@ mod tests {
             ShellIpc::MenubarMicSettings,
             ShellIpc::MenubarUnfolding,
             ShellIpc::MenubarUnfolded,
+            ShellIpc::MenubarFolding,
+            ShellIpc::MenubarFolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
@@ -2342,6 +2364,7 @@ mod tests {
             WindowOp::Stage(StageOp::Full),
             WindowOp::Grow { edge: GrowEdge::Right, by: 10.0 },
             WindowOp::Float(true),
+            WindowOp::Fit(120.0),
             WindowOp::FullScreen(true),
         ]
         .into_iter()
@@ -2394,6 +2417,8 @@ mod tests {
             ShellIpc::MenubarMicSettings,
             ShellIpc::MenubarUnfolding,
             ShellIpc::MenubarUnfolded,
+            ShellIpc::MenubarFolding,
+            ShellIpc::MenubarFolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::Glance { model: Value::Null },
             ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },
