@@ -46,8 +46,8 @@ function trouble(page: PageOut, today: string): string {
   return page.mine ? `Your price was not found on the page ${since}. Choose it again, or open the page.` : `No price was found on the page ${since}. Try the page that lists the plans.`;
 }
 
-export function PricePagePart({ bill, page, today, onChoose, onOpenPage }: Pick<PriceActs, "onChoose" | "onOpenPage"> & { bill: BillOut; page: PageOut; today: string }) {
-  const { mine, choices } = page, stuck = trouble(page, today);
+export function PricePagePart({ bill, page, watches, today, onChoose, onOpenPage }: Pick<PriceActs, "onChoose" | "onOpenPage"> & { bill: BillOut; page: PageOut; watches: boolean; today: string }) {
+  const { mine, choices } = page, stuck = !watches ? "Nothing looks at it now: Browser is turned off or needs an update." : trouble(page, today);
   return (
     <section aria-labelledby="bi-price-page">
       <h3 id="bi-price-page" class="bi-group">Price page</h3>

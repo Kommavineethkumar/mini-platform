@@ -20,7 +20,7 @@ export interface PageActs extends PriceActs {
 
 const headline = (b: BillOut): string => (b.group === "over" ? capital(b.when) : nextText(b));
 
-export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment, change, ...on }: PageActs & { bill: BillOut; /** A new price that waits for an answer. */ change?: PriceChange; today: string; version: number; spending: Spending }) {
+export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment, change, watches, ...on }: PageActs & { bill: BillOut; /** A new price that waits for an answer. */ change?: PriceChange; watches: boolean; today: string; version: number; spending: Spending }) {
   const m = useMoney();
   const [page, setPage] = useState<Page | null>(null);
   const [all, setAll] = useState(false);
@@ -81,7 +81,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
       {bill.payMyself && !bill.cancelled && bill.next && <AsideTime host={mini} date={{ id: payId(bill.id, bill.next), title: bill.name, day: bill.next < today ? today : bill.next, open: { view: "main", params: { bill: bill.id } } }} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <Figures text={String(v)} /> : v}</dd></div>)}</dl>
       {bill.note && <section><h3 class="bi-group">Note</h3><p class="bi-note">{bill.note}</p></section>}
-      {bill.pricePage && <PricePagePart bill={bill} page={bill.pricePage} today={today} {...on} />}
+      {bill.pricePage && <PricePagePart bill={bill} page={bill.pricePage} watches={watches} today={today} {...on} />}
       {error ? <ErrorNote error={error} /> : !page ? <Skeleton height={34} /> : <>
         {page.prices.length > 0 && (
           <section>

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -37,20 +37,25 @@
     },
     {
       "id": "schedule",
-      "reason": "Tell you in the morning when something is due"
+      "reason": "Tell you in the morning when something is due, and look again at a price page that changed"
     },
     {
       "id": "notify",
-      "reason": "Show the morning reminder, and what a teammate did that is for you"
+      "reason": "Show the morning reminder, a new price on a page you linked, and what a teammate did that is for you"
     },
     {
       "id": "actions.invoke",
-      "reason": "Write a payment into Spending when you ask for it, and show the time you set aside for a bill in Schedule",
+      "reason": "Write a payment into Spending when you ask for it, show the time you set aside for a bill in Schedule, and have the Browser watch a price page you linked",
       "actions": [
         "spending.add.v1",
         "spending.linked.v1",
         "spending.linked.update.v1",
-        "schedule.about.list.v1"
+        "schedule.about.list.v1",
+        "browser.watch.plan.v1",
+        "browser.watch.create.v1",
+        "browser.watch.edit.v1",
+        "browser.watch.remove.v1",
+        "browser.prices.read.v1"
       ]
     },
     {
@@ -383,10 +388,6 @@
                   "type": "string",
                   "description": "The last day to cancel before it, YYYY-MM-DD"
                 },
-                "told": {
-                  "type": "string",
-                  "description": "The day it became certain, YYYY-MM-DD"
-                },
                 "why": {
                   "type": "string"
                 }
@@ -400,7 +401,6 @@
                 "yours",
                 "aYear",
                 "payment",
-                "told",
                 "why"
               ]
             }
@@ -4991,6 +4991,73 @@
       "preview": {
         "kind": "text",
         "template": "Keeps the price of {name} as it is, though its page shows {amount}"
+      }
+    },
+    {
+      "id": "bills.price.look.v1",
+      "title": "Look at price pages",
+      "description": "Reads the prices on the pages linked to bills that are due for it, through the Browser, and keeps the Browser's daily watch of each. Mini runs this by itself; it changes no bill.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "there": {
+            "type": "boolean",
+            "description": "The Browser is here and can watch pages"
+          },
+          "looked": {
+            "type": "integer",
+            "description": "How many pages were read"
+          }
+        },
+        "required": [
+          "there",
+          "looked"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Reads the public price pages linked to your bills"
+      }
+    },
+    {
+      "id": "bills.price.changed.v1",
+      "title": "A price page changed",
+      "description": "For the Browser only: says that a page linked to a bill changed, so its prices are read again.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object",
+            "description": "The Browser's event"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ours": {
+            "type": "boolean",
+            "description": "The page is linked to a bill"
+          }
+        },
+        "required": [
+          "ours"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Notes that a linked price page changed"
       }
     },
     {

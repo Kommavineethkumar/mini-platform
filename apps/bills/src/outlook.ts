@@ -126,17 +126,15 @@ export interface PriceChange {
   aYear: number;
   /** The next payment, and the last day to cancel before it when that is known. */
   payment: string; by?: string;
-  /** The day it became certain. */
-  told: string;
   why: string;
 }
 export function priceChanges(bills: readonly Bill[], cash: Cash, today: string): PriceChange[] {
   return bills.flatMap((b) => {
-    const change = b.page && hasPrice(b, today) ? pageOut(b.page, costsOf(b, cash, today)).change : undefined, { mine, now } = b.page ?? {}, next = nextPayment(b, today);
-    if (!change || !mine || !now?.sure || !next) return [];
+    const change = b.page && hasPrice(b, today) ? pageOut(b.page, costsOf(b, cash, today)).change : undefined, mine = b.page?.mine, next = nextPayment(b, today);
+    if (!change || !mine || !next) return [];
     const { since, ...prices } = change, stop = cancelBy(b, today), digits = 10 ** currencyOf(change.currency).digits, year = (n: number) => perYear(mine, Math.round(n * digits));
     return [{
-      id: b.id, name: b.name, ...prices, aYear: (year(change.amount) - year(change.was)) / digits, payment: next.date, ...(stop ? { by: stop.by } : {}), told: now.sure,
+      id: b.id, name: b.name, ...prices, aYear: (year(change.amount) - year(change.was)) / digits, payment: next.date, ...(stop ? { by: stop.by } : {}),
       why: `Seen on ${siteOf(b.page?.url ?? "")} ${dateText(since, today)}. ${stop ? `Last day to cancel ${dateText(stop.by, today)}` : `Next payment ${dateText(next.date, today)}`}`,
     }];
   }).sort((a, b) => compareDays(a.by ?? a.payment, b.by ?? b.payment) || a.name.localeCompare(b.name));
@@ -241,8 +239,8 @@ const REMIND_DAYS = 3;
 export function reminderText(o: Pick<Overview, "today" | "bills" | "decisions" | "priceChanges">, team: readonly { id: string; by: string }[] = [], questions = 0): string | null {
   const near = (day: string) => daysBetween(o.today, day) <= REMIND_DAYS, pay = o.bills.filter((b) => b.group === "to-pay").length;
   const trials = o.decisions.filter((d) => d.freeTrial && (near(d.by) || near(d.payment))).length, last = o.decisions.filter((d) => !d.freeTrial && near(d.by));
-  // A new price is said once: with the bill it is about to be decided on, or else here while it is new.
-  const prices = o.priceChanges.filter((c) => !o.decisions.some((d) => d.id === c.id && near(d.by)) && (near(c.by ?? c.payment) || daysBetween(c.told, o.today) <= 1)).length;
+  // A bill with a new price that has to be decided on anyway is said once.
+  const prices = o.priceChanges.filter((c) => !o.decisions.some((d) => d.id === c.id && near(d.by)) && near(c.by ?? c.payment)).length;
   // A bill of my own that I share is said once.
   const shared = team.filter((t) => t.by >= o.today && near(t.by) && !last.some((d) => d.id === t.id)).length;
   const said = [pay && `${billsWord(pay)} to pay`, trials && (trials === 1 ? "1 free trial ends soon" : `${trials} free trials end soon`), last.length > 0 && `${pay ? last.length : billsWord(last.length)} to keep or cancel soon`,

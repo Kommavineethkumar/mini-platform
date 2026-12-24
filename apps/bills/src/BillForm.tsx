@@ -20,7 +20,7 @@ const WORDS: Record<string, string> = { "1 week": "Every week", "2 week": "Every
 type Often = (typeof USUAL)[number] | "other";
 type Problem = { at?: "name" | "amount" | "every" | "next" | "from" | "paidWith" | "page"; text: string };
 
-export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: BillOut; starter?: Starter; spending: Spending; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function BillForm({ bill, starter, spending, watches, onSave, onClose }: { bill?: BillOut; starter?: Starter; spending: Spending; /** There is a Browser that can look at a price page. */ watches?: boolean; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const m = useMoney(), box = useRef<HTMLFormElement>(null);
   const wasAmount = bill ? typedAmount(m, bill.amount) : "";
   const wasEvery = bill?.every ?? starter?.every ?? 1, wasUnit: Unit = bill?.unit ?? starter?.unit ?? "month", wasNext = bill?.next ?? "";
@@ -52,7 +52,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
   const kind = chosenKind ?? guessKind(name), rhythm = often === "other" ? (every === null ? "" : `${every} ${unit}`) : often, once = rhythm === "once";
   const monthly = /month|year/.test(rhythm);
   /** Only what costs the same each time has a price to compare. */
-  const priced = !once && !varies;
+  const priced = !once && !varies && (watches || !!bill?.pricePage);
   // The 28th of February or the 30th of April: only the person knows whether that day or the month's last one is meant.
   const shortEnd = monthly && isDay(next) && next === lastDayOf(monthOf(next)) && dayOfMonth(next) < 31;
   const read = amount === wasAmount ? null : readMoney(amount, m.cash), newAmount = read && "minor" in read ? toDecimal(read.minor, m.cash) : undefined;
