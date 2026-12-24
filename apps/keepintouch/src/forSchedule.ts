@@ -19,7 +19,8 @@ export function peopleDates(cards: readonly Card[], { from, to }: DatesInput, to
   }
   const hello = cards.flatMap((c): DateItem[] => {
     const due = helloDay(c), wait = c.later && c.later > (due ?? "") ? c.later : due;
-    return due && wait ? [{ id: `${c.id}/hello`, title: `Say hello to ${c.name}`, day: wait < today ? today : wait, open: open(c.id) }] : [];
+    return due && wait ? [{ id: `${c.id}/hello`, title: `Say hello to ${c.name}`, day: wait < today ? today : wait, open: open(c.id),
+      done: { label: "We talked", said: "Noted that you talked", action: "keepintouch.talked.v1", input: { id: c.id } } }] : [];
   });
   return [...coming, ...hello];
 }

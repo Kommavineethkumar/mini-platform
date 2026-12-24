@@ -8,7 +8,8 @@ import { type Cash, toDecimal } from "./money";
 
 /** How far ahead a last day to cancel shows. */
 const DECIDE_DAYS = 14;
-const SOON_DAYS = 7;
+/** This near, a payment is "soon", and can be marked as paid from a list. */
+export const SOON_DAYS = 7;
 
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 

@@ -78,6 +78,7 @@ fn validate(files: &[String], m: &Value) -> Result<()> {
     for (what, f) in [
         ("entry.ui", &m["entry"]["ui"]),
         ("entry.worker", &m["entry"]["worker"]),
+        ("entry.widgetWorker", &m["entry"]["widgetWorker"]),
         ("icon", &m["icon"]),
     ] {
         if let Some(f) = f.as_str() {
@@ -804,6 +805,9 @@ fn source_package(dir: &Path, listing: Option<&Path>) -> Result<Vec<u8>> {
     }
     if let Some(wk) = m["entry"]["worker"].as_str() {
         add(wk, exists(&["src/worker.ts", "src/worker.js", wk]), &mut put)?;
+    }
+    if let Some(wk) = m["entry"]["widgetWorker"].as_str() {
+        add(wk, exists(&["src/widget-worker.ts", "src/widget-worker.js", wk]), &mut put)?;
     }
     if let Some(icon) = m["icon"].as_str() {
         add(icon, exists(&[icon]), &mut put)?;

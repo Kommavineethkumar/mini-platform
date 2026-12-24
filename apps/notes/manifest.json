@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.41.0",
+  "version": "1.42.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1759,6 +1759,28 @@
       "handler": "worker"
     },
     {
+      "id": "notes.widget.todoNotes.v1",
+      "title": "Notes a widget can show",
+      "description": "The notes edited last that have open to-dos, to choose one from for the To-dos widget. To find notes, use notes.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.new.v1",
       "title": "Start a new note",
       "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
@@ -2429,6 +2451,20 @@
         "dashboard"
       ],
       "privacy": "private",
+      "options": [
+        {
+          "id": "note",
+          "label": "Note",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Every note"
+            }
+          ],
+          "from": "notes.widget.todoNotes.v1"
+        }
+      ],
       "preview": {
         "kind": "list",
         "title": "To-dos in notes",
@@ -2501,6 +2537,7 @@
               {
                 "id": "notes.todo.reword.v1",
                 "label": "Move to tomorrow",
+                "hint": "Fri 25 Dec",
                 "icon": "cal",
                 "input": {
                   "id": "n_b",
@@ -2513,6 +2550,7 @@
               {
                 "id": "notes.todo.reword.v1",
                 "label": "Move to next week",
+                "hint": "Mon 28 Dec",
                 "icon": "cal",
                 "input": {
                   "id": "n_b",
@@ -2946,7 +2984,7 @@
       "key": "labsNoteComments",
       "type": "boolean",
       "title": "Labs: Comments on the text",
-      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. You can also suggest a change: write other words for the ones you chose, and a teammate accepts them into the note or declines, and you hear which. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
