@@ -5,16 +5,16 @@
 // reaches the app, as `{ sharedItem: key }`: never other view params, which no app wrote for a stranger (state/openLink.ts).
 import { computed, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context } from "@mini/types";
-import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type SharedItem } from "@mini/types/sharedItem";
+import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type ShownItem } from "@mini/types/sharedItem";
 import { appCollabMode, frameCollabScopes } from "./collabScope";
 import { CORE } from "./layout";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { appById, contexts, layout, openView } from "./store";
 
-interface Said extends SharedItem { appId: string; viewId: string; bound: Context | undefined }
+interface Said extends ShownItem { appId: string; viewId: string; bound: Context | undefined }
 
 /** What a view shows, and the team scope it works in. */
-export interface SharedView extends SharedItem { itemId: string; appId: string; viewId: string; scope: CollabScope }
+export interface SharedView extends ShownItem { itemId: string; appId: string; viewId: string; scope: CollabScope }
 
 const said = signal<ReadonlyMap<string, Said>>(new Map());
 
@@ -22,7 +22,7 @@ const said = signal<ReadonlyMap<string, Said>>(new Map());
 export function sharedSaid(itemId: string, item: Said | null): void {
   const cur = said.peek().get(itemId);
   if (!item) { sharedForgot(itemId); return; }
-  if (cur && cur.key === item.key && cur.title === item.title && cur.bound === item.bound && cur.viewId === item.viewId) return;
+  if (cur && cur.key === item.key && cur.title === item.title && cur.discussion === item.discussion && cur.bound === item.bound && cur.viewId === item.viewId) return;
   said.value = new Map(said.peek()).set(itemId, item);
 }
 
@@ -37,13 +37,15 @@ export function sharedForgot(itemId: string): void {
 /** The views that show a shared item, by view item id. Views in a personal workspace or a personal copy are left out: nobody else is there. */
 export const sharedViews = computed<ReadonlyMap<string, SharedView>>(() => {
   const out = new Map<string, SharedView>();
-  for (const [itemId, s] of said.value) { const view = inTeam(itemId, s); if (view) out.set(itemId, view); }
+  if (!said.value.size) return out;
+  const tree = contexts.value;
+  for (const [itemId, s] of said.value) { const view = inTeam(itemId, s, tree); if (view) out.set(itemId, view); }
   return out;
 });
 /** What a view named, in the team scope it works in; null when that is nobody else's. */
-function inTeam(itemId: string, s: Said): SharedView | null {
-  const scope = frameCollabScopes(s.appId, contexts.value, s.bound, appCollabMode.value[s.appId])?.scope;
-  return scope && scope.kind !== "personal" ? { itemId, appId: s.appId, viewId: s.viewId, key: s.key, title: s.title, scope } : null;
+function inTeam(itemId: string, s: Said, tree: typeof contexts.value): SharedView | null {
+  const scope = frameCollabScopes(s.appId, tree, s.bound, appCollabMode.value[s.appId])?.scope;
+  return scope && scope.kind !== "personal" ? { itemId, appId: s.appId, viewId: s.viewId, key: s.key, title: s.title, scope, ...(s.discussion === false ? { discussion: false as const } : {}) } : null;
 }
 
 /**
@@ -80,7 +82,7 @@ export const didTaps = new Set<(item: DoneItem, words?: string) => void>();
 export function itemDid(item: DoneItem, words?: string): void { for (const tap of didTaps) tap(item, words); }
 /** An app's `shared.did`: about the item its view shows, or `named` (one of a list it shows), if it is one of a team's. */
 export function sharedDid(itemId: string, words?: string, named?: Said): void {
-  const view = named ? untracked(() => inTeam(itemId, named)) : sharedViews.peek().get(itemId);
+  const view = named ? untracked(() => inTeam(itemId, named, contexts.value)) : sharedViews.peek().get(itemId);
   if (view) itemDid(view, words);
 }
 

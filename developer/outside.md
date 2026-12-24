@@ -28,12 +28,20 @@ mini app check .
 mini app pack dist       # writes the .minipkg
 ```
 
+For an app that keeps things, add `--start list` to begin from a working list with a widget and launcher commands instead of one button.
+
 `--sdk` works for every kind that has something to build: an app, an add-on (`--kind plugin`), a service, a pack or an extension. Without a `mini` program at hand, `node tools/create-app.mjs hello --dir ~/apps --sdk ~/mini-sdk` in the checkout writes the same files.
 
-To see it in Mini while you work, start the host with `--dev` and let it follow your build:
+To look at it while you work, with nothing installed, start the [dev host](testing.md#3-the-dev-host) from the Mini checkout. It shows your screen, widgets and launcher commands, and again after every save:
 
 ```sh
-mini app dev ~/apps/hello --build "npm run build -- --watch"
+node ~/mini/tools/dev-host/server.mjs --app ~/apps/hello --build "npm run watch"
+```
+
+To see it in the real Mini, start the host with `--dev` and let it follow your build:
+
+```sh
+mini app dev ~/apps/hello --build "npm run watch"
 ```
 
 ## What you get

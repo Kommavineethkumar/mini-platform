@@ -4,7 +4,7 @@
 import { Button } from "@mini/kit";
 import { miseApps, type MiseProposal } from "../state/mise";
 import { neverForMise, notNowMise, setUpMise } from "../state/miseStore";
-import { shownMise } from "../state/nextThingStore";
+import { shownMise, useSuggestionUp } from "../state/nextThingStore";
 import type { Room } from "../state/rooms";
 import { appName } from "../state/sidebar";
 import { Miniature } from "./sidebar/Miniature";
@@ -28,6 +28,7 @@ const keepFocus = () => setTimeout(() => {
 /** The card for the best proposal now, or nothing (also while the season's offer comes first). */
 export function MiseCard() {
   const p = shownMise.value;
+  useSuggestionUp(p !== null);
   if (!p) return null;
   const id = "mise-title";
   return (
