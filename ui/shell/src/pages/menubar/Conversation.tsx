@@ -63,12 +63,18 @@ export function Conversation({ chat }: { chat: GlanceChat }) {
   const again = last?.who === "mini" && (last.state === "error" || last.state === "stopped") ? lastAsked(chat) : undefined;
   // A new turn, and the start of a new answer, come into view; a long answer is read from its first line.
   useEffect(() => { (end.current?.previousElementSibling ?? end.current)?.scrollIntoView?.({ block: last?.who === "mini" && last.state === "done" ? "nearest" : "end" }); }, [chat.turns.length, last?.state]);
-  // While an answer is being written, its end stays in view, unless the person has scrolled up to read.
-  const writing = last?.who === "mini" && last.state === "working" ? last.text : "";
+  // The end stays in view as an answer is written and as the box grows, unless the person has scrolled up to read.
   useEffect(() => {
-    const body = end.current?.closest(".mb-body");
-    if (writing && body && body.scrollHeight - body.scrollTop - body.clientHeight < 80) body.scrollTop = body.scrollHeight;
-  }, [writing]);
+    const body = end.current?.closest<HTMLElement>(".mb-body");
+    const flow = body?.querySelector(".mb-flow");
+    if (!body || !flow || typeof ResizeObserver === "undefined") return;
+    let follow = true;
+    const onScroll = () => { follow = body.scrollHeight - body.scrollTop - body.clientHeight < 40; };
+    const ro = new ResizeObserver(() => { if (follow) body.scrollTop = body.scrollHeight; });
+    body.addEventListener("scroll", onScroll, { passive: true });
+    ro.observe(body); ro.observe(flow);
+    return () => { ro.disconnect(); body.removeEventListener("scroll", onScroll); };
+  }, []);
   return (
     <div class="mb-chat" role="log" aria-busy={chat.busy ? "true" : undefined} aria-label={`Conversation with ${chat.with?.title ?? "Mini"}`}>
       {chat.turns.map((t) => <Turn key={t.id} t={t} last={t === last} again={t === last ? again : undefined} who={chat.with} />)}

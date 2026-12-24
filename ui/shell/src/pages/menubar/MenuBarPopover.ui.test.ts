@@ -489,6 +489,24 @@ describe("the menu bar popover", () => {
     expect(box().value).toBe("");
   });
 
+  it("sends held words into the run at once when asked, and keeps them held when it is too late", async () => {
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+    await show(model({ ...ASK, chat: turns(true) }));
+    await type("Shorter, please");
+    await act(() => { box().focus(); });
+    await key("Enter");
+    const now = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Send now")!;
+    await tap(now());
+    expect(send).toHaveBeenLastCalledWith({ kind: "steer", text: "Shorter, please" });
+    await act(async () => { answer({ ok: false, message: "Mini is just finishing. This goes next." }); await Promise.resolve(); });
+    expect(text()).toContain("This goes next");
+    expect(text()).toContain("Sends when Mini is done");
+    await tap(now());
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    expect(box().value).toBe("");
+    expect(text()).not.toContain("Sends when Mini is done");
+  });
+
   it("says a run once in the conversation; the head adds only other work", async () => {
     await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
     await show(model({ ...ASK, chat: turns(true), work: [{ key: "a", appId: "x", appName: "X", title: "This one", line: "" }] }));

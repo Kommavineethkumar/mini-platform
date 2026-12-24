@@ -126,7 +126,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.5.0",
+    "version": "1.6.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -189,7 +189,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.9.0",
+    "version": "1.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -202,10 +202,13 @@
           "moldable.notebook.run.v1",
           "moldable.notebook.stop.v1",
           "moldable.notebook.runs.v1",
-          "recipes.note.schedule.v1"
+          "recipes.note.schedule.v1",
+          "portal.page.publish.v1",
+          "portal.page.takeDown.v1"
         ]
       },
       "shell.sidebar": {
+        "create": "New note",
         "privacy": "private"
       },
       "shell.views": {},
