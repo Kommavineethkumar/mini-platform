@@ -8,12 +8,13 @@
 import type { ComponentChild, RefObject } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, formatShortcut, Icon, IconButton, Kbd, Spinner } from "@mini/kit";
+import { Button, Dialog, Empty, formatShortcut, Icon, IconButton, Kbd, Spinner, arrive, personActed, useExit, useListMotion, useMakesRoom, Waiting } from "@mini/kit";
 import { copyText } from "../clipboard";
 import { DiffView } from "../DiffView";
 import { fileIcon } from "../fileIcon";
 import { FileName } from "../fileName";
 import { folderTakenLine } from "../accessTaken";
+import { useOpened, useSwapped } from "../motion";
 import { basename, dirname } from "../paths";
 import { RepoChoice } from "../repos/RepoChoice";
 import { useRepoDir } from "../repos/useRepoHere";
@@ -91,7 +92,7 @@ const said = (c: Change, on: boolean, note: string, unsaved: boolean, looked?: L
 const Row = memo(function Row({ c, id, here, on, fixed, note, unsaved, looked, onAt, onTick }: { looked?: Looked; c: Change; id: string; here: boolean; on: boolean; fixed: boolean; note: string; unsaved: boolean; onAt(path: string): void; onTick(path: string): void }) {
   const name = basename(c.path.replace(/\/$/, "")), dir = dirname(c.path.replace(/\/$/, ""));
   return (
-    <div id={id} class={`gc-row${c.kind === "deleted" ? " gone" : ""}`} role="option" aria-selected={here} aria-checked={on} aria-label={said(c, on, note, unsaved, looked)} title={c.from ? `${c.from} → ${c.path}` : c.path} onClick={() => onAt(c.path)}>
+    <div id={id} data-flip-key={c.path} class={`gc-row${c.kind === "deleted" ? " gone" : ""}`} role="option" aria-selected={here} aria-checked={on} aria-label={said(c, on, note, unsaved, looked)} title={c.from ? `${c.from} → ${c.path}` : c.path} onClick={() => onAt(c.path)}>
       <span class={`gc-tick${fixed ? " off" : ""}`} aria-hidden="true" onClick={(e) => { e.stopPropagation(); onTick(c.path); }}><span class="mini-check rep-tick"><span class="box" data-checked={on ? "" : undefined}>{on && <Icon name="check" size={11} />}</span></span></span>
       <Icon name={c.kind === "repo" ? "folder" : fileIcon(name)} size={14} />
       <span class="gc-name"><span class="n"><FileName name={name} /></span>{dir && <span class="d">{dir}</span>}{looked === "looked" && <span class="gc-seen" title="Looked at"><Icon name="eye" size={12} /></span>}</span>
@@ -237,7 +238,13 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
     }, diff && diff.path !== wants.path ? 60 : 0); // the arrow keys can run past many files
     return () => clearTimeout(t);
   }, [mark, reads, taken]);
-  useEffect(() => { body.current?.scrollTo?.({ top: 0, left: 0 }); }, [diff?.path]);
+  const showed = useRef(diff?.path);
+  useLayoutEffect(() => {
+    body.current?.scrollTo?.({ top: 0, left: 0 });
+    // Another file's change fades in where it stands: it is about to be read.
+    if (showed.current && diff && body.current && personActed()) arrive(body.current);
+    showed.current = diff?.path;
+  }, [diff?.path]);
 
   /** The line at the top of what is read, or the first one that changed. */
   const openIt = () => {
@@ -280,6 +287,14 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
   const broke = !!answer?.stopped && !s.busy && answer.stopped.by === "message" && named !== null && !named?.list.length, wrong = broke ? `${id}-stop` : undefined;
   useEffect(() => { if (broke) box.current?.focus(); }, [broke]);
   const kept = s.kept.find((k) => Date.now() - k.at < UNDO_TTL_MS);
+  // The view covers the file as it comes, and leaves a fading picture. A file that was put back or committed leaves the list, and what
+  // that press did is said under it; with nothing left to commit the one calm column takes the place of both sides.
+  const sides = useRef<HTMLDivElement>(null), foot = useRef<HTMLDivElement>(null);
+  useOpened(root);
+  useExit(root);
+  useListMotion(list, changes.map((c) => c.path), { ready });
+  useSwapped(sides, `${changes.length ? "some" : "none"} ${!wide && reading ? "reading" : ""}`);
+  useMakesRoom(foot, [kept?.id, answer?.text].filter(Boolean).join(" "), ".gc-answer, .gc-said > .gc-send");
   const shut: Trouble | null = taken ? { kind: "access", text: folderTakenLine(["host.fs"]) ?? "" } : s.shut;
   const titles: Partial<Record<Trouble["kind"], string>> = { "no-repo": "Not a git repository", outside: "Part of a bigger repository", "no-git": "git is not installed", access: "Not allowed yet", undeclared: "Update the Editor first", elsewhere: "Not on this device" };
 
@@ -308,7 +323,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
         </span>
       </div>
       <section ref={body} class="gc-diff" tabIndex={-1} aria-label={`What changed in ${basename(here.path)}`} aria-busy={diff?.path !== here.path}>
-        {!diff || (diff.path !== here.path && !("d" in diff)) ? <Middle><Spinner color="var(--muted)" /></Middle>
+        {!diff || (diff.path !== here.path && !("d" in diff)) ? <Waiting class="gc-middle"><Spinner color="var(--muted)" /></Waiting>
           : "trouble" in diff ? <Middle><Empty icon="warn" title="Can't show this change" sub={diff.trouble.text} /></Middle>
           : diff.d.binary ? <Middle><Empty icon="file" title="Not shown as text" sub="This file is a picture or another kind that has no lines, or it is very long. It can go into a commit all the same." /></Middle>
           : diff.d.rows.length ? <DiffView rows={diff.d.rows} note={diff.d.note} label={`Changes to ${basename(diff.path)} since your last commit`} />
@@ -334,7 +349,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
           action={shut.kind === "access" || shut.kind === "undeclared" ? <Button onClick={onLibrary}>Open in Library</Button> : <Button icon="refresh" onClick={() => void host.look(true)}>Look again</Button>} /></div></Middle>
       ) : s.seen === "unknown" ? <Middle>{s.stale ? <Empty icon="warn" title="Can't look at the changes" sub={s.stale.text} action={<Button icon="refresh" onClick={() => void host.look(true)}>Look again</Button>} /> : <Spinner color="var(--muted)" />}</Middle>
       : (
-        <div class="gc-sides">
+        <div ref={sides} class="gc-sides">
           {showsList && (
             <div class="gc-side gc-list-side">
               {!wide && acts}
@@ -358,7 +373,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
               {s.stagedOnly.length > 0 && <p class="gc-line">{s.stagedOnly.length === 1 ? basename(s.stagedOnly[0] ?? "") : filesWord(s.stagedOnly.length)} {s.stagedOnly.length === 1 ? "has" : "have"} a staged version that is not on disk. It stays staged, and out of a commit from here.</p>}
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
               {aside && <SetAsideList aside={aside} busy={!!s.busy} />}
-              <div class="gc-foot">
+              <div ref={foot} class="gc-foot">
                 <div role="status" aria-atomic="false" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
                   {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
                 <Send host={host} s={s} />

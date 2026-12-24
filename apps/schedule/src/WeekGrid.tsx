@@ -4,7 +4,7 @@
 // event (up and down in a day, left and right to the next day with one), Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
 import type { Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle } from "@mini/kit";
+import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle, useMakesRoom } from "@mini/kit";
 import {
   DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, daysBetween, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
@@ -287,6 +287,12 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
   // After the list's own settle, so it takes its place: the lines of the grid stay, so they dim and never go blank.
   useSettle(columns, daysShown, REPLACED);
   useSettle(head, daysShown, REPLACED);
+  // Other apps' dates over the grid (a to-do from Notes, a task that is due): asked for or put away in Show, the first one opens
+  // the line for them and the hours slide down for it; the ones beside it stay where they are.
+  const allDayRoom = useRef<HTMLDivElement>(null);
+  const allDayKeys = allDay.flatMap((x, i) => x.map((it) => `${days[i]}/${it.id}`));
+  useListMotion(allDayRoom, allDayKeys, { view: daysShown, selector: ".allday-cell > button.ov-chip" });
+  useMakesRoom(allDayRoom, anyAllDay ? "days" : "");
   const flipKey = countedKeys();
 
   // The grid is one Tab stop: the event last focused, else what is on now or next today, else the first shown.
@@ -551,7 +557,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
         ))}
       </div>
       {loads?.said && <p class="load-said">{loads.said}</p>}
-      {anyAllDay && (
+      <div ref={allDayRoom}>{anyAllDay && (
         <div class="grid-allday" role="group" aria-label={bars.length > 0 ? "All day" : "All day, from other apps"}>
           <div class="gutter"><span class="allday-label">All day</span></div>
           <div class="allday-days" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
@@ -572,7 +578,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
           ))}
           </div>
         </div>
-      )}
+      )}</div>
       {other && plan && plan.own.length > 0 && (
         <p class="clock-shift">Clocks change this week. On {listWords(plan.own.map((o) => dayName(o.day)))}, the times in {other.name} are written in the day itself.</p>
       )}

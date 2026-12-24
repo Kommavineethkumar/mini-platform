@@ -33,3 +33,12 @@ it("says what was picked, the most first, and who was asked and has not answered
 it("names the people inside the words", () => {
   expect(says("Does @{user:u3} come?\n1. Yes\n2. No", [], ["user:u3"])[0]).toBe("Does @Ben Osei come?");
 });
+
+it("says what it was asked about: the item, else its app, else the conversation", () => {
+  const status = (words: Parameters<typeof askedView>[4], title = "comments:notes:n1") => askedView(null, parse({ ...row(Q), title })[0], ME, NOW, words).status.split("\u00a0· ").at(-1);
+  const app = (id: string) => (id === "notes" ? "Notes" : undefined), none = () => undefined;
+  expect(status({ app, item: () => "Launch plan" })).toBe("Launch plan");
+  expect(status({ app, item: none })).toBe("in Notes");
+  expect(status({ app: none, item: none })).toBe("asked 2 h ago");
+  expect(status({ app, item: none }, "Design")).toBe("Design");
+});
