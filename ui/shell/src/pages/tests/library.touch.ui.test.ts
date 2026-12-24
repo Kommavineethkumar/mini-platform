@@ -1069,7 +1069,7 @@ describe("Library · touch update trial", () => {
 
     it("the list that decides how the app updates says what it is for", async () => {
       await mount([]);
-      expect(root.querySelector('[data-app-section="updates"] select')?.getAttribute("aria-label")).toBe("How this app updates");
+      expect(env.root.querySelector('[data-app-section="updates"] select')?.getAttribute("aria-label")).toBe("How this app updates");
     });
 
     it("names the Host's restored version in history without claiming it is still installed after a later update", async () => {
