@@ -1517,7 +1517,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 @container bs-studio (max-width: 720px) {
   .bs-sidebar { position: static; }
   /* The bots lie in one row to scroll sideways: stacked, the list took a third of a phone and cut its third row in half. */
-  .bs-bots { flex-direction: row; gap: var(--sp-1); max-height: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .bs-sidebar .bs-bots { flex-direction: row; gap: var(--sp-1); max-height: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
   .bs-bots::-webkit-scrollbar { display: none; }
   .bs-bots > li { flex: 0 0 auto; width: min(200px, 62cqw); }
   .bs-templates { flex-direction: row; flex-wrap: wrap; }
