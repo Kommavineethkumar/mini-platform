@@ -109,7 +109,7 @@ it("the groups are one stop for Tab, with the arrows, Home and End between them"
   expect(document.activeElement).toBe(rows()[0]);
 });
 
-it("goes on to Add group when the only group is deleted", async () => {
+it("goes on to the first cost when the only group is deleted", async () => {
   const id = await goa();
   await open({ group: id });
   if (!all("h1[tabindex]").length) await press(/^Goa/);
@@ -119,6 +119,6 @@ it("goes on to Add group when the only group is deleted", async () => {
   await press("More");
   await press(/^Delete group/, "button,[role=menuitem]");
   await settle(120);
-  expect(nameOf(document.activeElement as HTMLElement)).toBe("Add group");
+  expect(nameOf(document.activeElement as HTMLElement)).toBe("Shared with");
   expect(document.activeElement?.isConnected).toBe(true);
 });

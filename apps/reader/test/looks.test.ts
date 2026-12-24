@@ -157,8 +157,8 @@ describe("who can be asked", () => {
 describe("open comments", () => {
   const n = (id: string, by: string, page: number, revision = 1, replies: string[] = []) => ({ id, revision, createdAt: 1, author: { id: by, name: by }, anchor: { page }, replies: replies.map((r) => ({ author: { id: r, name: r } })) }) as unknown as Note;
   const notes = [n("a", "ben", 3), n("mine", "asha", 1), n("done", "ben", 1, 1, ["asha"]), n("back", "asha", 2, 1, ["asha", "ben"]), n("old", "ben", 1, 2)];
-  it("are those whose last word is somebody else's, on this revision by page first", () => {
-    const open = openComments(notes, "asha", 1);
+  it("are those nobody has resolved, on this revision by page first, and one follows the other both ways", () => {
+    const resolved = new Set(["mine", "done"]), open = openComments(notes, (id) => resolved.has(id), 1);
     expect(open.map((x) => x.id)).toEqual(["back", "a", "old"]);
     expect(nextOpen(open, undefined, 1)?.id).toBe("back");
     expect(nextOpen(open, open[0], 1)?.id).toBe("a");
@@ -166,6 +166,9 @@ describe("open comments", () => {
     // The one I was at has been answered since: the next one is still the one after it.
     expect(nextOpen(open.slice(1), open[0], 1)?.id).toBe("a");
     expect(nextOpen([], open[0], 1)).toBeUndefined();
+    expect([undefined, open[0], open[1], open[2]].map((n) => nextOpen(open, n, 1, true)?.id)).toEqual(["old", "old", "back", "a"]);
+    expect(nextOpen(open.slice(1), open[0], 1, true)?.id).toBe("old");
+    expect(nextOpen([], open[0], 1, true)).toBeUndefined();
   });
 });
 
