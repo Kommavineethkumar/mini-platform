@@ -28609,14 +28609,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.25.0",
+    "version": "0.26.0",
     "sha256": "534e4ac1921e80021b3184e09bcbcc132ff7015e8cc6586df5f94039c75129c3",
     "size": 775173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52299,14 +52299,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "sha256": "651dafff3ef9cb1bad8eb11b3864f6190fbaea47d0bf2ecd6d7481bb880d0913",
     "size": 822846,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
