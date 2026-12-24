@@ -667,6 +667,16 @@ card. These presses hand something on:
 | `palette/usePeople.ts` `contact`, "Copy their phone number" or "Copy their email" for someone from Keep in touch | that one detail | the clipboard | read on the press only (`keepintouch.person.get.v1` with `contact`); never on the row | `palette.people.ui.test.ts` |
 | `palette/usePeople.ts` `reach`, "Copy their phone number", "Copy their email" or "Email Sam" for someone in your contacts | that one detail | the clipboard, or a new email to them in your mail app (`mailto:` with the address alone) | read on the press only (`people.launcher.reach.v1`); never on the row; notes, tags, company and every other detail stay in People | `palette.people.ui.test.ts`, `apps/people/test/launcherNames.test.ts` |
 
+## What waits on you, from the launcher
+
+Type "what needs me", "waiting for me", "inbox", "unread", "approvals" or "mentions" in the launcher (⌘K). The rows come from what the
+shell already holds for the inbox, the approvals and Home (`state/needsYou.ts`); listing them asks for nothing and marks nothing as
+read. A request is only opened there, never allowed or refused. While presenting or sharing the screen only their number shows.
+
+| Where | What moves | Goes to | Kept back | Test |
+| --- | --- | --- | --- | --- |
+| `palette/useNeedsYou.ts` "Make it a task on the board…" on a teammate's message | what they wrote in it (200 characters at most), or what it is about and their name, as the task's title | the Board, by its own `teamboard.task.create.v1` | nothing is added before the person presses the form's button, where the title can be changed; the rest of the conversation stays | `palette.needsYou.ui.test.ts` |
+
 ## Several found things, from the launcher
 
 Pick several found things in the launcher (Shift with an arrow, Mod+Shift+X or a press with Mod) and Return, ⌘K and the actions' keys are
