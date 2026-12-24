@@ -57,6 +57,9 @@ function PlaceView(props: { place: Place; top: boolean; host: PlaceHost; push: (
     // A Return still held from the step before never answers this one; in a box of several lines it is a line break.
     <div class="lp" hidden={!props.top} data-place={place.kind} onKeyDownCapture={(e) => {
       if (e.key === "Enter" && e.repeat && (e.metaKey || e.ctrlKey || (e.target as Element).tagName !== "TEXTAREA")) { e.preventDefault(); e.stopPropagation(); }
+    }} onKeyDown={(e) => {
+      // ⌘K is a row's actions in here. A form has none, so the press does nothing: it never closes the launcher with what was typed.
+      if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); }
     }}>
       {place.kind === "form" ? <FormPlace {...props} place={place} /> : place.kind === "ask" ? <AskPlace {...props} place={place} /> : <ScreenPlace {...props} place={place} />}
     </div>
@@ -331,6 +334,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
         {menu && <ActionsMenu title={menu.title} actions={menu.actions} onClose={() => setMenu(null)} />}
       </div>
       {error && <div class="lp-problem" role="alert"><Icon name="warn" size={13} /><span>{place.title}: {error}</span><Button size="sm" onClick={() => void ask(q.trim() && byApp ? q.trim() : "")}>Try again</Button></div>}
+      <span class="sr-only" role="status" aria-live="polite">{listed && !busy && top ? (items.length ? `${items.length} result${items.length === 1 ? "" : "s"}` : listed.empty?.title ?? "No results") : ""}</span>
       <Foot name={title} main={actions[0] ? { label: actions[0].title, key: "Enter", run: actions[0].run } : undefined} actions={actions.length ? () => openMenu(cur, actions) : undefined} />
     </>
   );

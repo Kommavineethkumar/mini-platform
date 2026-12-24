@@ -101,7 +101,24 @@ describe("an app's command", () => {
   });
 });
 
+describe("⌘K in a form", () => {
+  it("does nothing, and keeps what was typed", async () => {
+    await type("shelve"); await key("Enter"); await type("Dune"); await modK();
+    expect(paletteOpen.value).toBe(true);
+    expect(root.querySelector(".lp-actions")).toBeNull();
+    expect(active().value).toBe("Dune");
+  });
+});
+
 describe("an app's screen", () => {
+  it("tells a screen reader how many there are", async () => {
+    await openShelf();
+    const said = () => shown()!.querySelector('.sr-only[role="status"]')!.textContent;
+    expect(said()).toBe("3 results");
+    await type("book 2");
+    expect(said()).toBe("1 result");
+  });
+
   it("lists what the app answered; Mini filters it", async () => {
     await openShelf();
     expect(active().placeholder).toBe("Find a book");

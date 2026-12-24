@@ -35,6 +35,17 @@ export function screenActions(apps: readonly AppLike[]): ReadonlySet<string> {
   return new Set(apps.flatMap((a) => launcherCommandsOf(a.manifest).flatMap((c) => (c.mode === "screen" && c.action ? [`action:${c.action}`] : []))));
 }
 
+/** The host counts actions, not commands: a screen's count is its command's, so what a person looks up often rises like anything else. */
+export function withScreenUse(usage: ReadonlyMap<string, number>, rows: readonly PaletteItem[]): ReadonlyMap<string, number> {
+  const out = new Map(usage);
+  for (const r of rows) {
+    const d = launchOf(r);
+    const n = d?.from === "app" && d.command.mode === "screen" ? usage.get(`action:${d.command.action}`) : undefined;
+    if (n) out.set(r.id, n);
+  }
+  return out;
+}
+
 /** `items` without what the person hid, and without commands that start hidden until the person shows them. */
 export function shownRows(items: readonly PaletteItem[], s: LauncherSettings): PaletteItem[] {
   const hidden = new Set(s.hidden), shown = new Set(s.shown);

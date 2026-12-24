@@ -9,7 +9,7 @@ import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pi
 import { LeadTile } from "./LeadTile";
 import type { ActionInfo } from "@mini/types";
 import { needsComputer } from "@mini/types/needsComputer";
-import { loadUsage, usageInfo } from "../state/usage";
+import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { protection, showsLock } from "../state/lock";
 import { activeChordHints, rowWantsKey, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, formatChord, platformKeys } from "../state/shortcutsModel";
@@ -115,7 +115,7 @@ import { LayersContext, keyIs, type Layers } from "./picker/keys";
 import { kindWord } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { Places, type Place, type PlaceHost } from "./picker/Place";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows } from "./picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import "./palette.css";
 import "./palette/bar.css";
 import "./palette/call.css";
@@ -596,7 +596,6 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { void loadUsage(); }, []);
   // First week: which step, if any, to suggest. Not in a window of its own, which never shows the group.
   useEffect(() => { if (!standalone) void refreshWeek(); }, [standalone]);
-  const usage = useMemo(() => usageCounts(usageInfo.value), [usageInfo.value]);
   useEffect(() => {
     const query = q.trim();
     if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross({ q: "", workspace: ws, hits: [], failed: [] }); return; }
@@ -769,6 +768,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const weekStep = theWeekStep.value;
   const every = useMemo(() => buildItems(actions), [custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
   const all = useMemo(() => shownRows(every, custom), [every, custom]);
+  const usage = useMemo(() => withScreenUse(usageCounts(usageInfo.value), all), [usageInfo.value, all]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);
@@ -1457,7 +1457,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       close();
       if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text);
     },
-    notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings,
+    notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction,
   });
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
