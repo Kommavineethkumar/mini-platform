@@ -64,8 +64,8 @@ export interface HostApi {
   summary(): Promise<AppSummary>;
   appIconUrl(appId: string): string;
   openView(a: OpenArgs): void;
-  /** `ask.agent`: the intent chooser first; when no one answers, the Agent's own panel. */
-  askAgent(prompt: string, attachments?: { kind: string; title: string; label: string; text: string }[]): Promise<"intent" | "view" | "cancelled" | "pending">;
+  /** `ask.agent`: the intent chooser first; when no one answers, the Agent's own panel. `asked`: the person typed it here and pressed Ask, so it is not a draft. */
+  askAgent(prompt: string, attachments?: { kind: string; title: string; label: string; text: string }[], asked?: boolean): Promise<"intent" | "view" | "cancelled" | "pending">;
   /**
    * Hand something to another app (CONTRACT § 3.8): Mini shows its chooser, or uses the app the person chose for good. `choose`
    * always asks. Rejects only when no answer came at all.
