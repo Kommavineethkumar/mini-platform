@@ -6,12 +6,13 @@ import { Button, IconButton, MenuItem, Popover, Portal } from "@mini/kit";
 import { reveal } from "../insert/QuickInsert";
 import { applyEdit } from "../insert/textEdit";
 import { caretBox } from "../placeView";
+import { MAKE_APP_FROM_TABLE } from "../makeAppThis";
 import type { Ref } from "../ui/types";
-import { can, editFor, spotAt, step, tableName, type Measure, type Spot, type TableAct } from "./model";
+import { can, editFor, spotAt, step, tableName, type Measure, type Spot, type Table, type TableAct } from "./model";
 import "./tables.css";
 
 // The gap is small so that the bar fits in the empty line a table has over it.
-const EDGE = 4, GAP = 1, MENU = 190;
+const EDGE = 4, GAP = 1, MENU = 190, WIDER = 250;
 const KEYS = "Tab moves between cells. Escape gives Tab its usual meaning back. Alt+F10 goes to the table's buttons.";
 const DONE: Record<TableAct, string> = { "add-row": "Row added.", "add-column": "Column added. Type its name.", "line-up": "Columns lined up.", "delete-row": "Row deleted.", "delete-column": "Column deleted." };
 
@@ -22,6 +23,8 @@ export interface TableBarProps {
   noteId: string | null;
   /** The text is not the person's to change now (view only, being deleted, or two versions to choose from). */
   blocked: boolean;
+  /** Hands this table to Builder. Left out while Mini does not offer it. */
+  onMakeApp?: (text: string, table: Table) => void;
 }
 
 /** The cell the whole selection is in; null when it is in none, or in more than one. */
@@ -44,7 +47,7 @@ function measureIn(ta: HTMLTextAreaElement): { measure?: Measure; done: () => vo
   return { measure: measure(" ") > 0 ? measure : undefined, done: () => el.remove() };
 }
 
-export function TableBar({ taRef, text, noteId, blocked }: TableBarProps) {
+export function TableBar({ taRef, text, noteId, blocked, onMakeApp }: TableBarProps) {
   const [spot, setSpot] = useState<Spot | null>(null);
   const [away, setAway] = useState<string | null>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
@@ -211,9 +214,10 @@ export function TableBar({ taRef, text, noteId, blocked }: TableBarProps) {
         </Portal>
       )}
       {shown && spot && menu && (
-        <Popover x={menu.x} y={menu.y} width={MENU} label="More for this table" onClose={back}>
+        <Popover x={menu.x} y={menu.y} width={onMakeApp ? WIDER : MENU} label="More for this table" onClose={back}>
           <MenuItem icon="trash" disabled={!can("delete-row", spot)} onClick={() => run("delete-row")}>Delete row</MenuItem>
           <MenuItem icon="trash" disabled={!can("delete-column", spot)} onClick={() => run("delete-column")}>Delete column</MenuItem>
+          {onMakeApp && <MenuItem icon="puzzle" onClick={() => { const text = taRef.current?.value ?? ""; back(); onMakeApp(text, spot.table); }}>{MAKE_APP_FROM_TABLE}</MenuItem>}
           <MenuItem icon="eyeoff" shortcut="Esc" onClick={() => { setAway(tableName(spot.table)); back(); }}>Hide buttons</MenuItem>
         </Popover>
       )}

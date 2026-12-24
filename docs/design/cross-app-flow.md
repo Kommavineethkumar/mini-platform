@@ -679,9 +679,11 @@ Builder as the `make.app` intent. `sdk/js/src/makeApp.ts` is the whole agreement
 cut to `SEED_LIMITS`. The shell tells Mini's own apps whether to offer the row (`ui/shell/src/frame/makeApp.ts`, the `labs.makeapp`
 command): only with the lab on and Builder installed and turned on. An app asks `makeAppSwitch` or `useMakeApp` in the kit.
 
-What is sent, exact keys: `{ v: 1, id, at, kind, title, text?, cut?, list?, table?, back? }`. `kind` is `note`, `table`, `task`, `tasks`,
+What is sent, exact keys: `{ v: 1, id, at, kind, title, text?, cut?, list?, table?, sheet?, back? }`. `kind` is `note`, `table`, `task`, `tasks`,
 `event`, `file`, `page`, `passage` or `chat`; `text` at most 6,000 characters (`cut` says there was more); `list` at most 80 items of
-`{ text, done? }`; `table` `{ columns: [{ name, type?, choices? }], rows, count }`, the first 5 rows only; `back` the `{ view, params }` that
+`{ text, done? }`; `table` `{ columns: [{ name, type?, choices? }], rows, count }`, the first 5 rows only; `sheet` the same table whole
+(`SEED_SHEET`: 5,000 rows, 60 columns and 750 KB at most, `count` and `part` say when more was left), with `known` on a column whose kind
+and choices the sending app keeps itself; `back` the `{ view, params }` that
 opens the thing again, ids only. Who sent it is the `from` the host stamps.
 
 Builder shows it on Start (`apps/builder/src/ui/SeedCard.tsx`) with up to four things it could become (`seedOffers`, named after the table's
@@ -691,10 +693,15 @@ what values look like and are never to be put in the app, which may be shared. T
 (`mini.builder.origins.v1`: app, kind, title and `back`; the words are dropped once the app is built) and opens it again from "Made from
 your note …" and from More. The record stays on this computer and never travels with the app.
 
+With a `sheet`, Start opens on the card of a spreadsheet instead, filled with it, and the app is made with its rows and no model
+([builder-from-sheet.md](builder-from-sheet.md), "From another app"). The rows stay in Builder's own storage on this device until the app is
+added; a model never gets them (`materialOf` reads `table`), and the origin record holds none. The shell takes the hand-off out of the pane
+once Builder has it, so no rows are saved with the layout (`ui/shell/src/state/agentHandoff.ts`).
+
 | Exit (file) | Entry points | What is sent | What is left out | Tests |
 |---|---|---|---|---|
-| Notes `apps/notes/src/makeAppFrom.ts`, `makeAppThis.ts` | a note's More menu | `note`: its name, words, and its to-dos or points as `list`; `back` `{ noteId }` | tags, dates, where it came from, who else has it | `apps/notes/test/makeAppFrom.test.ts`, `makeAppThis.ui.test.tsx` |
-| Tables `apps/tables/src/makeAppFrom.ts` | the table's More menu | `table`: column names, kinds and choices, the first 5 rows, how many there are; `back` `{ path }` | every other row, filters, where the file is outside `back` | `apps/tables/test/makeAppFrom.test.ts`, `ui.test.tsx` |
+| Notes `apps/notes/src/makeAppFrom.ts`, `makeAppThis.ts` | a note's More menu; a table's own menu (`tables/TableBar.tsx`) | `note`: its name, words, and its to-dos or points as `list`, or its one table with every row; from a table's menu that table alone, named after the heading right over it; `back` `{ noteId }` | tags, dates, where it came from, who else has it | `apps/notes/test/makeAppFrom.test.ts`, `makeAppThis.ui.test.tsx` |
+| Tables `apps/tables/src/makeAppFrom.ts` | the table's More menu | `table`: column names, kinds and choices, its rows, how many there are; `back` `{ path }` | filters, where the file is outside `back` | `apps/tables/test/makeAppFrom.test.ts`, `ui.test.tsx` |
 | Files `apps/files/src/makeAppFrom.ts`, `makeAppRow.ts` | a file's More menu | `file`: its name and words, or `table` for a table file on screen; `back` `{ path, show: true }` | code and settings files; a file Files keeps closed (keys and other credentials) is never offered. Words being edited go as they are on screen | `apps/files/test/makeAppFrom.test.ts`, `makeApp.ui.test.tsx` |
 | Board `apps/teamboard/src/makeAppFrom.ts`, `makeAppThis.ts` | an open task's More menu; the board's More menu | `task`: its title, notes and steps, `back` `{ task }`. `tasks`: the open tasks as a `table` (name, status with the board's columns as choices, due, visible fields, labels), or as a `list` when they have only names; `back` `{}` for the personal board, none for a team's (no params name one) | who has a task or made it, comments, approvals, hidden fields, any field or label that is a person's name | `apps/teamboard/test/makeAppFrom.test.ts`, `makeAppThis.ui.test.tsx` |
 | Schedule `apps/schedule/src/makeAppFrom.ts`, `useMakeAppThis.ts` | an open event's More menu | `event`: its title, when it is and how it repeats, how many are invited, its notes and the agenda in them as `list`; `back` `{ eventId, day }` | names, addresses, answers, join links, codes and phone numbers, every other link. An event only the person can see is refused, in words, by the same setting as for a recipe | `apps/schedule/test/make-app-from.test.ts`, `make-app-this.ui.test.tsx` |
