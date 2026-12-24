@@ -13,6 +13,7 @@ import type { FollowPerson } from "./live/useFollowPerson";
 import type { LiveReview } from "./live/useLiveReview";
 import { didReview, type Discussion, discussWords } from "./live/useSharedReview";
 import { lazyPanel } from "./lazyPanel";
+import { type LineDraft, lineUnsent } from "./looks/line";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
 import type { TasksApi } from "./tasks/ReviewTasks";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
@@ -130,6 +131,9 @@ function ReviewPane(p: ReviewPanelProps) {
   const [replies, setReplies] = useState<Map<string, string>>(() => new Map());
   const active = p.active;
   const reviewId = active?.view.review.id ?? "";
+  // Here, not in the thread: that one begins anew with every revision.
+  const [lines, setLines] = useState<Record<string, LineDraft | null>>({});
+  const lineDraft = lines[reviewId] ?? null;
   const getReply = (id: string) => replies.get(replyKey(reviewId, id)) ?? "";
   const editReply = (id: string, body: string) => {
     if (body) hasOpenDraft.current = true;
@@ -276,7 +280,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const currentNavigation = () => !commentsDenied() && currentOpening();
   const earlier = p.earlierRevisions;
   const noPrivateDraft = Object.keys(drafts).length === 0 && replies.size === 0;
-  hasOpenDraft.current = !noPrivateDraft;
+  hasOpenDraft.current = !noPrivateDraft || Object.values(lines).some(lineUnsent);
   const closeOpening = JSON.stringify([openReviewKey, p.page, p.commentRefresh?.key]);
   const visibleCloseOpening = useRef(closeOpening);
   visibleCloseOpening.current = closeOpening;
@@ -811,6 +815,7 @@ function ReviewPane(p: ReviewPanelProps) {
             retryReplyCleanup={pending => void run(async () => {
               if (visibleKey.current === key && pending.reviewId === reviewId) await clearConfirmedReply(pending);
             })} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
+            lineDraft={lineDraft} setLineDraft={(d) => { historyDraftVisit.current++; setLines((all) => ({ ...all, [reviewId]: d })); }}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
           // Before the wait for its text and before the form: nobody fills anything in for a PDF that cannot be sent.
@@ -893,6 +898,7 @@ function ReviewPane(p: ReviewPanelProps) {
 
 function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
   reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined;
+  lineDraft: LineDraft | null; setLineDraft: (draft: LineDraft | null) => void;
   draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void; onDraftPage: NonNullable<ReviewPanelProps["onDraftPage"]>;
   keep?: (draft: OpenDraft, body: string) => Promise<void>; hasSaved: boolean; sendBlocked: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
@@ -962,7 +968,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
         <p class="rev-newer" role="note">A newer revision exists. Notes stay on the revision they were written on.{" "}
           <LinkButton size="inline" onClick={() => p.onOpen({ reviewId: view.review.id, revision: latest, page: 1 })}>Open revision {latest}</LinkButton></p>
       )}
-      {p.looks && p.client && <Looks client={p.client} view={view} revision={revision} onNote={(n) => showNote(n, true)} />}
+      {p.looks && p.client && <Looks client={p.client} view={view} revision={revision} onNote={(n) => showNote(n, true)} draft={p.lineDraft} onDraft={p.setLineDraft} />}
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
