@@ -1962,10 +1962,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
       <section aria-label="Pending completion checks" class="gate">
         <div class="cap">Moves waiting for confirmation</div>
         <p class="gate-p">Checking again does not resend the move. Forgetting only removes it from this device.</p>
-        <ul class="gate-list">{pendingChecks.map((entry) => (
+        <ul class="move-list">{pendingChecks.map((entry) => (
           <li key={entry.generation}>
-            <span>{tasks.find((task) => task.id === entry.taskId)?.title ?? "Task not shown on this board"}</span>{" "}
-            <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "check")}>Check again</Button>{" "}
+            <span>{tasks.find((task) => task.id === entry.taskId)?.title ?? "Task not shown on this board"}</span>
+            <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "check")}>Check again</Button>
             <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "forget")}>Forget on this device</Button>
           </li>
         ))}</ul>
