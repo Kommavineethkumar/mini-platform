@@ -343,7 +343,7 @@
     },
     {
       "id": "chores.done.v1",
-      "title": "Mark a chore done",
+      "title": "Record a chore as done",
       "description": "Records that a chore was done, today or on a day before, with an optional note such as what was used or who did it. The next date counts from that day. Marking the same day twice keeps one entry. Use this when the person says they did it.",
       "input": {
         "type": "object",
@@ -1890,7 +1890,7 @@
       "preview": {
         "kind": "list",
         "title": "Chores",
-        "subtitle": "2 due, 1 soon",
+        "subtitle": "due or soon",
         "glance": {
           "text": "2 due",
           "icon": "check"

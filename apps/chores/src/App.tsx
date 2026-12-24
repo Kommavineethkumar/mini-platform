@@ -164,8 +164,8 @@ export function App() {
           ) : <>
             <header class="ch-head">
               <p class="ch-sum">{list.due ? list.summary : "Nothing due"}</p>
-              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 210, y: r.bottom + 4 }); }} />
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add chore</Button>
+              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 210, y: r.bottom + 4 }); }} />
             </header>
             {!list.due && next && <p class="ch-next">{next}</p>}
             {filters && <div class="ch-filters">

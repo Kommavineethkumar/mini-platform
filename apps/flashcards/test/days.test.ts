@@ -22,7 +22,7 @@ describe("calendar days", () => {
     expect(dayOf(local(2026, 3, 8, 23, 59)) + 1).toBe(dayOf(local(2026, 3, 9)));
     expect(nextMidnight(local(2026, 3, 7, 18))).toBe(local(2026, 3, 8));
     // The 23 hour day.
-    expect(nextMidnight(local(2026, 3, 8, 1)) - local(2026, 3, 8)).toBe(23 * 3_600_000);
+    expect(nextMidnight(local(2026, 3, 8, 1))).toBe(local(2026, 3, 9));
   });
 });
 

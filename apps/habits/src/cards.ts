@@ -20,7 +20,9 @@ export function todayWidget(due: readonly HabitView[], t: Tally, today: string, 
       ...(isOver(h) ? {} : { action: { id: "habits.tick.v1", input: { id: h.id, date: today }, label: h.amount > 1 ? "Add one" : "Tick" } }),
     };
   });
-  return { kind: "list", title, subtitle: t.text, items, glance: { text: t.total ? `${t.done} of ${t.total}` : "Skipped", icon: "check", ...(t.total && t.done === t.total ? { tint: "ok" as const } : {}) } };
+  // A card draws how many rows there are, large, with `subtitle` after it: "4" and "habits, 2 done".
+  const word = items.length === 1 ? "habit" : "habits";
+  return { kind: "list", title, subtitle: t.done ? `${word}, ${t.done} done` : t.total ? `${word} to do` : `${word}, skipped`, items, glance: { text: t.total ? `${t.done} of ${t.total}` : "Skipped", icon: "check", ...(t.total && t.done === t.total ? { tint: "ok" as const } : {}) } };
 }
 
 function rowFor(h: HabitView, today: string): LauncherItem {

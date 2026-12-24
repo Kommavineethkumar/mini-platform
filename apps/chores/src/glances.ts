@@ -17,9 +17,11 @@ export function dueWidget(rows: readonly ChoreRow[], today: string): WidgetData 
     const text = rows.length ? summaryText(rows, today) : "No chores yet. Open Chores to add the first one.";
     return { kind: "empty", title: "Chores", empty: { text }, glance };
   }
+  // A card draws how many rows there are, large, with `subtitle` after it: "3" and "due or soon".
+  const subtitle = due === now.length ? "due" : due ? "due or soon" : "due soon";
   const more = now.length - WIDGET_ROWS;
   return {
-    kind: "list", title: "Chores", subtitle: summaryText(rows, today), glance,
+    kind: "list", title: "Chores", subtitle, glance,
     items: now.slice(0, WIDGET_ROWS).map((r) => ({
       id: r.id, title: r.name, subtitle: capital(r.when), icon: r.status === "due" ? "bell" : "clock",
       open: { app: APP, view: "main", params: { chore: r.id } },

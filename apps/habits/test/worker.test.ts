@@ -188,7 +188,7 @@ describe("the widget", () => {
     await add({ name: "Piano", days: ["fri"] });
     await run("habits.tick.v1", { id: read.id });
     const w = await widget();
-    expect(w).toMatchObject({ kind: "list", subtitle: "1 of 2 done", glance: { text: "1 of 2" } });
+    expect(w).toMatchObject({ kind: "list", subtitle: "habits, 1 done", glance: { text: "1 of 2" } });
     expect(w.items?.map((i) => [i.title, i.subtitle, i.badge, i.action?.label])).toEqual([["Drink water", "0 of 8 glasses", undefined, "Add one"], ["Read", undefined, "Done", undefined]]);
     expect(w.items?.[0]?.action?.input).toEqual({ id: water.id, date: "2026-12-24" });
     await run("habits.skip.v1", { id: water.id });
@@ -202,7 +202,7 @@ describe("the widget", () => {
     const seen: unknown[] = [];
     const ctx = { ...host.ctx, widgets: { update: async (_w: string, data: unknown) => { seen.push(data); throw new Error("not now"); } } };
     await run("habits.add.v1", { name: "Read" }, ctx);
-    expect(seen).toMatchObject([{ kind: "list", subtitle: "0 of 1 done" }]);
+    expect(seen).toMatchObject([{ kind: "list", subtitle: "habit to do" }]);
   });
   it("ships a preview Mini can draw", () => { for (const w of manifest.widgets) expect(checkWidgetData(w.preview), w.id).toBeNull(); });
 });

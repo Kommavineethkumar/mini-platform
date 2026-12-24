@@ -1711,7 +1711,7 @@
       "preview": {
         "kind": "list",
         "title": "Flashcards",
-        "subtitle": "12 cards to review",
+        "subtitle": "decks, 12 cards",
         "glance": {
           "text": "12 cards",
           "icon": "layers"

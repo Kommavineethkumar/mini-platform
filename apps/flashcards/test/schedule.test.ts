@@ -84,17 +84,11 @@ describe("whatever the card and however it was answered", () => {
     }
   });
   it("every number stays a number within its limits", () => {
-    for (const { p, to } of after) for (const q of Object.values(to)) {
-      for (const n of [q.due, q.ivl, q.ease, q.reps, q.lapses]) expect(Number.isFinite(n)).toBe(true);
-      expect(Number.isInteger(q.ivl) && Number.isInteger(q.due)).toBe(true);
-      expect(q.ease).toBeGreaterThanOrEqual(EASE_MIN);
-      expect(q.ease).toBeLessThanOrEqual(EASE_MAX);
-      expect(q.ivl).toBeLessThanOrEqual(MAX_DAYS);
-      expect(q.reps).toBe(p.reps + 1);
-      expect(wait(q)).toBeGreaterThan(0);
-      if (q.k === "review") expect(q.due).toBe(day + q.ivl);
-      expect(cleanPlan(JSON.parse(JSON.stringify(q)))).toEqual(q);
-    }
+    // One expect for all of them: thousands of cards with ten each take seconds on a busy computer.
+    const sane = (p: Plan, q: Plan) => [q.due, q.ivl, q.ease, q.reps, q.lapses].every(Number.isFinite) && Number.isInteger(q.ivl) && Number.isInteger(q.due)
+      && q.ease >= EASE_MIN && q.ease <= EASE_MAX && q.ivl <= MAX_DAYS && q.reps === p.reps + 1 && wait(q) > 0
+      && (q.k !== "review" || q.due === day + q.ivl) && JSON.stringify(cleanPlan(JSON.parse(JSON.stringify(q)))) === JSON.stringify(q);
+    expect(after.flatMap(({ p, to }) => Object.values(to).filter((q) => !sane(p, q)).map((q) => ({ p, q })))).toEqual([]);
   });
   it("the same card gives the same day, so the button can say it before it is pressed", () => {
     for (const { p, id, to } of after.slice(0, 200)) expect(answered(p, "good", id, now)).toEqual(to.good);

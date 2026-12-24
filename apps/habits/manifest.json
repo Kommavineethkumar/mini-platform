@@ -658,7 +658,7 @@
     },
     {
       "id": "habits.tick.v1",
-      "title": "Tick a habit",
+      "title": "Mark a habit done",
       "description": "Use this when someone did a habit today or on an earlier day, or to correct a tick. With only the habit it marks today done, or adds one to a habit that counts an amount.",
       "input": {
         "type": "object",
@@ -1004,7 +1004,7 @@
       "preview": {
         "kind": "list",
         "title": "Habits today",
-        "subtitle": "2 of 4 done",
+        "subtitle": "habits, 2 done",
         "glance": {"text": "2 of 4", "icon": "check"},
         "items": [
           {"title": "Drink water", "subtitle": "5 of 8 glasses"},

@@ -192,7 +192,7 @@ describe("looking", () => {
   it("gives a widget Mini can draw, whatever there is", async () => {
     const w = await run("chores.widget.due.v1", {});
     expect(checkWidgetData(w)).toBeNull();
-    expect(w).toMatchObject({ kind: "list", subtitle: "1 due, 1 soon", glance: { text: "1 due" }, items: [{ title: "Wash the bed sheets", subtitle: "Due 3 days ago" }, { subtitle: "Due tomorrow" }] });
+    expect(w).toMatchObject({ kind: "list", subtitle: "due or soon", glance: { text: "1 due" }, items: [{ title: "Wash the bed sheets", subtitle: "Due 3 days ago" }, { subtitle: "Due tomorrow" }] });
     await run("chores.done.v1", { name: "sheets" });
     await run("chores.done.v1", { name: "laptop" });
     const calm = await run("chores.widget.due.v1", {});
