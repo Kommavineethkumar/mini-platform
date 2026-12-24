@@ -128,7 +128,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev.runs-on .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Three at the same hour leave each about 40px: the title takes it, and the marks wait for a wider day (they are in the tooltip and the event). */
 .schedule-app .ev { container: sched-ev / inline-size; }
-@container sched-ev (max-width: 72px) { .schedule-app .ev-title > svg, .schedule-app .ev-title > :not(.t) { display: none; } .schedule-app .ev-body { padding-inline: var(--sp-1) 0; } .schedule-app .ev-title > .t { text-overflow: clip; } }
+@container sched-ev (max-width: 72px) { .schedule-app .ev-title > svg, .schedule-app .ev-title > :not(.t, .marks:has(.clash-mark)), .schedule-app .ev-title > .marks > :not(.clash-mark) { display: none; } .schedule-app .ev-body { padding-inline: var(--sp-1) 0; } .schedule-app .ev-title > .t { text-overflow: clip; } }
 .schedule-app .ev-grip { position: absolute; left: 4px; right: 4px; bottom: 0; height: 7px; cursor: ns-resize; touch-action: none; }
 .schedule-app .ev.ghost { z-index: 2; padding: 3px var(--sp-15); border: 1px dashed var(--accent); border-radius: var(--r-sm); background: var(--sel-strong, var(--sel)); color: var(--ink); pointer-events: none; }
 .schedule-app .ev.ghost { overflow: hidden; }

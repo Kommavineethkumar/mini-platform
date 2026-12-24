@@ -418,3 +418,22 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .given-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
 .given-by { margin: 0; font-size: var(--fs-sm); }
 .given-words { margin: 0; font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; }
+/* Since you last looked: the line above the form, then the steps through what is new. They stay in sight, and each check-in comes to rest under them. */
+.since-line { flex-wrap: nowrap; align-items: flex-start; }
+.since-line > p { min-width: 0; margin: 0; }
+.since-line > .ib { flex: none; margin-block: calc((1lh - var(--hit-sm)) / 2); }
+.since-steps { position: sticky; inset-block-start: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-3); border-end-start-radius: var(--r-md); border-end-end-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.since-steps { z-index: 1; } /* style-ok: over the check-ins that scroll under it, and under every menu and dialog */
+.since-stop { flex: 1 1 calc(180px * var(--text-scale)); min-width: 0; margin: 0; }
+.since-go { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
+.since-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.since-new { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--info-ink); }
+.since-new::before { content: "·"; margin-inline: var(--sp-1); color: var(--muted); font-weight: var(--fw-regular); }
+.entry { scroll-margin-block-start: calc(var(--sp-12) + var(--sp-6)); }
+@media (forced-colors: active) { .since-steps { border: 1px solid CanvasText; } }
+/* A week's summary, before it is passed on. */
+.sum { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.sum p { margin: 0; }
+.sum textarea { line-height: var(--lh); }
+.sum-post { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-3); }
+.sum-post > p { flex: 1 1 calc(220px * var(--text-scale)); min-width: 0; }

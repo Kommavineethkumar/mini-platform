@@ -251,3 +251,16 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 
 /* Should the foot still need a second line (very large text), what moves down stays at the end, under what it belongs with. */
 .pal-foot { justify-content: flex-end; }
+
+/* A short group stands without its heading (picker/kind.ts). After one with a heading it would read as more of that group, so a
+   hairline sets it apart. */
+.pal-list > [role="group"]:has(> .pal-sec:not([hidden])) + [role="group"]:has(> .pal-sec[hidden]) { margin-top: var(--sp-15); padding-top: var(--sp-15); border-top: var(--bw) solid var(--hair); }
+/* With a preview beside it the list has little room: the row in hand gives the key's place to its own words, since the foot names
+   the same key beside what it does. */
+@container pal-list (max-width: 32em) { .pal-item[aria-selected="true"] > .kbd[aria-hidden="true"] { display: none; } }
+/* In a very narrow window the foot stays on one line: the name of the group gives way first, then a long word for Return. */
+@container pal-root (max-width: 36em) {
+  .pal-root > .pal-foot { flex-wrap: nowrap; }
+  .pal-foot > .lp-foot-name { flex-basis: 0; }
+  .pal-foot > .pal-foot-main.pal-foot-main:not(.pal-retry) { min-width: 0; flex: 0 1 auto; }
+}
