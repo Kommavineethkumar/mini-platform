@@ -24,6 +24,8 @@ import type { Palette } from "../src/render";
 import { Layout } from "../src/spatial";
 import { useSaveToFiles, type SaveToFiles } from "../src/useSaveToFiles";
 
+/** Where the host puts the workspace folder. */
+const WORKSPACE = "$" + "{workspace}";
 const id = (n: number) => `s:${n}` as ShapeId;
 const box = (o: object): Shape => ({ kind: "rect", parent: { id: "root", pos: "a" }, x: 0, y: 0, w: 100, h: 50, rot: 0, fill: "neutral", stroke: "neutral", ...o }) as Shape;
 const palette: Palette = {
@@ -35,7 +37,7 @@ const FRAME: ExportScope = { kind: "frame", id: id(2) };
 // A 2D canvas that says nothing back; its picture holds `mocks.ink`, so two saves can be told apart.
 const quiet = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 7, actualBoundingBoxAscent: 7 }) : k === "getImageData" ? () => ({ data: [255, 255, 255, 255] }) : () => {}), set: () => true });
 HTMLCanvasElement.prototype.getContext = (() => quiet) as unknown as typeof HTMLCanvasElement.prototype.getContext;
-HTMLCanvasElement.prototype.toBlob = function (cb: BlobCallback) { cb(new Blob([mocks.ink], { type: "image/png" })); };
+HTMLCanvasElement.prototype.toBlob = (cb: BlobCallback) => { cb(new Blob([mocks.ink], { type: "image/png" })); };
 HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AAAA";
 
 let doc: Map<ShapeId, Shape>, selection: ShapeId[], disk: Map<string, string>, store: Map<string, unknown>, board: string | null, installed: { id: string; enabled?: boolean }[] | null;
@@ -125,6 +127,10 @@ describe("the way in", () => {
   it("is a command for the selection, or the whole board when nothing is selected", async () => {
     const command = () => commands.list().find((c) => c.id === "handoff.files");
     expect(command()?.label).toBe("Save to Files");
+    // It only reads, so a board that can only be viewed has it too.
+    const ctx = { doc, selection: [], readOnly: true, presenting: false } as never;
+    expect(command()?.enabled?.(ctx)).toBe(true);
+    expect(command()?.enabled?.({ ...ctx as object, doc: new Map() } as never)).toBe(false);
     await act(async () => { command()?.run({} as never); }); await tick(100);
     expect(nameBox()?.value).toBe("Team board");
     await close();
@@ -154,7 +160,7 @@ describe("a picture", () => {
     expect(document.activeElement?.textContent).toBe("Show in Files");
     expect(book()).toEqual([expect.objectContaining({ board: "team|", workspace: "ws_1", frame: id(2), kind: "picture", ref: "Pictures/Plan for May.png", title: "Plan for May.png", stamp: rev(btoa("one")) })]);
     await press("Show in Files");
-    expect(mocks.send).toHaveBeenCalledWith({ intent: "show.file", data: { path: `${"${workspace}"}/Pictures/Plan for May.png` } });
+    expect(mocks.send).toHaveBeenCalledWith({ intent: "show.file", data: { path: `${WORKSPACE}/Pictures/Plan for May.png` } });
     expect(dialog()).toBeNull();
   });
   it("is saved once however fast the button is pressed, and says it is saving", async () => {
@@ -215,7 +221,7 @@ describe("a picture", () => {
     await open(); await press("Save to Files"); await close();
     disk.clear();
     await open();
-    expect(bar()).toEqual(["Launch plan.png", "This file was moved, renamed or deleted. You can save a new one.", "Save as a new file"]);
+    expect(bar()).toEqual(["Launch plan.png", "“Launch plan.png” was moved, renamed or deleted. You can save a new one.", "Save as a new file"]);
     expect(nameBox()).not.toBeNull();
   });
   it("of a selection makes a new file each time and leaves the board's own alone", async () => {

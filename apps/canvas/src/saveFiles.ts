@@ -12,6 +12,7 @@ import type { ExportScope } from "./exportScope";
 import { scopeIds } from "./exportScope";
 import { slidesIn } from "./exportSlides";
 import { attached, descendants, isConnector, isOpaque, type Doc, type ShapeId } from "./model";
+import { cut } from "./handoff";
 import type { Layout } from "./spatial";
 import { notesOf } from "./speakerNotes";
 
@@ -155,13 +156,15 @@ export const fileName = (name: string, kind: FileKind): string => `${name.trim()
 type Of = "board" | "frame" | "selection";
 /** "2 hours ago", in a sentence. `ago` is the kit's own way to say a time. */
 const when = (said: string): string => (/^(Just now|Yesterday)$/.test(said) ? said.toLowerCase() : / ago$/.test(said) ? said.replace(/ h ago$/, (h) => (said === "1 h ago" ? " hour ago" : h.replace("h", "hours"))) : `on ${said}`);
+/** The kept file by its name: the bar shows the name of the new one by then. */
+const named = (copy: BoardCopy): string => `“${cut(copy.title, 40)}”`;
 export function standingWords(s: Standing, of: Of, ago: (ms: number) => string): string {
   switch (s.is) {
     case "new": return "";
     case "same": return `This is up to date. Saved ${when(ago(s.copy.at))}.`;
     case "changed": return `Saved ${when(ago(s.copy.at))}. The ${of} has changed since.`;
-    case "theirs": return "This file was changed after it was saved here, so it stays as it is. You can save a new one.";
-    case "gone": return "This file was moved, renamed or deleted. You can save a new one.";
+    case "theirs": return `${named(s.copy)} was changed after it was saved here, so it stays as it is. You can save a new one.`;
+    case "gone": return `${named(s.copy)} was moved, renamed or deleted. You can save a new one.`;
   }
 }
 export const savedWords = (name: string, updated: boolean): string => (updated ? `${name} is up to date now` : `Saved to Files as ${name}`);
