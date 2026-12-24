@@ -82,6 +82,8 @@ async function inflate(data: Uint8Array, format: "deflate-raw" | "gzip", max: nu
 
 /** Unpacks one gzip file (not an archive), with the same care for its size. */
 export const gunzip = (bytes: Uint8Array, max: number = UNZIP_LIMITS.each): Promise<Uint8Array> => inflate(bytes, "gzip", max, () => undefined);
+/** Bytes that were deflated with nothing around them, as draw.io packs a page of a diagram. */
+export const inflateRaw = (bytes: Uint8Array, max: number = UNZIP_LIMITS.each): Promise<Uint8Array> => inflate(bytes, "deflate-raw", max, () => undefined);
 
 /** Lists what is in a ZIP. Nothing is unpacked until an entry is read. */
 export function openZip(bytes: Uint8Array, limits: Partial<UnzipLimits> = {}): ZipContents {

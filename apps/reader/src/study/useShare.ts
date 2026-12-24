@@ -1,10 +1,10 @@
 // Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, a board in Canvas, a live session in Creative, an app the person picks, or the
 // clipboard, each on the person's press, and one quiet line when something did not go.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { saveMarkdown } from "@mini/bring/save";
+import { saveCsv, saveMarkdown } from "@mini/bring/save";
 import { fileTitle } from "@mini/bring/text";
 import { boardHandoff, boardLeftOut, mini, putOnBoard, sendToSession, sessionCardsHere, SESSION_CARDS_LIMITS } from "@mini/sdk";
-import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsFile, excerptsMarkdown, notesCapture, sessionSend, type ShareDoc } from "./share";
+import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsFile, excerptsMarkdown, excerptsTable, notesCapture, sessionSend, type ShareDoc } from "./share";
 import type { Excerpt } from "./model";
 import { compareInTable, useReadingTables } from "../notebook/readingTable";
 import { sendTo } from "@mini/sdk/sendTo";
@@ -31,6 +31,8 @@ export interface ShareApi {
   copy(docs: readonly ShareDoc[]): void;
   /** The same words as a Markdown file. */
   save(docs: readonly ShareDoc[]): void;
+  /** A row for each, for a spreadsheet. */
+  saveTable(docs: readonly ShareDoc[]): void;
   /** "Send to…": the same words, to an app the person picks. */
   send(docs: readonly ShareDoc[]): void;
   /** One card, with its PDF and page. */
@@ -108,6 +110,13 @@ export function useShare(deps: ShareDeps): ShareApi {
         if (!n || !first) return;
         const about = docs.length === 1 ? first.title || first.path : `${docs.length} PDFs`;
         if (saveMarkdown(`${fileTitle(`Excerpts from ${about}`, "Excerpts")}.md`, excerptsFile(docs))) now.current.tell(`${excerptWords(n)} saved as a file`);
+        else now.current.problem("The file could not be saved.");
+      },
+      saveTable(docs) {
+        const n = countOf(docs), [first] = docs;
+        if (!n || !first) return;
+        const about = docs.length === 1 ? first.title || first.path : `${docs.length} PDFs`;
+        if (saveCsv(`${fileTitle(`Excerpts from ${about}`, "Excerpts")}.csv`, excerptsTable(docs))) now.current.tell(`${excerptWords(n)} saved as a CSV file`);
         else now.current.problem("The file could not be saved.");
       },
       send(docs) { const req = excerptsRequest(docs); if (req) void sendTo(mini, req); },

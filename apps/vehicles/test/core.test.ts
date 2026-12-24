@@ -92,8 +92,8 @@ describe("one vehicle's answer", () => {
   });
   it("says the figures in one sentence, newest entries first", () => {
     const b = bookOf(car, [fill(1000, 30, { day: "2026-11-01", cost: 3_000_000 }), fill(1450, 25, { cost: 2_600_000 })], [work({ odometer: 1500, cost: 123_456_000 })], [], TODAY);
-    expect(b.summary).toBe("Swift: 18 km/l, ₹5.78 per km, odometer at 1,500 km");
-    expect(b.fills.map((f) => f.text)).toEqual(["25 l, ₹2,600, at 1,450 km", "30 l, ₹3,000, at 1,000 km"]);
+    expect(b.summary).toBe("Swift: 18 km/L, ₹5.78 per km, odometer at 1,500 km");
+    expect(b.fills.map((f) => f.text)).toEqual(["25 L, ₹2,600, at 1,450 km", "30 L, ₹3,000, at 1,000 km"]);
     expect(b.works[0]?.text).toBe("Service, 1 Dec, at 1,500 km, ₹1,23,456");
   });
   it("speaks miles and gallons, or kWh, by choice", () => {

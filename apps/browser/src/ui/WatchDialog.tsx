@@ -16,7 +16,7 @@ import { isShopRule } from "../watch/core/shop";
 import { ASK_MAX, DAY, DEFAULT_DAYS, type Check, type ShopState } from "../watch/core/types";
 import { changeWatch, heardWords, lastChecks, planWatch, quietWords, removeWatch, startWatch, tryWatch, watchAsk, type Tried, type WatchAsk, type WatchChoice } from "../watchPages";
 import { signedAsk } from "../signedWatch";
-import { SiteTile } from "./common";
+import { PageRow } from "./PageRow";
 import { PriceChoices, PriceHistory } from "./WatchPrice";
 import { useFocusBack } from "./focusFell";
 import "./Watch.css";
@@ -162,7 +162,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
         if (!e.repeat) void save();
       }}>
         {given
-          ? <div class="wd-page"><SiteTile url={given} title={title} size={20} /><div><b dir="auto">{name || displayHost(given)}</b>{name && <span class="muted">{watch?.part ? `${partName(watch)} · ` : ""}{displayHost(given)}</span>}</div></div>
+          ? <PageRow url={given} title={name} part={watch?.part && partName(watch)} />
           : <Field label="Address of the page" value={address} onInput={setAddress} placeholder="example.com/tickets" error={typedUrl.trim() && !url ? "That isn’t the address of a web page." : undefined} />}
 
         <div>
