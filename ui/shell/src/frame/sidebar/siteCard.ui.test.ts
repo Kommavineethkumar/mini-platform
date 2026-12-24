@@ -134,3 +134,34 @@ describe("Live card… in a tab's menu", () => {
     open(tab()); expect(row()).toBeUndefined();
   });
 });
+
+describe("a card with the page's own look", () => {
+  const copies = [{ w: 300, h: 60, bg: "rgb(1, 1, 1)", styles: [{ color: "rgb(200, 0, 0)" }], root: { s: 0, c: ["Out for delivery"] } }];
+  const look = (c: unknown = copies) => ({ ok: true, card: { ...live("Fact").card, copies: c } });
+  const part = () => card()?.querySelector(".mini-pagecopy");
+  it("draws the part instead of the facts, and does not draw it again while it is the same", async () => {
+    vi.mocked(sidebarQuery).mockImplementation(async () => structuredClone(look()));
+    draw(tab()); await rest();
+    expect(part()?.shadowRoot?.textContent).toContain("Out for delivery");
+    expect(card()?.textContent).not.toContain("Fact");
+    const drawn = part()?.shadowRoot?.querySelector("span");
+    await wait(LIVE_CARD_MS + 10);
+    expect(part()?.shadowRoot?.querySelector("span")).toBe(drawn);
+  });
+  it("falls back to the facts when the copy is not one", async () => {
+    vi.mocked(sidebarQuery).mockResolvedValue(look([{ w: 1, html: "<b>x</b>" }]));
+    draw(tab()); await rest();
+    expect(part()).toBeNull();
+    expect(card()?.textContent).toContain("Fact");
+  });
+  it("opens the page from its title, and a press on it does not put the card away first", async () => {
+    vi.mocked(sidebarQuery).mockResolvedValue(look());
+    draw(tab()); await rest();
+    const open = card()?.querySelector<HTMLElement>(".sb-live-open");
+    act(() => { open?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+    expect(card()).not.toBeNull();
+    act(() => { open?.click(); });
+    expect(vi.mocked(sidebarCommand).mock.calls[0]?.slice(1)).toEqual(["activate"]);
+    expect(card()).toBeNull();
+  });
+});

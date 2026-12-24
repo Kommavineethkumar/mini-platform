@@ -7,6 +7,7 @@
 // Two kinds of card: the person's own (kept in storage.kv, KV.siteCards), and ready-made ones for common kinds of page, which go
 // by the page's title and by what the site itself marks up (schema.org, Open Graph, its video). The person's own card wins.
 // Pure: no DOM, no host calls, no clock.
+import type { PageCopy } from "@mini/types/pageCopy";
 import { validSelector } from "../elementView";
 
 export const SITE_CARD_SCHEMA = "mini.siteCard/v1";
@@ -32,7 +33,7 @@ export interface CardPart {
 }
 /** The pages a card is for: one site, and `path` with `*` for one whole step of the address ("/orders/*"); no path is the whole site. */
 export interface CardMatch { host: string; path?: string }
-export interface SiteCard { schema: typeof SITE_CARD_SCHEMA; id: string; name: string; match: CardMatch; parts: CardPart[]; at: number }
+export interface SiteCard { schema: typeof SITE_CARD_SCHEMA; id: string; name: string; match: CardMatch; parts: CardPart[]; at: number; /** The parts are shown as the page draws them, not only as facts. */ look?: "page" }
 
 export const READY_KINDS = ["unread", "pull", "video", "price", "article"] as const;
 export type ReadyKind = (typeof READY_KINDS)[number];
@@ -148,7 +149,7 @@ export function cardOf(v: unknown): SiteCard | null {
   if (!match || !name || !v.parts.length || v.parts.length > MAX_PARTS) return null;
   const parts = v.parts.map(partOf);
   if (parts.some((p) => !p) || new Set(parts.map((p) => p?.id)).size !== parts.length) return null;
-  return { schema: SITE_CARD_SCHEMA, id: v.id, name, match, parts: parts as CardPart[], at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0 };
+  return { schema: SITE_CARD_SCHEMA, id: v.id, name, match, parts: parts as CardPart[], at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.look === "page" ? { look: "page" as const } : {}) };
 }
 /** What is kept, read back: good cards only. */
 export function parseSiteCards(raw: unknown): SiteCards {
@@ -340,7 +341,7 @@ export const EDIT_CARD_ACTION = "siteCard";
  * What the sidebar shows for a tab. `live`: read just now. `kept`: read at `at`, when the page was last open. `say`: nothing to
  * show, in plain words. `name` is the card's.
  */
-export interface CardFacts { state: "live" | "kept"; name: string; at: number; data: CardData; note?: string }
+export interface CardFacts { state: "live" | "kept"; name: string; at: number; data: CardData; note?: string; /** The parts as the page draws them (core/siteCopyScript.ts), for a card with that look. */ copies?: PageCopy[] }
 export interface CardSays { state: "say"; name: string; note: string }
 export type CardAnswer = CardFacts | CardSays;
 export const SAY = {
@@ -350,6 +351,7 @@ export const SAY = {
   changed: "This page has changed. Pick the parts again from Live card in the tab's menu.",
   empty: "These parts are empty right now.",
   asleep: "tab is asleep",
+  partGone: "a part is missing from the page",
 } as const;
 
 /** The card for a page that was just read, or null when none fits it. */

@@ -7,8 +7,8 @@
 import { PATH_FN } from "../elementView";
 import { MARK_ATTRS, MAX_ROWS, type CardPart } from "./siteCards";
 
-/** Shared by both scripts: finding text the page draws, without anything typed. */
-const COMMON = `
+/** Shared by the scripts here and core/siteCopyScript.ts: finding text the page draws, without anything typed. */
+export const COMMON = `
   var TYPED = "input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox]";
   var HIDDEN = "script,style,noscript,template,iframe,object,embed";
   var cut = function(v, n){ return String(v == null ? "" : v).slice(0, n); };
@@ -40,14 +40,8 @@ const COMMON = `
     return out;
   };`;
 
-/**
- * Read a page for its card: the places in `parts`, and with none, the facts ready-made cards go by. An expression, as `evalIn`
- * takes them. `parts` must have passed `cardOf`; they go in as JSON.
- */
-export function readCardScript(parts: readonly Pick<CardPart, "find">[]): string {
-  return `(function(parts){
-  try {${COMMON}
-  var find = function(f){
+/** `find(f)`: the part at a card's place, or null when it is gone. Needs `COMMON`. */
+export const FIND = `var find = function(f){
     var at = null;
     try { at = document.querySelector(f.path); } catch (e) {}
     if (!f.mark) return at;
@@ -55,7 +49,16 @@ export function readCardScript(parts: readonly Pick<CardPart, "find">[]): string
     if (at && at.localName === f.mark.tag && at.getAttribute(f.mark.attr) === f.mark.value) return at;
     var marked = withMark(f.mark);
     return marked.length === 1 ? marked[0] : null;
-  };
+  };`;
+
+/**
+ * Read a page for its card: the places in `parts`, and with none, the facts ready-made cards go by. An expression, as `evalIn`
+ * takes them. `parts` must have passed `cardOf`; they go in as JSON.
+ */
+export function readCardScript(parts: readonly Pick<CardPart, "find">[]): string {
+  return `(function(parts){
+  try {${COMMON}
+  ${FIND}
   var shown = function(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   var out = { title: cut(document.title, 400), signIn: false, parts: [] };
   var pw = document.querySelectorAll("input[type=password]");
@@ -140,7 +143,7 @@ export function pickedPartScript(selector: string): string {
     var v = el.getAttribute(ATTRS[i]);
     if (v && v.length <= 100 && withMark({ tag: tag, attr: ATTRS[i], value: v }).length === 1) mark = { tag: tag, attr: ATTRS[i], value: v };
   }
-  return { text: text, rows: rowsOf(el), label: label === text ? "" : label, mark: mark };
+  return { text: text, rows: rowsOf(el), label: label === text ? "" : label, mark: mark, pictured: el.matches("img,canvas,video,svg") || !!el.querySelector("img,canvas,video,svg") };
   } catch (e) { return null; }
 })(${JSON.stringify(selector).replace(/</g, "\\u003c")})`;
 }

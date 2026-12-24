@@ -8,7 +8,8 @@ import { NO_CARDS, type PageRead, type SiteCards } from "../core/siteCards";
 const tabs = signal({ tabs: [{ id: "t", url: "https://shop.example/orders/1234" }] });
 const siteCards = signal<SiteCards>(NO_CARDS), siteCardsOn = signal(true);
 const readPage = vi.fn<(id: string, parts: readonly unknown[]) => Promise<PageRead | null>>();
-const saveSiteCard = vi.fn(async () => true), setReadyCard = vi.fn(async () => true), quietToast = vi.fn();
+const copyPage = vi.fn(async (_id: string, parts: readonly unknown[]) => parts.map(() => ({ w: 90, h: 20, bg: "", styles: [], root: { s: -1, c: ["Paid as drawn"] } })));
+const saveSiteCard = vi.fn(async (_: unknown) => true), setReadyCard = vi.fn(async () => true), quietToast = vi.fn();
 const pickElement = vi.fn(async () => ({ state: "picked", selector: "#p", url: "https://shop.example/orders/1234" }));
 let n = 0;
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
@@ -18,7 +19,7 @@ vi.mock("../mini", () => ({ mini: { ui: { toastError: vi.fn() }, intents: { send
 vi.mock("../state", () => ({ tabs, uid: (p: string) => `${p}-${++n}` }));
 vi.mock("../pages", () => ({ evalIn: async () => ({ text: "Paid", rows: [], label: "Status", mark: null }) }));
 vi.mock("../elementPop", () => ({ pickElement }));
-vi.mock("../siteCards", () => ({ siteCards, siteCardsOn, readPage, saveSiteCard, setReadyCard, removeSiteCard: vi.fn(async () => true), loadSiteCards: async () => {}, mayHaveCard: () => true }));
+vi.mock("../siteCards", () => ({ siteCards, siteCardsOn, readPage, copyPage, saveSiteCard, setReadyCard, removeSiteCard: vi.fn(async () => true), loadSiteCards: async () => {}, mayHaveCard: () => true }));
 const { SiteCardDialog } = await import("./SiteCardDialog");
 const { cardDraft, closeCardDraft, openCardDraft } = await import("../siteCardEdit");
 
@@ -42,11 +43,15 @@ it("asks for a part first, and says what a card can't do", () => {
 });
 it("fills the preview from the page once a part is picked, then saves", async () => {
   await press("Pick a part of the page");
+  expect(document.querySelector(".sc-preview .mini-pagecopy")?.shadowRoot?.textContent).toContain("Paid as drawn");
+  await press("Only the facts");
   expect(document.querySelector(".sc-preview")?.textContent).toContain("Paid");
+  expect(document.querySelector(".sc-preview .mini-pagecopy")).toBeNull();
+  await press("As on the page");
   expect([...document.querySelectorAll("input")].map((i) => i.value)).toEqual(expect.arrayContaining(["shop.example", "Status"]));
   expect(text()).toContain("Show it on");
   await press("Save card");
-  expect(saveSiteCard).toHaveBeenCalledTimes(1);
+  expect(saveSiteCard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ look: "page" }));
   expect(quietToast).toHaveBeenCalledWith("Card saved. Rest the pointer on this tab in the sidebar to see it.");
   expect(cardDraft.value).toBeNull();
 });

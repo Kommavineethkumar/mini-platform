@@ -15,7 +15,9 @@ import {
   MAX_PARTS, NO_CARDS, SAY, answerFor, ownCardFor, parseRead, parseSiteCards, readyKindByUrl, READY_WORDS, withCard, withReady, withoutCard,
   type CardAnswer, type CardFacts, type CardPart, type PageRead, type ReadyKind, type SiteCard, type SiteCards,
 } from "./core/siteCards";
+import { copyShows, readPageCopy, type PageCopy } from "@mini/types/pageCopy";
 import { readCardScript } from "./core/siteCardScript";
+import { copyPartsScript } from "./core/siteCopyScript";
 import { ownerOf } from "./core/ownership";
 import { KV, type Tab } from "./core/types";
 import { isWebUrl } from "./core/url";
@@ -107,14 +109,21 @@ const within = <T>(p: Promise<T>, ms: number): Promise<T | null> => new Promise(
   p.then((v) => { clearTimeout(timer); resolve(v); }, () => { clearTimeout(timer); resolve(null); });
 });
 
-/** Read `parts` (or, with none, what ready-made cards go by) from the tab's open page. Null when it did not answer in time, or moved on. */
-export async function readPage(tabId: string, parts: readonly CardPart[]): Promise<PageRead | null> {
+/** Run a reading script in the tab's open page. Null when it did not answer in time, or the page moved on meanwhile. */
+async function ask<T>(tabId: string, script: string, read: (raw: unknown) => T | null): Promise<T | null> {
   const url = tabOf(tabId)?.url, page = pages.peek()[tabId];
-  const read = parseRead(await within(evalIn<unknown>(tabId, readCardScript(parts.slice(0, MAX_PARTS))), READ_MS), parts.length);
+  const got = read(await within(evalIn<unknown>(tabId, script), READ_MS));
   const after = pages.peek()[tabId];
   // An answer from a page that has since gone is not this page's.
-  return tabOf(tabId)?.url === url && after?.wvId === page?.wvId && after?.loadStart === page?.loadStart ? read : null;
+  return tabOf(tabId)?.url === url && after?.wvId === page?.wvId && after?.loadStart === page?.loadStart ? got : null;
 }
+/** The parts as the page draws them now, the ones that are there and show something. */
+export const copyPage = async (tabId: string, parts: readonly CardPart[]): Promise<PageCopy[]> =>
+  (await ask(tabId, copyPartsScript(parts.slice(0, MAX_PARTS)), (raw) => (Array.isArray(raw) ? raw.slice(0, MAX_PARTS).flatMap((c: unknown) => { const ok = readPageCopy(c); return ok && copyShows(ok.root) ? [ok] : []; }) : null))) ?? [];
+
+/** Read `parts` (or, with none, what ready-made cards go by) from the tab's open page. Null when it did not answer in time, or moved on. */
+export const readPage = (tabId: string, parts: readonly CardPart[]): Promise<PageRead | null> =>
+  ask(tabId, readCardScript(parts.slice(0, MAX_PARTS)), (raw) => parseRead(raw, parts.length));
 
 /** What each tab's card said last. Memory only; it goes with the tab, its address, its card or the switch. */
 interface Kept { url: string; card: string; answer: CardFacts }
@@ -150,10 +159,14 @@ export async function siteCardAnswer(tabId: string): Promise<CardAnswer | null> 
   const open = !!page && !page.failed && (!!page.wvId || !page.elsewhere);
   if (!open || tab.sleeping) return older(SAY.asleep);
   if (page.loading) return older(SAY.loading);
-  const read = await readPage(tabId, own?.parts ?? []);
+  const [read, copies] = await Promise.all([readPage(tabId, own?.parts ?? []), own?.look === "page" ? copyPage(tabId, own.parts) : []]);
   if (!siteCardsOn.peek()) return null;
   if (!read) return older();
-  const answer = answerFor(url, saved, read, own, Date.now());
+  const said = answerFor(url, saved, read, own, Date.now());
+  // A part with no words, like a picture, is no fact, but the page's own look can still show it.
+  const answer: CardAnswer | null = !copies.length || !own ? said
+    : said?.state === "live" ? { ...said, copies, ...(copies.length < own.parts.length ? { note: SAY.partGone } : {}) }
+    : { state: "live", name: own.name, at: Date.now(), data: { kind: "list", items: [{ title: own.parts.map((p) => p.label).filter(Boolean).join(", ") || own.name }] }, copies };
   if (answer?.state === "live") kept.set(tabId, { url, card: own ? `${own.id}@${own.at}` : READY, answer });
   else kept.delete(tabId);
   return answer;
