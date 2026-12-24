@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { api, explain } from "../api";
 import { tellMoved } from "../kinMoved";
 import { labSwitchOn } from "../labSwitch";
+import { awayNote } from "../awayNote";
 import { resultWords, type JobKind, type JobResult, type JobSteps, type JobWatch } from "./job";
 import type { Running } from "./PickFoot";
 
@@ -70,6 +71,7 @@ export function useJobs(host: JobHost): Jobs {
     setEnded(undefined);
     paintRunning({ kind, undo, finished: 0, total, stopping: false });
     now.current.focusList();
+    const began = Date.now();
     try {
       const out = await run({
         go: () => !stop.current && live.current && current(),
@@ -84,6 +86,9 @@ export function useJobs(host: JobHost): Jobs {
           : (undo ? kind === "copy" : kind === "trash") && now.current.holdsDraft(path) ? "It has unsaved edits." : undefined,
         words: explain,
       });
+      // Ended while Files was not on screen: its line here would wait unseen, so Mini says it.
+      const note = awayNote({ kind, done: out.done.length, total: out.total, undo, stopped: out.stopped }, mini.visible === false, Date.now() - began);
+      if (note) void mini.activities.trigger(note.name, note.data, note.fallback).catch(() => {});
       if (!live.current) return;
       if (current() && ownerOn(owner)) setEnded({ job, owner, result: out });
       else mini.ui.toast(resultWords(out));
