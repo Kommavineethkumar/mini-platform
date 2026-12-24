@@ -49,7 +49,7 @@ and "what does the model see at turn 7 now?". Change the loop, run it again, and
 **What it leaves out.** The chat before the run. A model would answer a changed prompt in other words, and a replay can't know
 them. Of the tools the run could look for, only the ones it used are there, so it says nothing about whether the search finds
 them. What else a file lacks is listed in it and printed in the report, for example a long result that was kept only in part. A
-run from before Agent 1.94 has no settings kept, so one that a check sent back ends at the answer before.
+run from before this has no settings kept, so one that a check sent back ends at the answer before.
 
 "Replay" in Labs is another thing: it steps back through a chat on the screen.
 
