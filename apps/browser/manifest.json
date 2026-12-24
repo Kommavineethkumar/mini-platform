@@ -4044,7 +4044,7 @@
       "key": "pdfLinks",
       "type": "enum",
       "title": "PDF links",
-      "description": "When a link downloads a PDF: open it in Reader, offer to, or only keep the download. Private and agent tabs only keep it.",
+      "description": "When a link downloads a PDF: open it in Reader, which keeps a copy in the PDFs folder of your workspace, offer to, or only keep the download. Private and agent tabs only keep it.",
       "options": [
         "reader",
         "ask",

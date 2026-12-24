@@ -33,6 +33,7 @@ import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startWindowMemory } from "./windowMemory";
 import { startPdfLinks } from "./pdfLinks";
+import { startOpenPdf } from "./openPdf";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
 import { startArticles } from "./articles";
@@ -147,6 +148,7 @@ async function start() {
     startDuplicate();
     startWindowMemory();
     startPdfLinks();
+    startOpenPdf();
     startLoginOffer();
     startLoginSave();
     startArticles();

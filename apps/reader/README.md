@@ -19,7 +19,7 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        21 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + actions.invoke (files.pdf.keep.v1 only) + portal.api (optional, reviews)
+manifest.json        21 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + web.pdf (saves one PDF into the PDFs folder) + storage.kv + actions.invoke (files.pdf.keep.v1 only) + portal.api (optional, reviews)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)

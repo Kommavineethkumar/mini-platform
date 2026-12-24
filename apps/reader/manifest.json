@@ -874,6 +874,10 @@
       "create": "Open a PDF",
       "reason": "Show the PDFs you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
+    },
+    {
+      "id": "web.pdf",
+      "reason": "Save a PDF into the PDFs folder of your workspace when you choose Open in Reader in the Browser or Get this PDF here. Nothing else on the web or in your folders is reached, and no sign-in is sent"
     }
   ]
 }
