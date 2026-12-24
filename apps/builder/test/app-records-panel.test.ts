@@ -14,7 +14,7 @@ const TABLES = '<script type="application/json" data-mini-tables>{"firms":{"one"
 const SCRIPT = `
 const deals = mini.table("deals"), firms = mini.table("firms"), list = document.getElementById("list");
 window.api = { deals, firms, draws: 0, keys: 0 };
-const draw = () => { window.api.draws++; list.textContent = deals.all().map((d) => d.name + ":" + d.stage).join(","); };
+const draw = () => { window.api.draws++; list.textContent = deals.all().map((d) => d.name + ":" + d.stage).join(","); localStorage.setItem("app:widget", JSON.stringify({ label: "Deals", value: deals.all().length })); };
 deals.examples([{ name: "Example" }]);
 deals.onChange(draw); draw();
 document.addEventListener("keydown", () => { window.api.keys++; });

@@ -222,7 +222,8 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
   const batch = async (changes: Array<[string, unknown]>, kept: (keys: string[], sure: boolean) => void): Promise<void> => {
     await flush();
     while (running) await running;
-    if (!opened || waiting.size > 0) throw new Error("Mini could not save the last change yet. Try again in a moment.");
+    // What waits by now was changed after this began (the app draws, and keeps its widget): it is newer, and goes after.
+    if (!opened || tries > 0) throw new Error("Mini could not save the last change yet. Try again in a moment.");
     const entries = new Map(changes.map(([k, value]): [string, Entry] => [k, value === null ? { gone: true } : { value, gone: false }]));
     const run = async () => {
       const [sets, drops] = split(entries);

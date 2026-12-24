@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { titleMatch, type PaletteItem, type PaletteKind } from "../../state/rank";
+import { KIND_TITLE, titleMatch, type PaletteItem, type PaletteKind } from "../../state/rank";
 import type { PaletteGroup } from "../palette/bar";
 import { liftNamed } from "./named";
 
@@ -28,6 +28,10 @@ describe("liftNamed", () => {
   });
   it("follows the first row when the words are only inside the title", () => {
     expect(list(liftNamed([g("action", "Run it", "Undo"), g("tab", "Lunch")], "un"))).toEqual(["action: Run it", "tab: Lunch", "action: Undo"]);
+  });
+  it("the rest of a kind right under what was lifted of it is one list with one heading", () => {
+    const out = liftNamed([{ ...g("record", "Hana 8", "Hana 38", "Hana 68", "Hana 98"), title: KIND_TITLE.record }, g("web", "Search the web")], "hana");
+    expect(list(out)).toEqual(["record: Hana 8, Hana 38, Hana 68, Hana 98", "web: Search the web"]);
   });
   it("changes nothing without such a tab, and stands alone when nothing else is found", () => {
     const gs = [g("action", "Launch"), g("tab", "Cafe")];

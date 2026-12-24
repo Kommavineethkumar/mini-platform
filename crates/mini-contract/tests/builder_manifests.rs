@@ -99,7 +99,7 @@ fn the_manifests_of_described_apps_are_valid_with_and_without_their_surfaces() {
     // Scheduled jobs (apps/builder/src/core/app/jobs.ts): an action and two triggers each.
     let jobs: Manifest = serde_json::from_value(golden["app/jobs"].clone()).unwrap();
     assert_eq!((jobs.actions.len(), jobs.background.as_ref().map(|b| b.triggers.len())), (2, Some(4)));
-    // Tables (records.ts, launch.ts): four actions each, two more for shared records, and one that answers the launcher.
+    // Tables (records.ts, launch.ts): five actions each, two more for shared records, and one that answers the launcher.
     let tables: Manifest = serde_json::from_value(golden["app/tables"].clone()).unwrap();
     let launcher = tables.launcher.as_ref().expect("a launcher block");
     assert_eq!((tables.actions.len(), launcher.commands.len()), (15, 4));

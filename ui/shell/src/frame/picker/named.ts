@@ -23,6 +23,18 @@ const named = (query: string, i: PaletteItem): number => {
  * titles. The rest of a kind stays where it was, and so does a file that is listed as open in the Editor.
  */
 export function liftNamed(groups: PaletteGroup[], query: string, picked = false): PaletteGroup[] {
+  // The rest of a kind right under what was lifted of it is one list, not a second one with the same heading.
+  const lifted = lift(groups, query, picked);
+  if (lifted === groups) return groups;
+  return lifted.reduce<PaletteGroup[]>((out, g) => {
+    const last = out[out.length - 1];
+    if (last && last.kind === g.kind && last.key === namedGroupKey(g.kind as PaletteKind) && last.title === g.title) out[out.length - 1] = { ...last, items: [...last.items, ...g.items] };
+    else out.push(g);
+    return out;
+  }, []);
+}
+
+function lift(groups: PaletteGroup[], query: string, picked: boolean): PaletteGroup[] {
   const lifted: { group: PaletteGroup; best: number }[] = [];
   const open = new Set<string>();
   for (const [kind, max] of LIFTED) {

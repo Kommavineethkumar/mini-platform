@@ -19,7 +19,7 @@ export function office(d: Draft) {
       const path = url.replace("http://127.0.0.1:7561", ""), a = init.body ? JSON.parse(init.body) : {};
       if (path.startsWith("/api/v1/cap/storage.kv/")) {
         const op = path.split("/").pop();
-        if (self.refuse.length > 0 && /^(set|delete)/.test(op ?? "")) {
+        if (self.refuse.length > 0 && /^(set|delete)/.test(op ?? "") && /"(?:tb|fl):/.test(init.body ?? "")) {
           const now = self.refuse.includes(1);
           self.refuse = self.refuse.map((n) => n - 1).filter((n) => n > 0);
           if (now) return json(503, { error: { code: "unavailable", message: "Mini is starting again." } });
@@ -65,7 +65,7 @@ export function office(d: Draft) {
     const el = (s: string) => win.document.querySelector(s) as unknown as HTMLElement & { value: string };
     const self = {
       win, kv, saved, toShell, send, el,
-      /** Which of the next writes are refused, counted from 1, as by a Mini that is starting again. */
+      /** Which of the next writes of records are refused, counted from 1, as by a Mini that is starting again. */
       refuse: [] as number[],
       list: () => el("#list").textContent, bar: () => el("[data-mini-team-bar]")?.textContent ?? "",
       add: (name: string) => { el("#name").value = name; el("#add").click(); },

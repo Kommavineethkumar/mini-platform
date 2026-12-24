@@ -194,7 +194,7 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     ["email", "e mail", "mail", "email address", "e mail address"],
     ["phone", "telephone", "tel", "mobile", "cell", "phone number", "mobile number"],
     ["url", "website", "web", "link", "site", "homepage"],
-    ["notes", "note", "comment", "comments", "remarks", "description", "details"],
+    ["notes", "note", "comment", "comments", "remarks", "description", "details", "about"],
     ["amount", "value", "price", "total", "cost", "sum"],
     ["quantity", "qty", "count", "units", "stock"],
     ["due", "due date", "deadline", "due on"],

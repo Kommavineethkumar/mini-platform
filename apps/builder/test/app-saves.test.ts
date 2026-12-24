@@ -99,11 +99,13 @@ describe("the queue", () => {
     queue.put("a", 1);
     const heard: Array<[number, boolean]> = [];
     const done = queue.batch([...Array.from({ length: 700 }, (_, i): [string, unknown] => [`k${i}`, i]), ["gone", null]], (keys, sure) => { heard.push([keys.length, sure]); if (heard.length === 1) queue.put("k0", "typed"); });
+    // As an app does that draws the new records before they are stored.
+    queueMicrotask(() => queue.put("widget", "drawn"));
     await vi.advanceTimersByTimeAsync(SAVE_LIMITS.everyMs * 2);
     await done;
-    expect(calls.map((c) => [c.op, c.keys.length])).toEqual([["setMany", 1], ["setMany", 500], ["setMany", 200], ["deleteMany", 1], ["setMany", 1]]);
+    expect(calls.map((c) => [c.op, c.keys.length])).toEqual([["setMany", 1], ["setMany", 500], ["setMany", 200], ["deleteMany", 1], ["setMany", 2]]);
     expect(heard).toEqual([[500, true], [200, true], [1, true]]);
-    expect([kv.get("k0"), kv.size]).toEqual(["typed", 701]);
+    expect([kv.get("k0"), kv.size]).toEqual(["typed", 702]);
   });
 
   it("ends a batch at the first part that does not arrive, tries none of it again, and says whether it may be there", async () => {
