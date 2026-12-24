@@ -78,6 +78,7 @@ const RECORD = `
     <header class="toolbar">
       <div class="grow"><h2 id="record-name"></h2><p class="sub" id="record-sub"></p></div>
       <div class="toolbar" id="record-quick"></div>
+      <button class="button" type="button" id="record-said" hidden>Comment</button>
       <button class="button" type="button" id="record-edit">Edit</button>
     </header>
     <div class="figures" id="record-figures"></div>
