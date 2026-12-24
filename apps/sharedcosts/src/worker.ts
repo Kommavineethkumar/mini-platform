@@ -8,6 +8,7 @@ import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf } from "./days";
 import { type Cost, type Entry, type Group, GROUP_NAME_MAX, isPayment, ME, nameProblem, NO_SUMS, oneLine, PEOPLE_MAX, type Person, tally } from "./group";
 import { toDecimal } from "./money";
+import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
 import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
 import { countWord } from "./words";
@@ -22,6 +23,7 @@ export interface GroupSaved { group: GroupRow; message: string; spending?: strin
 export type Actions = {
   "sharedcosts.groups.list.v1": { input: { archived?: boolean }; output: { groups: GroupRow[]; archived: number; currency: string; myName: string | null } };
   "sharedcosts.balances.v1": { input: InGroup; output: GroupOut };
+  "sharedcosts.owed.v1": { input: Record<string, never>; output: OwedOut };
   "sharedcosts.costs.list.v1": { input: InGroup & { limit?: number }; output: GroupFull };
   "sharedcosts.explain.v1": { input: InGroup & { person?: string }; output: ExplainOut };
   "sharedcosts.summary.v1": { input: InGroup & { costs?: boolean; myName?: string }; output: { text: string } };
@@ -122,6 +124,12 @@ export default defineWorker<Actions>({
   async "sharedcosts.balances.v1"(input, ctx) {
     const d = await look(ctx, input?.group);
     return groupOut(d.group, d.entries);
+  },
+
+  async "sharedcosts.owed.v1"(_input, ctx) {
+    const groups: GroupOut[] = [];
+    for (const g of inOrder((await listGroups(ctx)).filter((g) => !g.archived && g.sums.payments > 0))) { const d = await open(ctx, g.id); groups.push(groupOut(d.group, d.entries)); }
+    return owed(groups);
   },
 
   async "sharedcosts.costs.list.v1"(input, ctx) {

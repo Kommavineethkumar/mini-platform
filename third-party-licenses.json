@@ -9690,7 +9690,6 @@
         "apps/tables",
         "apps/teamboard",
         "apps/terminal",
-        "apps/testing",
         "apps/trips",
         "apps/vault",
         "apps/voice",
@@ -9759,7 +9758,6 @@
         "apps/tables",
         "apps/teamboard",
         "apps/terminal",
-        "apps/testing",
         "apps/trips",
         "apps/vault",
         "apps/voice",
@@ -10059,7 +10057,6 @@
         "apps/tables",
         "apps/teamboard",
         "apps/terminal",
-        "apps/testing",
         "apps/trips",
         "apps/vault",
         "apps/voice",
@@ -10553,10 +10550,6 @@
     }
   ],
   "vendoredFiles": [
-    {
-      "file": "apps/browser/test-pages/player/film.webm",
-      "kind": "binary asset"
-    },
     {
       "file": "apps/reader/vendor/pdfjs/pdf.min.mjs",
       "kind": "vendored library"

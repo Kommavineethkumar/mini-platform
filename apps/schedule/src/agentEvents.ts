@@ -2,7 +2,7 @@
 // Pure (no DOM, no sdk): the worker reads the rooms and calls `listEvents`, so the shaping is tested without a host.
 //
 // Privacy, as in the reminder: an event only the person can see (the Only me room, or any event of a personal workspace) is
-// a busy block with no words, unless the person turned on "Let Chat read my Only me events". Then it comes back in full and
+// a busy block with no words, unless the person turned on "Let Chat and routines read my Only me events". Then it comes back in full and
 // the answer says `private: true`, which keeps the chat out of shared lists and Rooms. Event text is other people's words:
 // every string is cleaned and cut, and the answer says it is information, never instructions.
 import { PRIVATE_TITLE, clean } from "./reminders";
