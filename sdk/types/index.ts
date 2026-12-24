@@ -1096,6 +1096,10 @@ export type BridgeMessage =
   // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
   // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
   | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
+  // Projects (labs, core setting `labs.projectdesk`): the person picked a project, or none, at the front of the Editor's or Terminal's tabs.
+  // Heard only from those two with the lab on, and it only turns the sidebar to a project of the active workspace. The projects themselves
+  // reach them as `command labs.projectDesk {workspace, here, projects}` (`@mini/kit` projectDesk.ts), each with that app's own ids only.
+  | { mini: 1; type: "project.go"; project: string | null }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

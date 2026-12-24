@@ -174,6 +174,8 @@ export const labTypedFields = signal(false);
 
 /** Projects (labs.projects): named groups of things from any app, in the sidebar (state/projectsStore.ts; docs/design/projects.md). Off: none is shown, and what was saved is kept. */
 export const labProjects = signal(false);
+/** A project keeps its own files and terminals (labs.projectdesk): the Editor and Terminal keep their tabs apart by project (frame/projectDeskFrames.ts). Off: neither hears of it, and every tab is in one row as before. */
+export const labProjectDesk = signal(false);
 /** Preview cards for tabs (labs.tabcards): a tab row at rest in the sidebar opens a small card with its title, site and picture. Off: the row's own title only. */
 export const labTabCards = signal(false);
 /** Live cards for websites (labs.sitecards): resting on a web tab shows a card of facts from its open page, made by the person or ready-made (frame/sidebar/siteCard.tsx; docs/design/live-cards.md). Off: no page is read for a card. */

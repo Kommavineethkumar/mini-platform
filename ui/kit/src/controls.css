@@ -198,3 +198,10 @@ textarea.inp::-webkit-resizer {
 .versions-text { margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
 /* The colour of the project the person is in, beside the words over its things (projectHere.ts). */
 .mini-project-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pill); }
+/* The project whose tabs an app shows, at the front of its tab strip, and a project's colour as a tile (projectChip.tsx). */
+.mini-project-tile { flex: none; display: inline-block; box-sizing: border-box; width: 11px; height: 11px; border-radius: var(--r-xs); }
+.mini-project-tile[data-none] { border: 1.5px solid currentColor; opacity: .55; }
+.mini-project-chip { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 180px; min-height: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: default; }
+.mini-project-chip:hover, .mini-project-chip[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.mini-project-chip[data-here] { color: var(--ink); font-weight: 600; }
+.mini-project-chip-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

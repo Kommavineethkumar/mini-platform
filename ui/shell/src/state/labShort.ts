@@ -174,6 +174,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cuesheet: "Plan a meeting as steps, and move from one to the next.",
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
+  projectdesk: "Go into a project and its open files and terminals come back, with nothing closed.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
   tabletrooms: "Rooms work by touch on a tablet.",
