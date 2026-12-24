@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isApplePlatform } from "@mini/kit";
+import { movedCaret } from "../core/teamPages";
 
 export interface Signal { aborted: boolean }
 
@@ -45,6 +46,16 @@ export function useFocusAfter(): (pick: () => HTMLElement | null | undefined) =>
     if (m && m === newest && Date.now() < m.until && focusLost()) m.pick()?.focus();
   });
   return (pick) => { newest = mine.current = { pick, until: Date.now() + 2000 }; };
+}
+
+/**
+ * Keeps the caret where the person is typing when the text of the field changes under them (a teammate's words arrive): setting a
+ * field's value sends the caret to its end. For a field whose value is `value`.
+ */
+export function useKeptCaret(field: { current: HTMLTextAreaElement | null }, value: string): void {
+  const el = field.current;
+  const kept = el && el === document.activeElement && el.value !== value ? { start: movedCaret(el.value, value, el.selectionStart), end: movedCaret(el.value, value, el.selectionEnd) } : null;
+  useLayoutEffect(() => { if (kept) field.current?.setSelectionRange(kept.start, kept.end); });
 }
 
 /** Ctrl alone on a Mac, where Ctrl+K and Ctrl+P belong to the text field (delete to the end of the line, the line above). */
