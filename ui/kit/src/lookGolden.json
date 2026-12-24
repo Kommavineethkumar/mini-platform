@@ -905,6 +905,13 @@
   "@media (forced-colors: active){.mini-tb-btn[aria-disabled=\"true\"]{color: GrayText;border-color: GrayText;}}",
   "@media (forced-colors: active){.mini-tb-badge, .mini-tb-badge[data-dot], .mini-tb-btn[data-kind=\"primary\"] .mini-tb-badge[data-dot]{forced-color-adjust: none;background: CanvasText;color: Canvas;}}"
  ],
+ "parts/wentTo.css": [
+  ".mini-went{display: inline-flex;align-items: center;gap: var(--sp-1);min-width: 0;max-width: 100%;color: var(--muted);font-size: var(--fs-sm);line-height: var(--lh);}",
+  ".mini-went > .mini-went-words{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".mini-went > :is(svg, .btn){flex: none;}",
+  ".mini-went > .btn.ghost{color: inherit;font-size: inherit;font-weight: var(--fw-medium);}",
+  ".mini-went > .btn.ghost:hover{color: var(--ink);}"
+ ],
  "planTime.css": [],
  "pour.css": [
   ".pour-host{position: relative;}",
