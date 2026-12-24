@@ -316,7 +316,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
           <MenuItem icon="edit" shortcut="F2" onClick={pick(begin)}>Rename</MenuItem>
           <MenuItem icon="copy" onClick={pick(() => onDuplicate(row))}>Duplicate without cards</MenuItem>
           <MenuSep />
-          <MenuItem icon="x" onClick={pick(() => onForget(row))}>Remove from this list</MenuItem>
+          <MenuItem icon="trash" onClick={pick(() => onForget(row))}>Remove from this list</MenuItem>
         </Popover>
       )}
       </>}

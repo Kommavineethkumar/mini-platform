@@ -43,8 +43,8 @@ export function WhatNext({ jobs, foot = false }: { jobs: NextJobs; foot?: boolea
           {row("check", "Make tasks…", jobs.tasks)}
           {row("cal", "Plan a follow-up", jobs.followUp)}
           {(jobs.tasks || jobs.followUp || jobs.nextOne) && (jobs.note || jobs.board || jobs.app || jobs.link) && <MenuSep />}
-          {row("doc", MAKE_A_NOTE, jobs.note)}
-          {row("note", "Put on a board", jobs.board)}
+          {row("note", MAKE_A_NOTE, jobs.note)}
+          {row("grid", "Put on a board", jobs.board)}
           {row("puzzle", "Make an app from this", jobs.app)}
           {row(TASK_ICON, ADD_TO_TASK, jobs.link)}
           {(jobs.note || jobs.board || jobs.app || jobs.link) && (jobs.send || jobs.save) && <MenuSep />}
