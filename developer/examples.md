@@ -105,6 +105,8 @@ Each note is a key `note:<id>`. Writes are small and independent, `list` finds t
 ### 4. An action, start to finish
 
 ```ts file=../apps/notes/src/worker.ts lines=25-34
+
+/** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 const MANY_BATCH = 16;
 /** `getMany` batches in flight once the first has shown the host has it. */
 const MANY_CONCURRENCY = 2;
@@ -113,8 +115,6 @@ const GET_CONCURRENCY = 8;
 /**
  * Notes a search reads at once, and a list, a widget or the sidebar while the index cannot answer: about 13 MB of
  * text if each note is full length and uses two bytes per character.
- */
-const SEARCH_WINDOW = MANY_BATCH * MANY_CONCURRENCY;
 ```
 
 `requireText` and the other validators come from `core.ts`; they throw errors whose message is a plain sentence. The action logs an id, never the text, and only touches the sidebar when it matters.
@@ -123,9 +123,9 @@ const SEARCH_WINDOW = MANY_BATCH * MANY_CONCURRENCY;
 
 ```ts file=../apps/notes/src/worker.ts lines=20-23
 import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./append";
+import { copiedText, copyAsk } from "./copyNote";
+import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
-import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
-
 ```
 
 Publishing the pinned notes is a courtesy to the person, so a failure is logged and swallowed. The sidebar is a view of the data, not the data. Note that it runs in the **worker**, so the sidebar is right even if Notes has never been opened this session.
