@@ -73,6 +73,17 @@ export function askShared(itemId: string, act: SharedAsk): void {
   if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act };
 }
 
+/** An item somebody did something to. */
+export type DoneItem = Pick<SharedView, "scope" | "appId" | "key" | "title"> & { viewId?: string };
+/** Told of each change this person makes to an item (state/teamActivity.ts), in the words that go on from their name. */
+export const didTaps = new Set<(item: DoneItem, words?: string) => void>();
+export function itemDid(item: DoneItem, words?: string): void { for (const tap of didTaps) tap(item, words); }
+/** An app's `shared.did`: about the item its view shows, if it is one of a team's. */
+export function sharedDid(itemId: string, words?: string): void {
+  const view = sharedViews.peek().get(itemId);
+  if (view) itemDid(view, words);
+}
+
 /**
  * Open the item a teammate has open, discussed or handed over. All three come from somebody else: the app must be one of this
  * workspace's, the view one it lists (else its first), and the key is the only thing the app is given. `context`: where the item

@@ -351,11 +351,17 @@ textarea { resize: vertical; min-height: 64px; }
 .m-badge { position: absolute; top: -5px; right: -10px; min-width: 16px; height: 16px; padding: 0 var(--sp-1); border-radius: var(--c-badge-r, var(--r-md)); background: var(--badge-red); color: var(--on-badge); font-size: 10px; line-height: 16px; text-align: center; }
 .m-forget { align-self: flex-start; }
 .running { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* A row with nothing under its name keeps its buttons beside it, so a few timers do not push the app off the screen. */
+.running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) .actv-main { flex: 1 1 160px; }
 .running .m-h, .set-timer .m-h { margin: 0; }
 .running .actv-cd { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .timer-lengths { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .timer-lengths .tb-btn { justify-content: center; }
 .set-timer > .btn { align-self: flex-start; }
+.photo-said { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.photo-said p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.photo-said.empty { margin-top: calc(-1 * var(--sp-25)); }
 
 .pair-entry { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: calc(24px + var(--safe-top)) var(--sp-4) calc(24px + var(--safe-bottom)); }
 .pair-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: var(--sp-3); align-items: stretch; text-align: center; padding: var(--sp-6); border-radius: var(--c-card-r, 20px); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }

@@ -425,6 +425,8 @@ pub struct HostCaches {
     pub sidebar: Mutex<HashMap<(String, String), crate::sidebar::SidebarBucket>>,
     /// This host's id on bot claims (`botwork::host_id`): made once, never changed.
     pub bot_host_id: std::sync::OnceLock<String>,
+    /// What a pause of background work passed over (botwork.rs). One host's own: another in the same process has its own pauses.
+    pub(crate) bot_held: std::sync::Mutex<crate::botwork::Held>,
     /// Bounded SWR cache of per-account portal catalog entries: `(account_id, path) -> (fetched_at, entries)`.
     #[allow(clippy::type_complexity)]
     pub portal_catalog: RwLock<HashMap<(String, String), (Instant, Vec<Value>)>>,
