@@ -97,7 +97,7 @@ export default defineWorker<Actions>({
     return { code: r.code ?? null, stdout: out.text, stderr: err.text, timedOut: r.timedOut === true, truncated: out.truncated || err.truncated || r.truncated?.stdout === true || r.truncated?.stderr === true };
   },
 
-  // PROOF (docs/design/advanced-apps.md): an app as a folder of files, built the way a coding agent works.
+  // An app (docs/design/advanced-apps.md) as a folder of files, built the way a coding agent works.
   async "platform.project.new.v1"(input, ctx) {
     const p = newProject(input);
     const r = ran(await ctx.cap<Process>("host.process", "run", { command: "mini", args: ["app", "new", p.name, "--stack", p.stack, "--title", p.title], timeoutMs: 30_000 }));

@@ -74,7 +74,7 @@ export function commandRun(input: { command?: unknown; args?: unknown; cwd?: unk
   return out;
 }
 
-// ---- An app as a project folder (proof, docs/design/advanced-apps.md)
+// ---- An app as a project folder (docs/design/advanced-apps.md)
 
 /** Programs a project may run, held to its folder with no network (`host.process` `confined`). `mini` checks and packs. */
 export const PROJECT_COMMANDS = ["node", "npm", "python3", "mini"] as const;
