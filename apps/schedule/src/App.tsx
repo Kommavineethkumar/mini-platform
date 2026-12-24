@@ -15,6 +15,7 @@ import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, wo
 import { River } from "./RiverView";
 import { FindTime } from "./FindTimeView";
 import { HoldFocusLine } from "./HoldFocusLine";
+import { TypeEventLine } from "./TypeEventLine";
 import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
@@ -49,7 +50,8 @@ type NewEvent = { mode: "new"; id: string; draft: Draft };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
-type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
+/** `line`: "Type an event" (Labs), before there is a form. */
+type Open = NewEvent | { mode: "line" } | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
   JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
@@ -369,6 +371,8 @@ export function App() {
   }, []);
   useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
 
+  useEffect(() => { if (!labs.typeEvent) setOpen((o) => (o?.mode === "line" ? null : o)); }, [labs.typeEvent]);
+
   // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
   // check to match. Nothing is asked while it is off, unless it was on earlier in this session and must now be taken away.
   // The host keeps one check per workspace and runs it with that workspace's context, so the workspace is part of what was
@@ -568,6 +572,9 @@ export function App() {
     return [...people.values()];
   }, [rs.peers, stored]);
 
+  // "Type an event" (Labs) matches a "with" to these. The person themselves hosts what they make, so they are not among them.
+  const otherNames = useMemo(() => known.filter((p) => p.id !== selfId).map((p) => p.name), [known, selfId]);
+
   // "Join meeting" (joinAction.ts): cleared on every render and set again only once there is a room (below), so a render
   // without one, or after a change of scope, never leaves a closure over the old events for the action to use.
   const joiner = useRef<((id: string | undefined) => Promise<JoinAnswer>) | null>(null);
@@ -631,6 +638,8 @@ export function App() {
   // The month's grid also holds days of the months either side: "this period" is the month, not the grid.
   const showsToday = view === "month" ? startOfMonth(anchor) === startOfMonth(now) : days.includes(todayStart);
   const newEventDay = showsToday ? todayStart : startOfDay(anchor);
+  const plainDraft = (at: number): Draft => newDraft(at, undefined, defaultVisibility, newEventDay);
+  const openNew = (draft: Draft) => setOpen({ mode: "new", id: crypto.randomUUID(), draft });
   const period = oneDay ? "day" : view === "month" ? "month" : "week";
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();
@@ -1139,7 +1148,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind="primary" size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}><span class="new-ev-t">New event</span></Button>
+        <Button kind="primary" size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -1331,6 +1340,10 @@ export function App() {
       {importReview && (
         <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private}
           onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />
+      )}
+      {open?.mode === "line" && labs.typeEvent && (
+        <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}
+          onOpen={(draft) => openNew(draft)} onClose={() => setOpen(null)} />
       )}
       {open?.mode === "new" && (
         <EventDialog

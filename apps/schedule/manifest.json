@@ -405,6 +405,13 @@
       "default": false
     },
     {
+      "key": "labsTypeEvent",
+      "type": "boolean",
+      "title": "Labs: Type an event",
+      "description": "New event first shows one line to type in, such as “Design review Tue 3pm 45 min with Asha”. It shows the day, time, length, people and repeat it understood while you type, and Enter opens the event form filled in, to look at before you save. Words it does not understand become the title. It reads English only, on this device with no AI, and matches people only to those already on this schedule. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",
