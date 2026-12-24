@@ -139,13 +139,16 @@ export async function savedBoard(store: Pick<KvStore, "get">, workspace: string)
   return state && { ...state, tasks: upgradeTasks(state.tasks).tasks };
 }
 
-/** The workspace's board, seeded (and saved) the first time it is opened. */
+/**
+ * The workspace's board, seeded (and saved) the first time it is opened. Where something is stored that is not a board, the starting
+ * points are answered but never saved over it (`personalApi` says that it could not be read).
+ */
 export async function loadPersonal(store: KvStore, workspace: string, now = Date.now()): Promise<PersonalState> {
   const key = personalKey(workspace);
-  const was = await readKept(store, key), { raw: got, state } = was;
-  boardOrNothing(was);
+  const { raw: got, state } = await readKept(store, key);
   if (state) return { ...state, tasks: upgradeTasks(state.tasks).tasks };
   const seeded = seedState(workspace, now);
+  if (got !== undefined && got !== null) return seeded;
   const swapped = store.compareExchange ? await store.compareExchange(key, got ?? undefined, seeded).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return null; throw e; }) : null;
   if (swapped === null) await store.set(key, seeded);
   else if (!swapped) {
@@ -496,7 +499,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   // at once) share one seed: two seeds a millisecond apart get different task ids, and on a host without the atomic swap the
   // later one replaced the board the view already showed, so its first edit failed with "no longer on your personal board".
   let seeding: Promise<PersonalState> | undefined;
-  const seed = () => (seeding ??= loadPersonal(store, ws, clock()).finally(() => { seeding = undefined; }));
+  const seed = () => (seeding ??= readKept(store, personalKey(ws)).then((was) => { boardOrNothing(was); return loadPersonal(store, ws, clock()); }).finally(() => { seeding = undefined; }));
   const cloneJson = <V>(v: V): V => {
     if (v === null || typeof v !== "object") return v;
     if (Array.isArray(v)) {
