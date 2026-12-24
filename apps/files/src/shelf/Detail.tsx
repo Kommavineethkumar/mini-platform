@@ -184,7 +184,7 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
   };
   const more: MoreRow[] = [
     ...(host.readOnly || groups.state !== "ready" ? [] : [{ key: "group", label: "Move to a group…", icon: "folder", ...(group ? { sub: `In “${group.name}”` } : {}), disabled: !groups.online, onSelect: () => setAsking("group") }]),
-    ...(!host.readOnly && host.mayStop(file) ? [{ key: "stop", label: "Stop sharing…", icon: "x", disabled: !online || !!busy, onSelect: () => setAsking("stop") }] : []),
+    ...(!host.readOnly && host.mayStop(file) ? [{ key: "stop", label: "Stop sharing…", icon: "lock", disabled: !online || !!busy, onSelect: () => setAsking("stop") }] : []),
   ];
   return <>
     <header ref={(el) => { answers.current = el?.parentElement ?? null; }} class="shelf-head">

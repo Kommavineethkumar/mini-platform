@@ -5,7 +5,7 @@ import { daysBetween, dayTitle } from "./days";
 import { type PackGroup, type Progress, progressText } from "./packs";
 import { whatOf, type Entry, type Layout } from "./plan";
 import { toBookText } from "./toBook";
-import { toDoText } from "./todo";
+import { type Dated, dayRead, toDoText } from "./todo";
 
 export interface NextOut {
   /** 1, or 0 when no trip is on or coming. */
@@ -15,6 +15,8 @@ export interface NextOut {
   daysLeft?: number;
   /** "Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed. 2 things to book. 1 thing to do before you go." */
   text: string;
+  /** What is still to do before it, as boxes to tick: "- [ ] Buy a city card, by Sat 26 Dec". The person's own part on a shared trip. */
+  todo: string;
   plan: string;
   packing: string;
   toPack: number;
@@ -30,13 +32,14 @@ function planOf(l: Layout, today: string): string {
 }
 
 /** `layout` with what only the person should see already taken out. */
-export function nextTrip(row: TripRow | undefined, layout: Layout, groups: readonly PackGroup[], progress: Progress, today: string, toBook = 0, toDo = 0): NextOut {
-  if (!row || row.status === "past") return { count: 0, text: "", plan: "", packing: "", toPack: 0 };
+export function nextTrip(row: TripRow | undefined, layout: Layout, groups: readonly PackGroup[], progress: Progress, today: string, toBook = 0, toDo: readonly Dated[] = []): NextOut {
+  if (!row || row.status === "past") return { count: 0, text: "", todo: "", plan: "", packing: "", toPack: 0 };
   const left = groups.map((g) => ({ name: g.name, items: g.items.filter((i) => !i.packed) })).filter((g) => g.items.length);
   const when = [row.when.charAt(0).toLowerCase() + row.when.slice(1), row.dates].filter((w, i, all) => w && all.indexOf(w) === i).join(", ");
   return {
     count: 1, trip: row, ...(row.to ? { daysLeft: Math.max(0, daysBetween(today, row.to)) } : {}),
-    text: `${row.name}, ${when}.${progress.total ? ` ${progressText(progress)}.` : ""}${toBook ? ` ${toBookText(toBook)}.` : ""}${toDo ? ` ${toDoText(toDo)}.` : ""}`,
+    text: `${row.name}, ${when}.${progress.total ? ` ${progressText(progress)}.` : ""}${toBook ? ` ${toBookText(toBook)}.` : ""}${toDo.length ? ` ${toDoText(toDo.length)}.` : ""}`,
+    todo: toDo.map((t) => `- [ ] ${t.text}${t.day ? `, ${dayRead(t.day, today).replace(/^By/, "by")}` : ""}`).join("\n"),
     plan: planOf(layout, today),
     packing: left.map((g) => `### ${g.name}\n\n${g.items.map((i) => `- [ ] ${i.amount > 1 ? `${i.amount} ` : ""}${i.name}`).join("\n")}`).join("\n\n"),
     toPack: progress.total - progress.packed,

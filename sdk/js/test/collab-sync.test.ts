@@ -1293,6 +1293,72 @@ describe("presence", () => {
     room.close();
   });
 
+  for (const reached of [false, true]) {
+    it(`keeps a save made on a hanging connection when the app is closed (the portal ${reached ? "had" : "never got"} it)`, async () => {
+      vi.useFakeTimers();
+      const portal = fakePortal();
+      let hang = false;
+      const h = fakeCollabHost(teamScope("member"), {
+        request: async (...a: Parameters<typeof portal.request>) => {
+          if (!hang) return portal.request(...a);
+          if (reached && a[0] === "POST") await portal.request(...a);
+          return new Promise<never>(() => {}); // the answer never comes back to this window
+        },
+      });
+      const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+      await room.update("c", { title: "zero" });
+      hang = true;
+      void room.update("c", { title: "kept" }).catch(() => {});
+      await vi.advanceTimersByTimeAsync(3_000);
+      // The app's window is gone: nothing in it runs any more, only what it stored is left.
+      vi.clearAllTimers();
+      const again = fakeCollabHost(teamScope("member"), { request: portal.request, kv: h.kv });
+      const next = await createCollabRoom<Card, string[]>(again.host, "board", { presenceMs: 0 });
+      expect(next.get("c")?.value.title).toBe("kept");
+      await vi.advanceTimersByTimeAsync(45_000);
+      const other = await createCollabRoom<Card, string[]>(fakeCollabHost(teamScope("member"), { request: portal.request }).host, "board", { presenceMs: 0 });
+      expect(other.get("c")?.value.title).toBe("kept");
+      expect(next.unsent()).toEqual([]);
+      expect(next.get("c")?.pending).toBeFalsy();
+      expect(again.postsOf("toast")).toEqual([]);
+      other.close();
+      next.close();
+    });
+  }
+
+  it("sends a kept save once, and a second window sees it land", async () => {
+    vi.useFakeTimers();
+    const portal = fakePortal();
+    let hang: Promise<void> | null = null, go = () => {}, sent = 0;
+    const slow = async (...a: Parameters<typeof portal.request>) => {
+      if (a[0] === "POST" && a[1].includes("/ops")) { sent++; await hang; }
+      return portal.request(...a);
+    };
+    const one = fakeCollabHost(teamScope("member"), { request: slow });
+    const two = fakeCollabHost(teamScope("member"), { request: slow, kv: one.kv });
+    const post = one.host.post;
+    one.host.post = (type, payload) => {
+      post?.(type, payload);
+      if (type === "collab.local") two.local(String(payload.room), String(payload.scopeKey), payload.payload);
+    };
+    const a = await createCollabRoom<Card, string[]>(one.host, "board", { presenceMs: 0 });
+    hang = new Promise((r) => { go = r; });
+    const saved = a.update("c", { title: "kept" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    const b = await createCollabRoom<Card, string[]>(two.host, "board", { presenceMs: 0 });
+    expect(b.get("c")).toMatchObject({ value: { title: "kept" }, pending: true });
+    go();
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(saved).resolves.toMatchObject({ value: { title: "kept" } });
+    expect(b.get("c")?.pending).toBeFalsy();
+    expect(storedOps(one.kv)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent).toBe(1);
+    expect(b.get("c")?.value.title).toBe("kept");
+    a.close();
+    b.close();
+  });
+
   it("comes back online by reading only what it missed, unless the portal is another run", async () => {
     vi.useFakeTimers();
     const { portal, request } = deltaPortal();

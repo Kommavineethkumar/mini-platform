@@ -234,6 +234,7 @@ describe("the worker", () => {
     expect((await list())?.map((t) => t.text)).toEqual(["Change money", "Get a visa"]);
     expect((await run("trips.list.v1", {})).next).toMatchObject({ toDo: 2 });
     expect((await run("trips.next.v1", {})).text).toBe("Tuscany, in 9 days, 14 to 21 May. 2 things to do before you go.");
+    expect((await run("trips.next.v1", {})).todo).toBe("- [ ] Change money, by Wed 12 May\n- [ ] Get a visa");
     const done = await run("trips.todo.update.v1", { item: "visa", done: true });
     expect(done.item.done).toBe(true);
     expect((await run("trips.next.v1", {})).text).toContain("1 thing to do before you go.");
