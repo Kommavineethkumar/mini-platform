@@ -922,10 +922,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <div class="fld-c">
             <input id="ts-labels" class="inp" value={labels} disabled={!canEdit || saving} placeholder="Docs, Bug" onInput={(e) => editDraft(() => setLabels(e.currentTarget.value))}
               onCompositionStart={() => startTaskComposition("labels")} onCompositionEnd={e => finishTaskComposition("labels", e.currentTarget.value)} />
-            {canEdit && labelPicks.length > 0 && <div class="lbl-pick" role="group" aria-label="Labels used on this board">
-              {labelPicks.map((l) => <button key={l} type="button" class="lbl-add" aria-label={`Add label ${l}`} disabled={saving || composingTaskText.current.has("labels")}
-                onClick={() => editDraft(() => setLabels(addLabel(currentLabels.current, l)))}><Icon name="plus" size={10} /><span class="ell">{l}</span></button>)}
-            </div>}
+            {canEdit && labelPicks.length > 0 && <ul class="lbl-pick" aria-label="Labels used on this board">
+              {labelPicks.map((l) => <li key={l}><button type="button" class="lbl-add" aria-label={`Add label ${l}`} disabled={saving || composingTaskText.current.has("labels")}
+                onClick={() => editDraft(() => setLabels(addLabel(currentLabels.current, l)))}><Icon name="plus" size={10} /><span class="ell">{l}</span></button></li>)}
+            </ul>}
             </div>
             {shownFields.map((d) => {
               const id = `ts-f-${d.id}`;

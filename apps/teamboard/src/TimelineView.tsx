@@ -229,7 +229,8 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                   ? <button type="button" class="tl-name tl-name-btn" onClick={() => onOpenMilestone(r.milestone!)}>{r.label}</button>
                   : <span class="tl-name">{r.label}</span>}
                 <span class="tl-sub">
-                  <ProgressMark done={prog.done} total={prog.total} />
+                  {/* a status row holds only unfinished or only finished work, so it says how many instead of a share */}
+                  {group === "status" ? <span class="muted num">{prog.total} {prog.total === 1 ? "task" : "tasks"}</span> : <ProgressMark done={prog.done} total={prog.total} />}
                   {r.milestone && isDay(r.milestone.dueDate) && <span class="muted num">{shortDay(r.milestone.dueDate)}</span>}
                 </span>
               </div>

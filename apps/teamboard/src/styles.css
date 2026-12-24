@@ -100,7 +100,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .sheet-body { display: flex; flex-direction: column; gap: var(--sp-4); }
 /* The decision buttons, the Notes label and its box are spaced like every other field. */
 /* Labels already used on the board, one press each. */
-.lbl-pick { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.lbl-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .lbl-add { display: inline-flex; align-items: center; gap: var(--sp-05); max-width: 100%; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2) 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); box-shadow: inset 0 0 0 1px var(--hair2); cursor: pointer; }
 .lbl-add:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .lbl-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -361,6 +361,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tv-c-ms { white-space: nowrap; max-width: 180px; }
 .tv-c-ms .t-ms { font-size: var(--fs-sm); }
 .ms-prog { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink2); flex: none; }
+.ms-prog.muted { color: var(--muted); }
 .ms-bar { display: inline-block; width: 44px; height: 4px; border-radius: var(--r-2xs); background: var(--hair2); overflow: hidden; }
 .ms-bar i { display: block; height: 100%; background: var(--ok); transform-origin: left center; }
 @media (prefers-reduced-motion: no-preference) { .ms-bar i { transition: transform 180ms ease; } }
@@ -379,7 +380,6 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 
 .dep-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .blockers > .dep-list { padding: 0; }
-.blockers .dep-add > .dep-pick { padding: var(--sp-1); }
 .dep-list li { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) 0 var(--sp-05) var(--sp-05); }
 .dep-list li.done .dep-t { color: var(--muted); text-decoration: line-through; }
 .dep-list li.done .muted { text-decoration: none; display: inline-block; }
@@ -397,6 +397,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .dep-find .inp.sm { padding-left: var(--sp-8); }
 .dep-find input[type="search"]::-webkit-search-cancel-button { display: none; }
 .dep-pick { list-style: none; margin: 0; padding: var(--sp-1); display: flex; flex-direction: column; gap: var(--sp-05); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
+.blockers .dep-add > .dep-pick { padding: var(--sp-1); }
 .dep-opt { display: flex; align-items: center; gap: var(--sp-15); width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; }
 .dep-opt:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
 .dep-opt svg { color: var(--muted); flex: none; }
@@ -429,12 +430,11 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* The row names stay put on the left while the days scroll under them, so the start fades beside the names, not over them. */
 .tl-scroll[data-more-start] { -webkit-mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8))); mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8))); }
 .tl-scroll[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8)), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8)), var(--ink) calc(100% - var(--sp-8)), transparent); }
-.tl-grid { --day: 26px; --lane: 30px; position: relative; width: calc(var(--label) + var(--days) * var(--day)); }
+/* The sideways scrollbar has its own room under the last row, instead of lying over its bars. */
+.tl-grid { --day: 26px; --lane: 30px; padding-bottom: var(--sp-3); position: relative; width: calc(var(--label) + var(--days) * var(--day)); }
 .tl-row { display: flex; border-top: 1px solid var(--hair); }
 .tl-head-row { border-top: 0; position: sticky; top: 0; z-index: 3; background: var(--wash); }
 .tl-row:first-child { border-top: 0; }
-/* The sideways scrollbar has its own room under the last row, instead of lying over its bars. */
-.tl-row:last-of-type > * { padding-bottom: var(--sp-3); }
 .tl-label { position: sticky; left: 0; z-index: 2; flex: none; width: var(--label); box-sizing: border-box; padding: var(--sp-2) var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); justify-content: center; background: var(--wash); border-right: 1px solid var(--hair); }
 .tl-corner { min-height: 30px; }
 .tl-name { font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
@@ -477,8 +477,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tl-ag.done .tl-ag-t { color: var(--muted); text-decoration: line-through; }
 .tl-ag-t { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .tl-ag-m { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; justify-content: flex-end; font-size: var(--fs-sm); }
-.tl-ag-m .due:is(.overdue, .today) { padding: 1px var(--sp-15); border-radius: var(--c-chip-r, 5px); }
 .tl-ag-ms { justify-content: flex-start; background: var(--progress-wash); color: var(--progress-ink); box-shadow: none; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.tl-ag-m .due:is(.overdue, .today) { padding: 1px var(--sp-15); border-radius: var(--c-chip-r, 5px); }
 .tl-ag-ms svg { flex: none; }
 .tl-ag-ms .muted { margin-left: auto; font-weight: var(--fw-regular); font-size: var(--fs-sm); flex: none; }
 
