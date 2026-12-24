@@ -67,9 +67,10 @@ it("holds a few, and says so when it is full", async () => {
   const a = await seat(amy), ids: string[] = [];
   for (let i = 0; i <= MAX_TOP; i++) ids.push((await share(a, `Chat ${i}`)).id);
   for (const id of ids.slice(0, MAX_TOP)) await keepTop(a.desk, a.top, id);
-  await expect(keepTop(a.desk, a.top, ids[MAX_TOP]!)).rejects.toThrow("5 chats are at the top already. Take one of them off first.");
-  await dropTop(a.desk, a.top, ids[0]!);
-  await keepTop(a.desk, a.top, ids[MAX_TOP]!);
+  const [first = "", last = ""] = [ids[0], ids[MAX_TOP]];
+  await expect(keepTop(a.desk, a.top, last)).rejects.toThrow("5 chats are at the top already. Take one of them off first.");
+  await dropTop(a.desk, a.top, first);
+  await keepTop(a.desk, a.top, last);
   expect(a.seen()).toHaveLength(MAX_TOP);
 });
 
@@ -80,7 +81,7 @@ it("does not outlive the chat, and refuses who can only look or is offline", asy
   await keepTop(b.desk, b.top, one.id);
   await calm();
   await expect(dropTop(zoe.desk, zoe.top, one.id)).rejects.toThrow();
-  await stopSharing(a.desk, chatRows(a.desk.list.entries() as Row[])[0]!);
+  for (const chat of chatRows(a.desk.list.entries() as Row[])) await stopSharing(a.desk, chat);
   await calm();
   expect(b.seen()).toEqual([]);
   await expect(keepTop(b.desk, b.top, one.id)).rejects.toThrow("no longer shared");
