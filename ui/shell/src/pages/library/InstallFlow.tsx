@@ -447,7 +447,7 @@ export function ReviewDialog(props: {
       )}
       <NeedsNote names={props.target.needs} />
       {/* Without the lab, the permission rows are a <fieldset> (a group) named by the heading above them, with no fieldset frame. */}
-      {lab ? <div class="lib-touch"><CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /></div> : (
+      {lab ? <div class="lib-touch"><CapabilityMap lines={mapLines} appName={review.app.name} brief onToggle={stale ? undefined : toggle} busy={props.busy} /></div> : (
         <fieldset aria-labelledby={permsHead} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
           <h3 class="cap" style={CAP_HEADING} id={permsHead}>Permissions</h3>
           {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
