@@ -15086,14 +15086,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.53.0",
+    "version": "1.53.1",
     "sha256": "1b40a8ce3cf49d461a8d88a4162f26d99c89ab910fb51b73947ff62ac5e9d79d",
     "size": 1377225,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.53.0",
+      "version": "1.53.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32325,14 +32325,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.27.0",
+    "version": "1.27.1",
     "sha256": "d6fe27fd1b9cb7ce75732905724f3bac212a1b0a28f1473ccd472ccda8fe505e",
     "size": 501106,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.27.0",
+      "version": "1.27.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48962,14 +48962,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.54.0",
+    "version": "1.54.2",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.54.0",
+      "version": "1.54.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61460,14 +61460,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.20.0",
+    "version": "1.20.1",
     "sha256": "98d2c33239009ca2cd5d3df670d7b016cf1abd8cf6f4bcc4d400aa103bca1ac1",
     "size": 1226585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.20.0",
+      "version": "1.20.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62739,14 +62739,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.24.0",
+    "version": "1.24.1",
     "sha256": "0f9fdc3abac0c2e0af7159362887b51b21400d2245cfa565f4dd1b7fed0a758f",
     "size": 536018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.24.0",
+      "version": "1.24.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65708,14 +65708,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.58.0",
+    "version": "0.58.1",
     "sha256": "10b6b3d6c7c9e27128c173e59afe300209c7d4fc08bcb42d97c649204af94a99",
     "size": 494350,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.58.0",
+      "version": "0.58.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
