@@ -14,12 +14,14 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
   cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => void) | undefined,
+  toasts: [] as { text: string; view?: unknown }[], front: undefined as ((active: boolean) => void) | undefined, settings: {} as Record<string, unknown>,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: { params: {} }, ui: { setTitle: () => {}, selectionFrom: () => () => {} }, typed: () => ({ call }), call, request: async () => [],
-    settings: {}, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    onActive: (fn: (active: boolean) => void) => { shell.front = fn; fn(true); return () => {}; }, notify: { toast: async (t: { text: string }) => { shell.toasts.push(t); } },
+    get settings() { return shell.settings; }, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
     shared: { did: (words: string, item: { key: string; title: string }) => { shell.did.push(`${item.title}: ${words}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
@@ -60,7 +62,7 @@ beforeEach(async () => {
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
-  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.did.length = 0;
+  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.did.length = 0; shell.toasts.length = 0; shell.settings = {};
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   await host.run(worker, "bills.currency.set.v1", { currency: "INR" });
   root = document.body.appendChild(document.createElement("div"));
@@ -370,5 +372,22 @@ describe("asking the team to pay for one", () => {
     await type("Amount (₹)", "900");
     await press("Save changes");
     expect(values()["s:2"]).toMatchObject({ kind: "wish", amount: 90000 });
+  });
+});
+
+describe("told at once", () => {
+  const WISH = { kind: "wish", name: "Figma", amount: 120000, currency: "INR", every: 1, unit: "month", by: asha, on: "2026-12-20" };
+  const does = async (work: () => void) => { await act(async () => { work(); }); await settle(); };
+  it("says what is for me while another app is in front, and opens it; nothing in front or when it is switched off", async () => {
+    team.put("u1", "s:0", { ...WISH, name: "Miro" });
+    await mount(team.scope("admin"));
+    await does(() => { team.put("u1", "s:2", { ...WISH, name: "Slack" }); });
+    await does(() => shell.front?.(false));
+    expect(shell.toasts).toEqual([]);
+    await does(() => { team.put("u1", "s:1", WISH); });
+    expect(shell.toasts).toEqual([{ text: "Asha asks the team to pay for Figma", action: "Open", view: { viewId: "main", params: { shared: "s:1" } }, deliver: true }]);
+    shell.settings = { tellAtOnce: false };
+    await does(() => { team.put("u1", "s:3", { ...WISH, name: "Zoom" }); });
+    expect(shell.toasts).toHaveLength(1);
   });
 });

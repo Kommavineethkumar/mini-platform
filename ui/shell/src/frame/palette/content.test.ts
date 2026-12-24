@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_FIELDS, expandSnippet, latestClipboard, snippetFields, snippetPlaceholders } from "./content";
 import { SYMBOLS, codePoint, symbolMatches, symbolWords, type SymbolGroup } from "./symbols";
+import { tokenScore } from "../../state/rank";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -111,5 +112,22 @@ describe("the symbols list", () => {
     expect(symbolMatches("")).toEqual([]);
     expect(symbolMatches("zqxw")).toEqual([]);
     expect(symbolMatches("settings")).toEqual([]);
+  });
+});
+
+describe("the short way through the symbols", () => {
+  /** Every word of every symbol scored, which is what the search did before it left out words without the letters typed. */
+  const slow = (query: string) => {
+    const q = query.trim(), tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return SYMBOLS.map((s, i) => {
+      if (q === s.value) return { s, i, score: 1000 };
+      const best = q.length < 2 ? [0] : tokens.map((t) => Math.max(...symbolWords(s).map((w) => tokenScore(t, w))));
+      return { s, i, score: best.every((n) => n >= 45) ? best.reduce((a, b) => a + b, 0) : 0 };
+    }).filter((x) => x.score).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, 5).map((x) => x.s.value);
+  };
+  it("finds the same ones in the same order as scoring every word", () => {
+    const words = [...new Set(SYMBOLS.flatMap((s) => [...symbolWords(s), s.name.split(" ").slice(0, 2).join(" "), s.name.replace(/ /g, ""), s.name.slice(0, 3)]))];
+    const queries = [...words.filter((_, i) => i % 7 === 0), "->", "ne", "u+2192", "greek al", "É", "smile face", "zzz", "1", "€", "thumbsup", "createanote"];
+    for (const q of queries) expect([q, symbolMatches(q).map((s) => s.value)]).toEqual([q, slow(q)]);
   });
 });

@@ -1,6 +1,6 @@
 // The Browser's bar is calm at rest and its More menu shows the daily rows first; everything that left the bar or the
 // first screen of More stays one press away (docs/dev/SIMPLE_FIRST.md).
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
@@ -86,7 +86,8 @@ it("starts folded again every time More opens", async () => {
 it("opens Downloads and the profile panel from More, anchored under More now that their bar controls rest", async () => {
   await openMore();
   await act(() => row("Downloads").click());
-  expect(document.querySelector('[aria-label="Downloads"]:not(button)')).not.toBeNull();
+  // The panel's code loads the first time it opens.
+  await vi.waitFor(() => act(() => { expect(document.querySelector('[aria-label="Downloads"]:not(button)')).not.toBeNull(); }));
   await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
 
   await openMore();

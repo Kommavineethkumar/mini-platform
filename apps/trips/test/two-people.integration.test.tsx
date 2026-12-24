@@ -119,6 +119,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pb.press("More for Hotel Alma");
     await pb.press("It is for me too");
     await pa.says("For you and Ben");
+    // Asha says what is still to book, Ben takes it, and she sees that.
+    await pa.adds("Add something to book", "Hotel in Porto");
+    await pb.press("I’ll book it: Hotel in Porto");
+    await pb.says("You will book it");
+    await pa.says("Ben will book it");
     await pb.press("Plan");
     await pa.press("Plan");
 
@@ -142,8 +147,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     expect(pv.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
 
     // Everyone hears of what each of them did by hand, and of nothing that only came to them.
-    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added something to bring", "changed a booking"]);
-    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "changed who brings what", "changed a booking"]);
+    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added something to bring", "changed a booking", "added something to book"]);
+    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "changed who brings what", "changed a booking", "changed who books what"]);
     expect(pv.did).toEqual([]);
 
     // The other trip reached nobody, not even its name.
@@ -161,7 +166,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     expect((await full(ben, left.id)).ideas.map((e) => e.text)).toEqual(["Fado"]);
     const own = await full(asha, lisbon);
     expect(own.ideas.map((e) => e.text).sort()).toEqual(["Castle", "Fado", "Tram 28"]);
-    expect(own.bookings).toMatchObject([{ code: "HX7K2P" }]);
+    expect(own.bookings).toMatchObject([{ code: "HX7K2P" }, { title: "Hotel in Porto", open: true }]);
+    // What Ben said that he would book goes with him.
+    expect((await full(ben, left.id)).bookings).toMatchObject([{ title: "Hotel in Porto", open: true }]);
     expect((await full(ben, left.id)).packing.groups.flatMap((g) => g.items.map((i) => i.name))).toEqual(["First-aid kit"]);
     expect((await trips(asha)).map((x) => x.id).sort()).toEqual([lisbon, secret].sort());
     await until("an empty room", () => room.entries().length === 0);
