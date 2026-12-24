@@ -7,6 +7,8 @@
 .sf [role="switch"]::after { content: ""; position: absolute; inset: -5px -2px; }
 .sf-center { display: grid; place-items: center; padding: var(--sp-6); }
 .sf-grow { flex: 1; min-width: 0; }
+.sf-note { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-3); }
+.sf-note:not(:has(button)) > :empty { margin: 0; }
 .sf-muted { color: var(--muted); font-size: var(--fs-meta); margin: var(--sp-1) 0; }
 .sf-p { margin: 0; font-size: var(--fs-body); }
 .sf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -34,6 +36,10 @@
 .sf-snips { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 .sf-snip { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
 .sf-snip-head { display: flex; gap: var(--sp-15); align-items: center; justify-content: flex-end; }
+/* Text has no kind or Run to show, so its More sits in the corner and the words start at the top. */
+.sf-snip.text { position: relative; padding-top: var(--sp-2); }
+.sf-snip.text > .sf-snip-head { position: absolute; top: var(--sp-1); right: var(--sp-2); }
+.sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-kind { margin-right: auto; font-size: var(--fs-meta); color: var(--muted); }
 /* A snippet's More waits for a pointer or focus on the snippet; always there on touch and in forced colours. Opacity, not
    display/visibility, so it stays in the tab order. */

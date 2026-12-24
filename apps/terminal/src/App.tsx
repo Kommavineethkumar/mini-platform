@@ -26,7 +26,7 @@ import { useBarFill } from "./barFill";
 import { CoverItem, useCommandLabs, type CommandLabs } from "./commandLabs";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
-import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
+import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
@@ -617,14 +617,21 @@ export function App() {
   /** The plus on Terminal's row in Mini's sidebar: `ready` once the tabs are restored, `asked` when it was pressed before that. */
   const plus = useRef({ ready: false, asked: false });
 
-  /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
-  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string; setup?: PaneStart } = {}): Promise<string | null> => {
+  /** The folder a session's shell is in now, as the shell last said it ("" when it never did). */
+  const folderOf = useCallback((id: string): string => live.current.get(id)?.cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || places.current[id]?.cwd || "", []);
+
+  /** `beside`: start in the folder of that session, as a split does with the pane it divides. `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; setup?: PaneStart } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     if (ptyTaken()) { setHeld("start"); return null; }
     const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
     const prof = profilesRef.current.find((p) => p.id === opts.profile) ?? DEFAULT_PROFILE;
+    // A profile with a folder of its own keeps it.
+    const beside = opts.beside ?? splitFrom?.focus;
+    const near = !opts.cwd && !prof.cwd && beside ? folderOf(beside) : "";
+    const folder = opts.cwd || near || undefined;
     setBusy(true);
-    const s = newLive(prof.scheme || undefined, opts.cwd || prof.cwd || undefined);
+    const s = newLive(prof.scheme || undefined, folder || prof.cwd || undefined);
     opening.current.add(s);
     try {
       // Fit immediately while visible. A parked frame may never run an animation callback.
@@ -633,11 +640,11 @@ export function App() {
         s.safeFit();
       }
       const spawn = (cwd?: string) => mini.pty.spawn(spawnArgs(prof, { cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name, shellIntegration: settingsRef.current.shellIntegration, agentPatterns: patternsRef.current }));
-      // A remembered folder may be gone or no longer allowed, and the host then refuses it: open in the default
-      // folder instead, so "New session" on an ended pane always gives a shell.
+      // A remembered folder, or the one next to it, may be gone, no longer allowed or on another computer, and the host then
+      // refuses it: open in the default folder instead, so a split and "New session" on an ended pane always give a shell.
       const remembered = opts.into !== undefined && !!opts.cwd && opts.cwd === places.current[opts.into]?.cwd;
-      const created = await spawn(opts.cwd).catch(async (e: unknown) => {
-        if (!remembered && !(opts.setup && opts.cwd)) throw e;
+      const created = await spawn(folder).catch(async (e: unknown) => {
+        if (!remembered && !near && !(opts.setup && opts.cwd)) throw e;
         const again = await spawn();
         opts.setup?.folderGone();
         return again;
@@ -690,7 +697,7 @@ export function App() {
     } finally {
       if (opening.current.delete(s)) setBusy(opening.current.size > 0);
     }
-  }, [forgetEnded, newLive, refresh, setTabs]);
+  }, [folderOf, forgetEnded, newLive, refresh, setTabs]);
 
   const focusPane = useCallback((id: string) => {
     const t = tabOf(tabsRef.current, id);
@@ -764,6 +771,10 @@ export function App() {
     if (await copyToClipboard(text)) mini.ui.toast(`Copied ${n} ${n === 1 ? "line" : "lines"}`);
     else mini.ui.toastError("Could not copy");
     activeLive()?.focus();
+  };
+  const copyFolder = async (id: string) => {
+    if (await copyToClipboard(folderOf(id))) mini.ui.toast("Copied the folder's path");
+    else mini.ui.toastError("Could not copy");
   };
   const runFind = (f: FindState, dir: 1 | -1 = 1, incremental = false) => {
     const s = activeLive();
@@ -970,7 +981,10 @@ export function App() {
       else tabStripRef.current?.parentElement?.querySelector<HTMLElement>(":scope > button")?.focus();
     });
   };
-  const tabLabel = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || "shell";
+  // A prompt's own title ("ana@laptop: ~/work/site") is cut in a tab before the part that tells it apart, so the tab names the folder
+  // as the row in Mini's sidebar does. The whole title is in the tooltip.
+  const tabTitle = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || "shell";
+  const tabLabel = (t: Tab) => { const v = t.name ? undefined : sessionsRef.current.find((s) => s.id === t.focus); return v ? rowName(v) : t.name || "shell"; };
 
   function shortcut(sc: Shortcut) {
     const t = activeTabObj();
@@ -1593,7 +1607,7 @@ export function App() {
             onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeTab(t.key); } }}
             onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}
             onKeyDown={(e) => onTabKey(e, t, i)}
-            title={`${tabLabel(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}`.replace(/^(.+) · (?=\1 )/, "")}>
+            title={`${tabTitle(t)}${ids.length > 1 ? ` · ${ids.length} panes` : ""}${ta ? ` · ${ta.tip}` : ""}`.replace(/^(.+) · (?=\1 )/, "")}>
             {ta
               ? <>
                   <span class="tagent" role="img" aria-label={ta.agent.label} title={ta.agent.label}>{ta.agent.mark}</span>
@@ -1730,7 +1744,7 @@ export function App() {
               return (
                 <button type="button" key={s.id} class={`srow ${rowState(s)}${s.ended && s.exitCode ? " err" : ""}`} title={`${rowTip(s)} · ${sub}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
                   <span class="dot" aria-hidden="true" />
-                  <span class="t"><b><span class="sname">{s.title}</span>{!!at?.dup && at.name === s.title && <span class="tdup"> {at.dup}</span>}</b><span>{sub}</span></span>
+                  <span class="t"><b><span class="sname">{rowName(s)}</span>{!!at?.dup && at.name === rowName(s) && <span class="tdup"> {at.dup}</span>}</b><span>{sub}</span></span>
                 </button>
               );
             })}
@@ -1807,6 +1821,11 @@ export function App() {
       {tabMenu && menuTab && (
         <Popover x={tabMenu.x} y={tabMenu.y} width={menuWidth()} onClose={() => setTabMenu(null)} label="Tab menu">
           <MenuItem icon="edit" onClick={() => { setTabMenu(null); setRenaming({ key: menuTab.key, value: tabLabel(menuTab) }); }} shortcut="F2">Rename…</MenuItem>
+          {folderOf(menuTab.focus) && <>
+            <MenuItem icon="plus" disabled={noStart} onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ beside: menuTab.focus }); }} sub={basename(folderOf(menuTab.focus))}>New tab in this folder</MenuItem>
+            <MenuItem icon="copy" onClick={() => { setTabMenu(null); void copyFolder(menuTab.focus); }}>Copy the folder's path</MenuItem>
+            <MenuSep />
+          </>}
           <MenuItem icon="split" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
           <MenuItem icon="dock" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
           {panes(menuTab.layout).length > 1 && <MenuItem icon="grid" onClick={() => { setTabMenu(null); setTabs(tabsRef.current.map((x) => (x.key === menuTab.key ? { ...x, layout: equalize(x.layout) } : x))); }}>Even out panes</MenuItem>}
