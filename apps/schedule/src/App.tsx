@@ -113,6 +113,7 @@ import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, ta
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
+import { ItsBoard } from "./ItsBoard";
 import { RecipeThis } from "./RecipeThis";
 import { StripNotes, TakeNotes } from "./TakeNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
@@ -2063,7 +2064,10 @@ export function App() {
   const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
     const use = notesUse(s, day);
     return use && ((changed) => <TakeNotes {...use} changed={changed} shared={!s.private && scope.kind !== "personal"}
-      also={(alone) => <RecipeThis alone={alone} id={use.meeting.key} title={s.value.title} onlyMe={s.private || scope.kind === "personal"} />} />);
+      also={(alone) => <>
+        {!s.private && <ItsBoard {...use} alone={alone} changed={changed} topics={() => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text)} />}
+        <RecipeThis alone={alone} id={use.meeting.key} title={s.value.title} onlyMe={s.private || scope.kind === "personal"} />
+      </>} />);
   };
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
   const stripActs = (o: Occurrence) => {
