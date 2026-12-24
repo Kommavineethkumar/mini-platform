@@ -1,5 +1,4 @@
 // Finding times in the words, and turning them into conditions on a column of dates.
-import type { Every } from "../../types";
 import { once, wordsOf } from "../cells";
 import { calendarOf, weekdayNamed } from "../groups";
 import type { Hit } from "../line";
