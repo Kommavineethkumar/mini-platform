@@ -211,7 +211,9 @@ what is worth a row and how it reads; `log/log.ts` keeps the rows and sends them
   It is sent again with `once`, and what is there already is left out. At most 500 wait; after that the newest are left out and counted.
 * **When it cannot be written** the line on the watch says why. What passes by itself (the file has changes in Tables that are not saved,
   Excel or LibreOffice has it open) is tried again at the next check. What does not (the file was moved, renamed or deleted, the note is
-  in Trash or full) is told once, and the rows go to the place the person chooses then. A file is never made again by itself.
+  in Trash or full) is told once, all such logs in one notice (`tellLogs`), and the rows go to the place the person chooses then. In quiet
+  hours and Do Not Disturb the notice waits for their end ([page-updates.md](page-updates.md)), and one that went right meanwhile sends
+  none. A file is never made again by itself.
 * **What the person wrote stays.** Tables appends to the file ([`apps/tables/README.md`](../../apps/tables/README.md)), Notes adds under
   the last line, or under a heading of the log's own in a note that was there before. In a table, columns go by their names: the person
   may move, rename or add some.
