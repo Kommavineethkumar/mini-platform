@@ -43,6 +43,11 @@ describe("what the launcher changed", () => {
     protection.value = { state: "locked" } as never;
     expect(lines()).toEqual([]);
   });
+  it("lists one that was done in the workspace the person has left since under that workspace, not under this one", () => {
+    goTo("a"); goTo("b"); // the app answered only now
+    takesBack("Renamed “plan”", () => {}, { workspace: "a" });
+    expect(changesIn(launcherChanges.value, "b", () => true)).toEqual([]);
+  });
   it("forgets those of an app that is no longer here", () => {
     apps.value = [app("files"), app("bills")] as never;
     takesBack("Moved", () => {}, { appId: "files" }); takesBack("Paid", () => {}, { appId: "bills" }); takesBack("Dark mode on", () => {});

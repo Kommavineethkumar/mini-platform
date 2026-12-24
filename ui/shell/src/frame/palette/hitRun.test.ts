@@ -10,8 +10,10 @@ vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
   return { ...m, api: { ...m.api, invoke: async (r: InvokeRequest) => { calls.push(r); return answer(r); }, usageRecord: async () => ({}) } };
 });
+const { sidebarCommand } = vi.hoisted(() => ({ sidebarCommand: vi.fn() }));
+vi.mock("../sidebar/commands", async (orig) => ({ ...(await orig<object>()), sidebarCommand }));
 import { launcherChanges } from "../../state/launcherUndo";
-import { toasts } from "../../state/store";
+import { contexts, toasts } from "../../state/store";
 import { fileVerbs } from "./fileActions";
 import { runGroup } from "./groupRun";
 import { hitVerbs, verbById } from "./hitActions";
@@ -93,4 +95,17 @@ it("Undo of several leaves out the one that was changed since", async () => {
   await launcherChanges.value[0]?.back?.();
   expect([...at.values()].map((t) => t.columnId)).toEqual(["doing", "todo"]);
   expect(toasts.value.map((t) => t.text)).toEqual(["Put 1 task back. “Share the plan” was left out: It was changed since, so it stays as it is."]);
+});
+
+it("a tab closed here is brought back in its own workspace only", async () => {
+  sidebarCommand.mockResolvedValue({ ok: true, undo: "undoClose" });
+  contexts.value = { active: { workspace: "w1" }, local: [], accounts: [] } as never;
+  await runHit({ kind: "tab", id: "tab:t1", appId: "dev.mini.browser", title: "Venue", ref: "t1", workspace: "w1" } as unknown as CrossHit, { do: "close" }, [], false);
+  const undo = toasts.value.at(-1);
+  contexts.value = { active: { workspace: "w2" }, local: [], accounts: [] } as never;
+  undo?.onAction?.();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(sidebarCommand.mock.calls.map((c) => c[1])).toEqual(["close"]);
+  expect(toasts.value.at(-1)?.text).toBe("That can no longer be undone from here.");
+  contexts.value = null as never;
 });

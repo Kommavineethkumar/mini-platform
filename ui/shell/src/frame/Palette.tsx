@@ -1700,9 +1700,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** One of the person's own snippets, which they can delete; Mini's three stay. */
   const ownSnippet = (it: PaletteItem | undefined) => (it?.id.startsWith("snippet:") ? snippets.find((s) => `snippet:${s.id}` === it.id) : undefined);
   const deleteSnippet = (gone: Snippet) => {
-    const at = snippets.findIndex((s) => s.id === gone.id);
+    const at = Math.max(0, readSnippets().findIndex((s) => s.id === gone.id)); // read again: another window may have saved some since
     const put = (next: Snippet[]) => { saveSnippets(next); setSnippets(next); };
-    try { put(snippets.filter((s) => s.id !== gone.id)); } catch { toast("Mini could not delete that snippet.", { icon: "warn" }); return; }
+    try { put(readSnippets().filter((s) => s.id !== gone.id)); } catch { toast("Mini could not delete that snippet.", { icon: "warn" }); return; }
     input.current?.focus();
     toast(`Deleted ${gone.title}.`, { icon: "trash", action: "Undo", onAction: takesBack(`Deleted ${gone.title}`, () => { try { const now = readSnippets(); put([...now.slice(0, at), gone, ...now.slice(at)]); return true; } catch { toast("Mini could not put that snippet back.", { icon: "warn" }); return false; } }, { done: `Put ${gone.title} back.` }) });
   };
@@ -2705,7 +2705,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         {scope === "snippets" && editingSnippet && <form class="pal-snippet-editor" onSubmit={(e) => {
           e.preventDefault();
           if (!snippetTitle.trim() || !snippetText) return;
-          const next = [...snippets, { id: crypto.randomUUID(), title: snippetTitle.trim(), text: snippetText }];
+          const next = [...readSnippets(), { id: crypto.randomUUID(), title: snippetTitle.trim(), text: snippetText }];
           try { saveSnippets(next); setSnippets(next); setSaid(`Saved ${snippetTitle.trim()}.`); closeSnippetEditor(); }
           catch { toast("Mini could not save that snippet.", { icon: "warn" }); }
         }}>

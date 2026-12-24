@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, focusedId, layout, newWorkspaceOpen, openWorkspaceSearch, paletteOpen, paletteSeed, peerWindows, titles, toasts } from "../state/store";
+import { contexts, apps, focusedId, layout, newWorkspaceOpen, openWorkspaceSearch, paletteOpen, paletteSeed, peerWindows, titles, toasts } from "../state/store";
 import { parked } from "../state/frames";
 import { runtimeBus } from "../state/runtimeBus";
 import { usageInfo } from "../state/usage";
@@ -137,7 +137,15 @@ describe("open now", () => {
     expect(layout.value.items.map((i) => i.id)).toEqual(["e"]);
     const t = must(toasts.value.at(-1));
     expect([t.text, t.action]).toEqual(["Closed Q3 plan · Notes.", "Undo"]);
-    act(() => t.onAction?.());
+    // Its notice may still be up in another workspace: nothing of this one is opened there.
+    const here = contexts.value;
+    contexts.value = { active: { workspace: "elsewhere" }, local: [], accounts: [], orgs: [] } as never;
+    const there = layout.value.items.length;
+    act(() => t.onAction?.()); await flush();
+    expect(layout.value.items).toHaveLength(there);
+    expect(toasts.value.at(-1)?.text).toBe("That can no longer be undone from here.");
+    contexts.value = here;
+    act(() => t.onAction?.()); await flush();
     expect(layout.value.items.map((i) => i.appId)).toEqual(["dev.mini.editor", "dev.mini.notes"]);
   });
 

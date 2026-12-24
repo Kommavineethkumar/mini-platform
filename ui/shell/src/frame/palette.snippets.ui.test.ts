@@ -280,6 +280,24 @@ describe("snippets with blanks", () => {
     expect(option("Sign-off")).toBeDefined();
   });
 
+  it("saving or deleting one keeps what another window saved since this one was opened", async () => {
+    const note = (id: string) => ({ id, title: `Snippet ${id}`, text: id }), kept = () => (JSON.parse(localStorage.getItem(SNIPS) ?? "[]") as { title: string }[]).map((s) => s.title);
+    localStorage.setItem(SNIPS, JSON.stringify([note("a")]));
+    await open();
+    await scope("Snippets");
+    localStorage.setItem(SNIPS, JSON.stringify([note("a"), note("b")])); // the other window
+    act(() => must(button("New snippet")).click());
+    await type(must(root.querySelector<HTMLInputElement>('[aria-label="Snippet name"]')), "Snippet c");
+    const text = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Snippet text"]'));
+    text.value = "c"; await act(async () => { text.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => must(button("Save snippet")).click());
+    expect(kept()).toEqual(["Snippet a", "Snippet b", "Snippet c"]);
+    localStorage.setItem(SNIPS, JSON.stringify([note("a"), note("b"), note("d")]));
+    await act(async () => { must(option("Snippet a")).dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    act(() => must(button("Delete snippet")).click());
+    expect(kept()).toEqual(["Snippet b", "Snippet d"]);
+  });
+
   it("the new-snippet form starts in its name, and Save waits for both parts", async () => {
     await open();
     await scope("Snippets");

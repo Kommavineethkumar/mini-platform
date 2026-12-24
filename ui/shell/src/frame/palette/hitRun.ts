@@ -35,14 +35,15 @@ export async function readFor(actions: readonly ActionInfo[], id: string, input:
 /** The sidebar row of a found tab, or one made of its id when it has none there. */
 export const tabRow = (h: CrossHit): SbEntry => sidebarEntries.peek().find((e) => e.appId === h.appId && e.id === h.ref && e.kind === "tab") ?? { appId: h.appId, id: h.ref ?? "", kind: "tab", title: h.title };
 
+const gone = (): false => { toast("That can no longer be undone from here.", { icon: "warn" }); return false; };
+
 /** Close a tab as its sidebar row's × does: the Browser keeps it, and the toast has Undo. A tab with no row there is closed by its id. */
 async function closeTab(h: CrossHit): Promise<void> {
   const row = tabRow(h);
   const answer = await sidebarCommand(row, "close");
-  if (answer !== null && !offerCloseUndo(row, answer, takesBack)) toast(`Closed ${named(h.title)}.`, { icon: "check", private: true });
+  if (answer !== null && !offerCloseUndo(row, answer, (said, back) => takesBack(said, () => (elsewhere(h) ? gone() : back())))) toast(`Closed ${named(h.title)}.`, { icon: "check", private: true });
 }
 
-const gone = (): false => { toast("That can no longer be undone from here.", { icon: "warn" }); return false; };
 /** It was taken back, or waits for the person's approval to be. */
 const worked = (status: string | undefined): boolean => status === "ok" || status === "pending";
 
