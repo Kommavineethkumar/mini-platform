@@ -69,6 +69,10 @@ describe("other host data", () => {
     expect(rows.map((r) => r.id)).toEqual(["wrote", "broke", "mine"]);
     expect(rows.map((r) => [r.actorKind, r.byApp])).toEqual([["app", "dev.mini.notes"], ["app", "dev.mini.notes"], ["agent", "dev.mini.notes"]]);
   });
+  it("activity leaves out what the Agent looks for as it opens, so opening it is not taken for a question asked", () => {
+    const row = (id: string, runId: string) => ({ id, at: 1, kind: "capability.call", action: "cap:host.fs.stat", summary: "Agent used host.fs.stat", result: "ok", actor: { kind: "agent", appId: "dev.mini.agent", runId } });
+    expect(parseActivity([row("opened", "Load slash commands"), row("asked", "run_1")]).map((r) => r.id)).toEqual(["asked"]);
+  });
   it("activity rows read well", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });
     expect(a).toMatchObject({ id: "e1", at: 9, actorKind: "agent" });
