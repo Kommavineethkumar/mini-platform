@@ -9,6 +9,9 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .words { overflow-wrap: anywhere; unicode-bidi: isolate; }
 .lines { display: block; white-space: pre-line; }
 
+/* What others share in the workspace, under the person's own decks. */
+.shared-decks { display: flex; flex-direction: column; gap: var(--sp-1); }
+.first .shared-decks { width: 100%; margin-top: var(--sp-4); }
 /* A centred column: rows never stretch over a wide pane. */
 .column {
   width: 100%; max-width: 720px; margin: 0 auto;

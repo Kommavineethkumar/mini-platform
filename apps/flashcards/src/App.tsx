@@ -11,6 +11,8 @@ import { NewPerDay } from "./dialogs";
 import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
 import { SAMPLE, SAMPLE_NAME } from "./sample";
+import { SharedDecks } from "./TeamView";
+import { Follow, useTeamDecks } from "./useTeamDecks";
 
 export interface Library { decks: DeckRow[]; ready: number; next: string | null; changesAt: number }
 /** Say what was done, with a way back when there is one. */
@@ -107,6 +109,33 @@ export function App() {
     mini.ui.setTitle("Flashcards", library.ready ? `${counted(library.ready, "card")} to review` : library.decks.length ? "Nothing to review" : "No decks yet");
   }, [page.at, library]);
 
+  const team = useTeamDecks(library?.decks, page.at === "deck" ? page.id : undefined, useCallback((deck: DeckRow) => {
+    call("flashcards.team.unlink.v1", { deck: deck.id }).then(() => tell(`${deck.name} is no longer shared with ${deck.team?.where}. The cards you have stay yours.`), () => {}).then(refresh);
+  }, [tell, refresh]));
+  /** A shared deck that a teammate's link asks for, and then the row of the list to go to. */
+  const [wanted, setWanted] = useState(""), [toRow, setToRow] = useState("");
+  useEffect(() => mini.shared?.onOpen((key) => setWanted(key)), []);
+  useEffect(() => {
+    if (!wanted || !team) return;
+    const own = team.deckOf(wanted);
+    if (!own && !team.ready) return;
+    setWanted("");
+    if (own) { go({ at: "deck", id: own.id }); return; }
+    setLastDeck(null); go({ at: "decks" });
+    if (team.others.some((d) => d.id === wanted)) setToRow(wanted); else tell(`That deck is not shared with ${team.place} any more.`);
+  }, [wanted, team?.key, team?.ready]);
+  // Only a shared deck has a page others may hear of, by the name they already see.
+  const open = page.at === "deck" ? library?.decks.find((d) => d.id === page.id) : undefined;
+  const seen = team && open?.team?.place === team.key ? open.team.id : undefined;
+  useEffect(() => { mini.shared?.show(seen && open ? { key: seen, title: open.name } : null); }, [seen, seen && open?.name]);
+  const forAll = (d: DeckRow) => (d.team && (d.team.place !== team?.key || team.mayWrite) ? `Shared with ${d.team.where}: everyone there who has this deck gets what you add.` : "");
+  const shared = team && <SharedDecks team={team} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
+    const { id, name } = await team.add(d);
+    await refresh();
+    go({ at: "deck", id });
+    tell(`${name} is in your decks.`, () => call("flashcards.deck.delete.v1", { deck: id }).then(() => go({ at: "decks" })));
+  }} />;
+
   // Another screen settles in, and so does the list once the first deck is in it. A sitting settles its cards itself.
   const screen = useRef<HTMLDivElement>(null);
   useSettled(screen, page.at === "deck" ? page.id : page.at === "review" ? page.sitting : page.at === "decks" && library && !library.decks.length ? "first" : page.at);
@@ -126,19 +155,20 @@ export function App() {
 
   return (
     <main class="flashcards mini-root">
+      {team?.following.map((f) => <Follow key={`${f.place} ${f.deck.id} ${f.deck.team?.id}`} {...f} />)}
       {error && <div class="column"><ErrorNote error={error} /></div>}
       <div ref={screen}>
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onSample={addSample} limit={limit} onLimit={() => setAskingLimit(true)} />
+          onSample={addSample} limit={limit} onLimit={() => setAskingLimit(true)}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
-        <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
+        <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
           onReview={() => review(page.id, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
       )}
       {page.at === "add" && (
-        <AddView deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} refresh={refresh}
+        <AddView deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} forAll={forAll} refresh={refresh}
           onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
           onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
           onListAdded={(r) => {
