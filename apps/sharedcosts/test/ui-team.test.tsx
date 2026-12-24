@@ -293,6 +293,16 @@ describe("a teammate", () => {
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha");
   });
+  it("keeps what was begun when a link to a group is pressed", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha");
+    await press("Add cost");
+    shell.opener?.(flat);
+    await says("Finish or close what is open in Shared costs first.");
+    expect(document.querySelector(".mini-dialog")).not.toBeNull();
+  });
   it("asked for a trip's costs, gets the group a teammate shared and not a second one", async () => {
     await run(asha.host, "group.update", { group: flat, trip: "trip1" });
     await ashaShares();

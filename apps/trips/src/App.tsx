@@ -116,7 +116,8 @@ export function App() {
     // The team's list may still be on its way.
     let there: boolean | null = await find();
     if (!there) { there = team ? await team.has(id) : false; if (there) there = await find(); }
-    if (there) { await reload(); setPlace({ trip: id, tab: "plan" }); }
+    if (windowOpen()) say({ text: "Finish or close what is open in Trips first." });
+    else if (there) { await reload(); setPlace({ trip: id, tab: "plan" }); }
     else fail(mine ? "That trip is not there any more." : there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
   })().catch(fail);
   useEffect(() => mini.shared?.onOpen((key) => linked.current(key)), []);

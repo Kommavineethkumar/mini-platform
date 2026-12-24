@@ -46,10 +46,12 @@ const FOLLOW_MS = 600;
 interface Told { id: number; text: string; sub?: string; bad?: boolean; undo?: Undo }
 type Open = { kind: "new"; name?: string; trip?: ForTrip; sent?: Sent } | { kind: "import"; group?: string; brought?: BroughtFile[] } | { kind: "add"; start?: CostStart; sent?: Sent; /** Stays in the form until the group picked instead is read. */ was?: GroupFull } | { kind: "payment" | "people" | "edit" | "day" | "budget" | "summary" | "spending" | "share" | "stop" | "deleted" } | { kind: "entry"; entry: EntryOut } | { kind: "question"; entry: EntryOut } | { kind: "explain"; person: string };
 
+const IN_THE_WAY = "Finish or close what is open in Shared costs first.";
+
 export function App() {
   const [dialog, setDialog] = useState<Open | null>(null), [told, setTold] = useState<Told | null>(null), [newest, setNewest] = useState<string | null>(null), [made, setMade] = useState("");
   // A file chosen in Mini's "Bring something in" opens the import with it; something half written stays.
-  useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? "Finish or close what is open in Shared costs first." : setDialog({ kind: "import", brought })));
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? IN_THE_WAY : setDialog({ kind: "import", brought })));
   const messages = useRef(0), root = useRef<HTMLElement>(null), focus = useRef<string[]>([]), running = useRef(new Set<string>()), turn = useRef<Promise<void>>(Promise.resolve());
   const tell: Desk["tell"] = (text, undo, sub) => setTold({ id: ++messages.current, text, undo, sub });
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
@@ -86,12 +88,13 @@ export function App() {
     const own = mineId(id);
     if (own) return openOwn(own);
     const there = await team?.has(id);
-    if (there || lists?.groups.some((g) => g.id === id && g.shared)) show(id);
+    if (windowOpen()) tell(IN_THE_WAY);
+    else if (there || lists?.groups.some((g) => g.id === id && g.shared)) show(id);
     else tell(there === null ? "You are offline, so the group could not be opened. Try again later." : "That group is not shared with you here, or not any more.");
   })().catch(fail);
   /** A group or a cost of the person's own, by its id: what it is linked to in another app opens it. */
   async function openOwn(id: string): Promise<void> {
-    const inTheWay = (): boolean => { const on = windowOpen(); if (on) tell("Finish or close what is open in Shared costs first."); return on; };
+    const inTheWay = (): boolean => { const on = windowOpen(); if (on) tell(IN_THE_WAY); return on; };
     if (inTheWay()) return;
     const [of = ""] = id.split("."), { groups } = await costs.call("sharedcosts.groups.list.v1", { archived: true });
     if (!groups.some((g) => g.id === of && !g.shared)) { tell("That group is not there any more."); return; }

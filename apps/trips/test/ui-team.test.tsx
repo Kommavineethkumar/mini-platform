@@ -737,6 +737,18 @@ describe("linked to something in another app", () => {
     await says("That trip is not shared with you here, or not any more.");
     expect(text()).not.toContain("Tram 28");
   });
+  it("keeps what was begun when a link is pressed", async () => {
+    await open(team.person("u1", "Asha"), asha.host);
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says("Tram 28");
+    await press("Packing");
+    await press("More");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => /^Edit/.test(b.textContent ?? ""))?.click(); });
+    await until("a window", () => !!document.querySelector('[role="dialog"]'));
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says("Finish or close what is open in Trips first.");
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
   const named = async (host: TestHost, input: object, at: object = team.context) => { team.keep(host.kv, "trips"); return ((await host.run(worker, "trips.linked.items.v1", input, { context: at as never })) as { items: { key: string; title: string; detail?: string }[] }).items; };
   it("keeps the one key of the person's own trip while it is shared, and after, and answers to the team's key only while it is", async () => {
     const mine = `mine:${lisbon}`, row = { key: mine, title: "Lisbon", kind: "Trip", detail: "12 to 15 September 2030" }, host = asha.host, both = { keys: [lisbon, mine] };
