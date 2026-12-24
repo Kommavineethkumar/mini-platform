@@ -18,6 +18,8 @@ export interface ProjectItem {
   /** A page's address, without sign-in details (`pageUrl`). */
   url?: string;
   addedAt: number;
+  /** The copy of it the team has (Portal's id), noted when the person shared it (state/projectShare.ts). */
+  shareId?: string;
 }
 
 export interface Project {
@@ -232,6 +234,10 @@ export function addRows(s: ProjectsState, id: string, rows: readonly SbEntry[], 
   });
   return { state, added, full };
 }
+/** Note, or with no id forget, which copy of a thing the team has. */
+export function noteShare(s: ProjectsState, id: string, key: string, shareId: string | undefined): ProjectsState {
+  return put(s, id, (p) => ({ ...p, items: p.items.map((i) => { if (itemKey(i) !== key) return i; const { shareId: _, ...rest } = i; return shareId ? { ...rest, shareId } : rest; }) }));
+}
 export function removeItems(s: ProjectsState, id: string, keys: ReadonlySet<string>): ProjectsState {
   return put(s, id, (p) => { const items = p.items.filter((i) => !keys.has(itemKey(i))); return items.length === p.items.length ? p : { ...p, items }; });
 }
@@ -315,6 +321,8 @@ export function followLive(s: ProjectsState, entries: readonly SbEntry[], names:
 
 export interface TeamProject { id: string; name: string }
 export const teamId = (id: string) => `team:${id}`;
+/** A team's project keeps answering to the id it had before the person put the first thing in it, so a panel that is open stays open. */
+export const byId = (list: readonly Project[], id: string): Project | undefined => list.find((p) => p.id === id) ?? list.find((p) => !!p.team && teamId(p.team) === id);
 /**
  * Every project of the workspace: the person's, and the team's own projects, which are there without being made. A team project
  * the person has put things in is one row, named as the team names it. One the team removed stays as the person's own, so
@@ -376,7 +384,7 @@ function parseItem(v: unknown): ProjectItem | null {
   if (!appId || !id || !KINDS.includes(o.kind as string)) return null;
   const url = pageUrl(typeof o.url === "string" ? o.url : undefined);
   if (o.kind === "tab" && !url) return null;
-  return { appId, id, kind: o.kind as EntryKind, title: clip(typeof o.title === "string" ? o.title : "", MAX_TITLE) || "Untitled", ...(url ? { url } : {}), addedAt: time(o.addedAt) };
+  return { appId, id, kind: o.kind as EntryKind, title: clip(typeof o.title === "string" ? o.title : "", MAX_TITLE) || "Untitled", ...(url ? { url } : {}), addedAt: time(o.addedAt), ...(str(o.shareId, 100) ? { shareId: o.shareId as string } : {}) };
 }
 function parseProject(v: unknown): Project | null {
   if (!v || typeof v !== "object") return null;

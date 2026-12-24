@@ -528,7 +528,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       )}
 
-      {project && <ProjectHead key={project.id} p={project} />}
+      {project && <ProjectHead key={project.team ?? project.id} p={project} />}
       {loose && <LooseHead />}
       {!placed && !rail && !locked && !strip && !detached && <ProjectsShelf compact={!!tabScope} />}
       {!placed && !rail && !tabScope && <PinnedLayouts />}
