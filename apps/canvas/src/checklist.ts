@@ -45,6 +45,13 @@ export function nextItem(text: string, start: number, end = start): CheckEdit | 
   return { from: start, to: end, put, caret: start + put.length };
 }
 
+/** The words as they are kept once the typing is over: an empty box waiting at the end of a list is let go. */
+export function finishedList(text: string): string {
+  const lines = text.split("\n");
+  while (lines.length > 1 && /^\s*(?:[-*] )?\[[ xX]?\]\s*$/.test(lines[lines.length - 1] ?? "") && lines.slice(0, -1).some((l) => MARK.test(l))) lines.pop();
+  return lines.length === text.split("\n").length ? text : lines.join("\n");
+}
+
 /** The line that holds `caret`, ticked or cleared; null when it is no item. The caret stays by the same letter. */
 export function tickAt(text: string, caret: number): CheckEdit | null {
   const n = text.slice(0, caret).split("\n").length - 1, next = toggled(text, n);

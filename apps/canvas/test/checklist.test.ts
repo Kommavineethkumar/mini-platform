@@ -1,6 +1,6 @@
 // A checklist in a sticky note: which lines are one, what is drawn and exported, where its boxes are pressed, and what a press writes.
 import { describe, expect, it } from "vitest";
-import { checkAt, checkedIn, checkedWidth, checkText, isChecklist, nextItem, tickAt, toggled, type CheckEdit } from "../src/checklist";
+import { checkAt, checkedIn, checkedWidth, checkText, isChecklist, nextItem, tickAt, toggled, type CheckEdit, finishedList } from "../src/checklist";
 import { exportSvg } from "../src/exportSvg";
 import { slideDeck } from "../src/exportSlides";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
@@ -103,5 +103,13 @@ describe("a frame that holds checklists", () => {
     expect(said(400)).toEqual(expect.arrayContaining(["Plan", "1 of 3 done"]));
     expect(said(100)).not.toContain("1 of 3 done");
     expect([checkedWidth(400, 60, 0), checkedWidth(180, 60, 0), checkedWidth(200, 60, 40)]).toEqual([68, 0, 0]);
+  });
+});
+
+describe("when the typing is over", () => {
+  it("lets go of an empty box at the end of a list, and of nothing else", () => {
+    expect(finishedList("[] milk\n[] ")).toBe("[] milk");
+    expect(finishedList("- [ ] milk\n- [ ] \n- [ ]")).toBe("- [ ] milk");
+    for (const kept of ["[] milk", "[]", "words\n[]", "[] milk\n\n", "[] milk\n[] \n[] tea"]) expect(finishedList(kept)).toBe(kept);
   });
 });

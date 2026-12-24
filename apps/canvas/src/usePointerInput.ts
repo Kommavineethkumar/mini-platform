@@ -28,7 +28,7 @@ import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, labelUnder, ownBox, within, type Layout } from "./spatial";
 import type { SnapKeys } from "./Tidy";
 import { DEFAULT_SIZE, handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
-import { checkAt, tickWords, toggled } from "./checklist";
+import { checkAt, finishedList, tickWords, toggled } from "./checklist";
 import { apply as through, invert, turnOf } from "./transform";
 import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
@@ -503,7 +503,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const s = store.current.doc.get(id);
     const latest = textOf(s) ?? "";
     // A frame's name is one line, whatever was pasted into it.
-    const text = s?.kind === "frame" && typed !== was ? frameNameOf(typed) : typed;
+    const text = typed === was ? typed : s?.kind === "frame" ? frameNameOf(typed) : s?.kind === "sticky" ? finishedList(typed) : typed;
     if (isKnown(s) && text !== was && latest !== was && latest !== text) { keepConflictingText?.(text, "changed"); return; }
     // With no local edit, preserve any teammate wording received while this editor was open.
     // A newly created, still-blank text shape is the exception: leaving it empty cleans it up.
