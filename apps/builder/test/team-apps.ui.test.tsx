@@ -736,6 +736,11 @@ describe("showing an app to the team", () => {
     await act(async () => { field?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); await settle();
     await until("the rule", () => dialog()?.querySelector(".bd-rules")?.textContent?.includes("Write dates like 24 Dec 2026You"));
     // Removing one has a way back, where the keyboard is.
+    // Opened again, the window has the keyboard where a rule is written, not on the button that removes one.
+    await press(ben.button("Close", dialog() ?? document));
+    await press(ben.button("See or change the rules for Garden's apps"));
+    await until("the window again", dialog);
+    expect(document.activeElement).toBe(dialog()?.querySelector("input"));
     await press(ben.button("Remove the rule: Write dates like 24 Dec 2026", document));
     await until("it to go", () => dialog()?.textContent?.includes("There are no rules yet."));
     expect(document.activeElement?.textContent).toBe("Put it back");
