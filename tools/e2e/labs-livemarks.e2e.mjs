@@ -78,7 +78,6 @@ async function apart(page, frame) {
   const own = await frame.addStyleTag({ content: "textarea.body[data-live] { -webkit-text-fill-color: var(--ink) !important; } .live-layer { visibility: hidden !important; }" });
   const plain = await box.screenshot({ animations: "disabled" });
   for (const s of [style, own]) await s.evaluate((el) => el.remove());
-  if (process.env.DUMP) { const { writeFileSync } = await import("node:fs"); globalThis.k = (globalThis.k ?? 0) + 1; writeFileSync(`/tmp/d${globalThis.k}a.png`, drawn); writeFileSync(`/tmp/d${globalThis.k}b.png`, plain); }
   return page.evaluate(async ([a, b]) => {
     const read = async (src) => { const i = new Image(); i.src = `data:image/png;base64,${src}`; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext("2d"); c.drawImage(i, 0, 0); return { w: i.width, h: i.height, d: c.getImageData(0, 0, i.width, i.height).data }; };
     const x = await read(a), y = await read(b), { w, h } = x;
