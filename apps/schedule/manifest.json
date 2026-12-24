@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -72,6 +72,28 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.widget.calendars.v1",
+      "title": "Calendars a widget can show",
+      "description": "Whose events there are to choose from for the Up next widget: only in a team's workspace.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.widget.days.v1",
       "title": "Days until widget",
       "description": "The next whole days on your schedule with the days left until each, as a widget. To read events, use schedule.events.list.v1.",
@@ -86,6 +108,28 @@
             "type": "string"
           }
         }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.widget.days.events.v1",
+      "title": "Days a widget can count down to",
+      "description": "The whole days ahead, to choose one from for the Days until widget. To read events, use schedule.events.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -1046,6 +1090,26 @@
       "needs": [
         "storage.kv"
       ],
+      "options": [
+        {
+          "id": "calendar",
+          "label": "Calendar",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Every event"
+            }
+          ],
+          "from": "schedule.widget.calendars.v1"
+        },
+        {
+          "id": "wholeDays",
+          "label": "Whole days, like a trip",
+          "kind": "switch",
+          "default": true
+        }
+      ],
       "preview": {
         "kind": "timeline",
         "title": "Up next",
@@ -1119,6 +1183,20 @@
       "privacy": "private",
       "needs": [
         "storage.kv"
+      ],
+      "options": [
+        {
+          "id": "event",
+          "label": "Event",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Whatever comes next"
+            }
+          ],
+          "from": "schedule.widget.days.events.v1"
+        }
       ],
       "preview": {
         "kind": "list",
@@ -1274,7 +1352,7 @@
       "key": "labsBring",
       "type": "boolean",
       "title": "Labs: Have things ready for a meeting",
-      "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. Other apps are only asked while you search. Off by default; also in Settings › Labs.",
+      "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. A note or file that was written in since last time says so. Other apps are only asked while you search, and Notes and Files about what is on the list while it is on screen. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

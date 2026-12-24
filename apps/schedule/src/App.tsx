@@ -67,6 +67,7 @@ import { LOST, useTurns } from "./useTurns";
 import { cut, NAME_MAX, type Meeting } from "./talk";
 import { dayLabel, samePerson, takesTimeOf } from "./freeTime";
 import { addThing, bringTo, broughtTo, sameKey, type BringTo } from "./bring";
+import { lastEnded } from "./bringChanged";
 import { followDraft, hasSomething } from "./followUp";
 import { AfterMeeting } from "./AfterMeeting";
 import { duringOf, onNow } from "./during";
@@ -2135,7 +2136,7 @@ export function App() {
   /** "Have things ready" (Labs, bring.ts) for the event that is open: this person's own list, whoever else is on the event. */
   const bringFor = (s: Stored, day: string): EventDialogProps["bring"] => {
     const source = s.private ? privateRoom : room, to = bringTo(s.id, s.private, !oneOff(s.value), day);
-    return labs.bring ? <BringList key={`${to.event}@${to.day ?? ""}`} store={bring} to={to} title={s.value.title} shared={!s.private && scope.kind !== "personal"} current={() => roomFor(s.private) === source} /> : undefined;
+    return labs.bring ? <BringList key={`${to.event}@${to.day ?? ""}`} store={bring} to={to} last={lastEnded(s.value, day)} title={s.value.title} shared={!s.private && scope.kind !== "personal"} current={() => roomFor(s.private) === source} /> : undefined;
   };
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   // Without it the form still says when someone on the event shares that they are busy then.
@@ -2240,7 +2241,7 @@ export function App() {
       who: whoSaid(whoOf(o), o, me), things: all, me, points: quiet ? [] : talk.points(on), open: quiet ? null : talk.last(on),
       left: quiet || !o.repeating ? null : talk.earlier(on).find((e) => e.steps.length > 0) ?? null,
     });
-    return { ready, all };
+    return { ready, all, before: event ? lastEnded(event.value, o.day) : null };
   };
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming" || o.id === readyNow?.id);
 
@@ -2365,7 +2366,7 @@ export function App() {
                   {stripActs(o)}
                 </div>
                 {on}
-                {prep && <GetReady key={String(labs.bring)} title={v.title} ready={prep.ready} all={prep.all} onOpenEvent={() => openOccurrence(o)} current={() => roomFor(o.private) !== null}
+                {prep && <GetReady key={String(labs.bring)} title={v.title} ready={prep.ready} all={prep.all} last={prep.before} onOpenEvent={() => openOccurrence(o)} current={() => roomFor(o.private) !== null}
                   load={(again) => { if (labs.bring) bring.load(bringTo(o.eventId, o.private, o.repeating, o.day).event, again); }}
                   onHide={() => setHiddenReady((had) => new Set([...had, `${o.private} ${o.id}`]))} />}
               </article>
