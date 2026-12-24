@@ -92,6 +92,18 @@ export function formatShortcut(shortcut: string, p: PlatformKind = platformKind(
   return [...unique, k].filter(Boolean).join("+");
 }
 
+/**
+ * Words an app wrote for every computer ("⌘/Ctrl+Shift+Space", "⇧⌘Space by default"), with the keys this one has: unchanged
+ * on Apple devices, "Ctrl+Shift+Space" elsewhere. For text from a manifest or a widget, which cannot ask where it is shown.
+ */
+export function localKeys(text: string, p: PlatformKind = platformKind()): string {
+  if (isApplePlatform(p) || !/[⌃⌥⇧⌘]/.test(text)) return text;
+  return text
+    .replaceAll("⌘/Ctrl", "Ctrl")
+    .replace(/[⌃⌥⇧⌘]+(?=\+)/g, (m) => (m === "⌘" ? otherMods(p).super : m))
+    .replace(/([⌃⌥⇧⌘]+)(Space|Enter|[A-Z0-9])(?![a-z])/g, (_, mods: string, key: string) => formatShortcut([...mods, key].join("+"), p));
+}
+
 /** A tooltip with its shortcut: `shortcutTitle("Command palette", "Mod+K")` → "Command palette (⌘K)". */
 export const shortcutTitle = (label: string, shortcut: string, p: PlatformKind = platformKind()): string => `${label} (${formatShortcut(shortcut, p)})`;
 
