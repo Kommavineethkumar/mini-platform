@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { stableStringify } from "../core/stall";
 import type { Mode, PlanArtifact, PlanStep, ReviewFinding, ReviewReport } from "../core/types";
 import { Markdown } from "./markdown";
+import { PathName } from "./PathName";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
@@ -145,7 +146,7 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
                   </div>
                   {s.files && s.files.length > 0 && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)", minWidth: 0 }}>
-                      {s.files.slice(0, 8).map((f) => <span key={f} class="plan-file" title={f} style={filePill}>{f}</span>)}
+                      {s.files.slice(0, 8).map((f) => <span key={f} class="plan-file" title={f} style={filePill}><PathName path={f} /></span>)}
                       {s.files.length > 8 && <span style={meta}>+{s.files.length - 8} more</span>}
                     </div>
                   )}
@@ -380,7 +381,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
               <li key={key} class={`review-finding ${f.severity}`} style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
                   <Pill kind={sev.kind} icon={sev.icon}>{sev.label}</Pill>
-                  {f.file && <span class="review-loc" title={f.file} style={filePill}>{f.file}{typeof f.line === "number" ? `:${f.line}` : ""}</span>}
+                  {f.file && <span class="review-loc" title={f.file} style={filePill}><PathName path={`${f.file}${typeof f.line === "number" ? `:${f.line}` : ""}`} /></span>}
                 </div>
                 <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{f.title}</div>
                 {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", overflowWrap: "anywhere" }}><Markdown inert text={f.body} /></div>}
