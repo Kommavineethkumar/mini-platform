@@ -1915,6 +1915,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .todo-owner { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-meta); color: var(--muted); }
 .todo-reason { display: inline-flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--warn-ink); }
 .todo-note { font-size: var(--fs-meta); color: var(--muted); }
+.todo-help { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
 .todo li.blocked .box { box-shadow: inset 0 0 0 var(--bw-md) var(--warn-ink); color: var(--warn-ink); }
 .todo-strip { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-width: 0; border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); padding: var(--sp-15) var(--sp-25); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
 button.todo-strip { cursor: pointer; }
