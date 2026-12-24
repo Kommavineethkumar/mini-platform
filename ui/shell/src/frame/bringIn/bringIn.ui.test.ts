@@ -148,6 +148,14 @@ describe("exports from other apps", () => {
     expect(handed()).toEqual(["board.json"]);
     expect(carry.keepCopy).not.toHaveBeenCalled();
   });
+  it("knows the ZIP that ChatGPT gives out and hands it to the Agent's own import", async () => {
+    apps.value = ["agent", "files"].map(app);
+    openBringIn({ files: [new File([zipFile([["chat.html", "<html>"], ["conversations.json", JSON.stringify([{ title: "Soup", mapping: {}, current_node: "a" }])]])], "chatgpt.zip")] });
+    await says("Chats from ChatGPT, 1 chat. Agent shows what it found and asks before it adds anything.");
+    press("Continue in Agent");
+    await vi.waitFor(() => expect(carry.handToApp).toHaveBeenCalledExactlyOnceWith("agent", expect.any(Array)));
+    expect(handed()).toEqual(["chatgpt.zip"]);
+  });
   it("lists each thing in a Google Takeout, gives each app its part, and leaves the rest where it is", async () => {
     openBringIn({ files: [new File([zipFile([
       ["Takeout/Keep/a.json", JSON.stringify({ textContent: "Milk", isTrashed: false })], ["Takeout/Tasks/Tasks.json", JSON.stringify({ kind: "tasks#taskLists", items: [{ title: "Home", items: [{ title: "a" }] }] })],

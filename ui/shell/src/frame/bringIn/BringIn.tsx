@@ -181,7 +181,7 @@ export function BringInSheet() {
           <div class="bi-zone">
             <Icon name="download" size={20} />
             <span class="bi-zone-t">{over ? "Let go to bring it in" : "Drop files or a folder here"}</span>
-            <span class="bi-zone-s">PDFs, notes, tasks, calendars, contacts, tables, pictures, bookmarks or passwords. An export from another app can stay a ZIP file.</span>
+            <span class="bi-zone-s">PDFs, notes, tasks, calendars, contacts, tables, pictures, bookmarks, chats or passwords. An export from another app can stay a ZIP file.</span>
           </div>
         ) : (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.

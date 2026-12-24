@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { APPS, type Kind, kindOfText } from "@mini/bring/kinds";
+import { LOOK_LIMITS } from "@mini/bring/look";
+import { BROUGHT_BYTES } from "@mini/sdk/broughtFile";
 import { APP, wordsFor } from "./places";
 import { HANDS, leftWords, wordsForThing, worthBringing } from "./things";
 
@@ -7,6 +9,8 @@ const thing = (name: string, text: string, count = 1) => ({ kind: kindOfText(nam
 const made = (over: Partial<Kind>): { kind: Kind; count: number } => ({ kind: { what: "Thing", to: [], sure: true, ...over }, count: 1 });
 const alone = wordsFor({ kind: "table", count: 1 });
 const apps = (w: ReturnType<typeof wordsForThing>) => w?.places.map((p) => `${p.id}:${p.app ?? ""}`);
+
+it("looks for no more than can be handed over", () => { expect(LOOK_LIMITS.handed).toBe(BROUGHT_BYTES); });
 
 describe("a thing in the sheet's words", () => {
   it("knows the same app by the same id as the readers do", () => {
