@@ -73,3 +73,10 @@ it("says what the times go by", () => {
   expect(freeGoesBy({ onlyMe: "missing", offline: true, now, hour12: true })).toMatch(/not counted\. You are offline/);
   expect(noneOpen(3, 120, now, true)).toBe("No open time of 2 hr or more in the next 3 working days, 8 AM to 6 PM.");
 });
+
+it("offers no time the team keeps free of meetings, and says that it is left out", () => {
+  expect(spans(openTimes({ occurrences: [], kept: [{ start: on(7, 9), end: on(7, 12) }], days: [on(7, 0)], me, shortest: 60, now: on(7, 7) }))).toEqual([[on(7, 8), on(7, 9)], [on(7, 12), on(7, 18)]]);
+  const by = { onlyMe: "counted", offline: false, now: on(7, 9), hour12: true } as const;
+  expect(freeGoesBy({ ...by, kept: true })).toContain("Time kept free of meetings here is left out.");
+  expect(freeGoesBy(by)).not.toContain("kept free");
+});
