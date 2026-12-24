@@ -501,3 +501,8 @@ body { overflow: hidden; }
 .term .chatview { position: absolute; }
 .term .chatview .chat-latest { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 1; border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
 .term .chatview .chat-latest .btn { border-radius: var(--r-pill); }
+/* Forced colours drop author fills, so the marks that are only a fill take a system colour (after the rules they replace). */
+@media (forced-colors: active) {
+  .term :is(.tab, .srow):is(.failed, .busy, .bell, .waiting) .dot, .term .tab .tstat:is(.working, .waiting)::before, .term .chatview .chat-dots i, .term .xterm .cmd-fail { background: Highlight; }
+  .term :is(.session, .tab, .srow).ended .dot { background: Canvas; border: 1px solid CanvasText; }
+}
