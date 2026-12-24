@@ -216,6 +216,16 @@ describe("one thing from a page", () => {
     await show(`get ${LINK} hours`); await key("Enter"); await click("Get it");
     expect(last().text).toBe("The page doesn’t seem to say.");
   });
+  it.each([
+    [{ answer: { says: "none", parts: [] }, visitor: true }, "The page doesn’t seem to say. Mini read the page without signing in, so it may see less than you do."],
+    [{ answer: { says: "none", parts: [], partly: true }, visitor: true }, "Mini didn’t find this in the parts it read. The page is very long."],
+    [{ answer: { says: "unsure", parts: [], late: true }, visitor: true }, "The page was still loading when Mini read it. Look again in a moment."],
+    [{ answer: { says: "unsure", parts: [] } }, "Mini can’t tell which part of the page answers this."],
+  ])("says why there is no answer: %#", async (output, said) => {
+    answer = { [GET]: output };
+    await show(`get ${LINK} hours`); await key("Enter"); await click("Get it");
+    expect(last().text).toBe(said);
+  });
   it("says so when there is no AI service to read it", async () => {
     answer = { [GET]: { needs: "model" } };
     await show(`get ${LINK} hours`); await key("Enter"); await click("Get it");

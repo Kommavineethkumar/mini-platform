@@ -47,13 +47,16 @@ function linkNotice(q: QuickMade, output: unknown): Notice {
 const GET_ACTION = "browser.page.answer.v1";
 /** Long enough to be read and written down: what the page said is kept nowhere else. */
 const ANSWER_MS = 60_000;
-const NOT_SAID = "The page doesn’t seem to say.", NOT_SURE = "Mini can’t tell which part of the page answers this.";
+/** Why there is no answer, in the words the Browser uses (apps/browser/src/pageAnswer/core/answer.ts). */
+const NOT_SAID = "The page doesn’t seem to say.", NOT_SAID_LONG = "Mini didn’t find this in the parts it read. The page is very long.";
+const NOT_SURE = "Mini can’t tell which part of the page answers this.", STILL_LOADING = "The page was still loading when Mini read it. Look again in a moment.";
+const AS_VISITOR = "Mini read the page without signing in, so it may see less than you do.";
 /**
  * The one thing that was asked of a page: the page's own words, in quotes so they are never read as Mini's, or that it does not say.
  * When Mini cannot find it by itself the notice offers the AI service, and its press is the yes to send the page's text there.
  */
 function answerSaid(q: QuickMade, output: unknown, allowed: boolean): Notice {
-  const out = (output && typeof output === "object" ? output : {}) as { needs?: unknown; answer?: { says?: unknown; parts?: unknown } | null };
+  const out = (output && typeof output === "object" ? output : {}) as { needs?: unknown; answer?: { says?: unknown; parts?: unknown; partly?: unknown; late?: unknown } | null; visitor?: unknown };
   const url = q.url ?? "";
   if (out.needs === "model") return allowed || !url ? { text: "Mini needs an AI service to find this. Add one in Settings > Models, then try again.", more: { icon: "info", private: true } }
     : { text: `Mini can’t find “${cut(q.made, 60)}” by itself. Your AI service can read the page’s text and look for it.`, more: { icon: "info", private: true, ttl: ANSWER_MS, action: "Use my AI service", onAction: () => {
@@ -64,7 +67,7 @@ function answerSaid(q: QuickMade, output: unknown, allowed: boolean): Notice {
       );
     } } };
   const parts = (Array.isArray(out.answer?.parts) ? out.answer.parts : []).flatMap((p: { text?: unknown } | null) => (str(p?.text) ? [str(p?.text).replace(/[“”]/g, '"')] : []));
-  const text = out.answer?.says === "found" && parts.length ? `${cut(q.made, 60)}: “${cut(parts.join(", "), 240)}”` : out.answer?.says === "none" ? NOT_SAID : NOT_SURE;
+  const text = out.answer?.says === "found" && parts.length ? `${cut(q.made, 60)}: “${cut(parts.join(", "), 240)}”` : [out.answer?.says === "none" ? (out.answer.partly === true ? NOT_SAID_LONG : NOT_SAID) : out.answer?.late === true ? STILL_LOADING : NOT_SURE, ...(out.visitor === true && !out.answer?.partly && !out.answer?.late ? [AS_VISITOR] : [])].join(" ");
   return { text, more: { icon: "search", private: true, ttl: ANSWER_MS, ...(url ? { action: "Open the page", onAction: () => { openUrl(url); } } : {}) } };
 }
 const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
