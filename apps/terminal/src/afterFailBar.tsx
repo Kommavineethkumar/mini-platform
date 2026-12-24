@@ -40,6 +40,8 @@ export interface AfterFailDeps {
   ask(): void;
   /** The chat that waits for the command that just ended, when one does: what Ask the Agent goes to. */
   tell(): Tell | null;
+  /** The shell was opened for this one command by another app (terminal.task.run.v1): its end is what the person comes to see. */
+  openedFor(command: string | null): boolean;
   again(): void;
   /** Run only the failed tests again, in the folder the names belong to. */
   only(command: string, cwd: string): void;
@@ -57,7 +59,7 @@ export interface AfterFailDeps {
 
 type Rules = typeof import("./afterFail") & typeof import("./setAside") & typeof import("./clash");
 type Tests = typeof import("./testTries") & typeof import("./testList");
-type Shown = { say: Said; entry: CmdEntry; ms: number; found: Found | null; /** The command ran tests: which failed, or which pass now. */ tests: TestTry | null; /** git did not change the branch, for the changes that are not committed. */ refused: Refused | null; /** git stopped on files that both sides changed. */ clash: Clash | null };
+type Shown = { say: Said; entry: CmdEntry; /** Null: it ended before this pane was there to see. */ ms: number | null; found: Found | null; /** The command ran tests: which failed, or which pass now. */ tests: TestTry | null; /** git did not change the branch, for the changes that are not committed. */ refused: Refused | null; /** git stopped on files that both sides changed. */ clash: Clash | null };
 
 interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onPut(command: string): void; onSettle(): void; onClose(): void; tests: { words: string; open: boolean; toggle(): void } | null }
 
@@ -77,7 +79,7 @@ function AfterFailLine({ shown: { say, entry, ms, found, refused, clash }, rules
   const several = /[\n\t]/.test(entry.command ?? "");
   const again = several ? "Put it at the prompt" : "Run again";
   const git = refused ?? clash; // it says why in one line, and what to do instead of running it again
-  const ended = cmdPill({ since: 0, took: ms, exit: entry.exit }, 0).tip;
+  const ended = ms === null ? `The last command failed with exit code ${entry.exit}` : cmdPill({ since: 0, took: ms, exit: entry.exit }, 0).tip;
   return (
     <section ref={(e) => { line.current = e; }} class="after-line" aria-label="After the last command">
       <button type="button" class="after-said" data-kind="danger" title={`${git ? `${git.words}. ` : ""}${ended}. Show where it started.`} aria-label={`${git?.words ?? ended}. Show where it started`} onClick={onStart}><Icon name="danger" size={12} /><span class="after-words">{git?.words ?? rules.endedWords(ms)}</span></button>
@@ -137,12 +139,12 @@ export class AfterFail {
     if (e.running) { this.clear(); return; }
     if (e.n === this.seen) return;
     this.seen = e.n;
-    // No times: the screen was replayed, and this is not news.
-    if (e.startedAt === null || e.endedAt === null) return;
-    void this.look(e, e.endedAt - e.startedAt);
+    // No end time: the screen was replayed. That is news only when the command began while this pane was here, or the shell is its own.
+    if (e.endedAt === null && e.startedAt === null && !this.d.openedFor(e.command)) return;
+    void this.look(e, e.startedAt === null || e.endedAt === null ? null : e.endedAt - e.startedAt);
   }
 
-  private async look(e: CmdEntry, ms: number): Promise<void> {
+  private async look(e: CmdEntry, ms: number | null): Promise<void> {
     // Nothing failed here before, and no chat waits for it: there is nothing to say.
     if (e.exit === 0 && !this.runs.size && !this.d.tell()) return;
     const rules = this.rules ?? await Promise.all([import("./afterFail"), import("./setAside"), import("./clash")]).then(([a, b, c]) => ({ ...a, ...b, ...c }), () => null);
@@ -150,7 +152,7 @@ export class AfterFail {
     this.rules = rules;
     const ok = e.exit === 0;
     // A name in the runner's own filter is not a command of its own.
-    if (!ok && !rules.worthABar(this.tries?.asked(e) ? null : e.command, e.exit, ms)) return;
+    if (!ok && !rules.worthABar(this.tries?.asked(e) ? null : e.command, e.exit, ms ?? Number.POSITIVE_INFINITY)) return;
     const said = ok && !this.tries?.about(e) ? null : this.last.lines(e)?.lines ?? null, lines = ok ? null : said;
     const tests = await this.readTests(e, said);
     if (this.disposed || this.last.entry !== e) return;

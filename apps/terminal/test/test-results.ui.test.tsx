@@ -111,6 +111,35 @@ it("says how many tests failed, lists them, and opens the one that is pressed", 
   expect(typed()).toBe("");
 });
 
+it("offers the same for a run that another app started and that ended before its tab was opened", async () => {
+  const command = "python3 -m pytest";
+  f.settings = { labsAfterFail: true };
+  f.sessions = [{ id: "one", customName: command, status: "running", cwd: "/w", startCwd: "/w" }];
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
+  await pause(30);
+  await feed(prompt() + ran(command, out("pytest"), 1)); // all of it is what the shell printed before
+  await vi.waitFor(() => expect(bar()?.textContent).toMatch(/^Failed3 tests failed/)); // how long it took is not known
+  await press(btn("3 tests failed"));
+  expect(rows()).toHaveLength(3);
+  await press(btn("Run only these again"));
+  expect(typed()).toMatch(/^python3 -m pytest tests\/test_cart\.py::test_adds_up .*\r$/);
+  await feed(ran(typed().slice(0, -1), "============================== 3 passed in 0.02s ===============================\r\n"));
+  await vi.waitFor(() => expect(bar()?.textContent).toContain("All 3 pass now"));
+});
+
+it("says nothing of an older failure in a shell of the person's own", async () => {
+  f.settings = { labsAfterFail: true };
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
+  await pause(30);
+  await feed(prompt() + ran("python3 -m pytest", out("pytest"), 1));
+  await pause(100);
+  expect(bar()).toBeNull();
+});
+
 it("runs only the failed ones on a press, and says when they all pass", async () => {
   await boot({ labsAfterFail: true });
   await feed(ran("python3 -m pytest", out("pytest"), 1));

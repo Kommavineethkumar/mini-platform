@@ -90,6 +90,8 @@ export interface LiveHooks {
   onLogChange?(): void;
   /** Labs, What to do after a command fails: its Run again and Ask the Agent were pressed in this session. */
   onRunAgain?(id: string): void;
+  /** Another app opened this session for this very command, to run it (task.ts). */
+  openedFor?(id: string, command: string | null): boolean;
   /** Run only the tests that failed again: the runner's own command for them, in the folder they ran in. */
   onRunOnly?(id: string, command: string, cwd: string): void;
   /** Put this command at the prompt, for the person to start. */
@@ -498,6 +500,7 @@ export class LiveSession {
       ask: () => h.onAskLast?.(this.id),
       tell: () => h.tellOf?.(this.id) ?? null,
       again: () => h.onRunAgain?.(this.id),
+      openedFor: (command) => h.openedFor?.(this.id, command) ?? false,
       only: (command, cwd) => h.onRunOnly?.(this.id, command, cwd),
       put: (command, cwd) => h.onPutNext?.(this.id, command, cwd),
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),

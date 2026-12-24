@@ -33,6 +33,7 @@ import { type LastRunLink, lastRunLink } from "./lastRunLink";
 import { checksLink } from "./checksLink";
 import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
+import { madeFor } from "./task";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
@@ -465,6 +466,7 @@ export function App() {
     onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); servers.current?.printed(id); },
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
+    openedFor: (id, command) => madeFor(sessionsRef.current.find((s) => s.id === id)?.customName, command),
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
