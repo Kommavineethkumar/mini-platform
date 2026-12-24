@@ -78,10 +78,10 @@ export function sinceData(command: string, s: Since, failed?: SincePass["failed"
   if (!s.tree || !s.changed?.length) return null;
   const { top, commit } = s.tree, all = s.changed.slice(0, SINCE_LIMITS.files);
   let room: number = SINCE_LIMITS.texts;
-  const files = all.map(({ path, was, gone }) => ({
-    path: top ? `${top}/${path}` : path, ...(gone ? { gone } : {}),
-    was: "text" in was && (was.text.length > SINCE_LIMITS.text || (room -= was.text.length) < 0) ? { why: "large" as const } : was,
-  }));
+  const files = all.map(({ path, was, gone }) => {
+    if ("text" in was) room -= was.text.length;
+    return { path: top ? `${top}/${path}` : path, ...(gone ? { gone } : {}), was: "text" in was && (was.text.length > SINCE_LIMITS.text || room < 0) ? { why: "large" as const } : was };
+  });
   return { command: command.trim().slice(0, SINCE_LIMITS.command), passedAt: s.passedAt, top, commit, files, ...(s.changed.length > all.length ? { more: s.changed.length - all.length } : {}), ...(failed ? { failed } : {}) };
 }
 export const saidOf = (s: Since, now: number): string => sinceWords(s.passedAt, now, s.changed ? s.changed.length : null);

@@ -134,7 +134,7 @@ it("hands the command, what failed and these changes to the Agent, and nothing o
   await open();
   await press(named("Ask the Agent"));
   await soon(() => expect(mocks.sent).toHaveBeenCalledTimes(1));
-  const { intent, data } = mocks.sent.mock.lastCall?.[0] as { intent: string; data: { prompt: string; attachments: { title: string; text: string; ran?: unknown }[] } };
+  const { intent, data } = (mocks.sent.mock.lastCall ?? [])[0] as { intent: string; data: { prompt: string; attachments: { title: string; text: string; ran?: unknown }[] } };
   expect(intent).toBe("ask.agent");
   expect(data.prompt).toBe("`npm test` passed 20 minutes ago and fails now. Find out which of the changes since then broke it, and fix that. Not attached, because it may hold passwords or keys: server.pem.");
   expect(data.attachments[0]).toEqual({ kind: "terminal", title: "npm test", text: "Command: npm test\nExit code: 1", ran: { command: "npm test" } });

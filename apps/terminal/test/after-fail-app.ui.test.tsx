@@ -56,6 +56,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
 
 const { App } = await import("../src/App");
 const { FIXED_MS } = await import("../src/afterFailBar");
+const { WORKSPACE: WS } = await import("@mini/kit/src/workspacePath");
 const root = document.createElement("div");
 const ESC = "\u001b", BEL = "\u0007";
 const osc = (s: string) => `${ESC}]${s}${BEL}`;
@@ -268,8 +269,8 @@ it("offers what comes next after a failure, and goes when the next command start
 
 it("says when a check that worked before last passed and how many files changed since, and hands those to the Editor in one press", async () => {
   const mtimes: Record<string, number> = { "package.json": 1, "cart.js": 1, "tax.js": 1 }, text: Record<string, string> = { "package.json": "{}", "cart.js": "one\n", "tax.js": "tax\n" };
-  const rel = (p: string) => p.replace("${workspace}", "/w").replace(/^\/w\/?/, "");
-  const files = () => { f.files = Object.fromEntries(Object.entries(text).map(([n, t]) => [`\${workspace}/${n}`, t])); };
+  const rel = (p: string) => p.replace(WS, "/w").replace(/^\/w\/?/, "");
+  const files = () => { f.files = Object.fromEntries(Object.entries(text).map(([n, t]) => [`${WS}/${n}`, t])); };
   f.disk = { stat: (p) => { const n = rel(p); return n === "" ? { exists: true, kind: "dir", name: "w" } : n in text ? { exists: true, kind: "file", name: n, size: text[n]?.length, mtime: mtimes[n] } : { exists: false }; },
     list: (p) => (rel(p) === "" ? Object.keys(text).map((n) => ({ name: n, kind: "file", size: text[n]?.length ?? 0, mtime: mtimes[n] ?? 1 })) : []) };
   files();
@@ -288,8 +289,8 @@ it("says when a check that worked before last passed and how many files changed 
   expect(f.sent).not.toHaveBeenCalled();
   await press(by(".after-since button", "See what changed"));
   await vi.waitFor(() => expect(f.sent).toHaveBeenCalledTimes(1));
-  const { intent, data } = f.sent.mock.lastCall?.[0] as { intent: string; data: { paths: string[]; since: { files: unknown[]; command: string; failed: { text: string } } } };
-  expect([intent, data.paths, data.since.command]).toEqual(["show.changes", ["\${workspace}/cart.js", "\${workspace}/new.js"], "npm test"]);
+  const { intent, data } = (f.sent.mock.lastCall ?? [])[0] as { intent: string; data: { paths: string[]; since: { files: unknown[]; command: string; failed: { text: string } } } };
+  expect([intent, data.paths, data.since.command]).toEqual(["show.changes", [`${WS}/cart.js`, `${WS}/new.js`], "npm test"]);
   expect(data.since.files).toEqual([{ path: "cart.js", was: { text: "one\n" } }, { path: "new.js", was: { none: true } }]);
   expect(data.since.failed.text).toContain("cart broke"); expect(data.since.failed.text).not.toContain("ghp_abc");
   await feed(start("npm test"));

@@ -34,6 +34,7 @@ it("reads a .gitignore as git does", () => {
 // ------------------------------------------------------------------ what changed
 
 let dir: string, calls: string[], clock: number;
+// biome-ignore lint/suspicious/noTemplateCurlyInString: the host's own placeholder
 const at = (p: string) => (p.startsWith("${workspace}") ? join(dir, p.slice(12)) : p);
 const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 let tick = 0;

@@ -55,7 +55,7 @@ export function parseSincePass(v: unknown): SincePass | undefined {
     const r = rec(x), path = inside(r?.path);
     let was = wasOf(r?.was);
     if (!path || !was || seen.has(path)) return [];
-    if ("text" in was && (room -= was.text.length) < 0) was = { why: "large" };
+    if ("text" in was) { room -= was.text.length; if (room < 0) was = { why: "large" }; }
     seen.add(path);
     return [{ path, was, ...(r?.gone === true ? { gone: true as const } : {}) }];
   });
@@ -75,7 +75,7 @@ export interface RunSince { passedAt: number; changed: number | null; since?: Si
 /** What the Editor tells, as Terminal reads it; null when any of it is malformed. */
 export function parseRunEnded(v: unknown): RunEnded | null {
   const r = rec(v), exit = whole(r?.exit, 0, 255), endedAt = whole(r?.endedAt, 1, MAX);
-  return exit !== null && endedAt !== null && typeof r?.command === "string" && !!r.command.trim() && r.command.length <= 2000 && !/\p{Cc}/u.test(r.command) && typeof r.cwd === "string" && r.cwd.length <= 4096 && !/\p{Cc}/u.test(r.cwd)
+  return exit !== null && endedAt !== null && typeof r?.command === "string" && r.command.trim() !== "" && r.command.length <= 2000 && !/\p{Cc}/u.test(r.command) && typeof r.cwd === "string" && r.cwd.length <= 4096 && !/\p{Cc}/u.test(r.cwd)
     ? { command: r.command, cwd: r.cwd, exit, endedAt } : null;
 }
 /** What `ended` answers, as the Editor reads it: null when there is nothing to say. */
