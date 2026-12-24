@@ -374,6 +374,15 @@ describe("what the team did, asked for in words", () => {
     expect(titles().slice(0, 2)).toEqual(["Priya added a card", "Sam moved a shape"]);
   });
 
+  it("catches up on one item, and leaves Mini's own news alone", async () => {
+    changed("a", "Launch plan"); await show(); await search("what happened to the launch plan");
+    expect(list()).toContain("From the team about “launch plan”");
+    expect(titles()[0]).toBe("Launch plan");
+    await search("what did I miss"); expect(list()).toContain("From the team"); expect(titles()).toContain("Launch plan");
+    await search("what's new"); expect(list()).not.toContain("From the team");
+    await search("what happened to the budget"); expect(list()).toContain("Nothing from the team about “budget”");
+  });
+
   it("says when nobody did", async () => {
     changed("a", "Launch plan"); await show(); await search("who shared launch plan");
     expect(titles()[0]).toBe("Nobody here shared “launch plan”");
