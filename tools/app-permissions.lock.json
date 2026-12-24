@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.69.0",
+    "version": "1.70.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -138,7 +138,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.27.1",
+    "version": "0.28.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -199,7 +199,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.34.1",
+    "version": "0.35.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -318,12 +318,13 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.15.1",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "flashcards.answered.v1",
-          "focus.digest.list.v1"
+          "focus.digest.list.v1",
+          "schedule.event.create.v1"
         ]
       },
       "notify": {},
@@ -478,7 +479,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.27.0",
+    "version": "0.28.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

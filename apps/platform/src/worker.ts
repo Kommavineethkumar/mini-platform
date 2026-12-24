@@ -87,7 +87,7 @@ export type Actions = {
   "platform.team.discussion.decide.v1": { input: ItemInput & { text: string; seq?: number; was?: string }; output: { changed: boolean; seq?: number; note?: string } };
   "platform.team.discussion.undecide.v1": { input: ItemInput & { text: string; seq: number }; output: { changed: boolean; note?: string } };
   "platform.team.questions.v1": { input: { show?: string; limit?: number }; output: TeamQuestions };
-  "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean }; output: { asked: true; seq: number; note?: string } };
+  "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean; closes?: string }; output: { asked: true; seq: number; note?: string } };
   "platform.team.question.answer.v1": { input: ItemInput & { seq: number; text: string; pick: string[] }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.messages.v1": { input: { with?: string; conversation?: string; limit?: number; before?: number }; output: TeamMessages };
   "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[] }; output: { sent: true; to: string; conversation: string; seq: number } };

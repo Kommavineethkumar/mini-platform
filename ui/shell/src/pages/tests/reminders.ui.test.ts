@@ -165,3 +165,22 @@ it("opened at one of them, marks its row and takes the keyboard there", async ()
   expect([...root.querySelectorAll<HTMLElement>("[data-here]")].map((r) => r.dataset.row)).toEqual(["water"]);
   expect((document.activeElement as HTMLElement).dataset.row).toBe("water");
 });
+it("starts a timer in one press, and keeps the stopwatch here with every lap", async () => {
+  await mount();
+  await press("10 min");
+  expect(calls[0]).toMatchObject({ action: "platform.reminder.set.v1", input: { text: "10-minute timer is up" } });
+  await press("Stopwatch");
+  const watch = () => root.querySelector<HTMLElement>(".rem-watch");
+  expect(watch()?.textContent).toContain("Running");
+  expect(button("Stopwatch")).toBeUndefined();
+  for (let i = 0; i < 10; i++) await press("Lap");
+  expect([...watch()!.querySelectorAll("li")].map((l) => l.firstChild!.textContent)).toEqual(["Lap 10", "Lap 9", "Lap 8", "Lap 7", "Lap 6", "Lap 5", "Lap 4", "Lap 3"]);
+  await press("Show all 10 laps");
+  expect(watch()!.querySelectorAll("li")).toHaveLength(10);
+  await press("Pause");
+  expect(watch()?.textContent).toContain("Paused");
+  expect(button("Lap")).toBeUndefined();
+  await press("Stop");
+  expect(watch()).toBeNull();
+  expect(toasts.value.at(-1)).toMatchObject({ action: "Copy" });
+});
