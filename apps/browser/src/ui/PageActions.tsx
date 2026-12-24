@@ -5,6 +5,7 @@ import { MAKE_APP_LABEL } from "@mini/sdk";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
+import { TAKE_NOTES, addToNote, readingOfTab, takeNotesBeside, useAddToNote } from "../readingNote";
 import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
 import { READ_PAGE_LABEL, readPageAloud } from "../readAloud";
 import { tabs } from "../state";
@@ -79,13 +80,18 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
   // Never on a private tab, whose words no other app gets.
   const sendSelection = <MenuItem icon="send" sub="The words you selected" onClick={() => run("sendSelection")}>{SEND_TO}</MenuItem>;
   const isPrivate = !!tabs.value.tabs.find((t) => t.id === tabId)?.private;
-  if (part === "daily") return <>{askPage}{!!selection && askSelection}{!!selection && sendAtRest && !isPrivate && sendSelection}</>;
+  // The note taken beside this page (readingNote.ts) is where its words most likely go: at rest, once one is chosen.
+  const addTo = useAddToNote(tabId, part === "rest" ? undefined : selection);
+  const addRow = addTo && !!selection && <MenuItem icon="note" onClick={() => { if (claim()) void addToNote(tabId, selection, reviewed); }}>{addTo}</MenuItem>;
+  const canTake = !!readingOfTab(tabs.value.tabs.find((t) => t.id === tabId));
+  if (part === "daily") return <>{addRow}{askPage}{!!selection && askSelection}{!!selection && sendAtRest && !isPrivate && sendSelection}</>;
   // The right-click menu offers selection rows only with a selection; the Browser's own menu (no selection known) keeps them.
   const selectionRows = part === "rest" ? !!selection : part === "selected" || (part === "all" && (selection === undefined || !!selection));
   // The Browser's own menu, whole or one group of it: it knows of no selection unless Reader has one, so its rows name the selection.
   const own = part !== "rest";
   const has = (group: typeof part) => part === "rest" || part === "all" || part === group;
   return <>
+    {part === "all" && addRow}
     {(part === "all" || part === "agent") && askPage}
     {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
     {has("save") && <MenuItem icon="note" onClick={() => run("notePage")}>Save page to Notes</MenuItem>}
@@ -93,6 +99,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
     {has("read") && !isPrivate && <MenuItem icon="speaker" onClick={() => { if (claim()) void readPageAloud(tabId, reviewed); }}>{READ_PAGE_LABEL}</MenuItem>}
     {has("recipe") && <MenuItem icon="wand" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>}
     {has("recipe") && makeApp && <MenuItem icon="puzzle" onClick={() => run("makeApp")}>{MAKE_APP_LABEL}</MenuItem>}
+    {has("page") && canTake && <MenuItem icon="beside" onClick={() => { if (claim()) takeNotesBeside(tabId); }}>{TAKE_NOTES}</MenuItem>}
     {has("page") && <MenuItem icon="sidepanel" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>}
     {selectionRows && <>
       {part === "all" && <><MenuSep /><div class="sec-title">{SELECTED_TITLE}</div></>}

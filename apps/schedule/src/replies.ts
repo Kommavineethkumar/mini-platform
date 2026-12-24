@@ -26,6 +26,8 @@ export interface Reply {
   /** The person's name as they had it, for when nothing here names them. */
   name: string;
   note?: string;
+  /** The agent that answered for them, after they said yes to it (apps/platform/src/teamMeetings.ts). */
+  via?: string;
 }
 
 /** An entry of the room as the app and the worker hold it. */
@@ -40,11 +42,12 @@ export const noteOf = (text: string): string => line(text, NOTE_MAX);
 
 export function replyProblem(value: unknown): string | null {
   if (!isRecord(value)) return "An answer must be an object.";
-  const { answer, start, of, name, note } = value;
+  const { answer, start, of, name, note, via } = value;
   if (!(ANSWERS as readonly unknown[]).includes(answer)) return "Choose Coming, Maybe or Can’t.";
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(of)) return "An answer needs the time it is for.";
   if (typeof name !== "string" || name.length > NAME_MAX) return "The name is not valid.";
   if (note !== undefined && (typeof note !== "string" || note.length > NOTE_MAX)) return `Keep the note under ${NOTE_MAX} characters.`;
+  if (via !== undefined && (typeof via !== "string" || via.length > NAME_MAX)) return "Who answered for them is not valid.";
   return null;
 }
 /** The room's `validate` option. */
@@ -97,6 +100,8 @@ export interface Attending {
   /** Not confirmed by the team's server yet. */
   pending: boolean;
   note?: string;
+  /** The agent that answered for them. */
+  via?: string;
 }
 
 export interface Turnout {
@@ -136,7 +141,7 @@ export function turnoutOf(o: { event: ScheduleEvent; day: string; start: number;
 
   const attending = (person: Person, s: Said | undefined, host: boolean, isMe: boolean): Attending => ({
     person, host, me: isMe, answer: s?.answer ?? (host ? "yes" : null), assumed: host && !s,
-    changed: !!s && s.of !== event.start && s.start !== o.start, pending: s?.pending ?? false, ...(s?.note ? { note: s.note } : {}),
+    changed: !!s && s.of !== event.start && s.start !== o.start, pending: s?.pending ?? false, ...(s?.note ? { note: s.note } : {}), ...(s?.via && line(s.via, NAME_MAX) ? { via: line(s.via, NAME_MAX) } : {}),
   });
   const people = [
     ...invited.map((p, i) => attending(p, slots[i], i === 0, i === mySlot)),
