@@ -1,3 +1,4 @@
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
@@ -5,7 +6,9 @@ import {
   type Chore, type ChoreFields, type ChoreRow, type PutOffBy,
 } from "./core";
 import { dateText, daysBetween, isDay, localDay } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { doneScreen, dueWidget, findScreen } from "./glances";
+import { choreDates } from "./forSchedule";
 import { remind } from "./remind";
 import { entryProblem, ROOM, type SharedValue, waitingFor } from "./shared";
 import { readCopies, readHere } from "./teamCopy";
@@ -19,7 +22,7 @@ export interface ChoreList { today: string; summary: string; due: number; soon: 
 interface Which { id?: string; name?: string }
 type AddInput = ChoreFields & { lastDone?: string };
 
-export type Actions = {
+export type Actions = FileActions & {
   "chores.list.v1": { input: { filter?: "due" | "soon" | "all"; place?: string }; output: ChoreList };
   "chores.team.v1": { input: Record<string, never>; output: TeamChores };
   "chores.last.v1": { input: Which & { limit?: number }; output: { chore: ChoreRow; answer: string; history: Entry[]; total: number } };
@@ -33,6 +36,7 @@ export type Actions = {
   "chores.delete.v1": { input: Which & { ids?: string[] }; output: { deleted: { id: string; name: string }[]; undo: Undo } };
   "chores.restore.v1": { input: Which & { ids?: string[] }; output: { restored: { id: string; name: string }[]; undo: Undo } };
   "chores.deleted.v1": { input: Record<string, never>; output: { chores: { id: string; name: string; when: string }[] } };
+  "chores.dates.list.v1": { input: DatesInput; output: DatesList };
   "chores.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "chores.widget.due.v1": { input: Record<string, never>; output: WidgetData };
   "chores.launcher.done.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -238,6 +242,13 @@ export default defineWorker<Actions>({
   async "chores.deleted.v1"(_input, ctx) {
     const day = today();
     return { chores: (await readGone(ctx)).sort((a, b) => (a.on < b.on ? 1 : -1)).map((g) => ({ id: g.chore.id, name: g.chore.name, when: g.on === day ? "deleted today" : `deleted ${dateText(g.on, day)}` })) };
+  },
+
+  ...fileActions({ readAll, newId, key: KEY }),
+  async "chores.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), day = today();
+    return { icon: "check", dates: datesInRange(choreDates((await readAll(ctx)).map((c) => rowOf(c, day)), day), range) };
   },
 
   async "chores.remind.v1"(_input, ctx) {

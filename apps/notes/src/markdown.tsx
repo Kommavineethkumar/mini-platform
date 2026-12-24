@@ -1,6 +1,6 @@
 // A note's Markdown as vnodes: nothing is ever set as HTML, and a link is only a link when its URL passes `safeUrl`.
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
-import { Component, isValidElement, type ComponentChildren } from "preact";
+import { Component, isValidElement, type ComponentChildren, type VNode } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TASK_LINE, safeUrl } from "./core";
 import { INLINE_RE, trimBareLinkTail } from "./inline";
@@ -22,6 +22,8 @@ export interface MarkdownProps {
   /** Whether a note with this title exists: links to missing notes are shown as such. */
   hasNote?: (title: string) => boolean;
   readOnly?: boolean;
+  /** Drawn at the end of the task on this 0-based line: its task on Board (board/useLineTasks.tsx). Keep it the same function between renders. */
+  lineEnd?: (line: number) => ComponentChildren;
   /**
    * A link to `url` was pressed. Answer true when it was handled (Kin: opened in Mini's Browser naming the note), and the
    * link does not also open as a plain link. Without it, or answering false, a link opens as it always did.
@@ -42,8 +44,29 @@ export interface MarkdownProps {
   onSource?: OpenSource;
   /** Folding the parts of a note (Labs): what is under a folded heading is left out. Keep it the same object between renders. */
   folds?: FoldView;
+  /** Draws a table of the note in place of `plain`, the way it is drawn without this (tablecard/). Tables inside a quote stay plain. */
+  table?: (t: MarkdownTable) => ComponentChildren;
   /** The text is a whole note: its first line is the note's title and is drawn as one, also when written without a "#". */
   note?: boolean;
+  /**
+   * Live windows (Labs): a line that this answers for (not null) is drawn as what it returns, in place of a paragraph. Only
+   * a line outside code and lists; the text itself is never changed. Without it every line reads as before.
+   */
+  block?: (line: string) => ComponentChildren | null;
+}
+
+/** A table of the note: its cells as written and as drawn, and where it stands. */
+export interface MarkdownTable {
+  /** The same table while the note changes around it: its headings, and which one it is of those with the same headings. */
+  key: string;
+  /** The 0-based lines of the text it starts and ends on. */
+  line: number; last: number;
+  /** The last line with words above it: what says what the table is. */
+  above: string;
+  head: { raw: string; shown: ComponentChildren }[];
+  rows: { raw: string; shown: ComponentChildren }[][];
+  align: ("left" | "center" | "right" | undefined)[];
+  plain: VNode;
 }
 
 export interface PictureDraw {
@@ -172,7 +195,7 @@ const isTableStart = (lines: Line[], i: number) => lines[i]!.text.includes("|") 
 const startsBlock = (lines: Line[], i: number) => { const t = lines[i]!.text; return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i); };
 
 function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
-  const out: ComponentChildren[] = [];
+  const out: ComponentChildren[] = [], tables = new Map<string, number>();
   let i = 0;
   const pictures = (at: number) => c.pictures?.row(lines[at]?.text ?? "") ?? null;
   const starts = (at: number) => startsBlock(lines, at) || !!pictures(at);
@@ -227,25 +250,33 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
       const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
-      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
+      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
       continue;
     }
 
     if (isTableStart(lines, i)) {
-      const head = cells(text);
-      const at = lines[i]?.n;
+      const names = cells(text), from = lines[i]?.n ?? 0;
       const align = cells(lines[i + 1]!.text).map(alignOf);
       i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i]!.text.trim() && lines[i]!.text.includes("|")) { rows.push(cells(lines[i]!.text)); i++; }
-      out.push(
-        <div class="md-table" role="region" aria-label="Table" tabIndex={0} data-block-line={at}>
+      const body: string[][] = [];
+      while (i < lines.length && lines[i]!.text.trim() && lines[i]!.text.includes("|")) { body.push(cells(lines[i]!.text)); i++; }
+      const draw = (raw: string) => ({ raw, shown: inline(raw, c) });
+      const head = names.map(draw), rows = body.map((r) => names.map((_, k) => draw(r[k] ?? "")));
+      const plain = (
+        <div class="md-table" role="region" aria-label="Table" tabIndex={0} data-block-line={from}>
           <table>
-            <thead><tr>{head.map((h2, k) => <th scope="col" style={align[k] ? { textAlign: align[k] } : undefined}>{inline(h2, c)}</th>)}</tr></thead>
-            <tbody>{rows.map((r) => <tr>{head.map((_, k) => <td style={align[k] ? { textAlign: align[k] } : undefined}>{inline(r[k] ?? "", c)}</td>)}</tr>)}</tbody>
+            <thead><tr>{head.map((h2, k) => <th scope="col" style={align[k] ? { textAlign: align[k] } : undefined}>{h2.shown}</th>)}</tr></thead>
+            <tbody>{rows.map((r) => <tr>{r.map((d, k) => <td style={align[k] ? { textAlign: align[k] } : undefined}>{d.shown}</td>)}</tr>)}</tbody>
           </table>
-        </div>,
+        </div>
       );
+      if (c.table) {
+        let up = i - body.length - 3;
+        while (up >= 0 && !lines[up]?.text.trim()) up--;
+        const same = names.join("|"), nth = tables.get(same) ?? 0;
+        tables.set(same, nth + 1);
+        out.push(c.table({ key: `${same}#${nth}`, line: from, last: lines[i - 1]?.n ?? from, above: lines[up]?.text ?? "", head, rows, align, plain }));
+      } else out.push(plain);
       continue;
     }
 
@@ -266,6 +297,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
           items.push(
             <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
               <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(inline(body, c)) : inline(body, c)) : <span class="md-faint">Empty task</span>}</span>} />
+              {body && c.lineEnd?.(line.n)}
             </li>,
           );
         } else {
@@ -285,6 +317,9 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       out.push(c.pictures?.block(all, at));
       continue;
     }
+
+    const own = c.block?.(lines[i]?.text ?? "");
+    if (own != null) { out.push(<div class="md-block" data-block-line={lines[i]?.n}>{own}</div>); i++; continue; }
 
     const para: ComponentChildren[] = [];
     const at = lines[i]?.n;
@@ -311,12 +346,15 @@ export class Markdown extends Component<MarkdownProps> {
       next.onTag !== p.onTag ||
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
+      next.lineEnd !== p.lineEnd ||
       next.onLink !== p.onLink ||
       next.onSource !== p.onSource ||
       next.stain !== p.stain ||
+      next.table !== p.table ||
       next.pictures !== p.pictures ||
       next.folds !== p.folds ||
-      next.note !== p.note
+      next.note !== p.note ||
+      next.block !== p.block
     );
   }
   render({ text, ...c }: MarkdownProps) {

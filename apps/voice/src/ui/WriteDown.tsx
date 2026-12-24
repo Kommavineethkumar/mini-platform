@@ -86,8 +86,8 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first }: { draft: 
     if (!r.ok) { setSaid(r.said && dest !== "ask" ? `${r.said} Your words are still here.` : r.said); return; }
     setPicked(null); setPasted(false); setDraft({ text: "", last: dest });
     if (form.current?.contains(document.activeElement)) box.current?.focus();
-    // Mini's own notice says where the rest went.
-    setSaid(dest === "ask" ? `Sent to ${who}.` : DONE[dest]);
+    // What becomes of a question shows in the card above and in Recent, also when the Agent could not take it.
+    setSaid(dest === "ask" ? "" : DONE[dest]);
   };
   const key = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;

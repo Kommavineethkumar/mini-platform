@@ -36,7 +36,8 @@ const deps = () => ({
   capture: vi.fn(async () => "data:image/png;base64,UElD"), load: vi.fn(async () => ({ naturalWidth: 1000, naturalHeight: 600 }) as HTMLImageElement),
   burn: vi.fn(async (img: HTMLImageElement, src: string) => ({ img, src })), front: vi.fn(() => true), clear: vi.fn(() => true), now: () => clock,
   picture: vi.fn(async () => ({ mediaType: "image/png" as const, data: "UElD", w: 600, h: 360 })), keep: vi.fn(async (i: { name: string }): Promise<unknown> => ({ path: `Pictures/${i.name}`, name: i.name, bytes: 3 })),
-  note: vi.fn(async (_: unknown): Promise<unknown> => ({ id: "n_1" })), file: vi.fn(() => true), copy: vi.fn(async () => true), say: vi.fn(),
+  note: vi.fn(async (_: unknown): Promise<unknown> => ({ id: "n_1" })), task: vi.fn(async (_: { title: string; notes: string }): ReturnType<Deps["task"]> => ({ ok: true, handler: "dev.mini.teamboard/teamboard.task.create.v1", output: { task: { id: "tsk_1" } }, status: "ok" })), place: vi.fn(() => "here"), open: vi.fn(),
+  file: vi.fn(() => true), copy: vi.fn(async () => true), say: vi.fn(),
 }) satisfies Deps;
 let d: ReturnType<typeof deps>;
 const setTab = (extra: Record<string, unknown> = {}) => { S.tabs.value = { tabs: [{ id: "t1", url: page.url, title: "Elmfield Hall", private: false, lastActive: 1, ...extra } as never], groups: [], activeId: "t1", rev: 0 }; };
@@ -64,6 +65,11 @@ describe("who may be recorded", () => {
     L.pauseGuide(); press(); await go(); expect(scripts.at(-1)).toContain("g.off()");
     page.q = []; L.resumeGuide(); page.doc = "d1b"; await go();
     expect(texts()).toEqual(["Open hall.example"]);
+  });
+  it("a tab that turns private is not asked or pictured again", async () => {
+    L.startGuide("t1", d, false); await go(); press(); await go();
+    setTab({ private: true }); d.capture.mockClear(); press({ n: "Secret" }); await go(2);
+    expect(L.guide.peek()).toMatchObject({ phase: "edit", why: L.TAKEN }); expect(d.capture).not.toHaveBeenCalled(); expect(texts()).toEqual(["Open hall.example", "Press “Book”"]);
   });
   it("stops with what it has when the tab becomes the agent's, or closes", async () => {
     L.startGuide("t1", d, false); await go(); press(); await go();
@@ -178,6 +184,61 @@ describe("editing and saving", () => {
     await made(); await L.saveAsPage(d);
     expect(d.file).toHaveBeenCalledWith("How to use Elmfield Hall.html", expect.stringContaining("data:image/png;base64,UElD"));
     await L.copySteps(d); expect(d.copy).toHaveBeenCalledWith(expect.stringContaining("2. Press “Book”"));
+  });
+  const problem = () => L.guide.peek()?.problem?.text;
+  it("adds a task: pictures to Files, then the words, and the guide counts as kept until it is changed", async () => {
+    await made(); L.askTask(d);
+    expect(L.guide.peek()?.task).toEqual({ title: "How to use Elmfield Hall", pictures: true, at: "here" }); expect(d.task).not.toHaveBeenCalled(); expect(d.keep).not.toHaveBeenCalled();
+    L.setTask({ title: "Show Sam" }); await Promise.all([L.addAsTask(d), L.addAsTask(d)]);
+    expect(d.task.mock.calls).toEqual([[{ title: "Show Sam", notes: expect.stringMatching(/^Page: Elmfield Hall\nhttps:\/\/hall\.example\/\n\n- \[ \] Open hall\.example \(https:\/\/hall\.example\/\)\n- \[ \] Press “Book”\n {2}Picture: Pictures\/.* in Files\n- \[ \] Press “Next”/) }]]);
+    const g = must(L.guide.peek()); expect(g).toMatchObject({ done: { text: "Task added", task: { id: "tsk_1", at: "here" } } }); expect(g.task).toBeUndefined(); expect(g.busy).toBeUndefined(); expect(L.hasUnsaved(g)).toBe(false);
+    L.openTask(must(g.done?.task), d); expect(d.open).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_1" } });
+    d.place.mockReturnValue("there"); L.openTask(must(g.done?.task), d); expect(d.open).toHaveBeenCalledTimes(1); expect(d.say).toHaveBeenCalled();
+    L.editGuide({ ...must(L.editing()), title: "Other" }); expect(L.hasUnsaved(must(L.guide.peek()))).toBe(true); expect(L.guide.peek()?.done).toBeUndefined();
+  });
+  it("keeps no picture twice between a task and a note, except in another workspace", async () => {
+    await made(); L.askTask(d); await L.addAsTask(d); const n = d.keep.mock.calls.length; expect(n).toBeGreaterThan(0);
+    await L.saveToNotes(true, d); expect(d.keep).toHaveBeenCalledTimes(n);
+    d.place.mockReturnValue("there"); await L.saveToNotes(true, d); expect(d.keep).toHaveBeenCalledTimes(n * 2);
+  });
+  it("a picture that cannot be kept stops it, and it can go on without them", async () => {
+    await made(); L.askTask(d); d.keep.mockRejectedValueOnce({ code: "request_denied" }); await L.addAsTask(d);
+    expect(L.guide.peek()?.problem).toMatchObject({ text: expect.stringContaining("Couldn’t keep the pictures in Files. You said no to it."), bare: true }); expect(d.task).not.toHaveBeenCalled(); expect(L.guide.peek()?.task).toBeDefined();
+    L.setTask({ pictures: false }); await L.addAsTask(d); expect(d.keep).toHaveBeenCalledTimes(1); expect(d.task.mock.calls[0]?.[0].notes).not.toContain("Picture:");
+  });
+  it("says how it went when it was not simply added", async () => {
+    await made(); L.askTask(d); L.setTask({ pictures: false });
+    d.task.mockResolvedValueOnce({ ok: false, status: "cancelled" }); await L.addAsTask(d); expect(problem()).toBeUndefined(); expect(L.guide.peek()).toMatchObject({ task: {} }); expect(L.guide.peek()?.busy).toBeUndefined();
+    d.task.mockResolvedValueOnce({ ok: false, status: "denied", error: { message: "A rule blocks this." } }); await L.addAsTask(d); expect(problem()).toBe("A rule blocks this. Your guide is still here.");
+    d.task.mockResolvedValueOnce({ ok: false, status: "none" }); await L.addAsTask(d); expect(problem()).toBe("Couldn’t add the task. Your guide is still here.");
+    d.task.mockRejectedValueOnce(new Error("timeout")); await L.addAsTask(d); expect(problem()).toContain("Look at your tasks before trying again"); expect(L.hasUnsaved(must(L.guide.peek()))).toBe(true);
+    d.task.mockResolvedValueOnce({ ok: false, status: "pending" }); await L.addAsTask(d); expect(L.guide.peek()?.done).toEqual({ text: "The task is waiting for your answer in Requests" }); expect(L.hasUnsaved(must(L.guide.peek()))).toBe(false);
+  });
+  it.each([[{ handler: "com.other", output: { task: { id: "tsk_1" } } }], [{ handler: "dev.mini.teamboard/teamboard.task.create.v1", output: { task: { id: 7 } } }], [{ handler: "dev.mini.teamboard/teamboard.task.create.v1", output: null }], [{ handler: "dev.mini.teamboard/teamboard.task.create.v1", output: { task: { id: "a b/../c" } } }]])("offers to open only a task Board named: %j", async (by) => {
+    await made(); L.askTask(d); L.setTask({ pictures: false }); d.task.mockResolvedValueOnce({ ok: true, status: "ok", ...by }); await L.addAsTask(d);
+    expect(L.guide.peek()?.done).toEqual({ text: "Task added" });
+  });
+  it("a guide dropped, and another begun, while the task is on its way is left alone", async () => {
+    await made(); L.askTask(d); L.setTask({ pictures: false });
+    let answer = (_: Awaited<ReturnType<Deps["task"]>>) => {}; d.task.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    const sent = L.addAsTask(d); L.drop(); await made(); L.askTask(d); const before = L.guide.peek();
+    answer({ ok: true, handler: "dev.mini.teamboard/teamboard.task.create.v1", output: { task: { id: "tsk_1" } } }); await sent; expect(L.guide.peek()).toBe(before);
+  });
+  it("a tab that closes meanwhile changes nothing about it", async () => {
+    await made(); L.askTask(d); d.task.mockImplementationOnce(async () => { S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 1 } as never; for (const f of closed) f("t1"); return { ok: true, handler: null }; });
+    await L.addAsTask(d); expect(L.guide.peek()).toMatchObject({ tabId: null, phase: "edit", done: { text: "Task added" } });
+  });
+  it("goes to no other workspace than the one the dialog spoke of", async () => {
+    await made(); L.askTask(d); d.place.mockReturnValue("team"); await L.addAsTask(d);
+    expect(d.keep).not.toHaveBeenCalled(); expect(d.task).not.toHaveBeenCalled(); expect(problem()).toContain("Look at who sees the board here");
+    // Said once: the next press is for the place they are in.
+    d.keep.mockImplementationOnce(async (i) => { d.place.mockReturnValue("third"); return { path: `Pictures/${i.name}`, name: i.name, bytes: 3 }; });
+    await L.addAsTask(d); expect(d.task).not.toHaveBeenCalled(); expect(problem()).toContain("so Mini stopped"); expect(L.guide.peek()?.task?.at).toBe("third");
+    await L.addAsTask(d); expect(d.task).toHaveBeenCalledTimes(1);
+  });
+  it("sends nothing of a guide too long for one task", async () => {
+    await made(); const now = must(L.editing()); L.editGuide({ ...now, steps: Array.from({ length: 60 }, (_, i) => ({ ...must(now.steps[0]), id: `x${i}`, text: "a".repeat(300) })) });
+    L.askTask(d); expect(L.taskAsIs(must(L.guide.peek())).fits).toBe(false); await L.addAsTask(d); expect(d.task).not.toHaveBeenCalled(); expect(L.guide.peek()?.busy).toBeUndefined();
   });
   it("nothing is left once it is dropped", async () => { await made(); L.drop(); expect(L.guide.peek()).toBeNull(); expect(d.keep).not.toHaveBeenCalled(); });
 });

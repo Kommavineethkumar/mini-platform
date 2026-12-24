@@ -29,8 +29,10 @@ export function PulseStrip({ store }: { store: Store }) {
   if (!doc) return null;
   // Calm at rest: only counts that are known and above zero, and the widget count only while editing.
   const editing = store.editing.value;
+  // While the first card asks what to do first, how much was done is not worth a word yet.
+  const first = !!store.setup.value && !store.setup.value.dismissed;
   const metrics = pulseMetrics(doc, store.pulse.value, store.minute.value)
-    .filter((m) => typeof m.value === "number" && m.value > 0 && (editing || m.id !== "widgets"));
+    .filter((m) => typeof m.value === "number" && m.value > 0 && (editing || (m.id !== "widgets" && !(first && m.id === "activity"))));
   if (!metrics.length) return null;
   return (
     <div class="pulse" role="group" aria-label="Workspace pulse" data-mini-region="pulse" data-mini-region-label="Workspace pulse">

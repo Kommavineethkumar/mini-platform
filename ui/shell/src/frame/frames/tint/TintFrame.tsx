@@ -20,7 +20,7 @@ import { InboxButton } from "../../Inbox";
 import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useNarrow } from "../narrow";
-import { appStatusLabel, entryHint, LAYERS, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists } from "../shared";
+import { appStatusLabel, entryHint, entrySub, LAYERS, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists, useScrollFade } from "../shared";
 import { HOVER_DELAY, LEAVE_DELAY, peekStep, reduceSide, type PeekEvent, type SideEvent } from "./side";
 
 const CARD_ID = "tint-side";
@@ -89,7 +89,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
       <button type="button" class="tint-hit" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <span class="tint-ic"><AppIcon src={e.iconUrl ?? api.iconUrl(e.appId)} size={16} /></span>
         <span class="tint-lb">{e.title}</span>
-        {e.kind === "chat" && e.subtitle && <em class="tint-hint">{e.subtitle}</em>}
+        {e.kind === "chat" && entrySub(e) && <em class="tint-hint">{entrySub(e)}</em>}
       </button>
       <TabCloseButton entry={e} class="tint-x" size={12} stroke={2} />
     </li>
@@ -140,11 +140,14 @@ function Side() {
   const open = card && sideOpen.value;
   const nav = useRef<HTMLElement>(null);
   const search = useRef<HTMLButtonElement>(null);
+  const run = useRef<HTMLDivElement>(null);
   const timer = useRef(0);
   const inside = useRef(false);
   const wasOpen = useRef(false);
 
   const { globalLists, ownLists, currentKey, activate, adds, apps, name, context, palette } = useFrameLists();
+
+  useScrollFade(run, [card], { observeMutations: true });
 
   // The root says whether the stage starts at the sidebar's edge or the window's (tint.css reads it); it goes with the frame.
   useLayoutEffect(() => {
@@ -279,7 +282,7 @@ function Side() {
           <span class="tint-lb">Search, open or ask</span>
           <kbd>{palette}</kbd>
         </button>
-        <div class="tint-run">
+        <div ref={run} class="tint-run">
           {globalLists.map(section)}
           {ownLists.map(section)}
         </div>

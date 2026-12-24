@@ -74,7 +74,7 @@ export function reviewCells(i: ReviewCellsInput): ReviewCells {
     ? { text: `Replace ${i.replaces.name}`, sub: `With ${i.name} ${i.version}: ${reachSub(lit).toLowerCase()}` }
     : i.updating
       ? { text: `${i.name} ${i.version}`, sub: updateSub(lit) }
-      : { text: `Add ${i.name}`, sub: reachSub(lit) };
+      : { text: `Install ${i.name}`, sub: reachSub(lit) };
   const cost = costCell(lit);
   const where: ReviewCell = { text: whereText(i.where, i.scopeKind) };
   return { what, where, cost, undo: undoCell(i, lit) };
@@ -154,7 +154,7 @@ function installedUndo(i: InstalledCellsInput, revocable: readonly TouchTile[]):
   const waiting = pending.map(tileNameOf);
   // What only "Don't allow any of it"'s one Undo puts back: areas with no put-back on their tile, and its agent yeses.
   const agents = i.heldAgents ?? 0;
-  const back = [...(i.held ?? []).filter((c) => !pending.includes(c)).map(tileNameOf), ...(agents ? [agents === 1 ? "1 agent yes" : `${agents} agent yeses`] : [])];
+  const back = [...(i.held ?? []).filter((c) => !pending.includes(c)).map(tileNameOf), ...(agents ? [agents === 1 ? "1 agent permission" : `${agents} agent permissions`] : [])];
   const fromUndo = back.length ? `${andList(back)} can still come back, from Undo under the map` : "";
   if (waiting.length) {
     const tiles = `${andList(waiting)} can still come back: press ${waiting.length === 1 ? "its tile" : "their tiles"} again`;

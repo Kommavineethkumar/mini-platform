@@ -58,9 +58,9 @@ it("shows a plain page's daily rows at rest, at most seven", () => {
 it("reveals the page actions, the layout rows and the inspector under More…, and focuses the first revealed row", async () => {
   pages.value = { a: { adapter: "offscreen", engine: "chromium", wvId: "wv1", loadCompletion: 1 } };
   show();
-  for (const l of ["Save page to Notes", "Run a recipe on this page…", "Notes about this page", "Change this site's layout…", "Developer tools", "Inspect element"]) expect(has(l)).toBe(false);
+  for (const l of ["Save page to Notes", "Run a recipe on this page…", "Where you used this page", "Change this site's layout…", "Developer tools", "Inspect element"]) expect(has(l)).toBe(false);
   more();
-  for (const l of ["Save page to Notes", "Run a recipe on this page…", "Notes about this page", "Change this site's layout…", "Developer tools", "Inspect element"]) expect(has(l)).toBe(true);
+  for (const l of ["Save page to Notes", "Run a recipe on this page…", "Where you used this page", "Change this site's layout…", "Developer tools", "Inspect element"]) expect(has(l)).toBe(true);
   expect(has("More…")).toBe(false);
   expect(document.activeElement?.textContent?.trim()).toBe("Save page to Notes");
   await act(async () => { rows().find((b) => b.textContent?.trim().startsWith("Developer tools"))?.click(); });
@@ -81,7 +81,7 @@ it("blocks held Enter in the expanded menu without blocking a fresh choice or th
   show();
   more();
   const first = byLabel("Save page to Notes");
-  const next = byLabel("Notes about this page");
+  const next = byLabel("Where you used this page");
   expect(document.activeElement).toBe(first);
   expect(enter(first, true)).toBe(true);
   next.focus();
@@ -211,4 +211,11 @@ it("marks a page that agents can only read from under More…, and not in a priv
   tabs.value = { activeId: "a", tabs: [{ ...tab, private: true }] };
   show(); more();
   expect(row()).toBeUndefined();
+});
+
+it("every row has an icon, so the words line up and a row is found at a glance", () => {
+  show({ linkUrl: "https://harbourline.example/a", selectionText: "winter train", srcUrl: "https://harbourline.example/a.png", mediaType: "image" }, { onTranslate: vi.fn() });
+  more();
+  expect(rows().length).toBeGreaterThan(12);
+  expect(rows().filter((r) => !r.querySelector("svg")).map((r) => r.textContent)).toEqual([]);
 });

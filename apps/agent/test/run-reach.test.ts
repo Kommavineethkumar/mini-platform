@@ -37,6 +37,22 @@ describe("stepReach", () => {
   });
 });
 
+describe("the run's own upkeep", () => {
+  it("counts the checklist, plan and goal steps as the loop's own, by its mark or an older record's bare name", () => {
+    for (const s of [step({ title: "Update the checklist", virtualKind: "upkeep" }), step({ title: "todo" }), step({ title: "todo_update" }), step({ title: "goal_update" })]) expect(stepReach(s), s.title).toBe("loop");
+    const run = [step({ action: "notes.search.v1", risk: "read" }), step({ title: "todo" }), step({ action: "notes.create.v1", risk: "write_local" }), step({ title: "Update the checklist", virtualKind: "upkeep" })];
+    const t = runReach(run);
+    expect(reachLine(t)).toBe("1 read · 1 write in Mini");
+    expect(runReversibility({ status: "done", checkpointId: "cp" }, t).label).toBe("Reversible");
+  });
+  it("still cannot tell for anything that may have changed something, or that only calls itself upkeep", () => {
+    for (const s of [step({ title: "bash_background" }), step({ title: "Run a command in the background" }), step({ title: "agent_send" }), step({ title: "bot_state_set" }), step({ title: "board_draw" }), step({ title: "Update the checklist" })]) expect(stepReach(s), s.title).toBe("unclassified");
+    expect(stepReach(step({ kind: "agent", action: "local_agent.plan", title: "todo" }))).toBe("unclassified");
+    // A real action is classed by what it does, whatever it is titled.
+    expect(stepReach(step({ action: "mail.send.v1", risk: "send_publish", title: "todo" }))).toBe("outside");
+  });
+});
+
 describe("runReach and reachLine", () => {
   it("says only the counts there are: 3 reads, 1 write in Mini", () => {
     const t = runReach([
@@ -100,7 +116,7 @@ describe("runReversibility", () => {
 describe("receiptRows", () => {
   const doc = (o: Partial<Step> = {}) => step({ action: "fixture.share.v1", risk: "send_publish", ...o });
   const receipt = (t: ReturnType<typeof runReach>) => Object.fromEntries(receiptRows({
-    started: "now", cost: "Free", tokens: "0 tokens", checkpoint: false, grants: 0, t,
+    started: "now", cost: "Free", checkpoint: false, grants: 0, t,
   }));
 
   it.each(["error", "stopped"] as const)("does not say nothing left Mini for an outside write marked %s", status => {
@@ -129,10 +145,10 @@ describe("receiptRows", () => {
 
   it("is the vision's short table: started, cost, changed, left Mini", () => {
     const t = runReach([step({ action: "notes.read.v1", risk: "read" }), step({ action: "notes.write.v1", risk: "write_local" })]);
-    const rows = receiptRows({ started: "10:42", finished: "10:46", cost: "$0.04", tokens: "18K tokens", t, checkpoint: true, grants: 0 });
+    const rows = receiptRows({ started: "10:42", finished: "10:46", cost: "$0.04", t, checkpoint: true, grants: 0 });
     expect(rows).toEqual([
       ["Started", "10:42, finished 10:46"],
-      ["Cost", "$0.04 · 18K tokens"],
+      ["Cost", "$0.04"],
       ["Steps", "2"],
       ["Changed", "1 write in Mini (undo from the checkpoint)"],
       ["Left Mini", "Nothing"],
@@ -140,7 +156,7 @@ describe("receiptRows", () => {
   });
   it("adds task grants and unclassified steps only when there are some", () => {
     const t = runReach([step({ action: "mail.send.v1", risk: "send_publish" }), step({ kind: "agent", action: "local_agent.x" })]);
-    const rows = receiptRows({ started: "9:00", cost: "Free", tokens: "1K tokens", t, checkpoint: false, grants: 2 });
+    const rows = receiptRows({ started: "9:00", cost: "Free", t, checkpoint: false, grants: 2 });
     expect(Object.fromEntries(rows)).toMatchObject({ Started: "9:00", Changed: "Nothing", "Left Mini": "1 step", "Allowed for this task": "2 actions", "Not classified": "1 step" });
   });
 });
@@ -153,6 +169,6 @@ it.each(["mini", "outside"] as const)("keeps an unconfirmed %s write out of the 
   expect(runReversibility({ status: "done", checkpointId: "fixture" }, t)).toMatchObject({
     label: "Can't tell", why: expect.stringContaining("not confirmed"),
   });
-  const rows = Object.fromEntries(receiptRows({ started: "now", cost: "Free", tokens: "0 tokens", checkpoint: true, grants: 0, t }));
+  const rows = Object.fromEntries(receiptRows({ started: "now", cost: "Free", checkpoint: true, grants: 0, t }));
   expect(rows[reach === "mini" ? "Changed" : "Left Mini"]).toBe("Not confirmed");
 });

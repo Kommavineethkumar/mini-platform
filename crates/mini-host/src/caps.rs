@@ -85,6 +85,12 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     call_in(state, actor, app_id, ctx, cap, op, args, None, None).await
 }
 
+/// A read of the app's person-wide store that it was lent (personscope.rs `lend`): judged and written down as the run's own
+/// call, and answered as the app's. Only `HostEnvImpl::cap` calls it, after `Lend::covers`.
+pub(crate) async fn call_lent(state: &S, actor: Actor, app_id: String, ctx: Context, cap: &str, op: &str, args: Value) -> MiniResult<CapOutput> {
+    call_as(state, actor, app_id, Some(ctx), cap, op, args, None, None, true).await
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn call_in(
     state: &S,
@@ -96,6 +102,22 @@ pub(crate) async fn call_in(
     args: Value,
     relay_session: Option<&str>,
     view: Option<&ViewAuthority>,
+) -> MiniResult<CapOutput> {
+    call_as(state, actor, app_id, ctx, cap, op, args, relay_session, view, false).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn call_as(
+    state: &S,
+    actor: Actor,
+    app_id: String,
+    ctx: Option<Context>,
+    cap: &str,
+    op: &str,
+    args: Value,
+    relay_session: Option<&str>,
+    view: Option<&ViewAuthority>,
+    lent: bool,
 ) -> MiniResult<CapOutput> {
     let ctx = if let Some(view) = view {
         view.context.clone()
@@ -237,7 +259,7 @@ pub(crate) async fn call_in(
     // Labs "Stain": a page an agent run fetches is indexed by its addresses (stain_origins.rs); keep what was asked for.
     let fetch_args = (cap == "net.fetch" && matches!(actor, Actor::Agent { .. })).then(|| args.clone());
     let mut call = CapCall {
-        actor: actor.clone(),
+        actor: if lent { Actor::App { app_id: app.id.clone() } } else { actor.clone() },
         app_id: Some(app.id.clone()),
         context: ctx.clone(),
         op: op.to_string(),
@@ -651,7 +673,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 Actor::External { .. } | Actor::Agent { .. } => call.actor.clone(),
                 _ => Actor::App { app_id: call.app_id.clone().unwrap_or_default() },
             };
-            let mode = call.args.get("mode").and_then(|m| m.as_str()).map(String::from);
+            let mode = dispatch::call_mode(&call.args);
             let resp = Box::pin(dispatch::invoke_from_app(state, actor, req, mode, app)).await?;
             Ok(CapOutput::Json(serde_json::to_value(resp).map_err(|e| MiniError::internal(e.to_string()))?))
         }

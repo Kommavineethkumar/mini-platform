@@ -1,0 +1,57 @@
+// A question with answers to pick, in the words of the shell (docs/design/collaboration-framework.md, "A question with answers"):
+// who picked what, what came of it, a decision's line, and which open questions to look for. What a question, a pick and a count are
+// is sdk/types/itemQuestion.ts, which agents' tools read too. `itemQuestions.ts` feeds these.
+import type { Message } from "@mini/types";
+import { OPEN_MS, questionText, winnerOf, type Question, type Slot, type Tally } from "@mini/types/itemQuestion";
+import { SHARED_TITLE_MAX } from "@mini/types/sharedItem";
+import { previewText } from "@mini/sdk/conversations";
+
+export * from "@mini/types/itemQuestion";
+
+// ------------------------------------------------------------------ words
+
+type NameOf = (address: string) => string;
+const list = new Intl.ListFormat("en");
+/** This many names are said; the rest are a number. */
+const NAMES = 12;
+/** "you, Priya and Leo via Claude"; "" for nobody. */
+export function namesOf(who: readonly string[], me: string | undefined, nameOf: NameOf, via: Tally["via"] = {}): string {
+  const all = [...who.filter((id) => id === me), ...who.filter((id) => id !== me)].map((id) => `${id === me ? "you" : nameOf(`user:${id}`)}${via[id] ? ` via ${via[id]}` : ""}`);
+  const rest = all.length - NAMES;
+  return list.format(rest > 0 ? [...all.slice(0, NAMES), `${rest} ${rest === 1 ? "other" : "others"}`] : all);
+}
+/** "Blue, 2: Priya and Leo", or "Blue, no one yet". */
+export const answerWords = (answer: string, who: readonly string[], names: string): string => (who.length ? `${answer}, ${who.length}: ${names}` : `${answer}, no one yet`);
+
+/** What came of a closed question, as a sentence. */
+export function resultWords(q: Question, t: Tally): string {
+  if (t.lost) return "This question is closed. What people picked is no longer kept.";
+  if (!t.people) return "This question is closed. No one picked an answer.";
+  const win = winnerOf(t), people = `${t.people} ${t.people === 1 ? "person" : "people"}`;
+  if (win !== null) return `This question is closed. ${q.answers[win]} has the most: ${t.picked[win].length} of ${people}.`;
+  const most = Math.max(...t.picked.map((p) => p.length));
+  return `This question is closed. ${list.format(q.answers.filter((_, i) => t.picked[i].length === most))} are level, with ${most} each.`;
+}
+
+type Asked = Pick<Message, "mentions">;
+/** The question in one line, with names for the people it mentions. */
+export const questionLine = (m: Asked, q: Question, nameOf: NameOf): string =>
+  questionText(previewText(q.text, Object.fromEntries(m.mentions.map((a) => [a, nameOf(a)])), 4 * SHARED_TITLE_MAX), SHARED_TITLE_MAX) || "A question";
+/** A decision's line: the question, cut before the answer would be, and the answer. */
+export function decidedLine(m: Asked, q: Question, answer: number, nameOf: NameOf): string {
+  const end = ` ${q.answers[answer]}`, all = [...questionLine(m, q, nameOf)], room = SHARED_TITLE_MAX - [...end].length - 1;
+  const text = all.length > room ? `${all.slice(0, room - 1).join("").trimEnd()}…` : all.join("");
+  return `${text}${/[\p{L}\p{N})]$/u.test(text) ? ":" : ""}${end}`;
+}
+/** Which of the question's own answers a decision's line ends with, or null. The longest, as "blue" also ends "Dark blue". */
+export function answerIn(q: Question, text: string): number | null {
+  const found = q.answers.map((a, i) => ({ a, i })).filter(({ a }) => text.endsWith(` ${a}`)).sort((x, y) => y.a.length - x.a.length)[0];
+  return found ? found.i : null;
+}
+
+/** The most questions looked for past the messages on screen. */
+const LOOK = 10;
+/** Open questions of this discussion whose message is not at hand, newest first: only whoever asked can say there is one. */
+export const askedElsewhere = (conversation: string, slots: Iterable<Slot>, have: (id: string) => boolean, now: number): { id: string; seq: number }[] =>
+  [...slots].flatMap((s) => (s.kind === "ask" && !s.closed && s.conversation === conversation && now - s.at < OPEN_MS && !have(s.message) ? [{ id: s.message, seq: s.place }] : []))
+    .sort((a, b) => b.seq - a.seq).slice(0, LOOK);

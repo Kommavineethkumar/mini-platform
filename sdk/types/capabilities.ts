@@ -7,7 +7,7 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "net.listen",
+  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "web.pdf", "net.listen",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
@@ -52,6 +52,8 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
     case "shell.views": return { id, title: "Other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
     case "schedule": return { id, title: "Schedule", sentence: "Run its own actions on a schedule while Mini is open", sensitive: false };
+    // The same words as the host's install review (crates/mini-host/src/apps.rs).
+    case "web.pdf": return { id, title: "PDFs from the web", sentence: "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace", sensitive: false };
     case "speech": return { id, title: "Speech on this device", sentence: "Download speech models to this computer when you ask, and remove them", sensitive: false };
     case "device.microphone": return { id, title: "Microphone", sentence: "Use your microphone while you talk to it", sensitive: true };
     case "activity.read": return { id, title: "Activity log", sentence: "Read the activity log", sensitive: true };
@@ -83,7 +85,8 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "shell.launcher": return { id, title: "Launcher", sentence: "Arrange your launcher and add commands to it. You are asked before one first runs", sensitive: false };
     case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep its own data for you, the same in every workspace. Other apps cannot open it", sensitive: true };
     case "shell.sidebar": return { id, title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false };
-    case "host.service": return { id, title: "Helper program", sentence: cmds.length ? `Keep a helper program running on this computer while you use it: ${join(cmds)}` : "Keep a helper program running on this computer while you use it", sensitive: true };
+    case "host.service": if (k.confined === true) return { id, title: "Its own program", sentence: `Run its own program on this computer${cmds.length ? ` with ${join(cmds)}` : ""}, kept to this app's own files and data, with no internet`, sensitive: true };
+      return { id, title: "Helper program", sentence: cmds.length ? `Keep a helper program running on this computer while you use it: ${join(cmds)}` : "Keep a helper program running on this computer while you use it", sensitive: true };
     // A name this version of Mini does not know (a newer app): say so and light it, so it is never shown as ordinary.
     default: return { id, title: id, sentence: `Not recognised by this version of Mini, so it cannot say what this reaches${reason ? `. The app says: ${reason}` : ""}`, sensitive: true };
   }
@@ -118,6 +121,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "shell.launcher": { local: true, programs: true },
   // Only this computer can ask it, and it gives what the app handed over; it reaches nothing by itself.
   "net.listen": { local: true, programs: false },
+  // It asks a site for a file. What it writes is a PDF under a new name, never a script.
+  "web.pdf": { local: false, programs: false },
 };
 const reachOf = (id: string) => (Object.hasOwn(CAPABILITY_REACH, id) ? CAPABILITY_REACH[id as CapId] : undefined);
 /** Whether nothing this request allows sends data over the network. False for an id this version does not know. */

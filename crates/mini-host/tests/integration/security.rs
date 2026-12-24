@@ -85,6 +85,16 @@ impl WorkerExecutor for EchoWorker {
                 }
             });
         }
+        // The same for the files capability: `op` and `args` as given, as the actor the host handed to the worker.
+        if action.ends_with(".look.v1") {
+            return Box::pin(async move {
+                let actor = input.get("actor").map(|a| serde_json::from_value(a.clone()).unwrap()).unwrap_or(actor);
+                match env.cap(actor, app.id, context, "host.fs".into(), input["op"].as_str().unwrap().into(), input["args"].clone()).await? {
+                    CapOutput::Json(v) => Ok(v),
+                    CapOutput::Stream(_) => unreachable!(),
+                }
+            });
+        }
         Box::pin(async move { Ok(json!({ "action": action, "input": input, "actor": actor, "context": context })) })
     }
 }
@@ -110,6 +120,7 @@ async fn start_with(dev: bool, seed: impl FnOnce(&Path)) -> T {
         .capability(Arc::new(StubKv))
         .capability(Arc::new(StubVault))
         .capability(Arc::new(mini_caps::net::NetCap))
+        .capability(Arc::new(mini_caps::web_pdf::WebPdfCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
         .write_runtime_file(false)
@@ -1408,6 +1419,7 @@ async fn platform_host() -> (T, String, PathBuf, PathBuf) {
         .capability(Arc::new(mini_caps::net::NetCap))
         .capability(Arc::new(mini_caps::git::GitCap))
         .capability(Arc::new(mini_caps::listen::ListenCap))
+        .capability(Arc::new(mini_caps::fs::FsCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
         .write_runtime_file(false)
@@ -1461,6 +1473,73 @@ fn code(r: &Value) -> &str {
     r["error"]["code"].as_str().unwrap_or_default()
 }
 
+/// "When a file arrives" tells an app the names in a folder, so only an app that may already read that folder can ask for it:
+/// `host.fs` must be granted, and the folder must be inside its roots however the path is written. A grant taken back, or a
+/// folder swapped for a link to somewhere else, ends it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_cannot_wait_for_files_in_a_folder_it_may_not_read() {
+    let (t, _, ws, outside) = platform_host().await;
+    t.host.set_arrival_settle(20);
+    let app = |id: &str, caps: Value| {
+        let act = json!([{ "id": format!("{}.job.v1", id.rsplit('.').next().unwrap()), "title": "Job", "sideEffect": "local", "handler": "worker",
+            "input": { "type": "object", "properties": { "event": { "type": "object" } } } }]);
+        pkg(&t.pkgs, id, manifest(id, "test", act, caps))
+    };
+    t.install(&app("dev.test.nofiles", json!([{ "id": "schedule" }])), &["storage.kv", "schedule"]).await;
+    t.install(&app("dev.test.files", json!([{ "id": "schedule" }, { "id": "host.fs", "roots": ["${workspace}"] }])), &["storage.kv", "schedule", "host.fs"]).await;
+    let (none, files) = (t.app_token("dev.test.nofiles").await, t.app_token("dev.test.files").await);
+    let set = |app: &str, folder: &str| json!({ "id": "in", "action": format!("{app}.job.v1"), "when": { "folder": folder } });
+
+    let (st, r) = t.post("/api/v1/cap/schedule/set", &none, set("nofiles", "${workspace}")).await;
+    assert_eq!((st, code(&r)), (403, "capability_not_declared"), "{r}");
+    assert_eq!(r["error"]["message"], "dev.test.nofiles is not allowed to read files, so it cannot wait for files to arrive.");
+    for folder in [outside.to_str().unwrap(), "${workspace}/../outside", "../outside", "linked", "${workspace}/linked", "~", "/", "${workspace}/../nowhere"] {
+        let (st, r) = t.post("/api/v1/cap/schedule/set", &files, set("files", folder)).await;
+        assert_eq!((st, code(&r)), (403, "forbidden"), "{folder}: {r}");
+        assert_eq!(r["error"]["message"], "dev.test.files may not read that folder, so it cannot wait for files there. Pick a folder it can already use.", "{folder}");
+    }
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(l["schedules"], json!([]), "nothing refused was kept");
+
+    // Its own folder is fine, until it is swapped for a link that leads outside.
+    let inbox = ws.join("inbox");
+    std::fs::create_dir(&inbox).unwrap();
+    let (st, r) = t.post("/api/v1/cap/schedule/set", &files, set("files", "inbox")).await;
+    assert_eq!(st, 200, "{r}");
+    std::fs::rename(&inbox, ws.join("moved")).unwrap();
+    std::os::unix::fs::symlink(&outside, &inbox).unwrap();
+    std::fs::write(outside.join("private.txt"), "x").unwrap();
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    let runs = |l: &Value| l["schedules"][0]["runs"].clone();
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(runs(&l), 0, "{l}");
+    std::fs::remove_file(&inbox).unwrap();
+    std::fs::rename(ws.join("moved"), &inbox).unwrap();
+    // Its own folder again: it is looked for again after a moment.
+    tokio::time::sleep(Duration::from_millis(4_500)).await;
+    std::fs::write(inbox.join("a.txt"), "x").unwrap();
+    for _ in 0..200 {
+        let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+        if runs(&l) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // The person takes the grant back: nothing more is told.
+    let (st, grants) = t.get("/api/v1/grants?app=dev.test.files", &t.shell).await;
+    assert_eq!(st, 200, "{grants}");
+    let grant = grants["__body"].as_array().unwrap().iter().find(|g| g["capability"] == "host.fs").unwrap()["id"].as_str().unwrap().to_string();
+    let (url, auth) = (t.url(&format!("/api/v1/grants/{grant}")), format!("Bearer {}", t.shell));
+    let st = tokio::task::spawn_blocking(move || ureq::delete(&url).header("Authorization", &auth).call().unwrap().status().as_u16()).await.unwrap();
+    assert_eq!(st, 200);
+    std::fs::write(inbox.join("b.txt"), "x").unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(runs(&l), 1, "one run for a.txt, none for b.txt: {l}");
+    let _ = t.host.stop().await;
+}
+
 /// (a) The destructive "Run a program" action: an external agent's call does not run. It waits for the person, a no stays
 /// a no, and it is never offered a yes that outlives one call. (`allow_once_covers_only_the_input_the_person_saw_and_only_once`
 /// covers the binding of the yes to the exact input for any destructive action; this is the platform action itself.)
@@ -1508,6 +1587,34 @@ async fn translating_needs_the_condense_capability() {
     let none = t.app_token("dev.test.tools").await;
     let (st, e) = t.post("/api/v1/cap/condense/translate", &none, json!({ "texts": ["Bonjour"], "to": "en" })).await;
     assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{e}");
+    t.host.stop().await.unwrap();
+}
+
+/// `web.pdf` (CONTRACT § 3.0.5): an app that did not declare it saves nothing from the web or from Downloads; one that asked but was not
+/// allowed neither; and with the person's yes it still reaches no address on their own network and no file outside Downloads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn saving_a_pdf_needs_its_capability_and_reaches_no_other_file_or_network() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let none = t.app_token("dev.test.tools").await;
+    let calls = |t: &str| [("get", json!({ "url": t })), ("keep", json!({ "path": "/etc/hosts" }))];
+    for (op, args) in calls("https://example.com/a.pdf") {
+        let (st, e) = t.post(&format!("/api/v1/cap/web.pdf/{op}"), &none, args).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{op}: {e}");
+    }
+    let caps = json!([{ "id": "web.pdf", "reason": "Saves PDFs" }]);
+    t.install(&pkg(&t.pkgs, "asks", manifest("dev.test.asks", "test", json!([]), caps.clone())), &[]).await;
+    let asks = t.app_token("dev.test.asks").await;
+    let (st, e) = t.post("/api/v1/cap/web.pdf/get", &asks, json!({ "url": "https://example.com/a.pdf" })).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+    t.install(&pkg(&t.pkgs, "pdfs", manifest("dev.test.pdfs", "test", json!([]), caps)), &["web.pdf"]).await;
+    let app = t.app_token("dev.test.pdfs").await;
+    for url in ["http://127.0.0.1:1/a.pdf", "http://localhost/a.pdf", "http://169.254.169.254/latest", "http://[::1]/a.pdf"] {
+        let (st, e) = t.post("/api/v1/cap/web.pdf/get", &app, json!({ "url": url })).await;
+        assert_eq!((st, code(&e)), (403, "forbidden"), "{url}: {e}");
+    }
+    let (st, e) = t.post("/api/v1/cap/web.pdf/keep", &app, json!({ "path": "/etc/hosts" })).await;
+    assert_eq!((st, code(&e)), (403, "forbidden"), "{e}");
     t.host.stop().await.unwrap();
 }
 
@@ -2171,5 +2278,62 @@ async fn an_app_answers_other_programs_only_from_an_open_view_and_only_as_long()
     let (st, r) = t.delete(&format!("/api/v1/apps/{id}"), &t.shell).await;
     assert_eq!(st, 200, "{r}");
     assert!(gone(port).await, "the app is gone and the port is not");
+/// `host.fs` `db*` (CONTRACT § 3.12.1): an app with the files capability looks inside a database in the workspace folder. An
+/// agent does not, whether it calls the app's action or runs the app itself; an app without the capability does not; and no
+/// path, link or SQL leads out of the folder or into the file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_database_is_read_by_its_app_only_and_never_by_an_agent_or_outside_the_folder() {
+    let (t, without, ws, outside) = platform_host().await;
+    for dir in [&ws, &outside] {
+        let c = rusqlite::Connection::open(dir.join("shop.db")).unwrap();
+        c.execute_batch("CREATE TABLE orders (id INTEGER PRIMARY KEY, note TEXT); INSERT INTO orders VALUES (1, 'private words')").unwrap();
+    }
+    let action = json!([{ "id": "reader.look.v1", "title": "Look", "sideEffect": "none", "handler": "worker", "input": { "type": "object", "properties": { "op": { "type": "string" }, "args": { "type": "object" }, "actor": { "type": "object" } } } }]);
+    t.install(&pkg(&t.pkgs, "reader", manifest("dev.test.reader", "test", action, json!([{ "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Read files" }]))), &["host.fs"]).await;
+    let app = t.app_token("dev.test.reader").await;
+    let ops = ["dbTables", "dbRows", "dbCell", "dbQuery", "dbMark", "dbChanges", "dbUnmark"];
+    let args = |path: &str| json!({ "path": path, "table": "orders", "sql": "SELECT * FROM orders", "key": { "row": "1" }, "column": "note", "markId": "dbm_0" });
+
+    for op in ["dbTables", "dbRows", "dbCell", "dbQuery", "dbMark"] {
+        let (st, r) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &app, args("shop.db")).await;
+        assert_eq!(st, 200, "{op}: {r}");
+    }
+    let before = std::fs::read(ws.join("shop.db")).unwrap();
+    for op in ops {
+        // Not declared, so no grant can exist.
+        let (st, e) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &without, args("shop.db")).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{op}: {e}");
+    }
+    for path in ["../outside/shop.db", outside.join("shop.db").to_str().unwrap(), "linked/shop.db"] {
+        for op in ["dbTables", "dbRows", "dbCell", "dbQuery", "dbMark", "dbChanges"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &app, args(path)).await;
+            assert_eq!((st, code(&e)), (403, "forbidden"), "{op} {path}: {e}");
+            assert!(!e.to_string().contains("private words"), "{op} {path}: {e}");
+        }
+    }
+    for sql in ["DELETE FROM orders", "ATTACH 'made.db' AS m", "PRAGMA journal_mode = WAL", "VACUUM INTO 'made.db'", "SELECT load_extension('x')"] {
+        let (_, e) = t.post("/api/v1/cap/host.fs/dbQuery", &app, json!({ "path": "shop.db", "sql": sql })).await;
+        assert_eq!(why(&e), ("forbidden", "read_only"), "{sql}: {e}");
+    }
+
+    // An agent, whichever way it comes: a connected one that runs the app's action, and a run of Mini's own.
+    let ext = t.external_token("Agent").await;
+    for op in ops {
+        let input = json!({ "op": op, "args": args("shop.db") });
+        let (_, e) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "reader.look.v1", "input": input })).await;
+        assert_eq!(why(&e), ("forbidden", "agent"), "{op}: {e}");
+        for runs in ["dev.test.reader", "dev.mini.agent"] {
+            let mut input = input.clone();
+            input["actor"] = serde_json::to_value(Actor::Agent { run_id: "r1".into(), app_id: runs.into() }).unwrap();
+            let (_, e) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "reader.look.v1", "input": input })).await;
+            assert_eq!(why(&e), ("forbidden", "agent"), "{op} as {runs}: {e}");
+            assert!(!e.to_string().contains("private words"), "{e}");
+        }
+        // Its own token opens no capability at all.
+        let (st, _) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &ext, args("shop.db")).await;
+        assert!(matches!(st, 401 | 403), "{op}: {st}");
+    }
+    assert_eq!(std::fs::read(ws.join("shop.db")).unwrap(), before);
+    assert!(!ws.join("made.db").exists() && !ws.join("shop.db-wal").exists() && !ws.join("shop.db-journal").exists());
     t.host.stop().await.unwrap();
 }

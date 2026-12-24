@@ -19,6 +19,9 @@ export interface ColumnMenuProps {
   only: readonly Filter[];
   onOnly: (only: Filter[]) => void;
   onAsk: (q: Question) => void;
+  /** Left out: the column keeps its name, and stays. */
+  onRename?: () => void;
+  onRemove?: () => void;
   onClose: () => void;
 }
 
@@ -38,7 +41,7 @@ export function questionsAbout(sheet: Sheet, column: number): Question[] {
   return [...out.slice(0, 2), ...(c.kind === "date" ? few(true) : [])];
 }
 
-export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, onAsk, onClose }: ColumnMenuProps) {
+export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, onAsk, onRename, onRemove, onClose }: ColumnMenuProps) {
   const [picking, setPicking] = useState(false), width = usePanelWidth(), col = sheet.columns[column];
   const [at, setAt] = useState({ x: 0, y: 0 });
   useLayoutEffect(() => { const r = anchor.getBoundingClientRect(); setAt({ x: Math.round(r.left + 4), y: Math.round(r.bottom + 2) }); }, [anchor, column]);
@@ -57,6 +60,9 @@ export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, 
       <MenuSep />
       <MenuItem icon="filter" onClick={() => setPicking(true)}>{mine ? "Change what is kept…" : "Keep only some rows…"}</MenuItem>
       {mine && <MenuItem icon="x" onClick={then(() => set(null))}>Keep every row again</MenuItem>}
+      {(onRename || onRemove) && <MenuSep />}
+      {onRename && <MenuItem icon="edit" onClick={then(onRename)}>Rename column</MenuItem>}
+      {onRemove && <MenuItem icon="trash" onClick={then(onRemove)}>Remove column</MenuItem>}
       {asks.length > 0 && <MenuSep />}
       {asks.map(({ q, text }) => <button key={text} type="button" role="menuitem" class="mi tb-askrow" onClick={then(() => onAsk(q))}><span class="mi-ic" /><span class="t">{text}</span></button>)}
     </Popover>

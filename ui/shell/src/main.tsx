@@ -27,6 +27,7 @@ import "./frame/unfold.css";
 import "./frame/fledge.css";
 import "./frame/linux.css";
 import { isLabKey, isRecentAct, isRunName, isShellKey } from "@mini/types/shellKeys";
+import { installNewWindowLinks } from "@mini/types/newWindowLinks";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
 import { previewPackId } from "./state/packPreview";
@@ -56,6 +57,7 @@ const root = document.getElementById("root")!;
 const previewId = previewPackId(location.search);
 
 function bootShell() {
+  installNewWindowLinks(document);
   // The command list (frame/commands.ts) reaches most of the frame, so it is not part of the entry or the first frame
   // (frame/commandsLoader.ts): a main or runtime window fetches it once idle, and an auxiliary window (palette, menu bar
   // popover, notch island) only if it is ever asked to run a command. A call that arrives before the list has loaded runs
@@ -217,6 +219,9 @@ function bootShell() {
     // Unfold (Labs): keeps index.html's opening player in step with the switch, and plays it once when the switch is turned
     // on (state/unfold.ts). Main windows only; a runtime window opens without it.
     if (!isRuntimeWindow) whenIdle(() => { void import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}); });
+    // Screen pictures on Windows (Labs): the desktop offers them to the menu bar window only while the switch is on
+    // (state/screenPictureLab.ts). The desktop's main window only.
+    if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/screenPictureLab").then((m) => { m.startScreenPictureLab(); }, () => {}); });
     // Fledge (Labs): Back to Mini from an app that has its own window lands the view here (host event `fledge.back`,
     // state/fledge.ts). The desktop's main window only; the host sends it only while the lab is on.
     if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/fledge").then((m) => { m.startFledge(); }, () => {}); });

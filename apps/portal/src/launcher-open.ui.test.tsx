@@ -18,6 +18,7 @@ vi.mock("./host", async (orig) => ({
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   people: async () => w.dir,
+  orgTasks: async () => [],
   members: async () => (w.dir ?? []).map((p) => ({ status: "active", ...(p as object) })),
 }));
 vi.mock("./session", async (orig) => {
@@ -71,6 +72,33 @@ it("says so when that person has left, and opens no sheet for a guest", async ()
   await start({ section: "people", person: "u1" });
   expect(root.textContent).toContain("Lena");
   expect(sheet()).toBeNull();
+});
+
+it("opens the form for a task with the person's sheet, once, also when the sheet is there already", async () => {
+  const form = () => [...document.querySelectorAll(".mini-dialog")].map((d) => d.getAttribute("aria-label"));
+  await start({ section: "people", person: "u1", give: String(Date.now()) });
+  expect(sheet()).toBe("Lena");
+  expect(form()).toEqual(["Give Lena a task"]);
+  await act(() => { [...document.querySelectorAll(".mini-dialog button")].find((b) => ["Cancel", "Close"].includes(b.textContent ?? ""))?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  await flush();
+  expect(form()).toEqual([]);
+  await new Promise((r) => setTimeout(r, 2));
+  await again({ section: "people", person: "u1", give: String(Date.now()) });
+  expect(form()).toEqual(["Give Lena a task"]);
+  // A pane that starts again long after only opens the person.
+  act(() => render(null, root));
+  await start({ section: "people", person: "u1", give: "1700000000000" });
+  expect(sheet()).toBe("Lena");
+  expect(form()).toEqual([]);
+});
+
+it("asks the Projects page for a check-in or a workspace", async () => {
+  await start({ section: "projects", project: "p1", checkin: String(Date.now()) });
+  expect(nav()).toMatchObject({ section: "projects", params: { project: "p1", checkin: "1" } });
+  await again({ section: "projects", workspace: "ws2" });
+  expect(nav()).toMatchObject({ section: "projects", params: { openWorkspace: "ws2" } });
+  expect(nav().params.project).toBeUndefined();
+  expect(w.openBoard).not.toHaveBeenCalled();
 });
 
 it("starts a new message to one person", async () => {

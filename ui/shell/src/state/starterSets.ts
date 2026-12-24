@@ -15,6 +15,10 @@ export interface SetEvent { title: string; kind: "meeting" | "brainstorm" | "bui
   /** How many times it happens. */ count?: number;
   /** The last day of the series, counted like `day`. */ endDay?: number }
 export interface SetBoard { title: string; columns: { title: string; stickies: string[] }[] }
+/** One of the first steps for everybody new. `note`: which of the set's notes it opens. */
+export interface SetStep { text: string; note?: number }
+/** Something people will need to ask about. Who looks after it is chosen when the set is used. */
+export interface SetTopic { topic: string; covers?: string }
 export interface StarterSet {
   id: string;
   name: string;
@@ -29,6 +33,9 @@ export interface StarterSet {
   notes: SetNote[];
   events: SetEvent[];
   board?: SetBoard;
+  /** Only in a team's own set. */
+  steps?: SetStep[];
+  topics?: SetTopic[];
 }
 
 export const STARTER_SETS: readonly StarterSet[] = [
@@ -168,6 +175,17 @@ export function planStarter(set: StarterSet, ask: Ask): PlanItem[] | null {
   });
   if (set.board) out.push({ id: "board", kind: "board", title: title(set.board.title), columns: set.board.columns.map((c) => ({ title: words(c.title), stickies: c.stickies.map(words) })) });
   return out;
+}
+
+export interface PlanStep { id: string; text: string; /** The planned note it opens. */ note?: { id: string; title: string } }
+export interface PlanTopic { id: string; topic: string; covers?: string }
+/** The two lists a set brings, for this name: the first steps for everybody new, and what people will need to ask about. */
+export function planLists(set: StarterSet, ask: Pick<Ask, "name">, plan: readonly PlanItem[]): { steps: PlanStep[]; topics: PlanTopic[] } {
+  const words = (t: string): string => t.replaceAll("{name}", cleanName(ask.name) || "Our team");
+  return {
+    steps: (set.steps ?? []).map((s, i) => { const to = s.note === undefined ? undefined : plan.find((p) => p.id === `note-${s.note}`); return { id: `step-${i}`, text: words(s.text), ...(to ? { note: { id: to.id, title: to.title } } : {}) }; }),
+    topics: (set.topics ?? []).map((t, i) => ({ id: `topic-${i}`, topic: words(t.topic), ...(t.covers ? { covers: words(t.covers) } : {}) })),
+  };
 }
 
 const UNIT: Record<SetRepeat, string> = { daily: "day", weekdays: "weekday", weekly: "week", monthly: "month", yearly: "year" };

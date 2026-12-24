@@ -1,0 +1,57 @@
+/* Undo together (Labs; History.tsx): the Changes panel. Kit tokens only. The tape is a thin line with a dot per change in
+   the person's colour; removed cards sit on a small shelf as slightly turned paper cards; pointing at a row lights its card
+   on the board. New rows slide in from the top; nothing moves when motion is reduced. */
+.history { display: flex; flex-direction: column; gap: var(--sp-3); }
+.history-keys { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
+.history-hint { margin-left: auto; display: inline-flex; gap: var(--sp-05); font-size: var(--fs-meta); }
+.history-said { min-height: var(--lh); margin: 0; color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
+.history-said:empty { display: none; }
+.history-h { margin: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.history-empty { margin: 0; font-size: var(--fs-sm); text-wrap: pretty; }
+
+.history-shelf ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.shelf-card {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-05) var(--sp-2);
+  padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--raised); border: 1px dashed var(--hair2);
+  box-shadow: var(--card-shadow); rotate: var(--tilt, 0deg);
+  transition: rotate var(--dur-slow) var(--ease-pop), translate var(--dur-slow) var(--ease-pop);
+  animation: shelf-in var(--dur-slow) var(--ease-pop) both;
+}
+.shelf-card:hover, .shelf-card:focus-within { rotate: 0deg; translate: 0 calc(-1 * var(--sp-05)); }
+.shelf-text { grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
+.shelf-meta { grid-column: 1; font-size: var(--fs-meta); }
+.shelf-card > :last-child:not(.shelf-meta) { grid-column: 2; grid-row: 1 / span 2; }
+@keyframes shelf-in { from { opacity: 0; translate: 0 var(--sp-2); } }
+
+.history-tape ol { list-style: none; margin: 0; padding: 0; position: relative; }
+.history-tape ol::before { content: ""; position: absolute; inset-block: var(--sp-2); inset-inline-start: calc(var(--sp-25) - 0.5px); border-inline-start: 1px solid var(--hair); }
+.tape-row {
+  position: relative; display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-1) var(--sp-05); border-radius: var(--r-sm);
+  font-size: var(--fs-sm); animation: tape-in var(--dur-enter) var(--ease) both;
+}
+.tape-row:hover, .tape-row:focus-within { background: var(--fill2); }
+.tape-dot {
+  flex: none; display: grid; place-items: center; width: var(--sp-4); height: var(--sp-4); border-radius: var(--r-pill);
+  background: var(--peer, var(--k, var(--accent))); color: var(--on-accent); font-size: var(--fs-meta); font-weight: var(--fw-semibold);
+}
+.tape-row.mine .tape-dot { background: var(--k, var(--accent)); }
+.tape-what { flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.tape-what q { color: var(--ink); }
+.tape-row.undone .tape-what { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--hair); }
+.tape-row.undone .tape-dot { opacity: 0.5; }
+.tape-undo {
+  flex: none; display: grid; place-items: center; width: var(--sp-5); height: var(--sp-5); border: 0; border-radius: var(--r-pill);
+  background: none; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity var(--dur-fast) var(--ease), rotate var(--dur-slow) var(--ease-pop);
+}
+.tape-row:hover .tape-undo, .tape-undo:focus-visible { opacity: 1; }
+.tape-undo:hover { color: var(--ink); background: var(--sel); rotate: -45deg; }
+.tape-undo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (hover: none) { .tape-undo { opacity: 1; } }
+@keyframes tape-in { from { opacity: 0; translate: 0 calc(-1 * var(--sp-1)); } }
+
+/* The card a row is about, on the board, while the row is pointed at. */
+.creative-app .card.history-peek { outline: 2px solid var(--k, var(--focus-ring)); outline-offset: 2px; transition: outline-color var(--dur-fast) var(--ease); }
+
+@media (prefers-reduced-motion: reduce) { .shelf-card, .tape-row, .tape-undo { animation: none; transition: none; } .shelf-card { rotate: 0deg; } }
+:root[data-motion="reduced"] .shelf-card, :root[data-motion="reduced"] .tape-row, :root[data-motion="reduced"] .tape-undo { animation: none; transition: none; }
+:root[data-motion="reduced"] .shelf-card { rotate: 0deg; }

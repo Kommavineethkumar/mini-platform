@@ -277,6 +277,8 @@ export interface CollabDriver {
   send(ops: WireOp[]): Promise<CollabSendResult>;
   /** Only drivers guaranteeing one online attempt, with no fallback queue or resend, may implement this. */
   sendNow?(op: WireOp, current: () => boolean): Promise<CollabSendResult>;
+  /** Resolves once the room was told of everything the portal took before the last answered write, or when that takes too long. */
+  caughtUp?(): Promise<void>;
   presence?(p: WirePresence): void;
   listen(cb: (m: CollabDriverEvent) => void): () => void;
   close(): void;
@@ -292,6 +294,8 @@ const clone = <V>(v: V): V => (v === undefined ? v : JSON.parse(JSON.stringify(v
 const liveSeq = (r: { seq: number } | undefined): number => (r && !("tomb" in r) ? r.seq : 0);
 /** The refusal code, on this device only, of a write made on top of my own earlier write that was not stored. */
 const NOT_STORED = "not_stored";
+/** How long an answered write waits for what others wrote just before it. */
+const CAUGHT_UP_MS = 2_000;
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const validId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 256;
 
@@ -700,7 +704,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // The cursor covers every change through this seq. A receipt or inline event can observe a higher head across a gap.
   let covered = 0, snapshotVersion = 0;
   let resetPending = false;
-  let catchingUp = false, catchUpRequested = false, loaded = false;
+  let catchingUp: Promise<void> | null = null, catchUpRequested = false, loaded = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let syncing: Promise<void> | null = null;
   let flushRequested = false;
@@ -1127,11 +1131,14 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   }
 
   /** Fetch across gaps from the last covered seq. HTTP deltas contain the latest row per key, so they can be sparse. */
-  async function catchUp(force = false) {
-    if (closed || accessRemoved) return;
+  function catchUp(force = false): Promise<void> {
+    if (closed || accessRemoved) return Promise.resolve();
     if (force) catchUpRequested = true;
-    if (catchingUp || !online || (covered >= head && !catchUpRequested)) return;
-    catchingUp = true;
+    if (catchingUp) return catchingUp;
+    if (!online || (covered >= head && !catchUpRequested)) return Promise.resolve();
+    return (catchingUp = fillGap());
+  }
+  async function fillGap(): Promise<void> {
     try {
       let target: number, version: number;
       do {
@@ -1150,7 +1157,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         }
       } while (!closed && online && (catchUpRequested || (covered < head && (snapshotVersion !== version || head > target))));
     } catch (e) { if (!closed && isOffline(e)) goOffline(); }
-    finally { catchingUp = false; }
+    finally { catchingUp = null; }
   }
 
   /** The event's payload when it is about this room in this scope (I3: anything else is dropped here). */
@@ -1348,6 +1355,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         loaded = true;
       }
     },
+    caughtUp: () => covered >= head ? Promise.resolve() : Promise.race([catchUp(), new Promise<void>((done) => { setTimeout(done, CAUGHT_UP_MS); })]),
     pinGeneration(ops) {
       for (const op of ops) {
         // Editing an older pending value must not retarget it to a newly opened replacement.
@@ -1951,7 +1959,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const cur = r.current;
       if (isRecord(cur) && num(cur.seq)) {
         const by = String(cur.by ?? ""), at = num(cur.at) ? cur.at : 0;
-        applyOp(doc, cur.tomb === true || cur.value === undefined ? { op: "del", id: op.id, seq: cur.seq, by, at } : { op: "set", id: op.id, value: cur.value, seq: cur.seq, by, at });
+        // What a teammate's own copy of the app wrote is checked here as it is on every other way in.
+        applyOp(doc, cur.tomb === true || cur.value === undefined || (opts.validate && opts.validate(op.id, cur.value) !== null) ? { op: "del", id: op.id, seq: cur.seq, by, at } : { op: "set", id: op.id, value: cur.value, seq: cur.seq, by, at });
       }
       const theirs = theirsOf(op.id);
       errors[i] = rejection(op, r.code, theirs);
@@ -2138,6 +2147,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     if (!wire.length) return wire;
     try {
       const errors = await commit(wire);
+      // Whoever writes their own entry and then looks who was first ("I'll do it") sees everyone that came before them.
+      await driver.caughtUp?.();
       const first = errors.find((e) => e !== null);
       if (first) throw first;
       return wire;

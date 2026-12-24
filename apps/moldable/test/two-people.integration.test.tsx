@@ -7,6 +7,7 @@ import type { Mini, SharedItem } from "@mini/sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { newSnippet, type SnippetKind } from "../src/core/notebook";
 import { openTeamBook, PAGES_ROOM, type TeamBook } from "../src/teamBook";
+import { runKey } from "../src/core/pageRuns";
 import { PINS_ROOM } from "../src/teamPins";
 import { VIEWS_ROOM } from "../src/teamViews";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -259,6 +260,104 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     raw.close();
     for (const p of everyone) p.close();
     await book.removePage(id); await book.close();
+  }, 120_000);
+
+  it("Ben tells how a page ran for him, Asha and Vic read it and go to what failed, and it is for an older version once she mends it", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const book = await openTeamBook(minis[0].collab), raw = await minis[0].collab.room<{ by: string; mark: string }>(PINS_ROOM, { presenceMs: 0 });
+    const id = await book.share({ title: "Checks", snippets: [text("Before we ship"), script("1 + 1"), script("throw new Error('No /Users/ben/acme/cities.csv here')")] });
+    const openChecks = async (mini: Mini) => { const page = await openPage(mini, "Notebook", "Checks"); await page.row("Checks"); await until("the scripts", () => page.field(1)); return page; };
+    const everyone = [await openChecks(minis[0]), await openChecks(minis[1]), await openChecks(minis[2])] as const, [asha, ben, vic] = everyone;
+    const line = (page: typeof asha) => page.root.querySelector(".sf-ran .mini-disc-title")?.textContent;
+
+    await ben.press("Run page"); await ben.press("Share how it ran…");
+    const goes = await until("what goes", () => document.querySelector('[role="dialog"] [aria-label="What everyone sees"]')?.textContent);
+    expect(goes).toBe("Snippet 3 failed for Ben: No cities.csv here1 of 2 snippets failed");
+    expect(raw.entries()).toEqual([]);
+    await ben.inDialog("Share how it ran");
+    await until("the line for everyone", () => same([asha, ben, vic].map(line), ["Ben", "you", "Ben"].map((who) => `Snippet 3 failed for ${who}: No cities.csv here`)));
+    const [entry] = raw.entries();
+    expect(entry?.id).toBe(runKey(String(entry?.by), id));
+    expect(entry?.value).toEqual({ v: 1, by: "Ben", mark: expect.any(String), scripts: 2, stopped: 1, examples: 0, passed: 0, failed: [{ part: book.page(id)?.snippets[2]?.id, n: 3, error: "No cities.csv here" }] });
+
+    // Nothing ran for the others; Vic, who may only look, runs it for himself and is not offered to tell.
+    for (const page of [asha, vic]) expect(page.root.querySelector(".sf-result")).toBeNull();
+    vic.root.querySelector<HTMLElement>(".sf-ran .mini-disc-head")?.click();
+    await vic.press("Go to snippet 3");
+    expect(document.activeElement).toBe(vic.snippets()[2]);
+    await vic.press("Run page"); await vic.says("Script stopped");
+    expect([vic.find("Share how it ran…"), vic.find("Remove how it ran for me")]).toEqual([undefined, undefined]);
+
+    // Asha mends the script and tells that it runs for her: Ben's line is for an older version, and stays inside.
+    await asha.type(2, "2 + 2");
+    await until("an older version everywhere", () => everyone.every((page) => page.root.querySelector(".sf-ran .mini-disc-sub")?.textContent?.includes("for an older version")));
+    await asha.press("Run page"); await asha.press("Share how it ran…"); await asha.inDialog("Share how it ran");
+    await until("her line for everyone", () => same([asha, ben, vic].map(line), ["Ran for you", "Ran for Asha", "Ran for Asha"]));
+    expect(vic.root.querySelectorAll(".sf-ran-people > li")).toHaveLength(2);
+
+    for (const page of [ben, asha]) { page.root.querySelector<HTMLElement>(".sf-ran .mini-disc-head")?.click(); await page.press("Remove how it ran for me"); }
+    await until("no line", () => everyone.every((page) => !line(page)) && raw.entries().length === 0);
+    raw.close();
+    for (const p of everyone) p.close();
+    await book.removePage(id); await book.close();
+  }, 120_000);
+
+  it("Asha changes a page while Ben and Vic are elsewhere: each is told on coming back, Ben puts her old words back, and Vic only reads", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const book = await openTeamBook(minis[0].collab), raw = await minis[1].collab.room(PAGES_ROOM, { presenceMs: 0 });
+    const id = await book.share({ title: "Budget", snippets: [text("Rent\nFood\nTravel"), script("throw new Error('ran')"), text("An old idea")] });
+    const [first, , third] = book.page(id)?.snippets.map((s) => s.id) ?? [];
+    if (!first || !third) throw new Error("no snippets");
+    const openBudget = async (mini: Mini) => { const page = await openPage(mini, "Notebook", "Budget"); await page.row("Budget"); await until("the snippets", () => page.snippets().length > 1); return page; };
+    const line = (page: Awaited<ReturnType<typeof openBudget>>) => page.root.querySelector(".sf-news-line p")?.textContent;
+    const lines = (page: Awaited<ReturnType<typeof openBudget>>) => [...page.root.querySelectorAll(".sf-diff p")].map((p) => p.textContent);
+    const kept = async (mini: Mini) => (await mini.kv.list("seen:")).length;
+
+    // Both read it with Asha there, and leave. What they saw is on their own device.
+    for (const mini of [minis[1], minis[2]]) {
+      const page = await openBudget(mini);
+      book.at(id, first); book.at(id);
+      await until("the page as it was seen, and Asha's name", async () => (await kept(mini)) === 1 && (await mini.kv.list("seen-names:")).length === 1);
+      expect(line(page)).toBeUndefined();
+      page.close();
+    }
+    book.write(id, first, "Rent\nFood and drink\nTravel"); book.removePart(id, third); book.insert(id, "text", "A new idea", 9);
+    await book.flush();
+    await until("her changes at the Portal", () => JSON.stringify(raw.entries()).includes("Food and drink") && !JSON.stringify(raw.entries()).includes("An old idea"));
+
+    const ben = await openBudget(minis[1]), vic = await openBudget(minis[2]);
+    for (const page of [ben, vic]) {
+      await until("the line", () => /^Asha changed 1 snippet and added 1 since .+\. 1 was removed\.$/.test(line(page) ?? ""));
+      await page.press("Show changes");
+      (await until("the mark", () => page.snippets()[0]?.querySelector<HTMLElement>(".sf-news-mark button"))).click();
+      await until("both versions", () => same(lines(page), ["Rent", "\u2212Removed: Food", "+Added: Food and drink", "Travel"]));
+      expect(page.root.querySelector(".sf-news-gone")?.textContent).toContain("An old idea");
+    }
+    expect(vic.find("Put this back")).toBeUndefined();
+
+    // Asha changes it once more while Ben looks: the press is not offered over words he has not seen.
+    book.write(id, first, "Rent\nFood, drink\nTravel"); await book.flush();
+    await ben.says("Asha changed it again.");
+    await ben.press("Show the newest"); await ben.press("Put this back", "button", () => ben.snippets()[0]);
+    await until("the old words with Asha", () => words(book, id)?.[0] === "Rent\nFood\nTravel");
+    expect(raw.get(`s/${id}/${first}`)?.by).toBe(raw.scope.self?.id);
+    await ben.press("Undo");
+    await until("hers again", () => words(book, id)?.[0] === "Rent\nFood, drink\nTravel");
+    await ben.press("Put this back", "button", () => ben.root.querySelector(".sf-news-gone"));
+    await until("the removed one with Asha", () => words(book, id)?.includes("An old idea"));
+
+    // Nothing ran, and nothing of this is in the room.
+    for (const page of [ben, vic]) expect(page.root.querySelector(".sf-result")).toBeNull();
+    expect(JSON.stringify(raw.entries())).not.toMatch(/seen/);
+    await vic.press("Mark as seen");
+    await until("no line", () => !line(vic));
+
+    // No longer shared, it leaves their devices too.
+    await book.removePage(id);
+    for (const mini of [minis[1], minis[2]]) await until("nothing kept", async () => (await kept(mini)) === 0);
+    raw.close();
+    for (const p of [ben, vic]) p.close();
+    await book.close();
   }, 120_000);
 
   it("Asha shares a view, Ben and Vic read it and add copies that run only once turned on, and a new version waits for Ben", async () => {

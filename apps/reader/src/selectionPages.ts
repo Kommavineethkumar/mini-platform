@@ -15,7 +15,7 @@ const numberOf = (p: HTMLElement): number => Number(p.dataset.page);
  */
 export function rangeText(r: Range): string {
   const f = r.cloneContents();
-  for (const el of f.querySelectorAll(".pagemark, .tbl-under")) el.remove();
+  for (const el of f.querySelectorAll(".pagemark, .tbl-under, .pass-side, .pass-pens, .sit-stop")) el.remove();
   for (const br of f.querySelectorAll("br")) br.replaceWith("\n");
   for (const p of f.querySelectorAll(PAGE)) p.append("\n");
   return f.textContent ?? "";

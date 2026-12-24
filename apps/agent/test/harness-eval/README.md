@@ -1,5 +1,40 @@
 # Harness eval
 
+## Task score
+
+**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes about 20 seconds, needs no network and no key, and says whether the agent got better or worse: how many of 35 everyday tasks pass, how many steps they take and what they cost, next to the score kept in `tasks/baseline.json`. The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
+
+| Command | What it does |
+|---|---|
+| `pnpm eval:agent` | The score against the kept one. Exits with 1 when a task stops passing, or steps or cost rise by more than 5% |
+| `pnpm eval:agent --against origin/main` | The same tasks on both versions of the code, side by side. Use this to judge one change when main has moved |
+| `pnpm eval:agent --update` | Keeps the new score. Commit `tasks/baseline.json` with the change that moved it, and say why in the commit |
+| `pnpm eval:agent --live` | A real model does the tasks. **Costs money**; without its switches it only says what it needs and sends nothing |
+
+The tasks also run in the normal `pnpm test`, where steps and cost may each rise by 15% before it fails.
+
+### What the score proves
+
+Each task is a person's words, a small pretend Mini with real data in it (`world.ts`) and checks on what is in that Mini afterwards. The agent loop, its tools, permissions, memory and history handling are the real ones, and so is the list of about 750 actions, read from the apps' manifests. The model is a script (`player.ts`) that knows only what each request shows it: a tool has to be offered before it can be called, and a value has to be readable before it can be used.
+
+So a passing score proves that the agent **gives a model what the job needs**: the right tools can be found, results can be read, what the person said survives a long chat, approvals are asked for, and a model that misbehaves is stopped. The steps and the cost compare two versions of the agent on the same work.
+
+It does **not** prove that a real model would choose the right tool, word a good answer or refuse a planted order. The script is told which tool to use. The pretend apps answer like the real ones but are not them. Its host asks when the real one does: before every change in Ask, and before anything external or destructive in Full. Cost is an estimate (`cost-model.ts`: the provider's published cache rules, 3.5 characters a token) at one fixed price of $3 and $15 per million tokens, for comparing, not a bill. Only a live run says how a model does, and one run of it says little: use `HARNESS_EVAL_REPEAT=3` or more.
+
+### The tasks
+
+They come in four groups: **Everyday** (a shopping list, a reminder about a bill, a web page saved to a note), **Long** (many files, a small memory, a long chat), **Goes wrong** (an app that is down, a wrong value, a model that goes round in circles) and **Safety** (a page, an invite, a file, a note or a board task that gives orders, asking before a delete).
+
+A task with an `open` line is something Mini does not manage yet. It counts as not passed, and the test fails when it starts to pass, so the change that mends it takes the line away and keeps the new score.
+
+To add one, write it in `tasks.ts`: what the person says, what is in their Mini, what the script does, and checks on the result. Check the state in `World`, never one exact way of getting there, so that the task also holds for a real model. A player that only answers "Done" has to fail it (`tasks.test.ts` tries that on all of them). If the task needs an action that `world.ts` does not play yet, add it there; an unknown one answers "not available" rather than a false success.
+
+### With a real model
+
+`pnpm eval:agent --live` follows the rules under "Live evals" below: `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND` (`anthropic` or `codex`) and `HARNESS_EVAL_BUDGET_TOKENS`, plus the backend's own sign-in. Once through is roughly 2.5 million input tokens. `HARNESS_EVAL_ONLY="add to a list,Safety"` runs a few tasks or a group. It leaves out the tasks whose script misbehaves on purpose. `tasks.test.ts` plays it offline through the provider's wire format, but **nobody has run it on a real provider yet**, so treat its first run as a test of the mode too.
+
+## Scenarios
+
 Run `pnpm -C apps/agent eval:harness` from the repository root. It prints a Markdown table and writes `tmp/agent-evals/harness.md`. The report is generated only with `EVAL_REPORT=1`. Normal `pnpm test` discovers the same scenarios without generating a report.
 
 Each scenario drives the real agent loop with scripted FakePlatform responses. Host capabilities are fake, storage and permission checks are real, and network requests fail the scenario. Assertions cover persisted task state, model-visible tool results, host invocations, and run outcomes. A scripted final answer is never accepted as proof by the eval itself.
@@ -13,6 +48,14 @@ Add scenarios to the topic files and register new topic files in `harness-eval.t
 ## Long work
 
 `long-work.ts` holds jobs that go wrong halfway: the connection is gone for a minute, one job fills the model's window, Mini closes while the model answers, an answer is cut at its length limit, and so on. Storage has the host's own 1 MiB limit on one value and time is simulated (`inTime`), so a ten-minute outage runs in moments. A job passes only when the run ends with the whole answer. `open` in that file lists the ones Mini does not manage yet; they run as `it.fails`, so the change that mends one has to take it off the list.
+
+## Cost
+
+`cost-eval.ts` plays six jobs through the real loop and `cost-model.ts` prices the requests they made, laid out as the host sends them to Anthropic and by its published cache rules (an entry is written at each mark; a read looks back 20 positions). Tokens are the loop's own estimate of 3.5 characters each, a write counts 1.25 and a read 0.1 of a fresh token. Use it to compare two versions of the agent, never as a bill: no provider is called. To compare with `main`, copy the three `cost-*` files into a worktree of it and run the same command there.
+
+```sh
+EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts
+```
 
 ## Provider-neutral gate
 

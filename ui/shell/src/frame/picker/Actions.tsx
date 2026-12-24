@@ -5,7 +5,7 @@ import { Icon, Kbd, formatShortcut } from "@mini/kit";
 import { scoreItem } from "../../state/rank";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
 
-export interface RowAction { id: string; title: string; icon?: string; key?: string; danger?: boolean; section?: string; /** One of a list of values: whether it is the one in use now. */ on?: boolean; run: () => void }
+export interface RowAction { id: string; title: string; icon?: string; key?: string; danger?: boolean; section?: string; /** Other words that find it. */ keywords?: string[]; /** One of a list of values: whether it is the one in use now. */ on?: boolean; run: () => void }
 
 /** `find`: the menu is one step of an action (which column to move a task to), so its field and its name say that instead. */
 export function ActionsMenu({ title, find, top, actions, onClose }: { title: string; find?: string; /** It belongs to something in the head, so it opens under it. */ top?: boolean; actions: readonly RowAction[]; onClose: () => void }) {
@@ -14,7 +14,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
   const list = useRef<HTMLDivElement>(null);
   useLayer(onClose);
   const found = useMemo(() => {
-    const score = (a: RowAction) => scoreItem({ id: a.id, kind: "view", title: a.title }, q);
+    const score = (a: RowAction) => scoreItem({ id: a.id, kind: "view", title: a.title, keywords: a.keywords }, q);
     return q.trim() ? actions.map((a) => ({ a, s: score(a) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).map((x) => x.a) : [...actions];
   }, [actions, q]);
   const cur = found[Math.min(sel, found.length - 1)];

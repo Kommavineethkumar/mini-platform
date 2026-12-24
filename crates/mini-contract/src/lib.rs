@@ -22,6 +22,7 @@ pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
 pub use surfaces::SurfaceDef;
 pub mod widgets;
+pub mod widget_options; // what a person may choose about a placed widget
 pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, WidgetExt, WidgetSource, WidgetStyle};
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
@@ -651,6 +652,10 @@ pub struct Entry {
     pub ui: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<String>,
+    /// A second, small worker that answers the actions the app's own widgets read, and nothing else. A call loads its whole worker
+    /// file first, which for a large app costs more than the widget's read. `worker` has those actions too (an older Mini uses it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widget_worker: Option<String>,
 }
 
 pub const SLOTS: &[&str] = &["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window"];
@@ -889,6 +894,7 @@ pub const CAPABILITIES: &[&str] = &[
     "skills.write",
     "shell.launcher",
     "net.listen",
+    "web.pdf",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
@@ -939,7 +945,8 @@ impl Manifest {
             return Err(MiniError::invalid("version must be semver"));
         }
         self.host_range()?;
-        if self.data_version > 0 && self.entry.worker.is_none() {
+        // An app with its own server moves its own data when that server starts (mini-host service_data.rs).
+        if self.data_version > 0 && self.entry.worker.is_none() && !self.capabilities.iter().any(|c| c.id == "host.service" && c.constraints.get("confined") == Some(&Value::Bool(true))) {
             return Err(MiniError::invalid("dataVersion needs entry.worker: the data migration (`migrateData`) runs in the worker"));
         }
         if self.audience.as_deref().is_some_and(|a| !matches!(a, "any" | "person")) {
@@ -976,6 +983,9 @@ impl Manifest {
             if a.handler == Handler::Worker && self.entry.worker.is_none() {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
             }
+        }
+        if self.entry.widget_worker.is_some() && self.entry.worker.is_none() {
+            return Err(MiniError::invalid("entry.widgetWorker needs entry.worker, which answers the same actions on an older Mini"));
         }
         for (i, id) in self.requires.iter().enumerate() {
             if self.declares(id).is_none() {
@@ -1287,6 +1297,18 @@ impl Manifest {
 
     pub fn action(&self, id: &str) -> Option<&ActionDef> {
         self.actions.iter().find(|a| a.id == id)
+    }
+
+    /// The worker file that answers `action`: `entry.widgetWorker` for one a widget of this app reads, else `entry.worker`.
+    pub fn worker_for(&self, action: &str) -> Option<&str> {
+        let reads = |w: &WidgetDef| match &w.ext.source {
+            Some(s) => s.app.is_none() && s.action.as_deref() == Some(action),
+            None => w.action == action,
+        };
+        match &self.entry.widget_worker {
+            Some(small) if self.widgets.iter().any(reads) => Some(small.as_str()),
+            _ => self.entry.worker.as_deref(),
+        }
     }
 }
 
@@ -1857,6 +1879,10 @@ pub trait HostEnv: Send + Sync {
     fn personal_workspace_unbound(&self, _context: &Context) -> bool {
         false
     }
+    /// The person's Downloads folder, where the Browser's pages save (`web.pdf/keep`). `None` when it is not known.
+    fn downloads_dir(&self) -> Option<PathBuf> {
+        None
+    }
     fn emit(&self, event: Event);
     fn log_activity(&self, event: ActivityEvent);
 
@@ -2075,6 +2101,33 @@ mod tests {
             "capabilities": [{"id": "storage.kv", "reason": "Keep notes"}, {"id": "net.fetch", "hosts": ["a.example.com"]}]
         }))
         .unwrap()
+    }
+
+    /// `entry.widgetWorker` answers what the app's own widgets read; everything else, and every app without it, stays with `entry.worker`.
+    #[test]
+    fn a_widget_worker_answers_only_what_a_widget_of_the_app_reads() {
+        let action = |id: &str| serde_json::json!({"id": id, "title": id, "sideEffect": "none", "handler": "worker"});
+        let mut raw = serde_json::to_value(sample()).unwrap();
+        raw["actions"] = serde_json::json!([action("notes.list.v1"), action("notes.widget.recent.v1"), action("notes.widget.pinned.v1")]);
+        raw["widgets"] = serde_json::json!([
+            {"id": "recent", "title": "Recent", "action": "notes.widget.recent.v1", "sizes": ["s"]},
+            {"id": "pinned", "title": "Pinned", "source": {"action": "notes.widget.pinned.v1"}, "sizes": ["s"]}
+        ]);
+        let read = |raw: &Value| serde_json::from_value::<Manifest>(raw.clone()).unwrap();
+        assert_eq!(read(&raw).worker_for("notes.widget.recent.v1"), Some("worker.js"));
+
+        raw["entry"]["widgetWorker"] = "widget-worker.js".into();
+        let m = read(&raw);
+        m.validate().unwrap();
+        assert_eq!(m.worker_for("notes.widget.recent.v1"), Some("widget-worker.js"));
+        assert_eq!(m.worker_for("notes.widget.pinned.v1"), Some("widget-worker.js"));
+        assert_eq!(m.worker_for("notes.list.v1"), Some("worker.js"));
+        assert_eq!(serde_json::to_value(&m).unwrap()["entry"]["widgetWorker"], "widget-worker.js");
+
+        raw["entry"].as_object_mut().unwrap().remove("worker");
+        raw["actions"] = serde_json::json!([]);
+        raw["widgets"] = serde_json::json!([]);
+        assert!(read(&raw).validate().unwrap_err().message.contains("entry.widgetWorker needs entry.worker"));
     }
 
     fn with_settings(settings: Value) -> Result<Manifest, String> {

@@ -1,0 +1,126 @@
+// What a ready-made app is written from (docs/design/builder-ready.md): plain data, with a few short pieces of script where an app
+// works something out. compose.ts turns one into a whole app in the format a model writes, so it can be changed by asking afterwards.
+// Types, two small makers and the looks.
+
+/** A piece of the app's script, printed as it is. */
+export interface Js { readonly js: string }
+export const js = (text: string): Js => ({ js: text });
+/** A date in the examples, `n` days from the day the app is opened, so examples never look old. */
+export const on = (n: number): Js => js(`inDays(${n})`);
+
+/** Each app's STYLE line (core/app/look.ts): a layout, its colour, a density and a heading face. The colour is that of its picture on Start, where it has one. */
+// style-ok: the colours of the apps that are made, not Builder's look
+export const STYLES = { tracker: "board #6d4fd8 regular sans", desk: "list-detail #c2410c regular sans", leave: "board #0e7490 regular sans", follow: "focus #a21caf regular sans", customers: "list-detail #15803d regular sans", decisions: "focus #1d63d8 regular book", equipment: "list-detail teal regular sans", hiring: "board #4338ca regular sans", content: "board #c2410c regular rounded", shopping: "focus #15803d regular rounded", budget: "dashboard #0b7069 regular sans", reading: "board rust regular book" } as const;
+
+export interface ReadyTable {
+  /** One and many of them, in words. */
+  one: string;
+  many: string;
+  /** The field that names a record. */
+  title: string;
+  /** As the declaration in the page has them (core/app/records.ts): "text!", "choice: New | Done", "link!: projects". */
+  fields: Readonly<Record<string, string>>;
+}
+
+interface AnyView {
+  /** The word on its tab. */
+  label: string;
+  /** What it is for, in one line: the plan and the map say it. */
+  about: string;
+  table: string;
+  /** Which records it shows. Absent: all of them. */
+  keep?: Js;
+  /** What it says with nothing in it: a heading and one line on what to add. */
+  empty?: readonly [string, string];
+}
+export interface ListView extends AnyView {
+  kind: "list";
+  search: Js;
+  /** A filter's name and what it goes by. It shows only while there is more than one answer. */
+  filters?: Readonly<Record<string, Js>>;
+  /** The order of a filter's answers, by its name. Absent: from A to Z. */
+  order?: Readonly<Record<string, readonly string[]>>;
+  sort: Js;
+  group?: Js;
+  /** Only the records of one person, picked above the list and remembered. */
+  whose?: Js;
+  /** A line to type into above the list: its label, its hint, and the record a typed line becomes. */
+  quick?: { label: string; hint: string; makes: Js };
+  /** A button under the list that removes what is ticked off. */
+  sweep?: string;
+}
+export interface BoardView extends AnyView { kind: "board"; by: string; sort: Js; sub: Js }
+export interface MonthView extends AnyView { kind: "month"; date: string; end?: string; day: Js }
+export interface SummaryView extends AnyView { kind: "summary"; of: Js; top?: Js }
+export type ReadyView = ListView | BoardView | MonthView | SummaryView;
+
+/** How a record of a table looks in a list. */
+export interface ReadyShow {
+  /** Its name is a longer text (a note), shown as one. */
+  words?: boolean;
+  title?: Js;
+  sub?: Js;
+  tag?: Js;
+  /** A date that can be late. */
+  due?: Js;
+  side?: Js;
+  done?: Js;
+  /** What ticking a record changes, with the word for it ("Done"). */
+  tick?: Js;
+  tickWord?: string;
+}
+
+export interface ReadyLinked {
+  table: string;
+  /** Its field that points at the record. */
+  by: string;
+  sort: Js;
+  empty?: string;
+  /** Dated notes, written on the page itself. */
+  notes?: boolean;
+}
+export interface ReadyPage {
+  sub?: Js;
+  /** Choices changed on the page itself. */
+  quick?: readonly string[];
+  figures?: Js;
+  /** Fields shown beside their names, or a name and what it says. */
+  facts: readonly (string | readonly [string, Js])[];
+  /** Fields with longer words. */
+  texts: readonly string[];
+  lists?: readonly ReadyLinked[];
+}
+
+export interface ReadySpec {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  /** The plan's STYLE line (core/app/look.ts). */
+  style: string;
+  tables: Readonly<Record<string, ReadyTable>>;
+  /** The table the app is about. */
+  main: string;
+  /** By the name it has in the page. The first is where the app opens. */
+  views: Readonly<Record<string, ReadyView>>;
+  show: Readonly<Record<string, ReadyShow>>;
+  pages: Readonly<Record<string, ReadyPage>>;
+  /** Words that are not in the accent: "hot" needs attention, "wait" is held up, "calm" is over. */
+  tones?: Readonly<Record<string, "hot" | "wait" | "calm">>;
+  /** The line under the app's name. */
+  headline: Js;
+  /** Script of its own: what this app works out. */
+  helpers?: Js;
+  /** What a new record starts with, by table. */
+  fresh?: Readonly<Record<string, Js>>;
+  /** A sentence when what was typed cannot be right, by table. */
+  check?: Readonly<Record<string, Js>>;
+  /** What else changes with a change, by table. */
+  after?: Readonly<Record<string, Js>>;
+  widget: Js;
+  /** Each reminder: { date, set, text }. */
+  reminders?: Js;
+  examples: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>;
+  /** For the plan kept with the app: who it is for, what a person can do, what is worked out, how to tell it works. */
+  plan: { who: string; features: readonly string[]; rules: readonly string[]; widget: string; doneWhen: readonly string[] };
+}

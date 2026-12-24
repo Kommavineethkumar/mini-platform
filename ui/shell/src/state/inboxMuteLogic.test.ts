@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { ContextsTree } from "@mini/types";
 import { toItems, waitsOnMe, type InboxItem, type InboxNote } from "./inboxLogic";
-import { MUTES_MAX, heldWords, keepBack, listed, muteKey, parseMutes, placeOf, thingOf, thingWords, withMute, withoutMute, type Mute } from "./inboxMuteLogic";
+import { MUTES_MAX, heldWords, inSight, keepBack, listed, muteInSight, muteKey, parseMutes, placeOf, thingOf, thingWords, withMute, withoutMute, type Mute } from "./inboxMuteLogic";
 
 const base = { sender: "Ana", workspaceId: "ws_1", projectId: "p_1", readAt: null, body: "", createdAt: 5 };
 const one = (n: Record<string, unknown>, org = "org_1"): InboxItem => toItems("a_1", org, "Acme", [{ ...base, id: "n1", ...n } as unknown as InboxNote])[0];
@@ -29,16 +29,26 @@ it("adds a mute once and takes it away, whichever way its organisation is writte
 });
 
 it("says what a row and its place are, to mute", () => {
-  expect(thingOf(said(), undefined, 3)).toEqual(mute({ at: 3 }));
-  expect(thingOf(about(), undefined, 3)).toEqual(mute({ kind: "task", id: "t_1", title: "Ship it", at: 3 }));
+  expect(thingOf(said(), undefined, 3)).toEqual(mute({ at: 3, in: { workspace: "ws_1", project: "p_1" } }));
+  expect(thingOf(about(), undefined, 3)).toEqual(mute({ kind: "task", id: "t_1", title: "Ship it", at: 3, in: { workspace: "ws_1", project: "p_1" } }));
   expect(thingOf(one({ kind: "app_shared", packageId: "x", listingId: "l", title: "X" }))).toBeNull();
   expect([said({ title: null }), said({ title: "comments:dev.mini.canvas:b1" })].map((it) => thingOf(it)?.title)).toEqual(["Messages with Ana", "a discussion in Canvas"]);
-  expect(["a discussion in Canvas", "an app", "about us"].map(listed)).toEqual(["A discussion in Canvas", "An app", "about us"]);
+  expect(["a discussion in Canvas", "an app", "the note “Plan”", "about us", "theme"].map(listed)).toEqual(["A discussion in Canvas", "An app", "The note “Plan”", "about us", "theme"]);
   expect(placeOf(tree, said(), 3)).toEqual(mute({ kind: "project", id: "p_1", title: "Launch", at: 3 }));
   expect(placeOf(tree, said({ projectId: null }), 3)).toEqual(mute({ kind: "workspace", id: "ws_1", title: "Design", at: 3 }));
   expect(placeOf(tree, said({ workspaceId: null, projectId: null }))).toBeNull();
   expect(placeOf(tree, said({ projectId: "p_gone" }))).toBeNull();
   expect([thingWords(about().note), thingWords(said().note), thingWords(said({ title: "canvas:b" }).note)]).toEqual(["this task", "this conversation", "this chat"]);
+});
+
+it("lets go of what is in a place the person does not see any more", () => {
+  const place = (projectId: string | null, workspaceId: string | null = "ws_1") => said({ workspaceId, projectId });
+  expect([place("p_1"), place(null), place(null, null), place("p_gone"), place(null, "ws_gone")].map((it) => inSight(tree, it))).toEqual([true, true, true, false, false]);
+  const kept = [mute(), mute({ in: { workspace: "ws_1", project: "p_1" } }), mute({ kind: "project", id: "p_1" }), mute({ kind: "workspace", id: "ws_1" })];
+  const gone = [mute({ in: { workspace: "ws_1", project: "p_gone" } }), mute({ in: { workspace: "ws_gone" } }), mute({ kind: "project", id: "p_gone" }), mute({ kind: "workspace", id: "ws_gone" })];
+  expect([...kept, ...gone].map((m) => muteInSight(tree, m))).toEqual([true, true, true, true, false, false, false, false]);
+  // Where it is survives being kept; anything else in its place does not.
+  expect(parseMutes([kept[1], { ...mute({ id: "cv_2" }), in: { workspace: 4 } }]).map((m) => m.in)).toEqual([{ workspace: "ws_1", project: "p_1" }, undefined]);
 });
 
 it("keeps back mentions and news, and lets through what waits on the person", () => {

@@ -10,6 +10,7 @@
 //
 // Days and times are the device's own: days are local midnights stepped by date and never by 24 hours, so a clock change moves
 // nothing. English words only, for now; anything else is simply not read.
+import { WEEKDAYS, WEEKEND, readDays } from "@mini/types/reminderDays";
 
 export type DateOrder = "dmy" | "mdy";
 export interface Reading {
@@ -30,11 +31,13 @@ export interface QuickEvent {
   /** What the person should know about how it was read, in sentences. */
   notes: string[];
 }
-export type QuickRepeat = { every: string } | { daily: string };
+/** `days`: only on these days of the week, 0 is Sunday. */
+export type QuickRepeat = { every: string } | { daily: string; days?: number[] };
 /** `minutes`: a timer, which is that long from the moment it is started, to the second. */
 export interface QuickReminder { kind: "reminder"; title: string; at: number; needsTime: boolean; repeat: QuickRepeat | null; notes: string[]; minutes?: number }
 /** `due`: the start of that day. */
-export interface QuickTask { kind: "task"; title: string; due: number | null; notes: string[] }
+/** `who`: the teammate it is for (frame/palette/people.ts). */
+export interface QuickTask { kind: "task"; title: string; due: number | null; notes: string[]; who?: { id: string; name: string } }
 export interface QuickFocus { kind: "focus"; title: string; minutes: number; notes: string[] }
 export type QuickAdd = QuickEvent | QuickReminder | QuickTask | QuickFocus;
 
@@ -184,7 +187,19 @@ function readWhen(line: string, { now, order }: Reading, rules: Rules): When {
   })) { /* each of them */ }
 
   if (rules.repeat) {
-    cut(`\\bevery\\s+(?:(\\d{1,3})\\s*)?(?:(${HOUR})|(${MIN})|(days?))${WORD_END}`, ([n, h, m]) => {
+    const on = (days: readonly number[], part?: string) => { out.repeat = { daily: "", days: [...days] }; if (part) out.part = part.toLowerCase(); return CUT; };
+    const PART = "(?:\\s+(morning|afternoon|evening|night)s?)?", ONE = `(?:${WEEKDAY})s?`;
+    // "every weekday", "on weekends", "every Mon to Fri", "every Monday and Thursday evening". "On Monday" is one day, "on Mondays" is each.
+    cut(`\\b(?:every|each|on)\\s+(weekday|weekend)(s?)${PART}${WORD_END}`, ([kind, many, part], m) => (many || !/^on/i.test(m[0]) ? on(/^weekday/i.test(kind ?? "") ? WEEKDAYS : WEEKEND, part) : null))
+      || cut(`\\b(?:every|each)\\s+(${WEEKDAY})\\s*(?:-|–|to|through)\\s*(${WEEKDAY})${PART}${WORD_END}`, ([from = "", to = "", part]) => {
+        const a = weekdayOf(from), b = weekdayOf(to);
+        return on(Array.from({ length: ((b - a + 7) % 7) + 1 }, (_, i) => (a + i) % 7), part);
+      })
+      || cut(`\\b(every|each|on)\\s+(${ONE}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*)(?:every\\s+)?${ONE})*)${PART}${WORD_END}`, ([lead = "", list = "", part]) => {
+        const named = list.split(/[^a-z]+/i).filter((w) => w && !/^(?:and|every)$/i.test(w));
+        return /^on$/i.test(lead) && !named.every((w) => /days$/i.test(w)) ? null : on(named.map(weekdayOf), part);
+      });
+    if (!out.repeat) cut(`\\bevery\\s+(?:(\\d{1,3})\\s*)?(?:(${HOUR})|(${MIN})|(days?))${WORD_END}`, ([n, h, m]) => {
       const many = n === undefined ? 1 : Number(n);
       if (many < 1) return null;
       out.repeat = !h && !m && many === 1 ? { daily: "" } : { every: `${many}${h ? "h" : m ? "m" : "d"}` };
@@ -486,10 +501,12 @@ function reminderFrom(line: string, r: Reading): QuickReminder | null {
   if (w.repeat && w.repeat !== "other") {
     if ("every" in w.repeat) return { kind: "reminder", title, at: r.now, needsTime: false, repeat: w.repeat, notes };
     const minute = w.clocks[0] ?? partAt(w.part);
-    const daily = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-    return { kind: "reminder", title, at: atMinute(startOfDay(r.now), minute), needsTime: false, repeat: { daily }, notes };
+    const daily = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`, days = readDays(w.repeat.days);
+    let day = startOfDay(r.now);
+    if (days) while (!days.includes(new Date(day).getDay()) || atMinute(day, minute) <= r.now) day = addDays(day, 1);
+    return { kind: "reminder", title, at: atMinute(day, minute), needsTime: false, repeat: { daily, ...(days ? { days } : {}) }, notes };
   }
-  if (w.repeat === "other") notes.push("Mini can repeat a reminder every day or every few hours, so this one is once.");
+  if (w.repeat === "other") notes.push("Mini can repeat a reminder every few hours, every day or on days of the week, so this one is once.");
   const when = momentOf(w, r.now, notes, { guess: true, soonest: true });
   if (!when) return { kind: "reminder", title, at: Math.ceil((r.now + MINUTE) / (60 * MINUTE)) * 60 * MINUTE, needsTime: true, repeat: null, notes };
   return { kind: "reminder", title, ...when, repeat: null, notes };

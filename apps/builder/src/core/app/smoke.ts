@@ -542,7 +542,9 @@ function smokeInFrame(
       }
       if (!el.matches("button, input")) continue;
       const target = box ?? el;
-      if (target.clientHeight < cfg.min) out.push({ code: "layout.small", label: label(target) });
+      // The kit's tick boxes answer a press 5px around them (kit.ts).
+      const around = !box && el.matches("input[type=checkbox], input[type=radio]") ? 10 : 0;
+      if (target.clientHeight + around < cfg.min) out.push({ code: "layout.small", label: label(target) });
     }
     return out;
   };

@@ -33,6 +33,11 @@ export const focusLog = signal<FocusEntry[]>([]);
 /** The last block's digest, kept for this session so it can be opened again. */
 export const focusDigest = signal<FocusDigest | null>(null);
 export const focusDigestOpen = signal(false);
+/** The digest as it is shown: a row of the inbox that is not there any more (its workspace was left, or it was taken back) is let go of. */
+export const focusDigestShown = computed(() => {
+  const d = focusDigest.value, there = new Set(inboxItems.value.map((i) => i.key));
+  return d && { ...d, entries: d.entries.filter((e) => !e.inboxKey || there.has(e.inboxKey)) };
+});
 /** The start sheet (pane, length, how dark, one pane lit). */
 export const focusSheetOpen = signal(false);
 export const focusPrefs = signal<FocusPrefs>(loadPrefs());

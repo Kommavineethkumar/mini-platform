@@ -29,6 +29,10 @@ const MAX_ID: usize = 200;
 const MAX_TITLE: usize = 300;
 const MAX_URL: usize = 4096;
 const MAX_ACTIONS: usize = 32;
+/// What an entry came to (`about`, § 3.4): its line and each of its points in characters, and how many points are kept.
+const MAX_ABOUT_LINE: usize = 120;
+const MAX_ABOUT_POINT: usize = 160;
+const MAX_ABOUT_POINTS: usize = 12;
 /// An action's `hint` (the key shown beside it), in characters, at most (`hint` in sdk/types/sidebar.ts).
 const MAX_ACTION_HINT: usize = 24;
 /// Points in an entry's `spark` line (a live mini-chart on a row, § 3.4).
@@ -217,6 +221,28 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
             out.insert(k.into(), json!(t));
         }
     }
+    // `time` (additive): when what the row stands for takes place. The shell says it in words, so it stays true while the app is closed.
+    match o.get("time") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(t)) => match (opt_time(t, "start")?, opt_time(t, "end")?) {
+            (Some(start), Some(end)) if end > start => {
+                out.insert("time".into(), json!({ "start": start, "end": end }));
+            }
+            (Some(_), Some(_)) => return Err(bad(format!("entry {id}: time must end after it starts"))),
+            _ => return Err(bad(format!("entry {id}: time needs a start and an end"))),
+        },
+        Some(_) => return Err(bad(format!("entry {id}: time must be an object with a start and an end"))),
+    }
+    // `about` (additive): what the thing came to, in the app's words. Not drawn on the row; the shell's search and home page say it.
+    match o.get("about") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(a)) => {
+            if let Some(a) = about(&id, a)? {
+                out.insert("about".into(), a);
+            }
+        }
+        Some(_) => return Err(bad(format!("entry {id}: about must be an object with a line and points"))),
+    }
     match o.get("state") {
         None | Some(Value::Null) => {}
         Some(Value::Object(s)) => {
@@ -380,6 +406,41 @@ pub fn check_entry_kin(entry: &Value) -> Result<Option<Vec<Value>>, String> {
     }
     out.truncate(MAX_KIN_LINKS);
     Ok((!out.is_empty()).then_some(out))
+}
+
+/// `{line?: text, points?: text[]}`, each on one line and cut to a length. Empty ones go, points past the twelfth too, and None is an
+/// `about` with nothing left.
+fn about(id: &str, a: &Map<String, Value>) -> MiniResult<Option<Value>> {
+    let one = |s: &str, max: usize| clip(&s.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "), max);
+    let mut out = Map::new();
+    match a.get("line") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(s)) => {
+            let line = one(s, MAX_ABOUT_LINE);
+            if !line.is_empty() {
+                out.insert("line".into(), json!(line));
+            }
+        }
+        Some(_) => return Err(bad(format!("entry {id}: about.line must be a string"))),
+    }
+    match a.get("points") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(list)) => {
+            let mut points = Vec::new();
+            for p in list {
+                let p = p.as_str().ok_or_else(|| bad(format!("entry {id}: about.points must be a list of texts")))?;
+                let p = one(p, MAX_ABOUT_POINT);
+                if !p.is_empty() && points.len() < MAX_ABOUT_POINTS {
+                    points.push(p);
+                }
+            }
+            if !points.is_empty() {
+                out.insert("points".into(), json!(points));
+            }
+        }
+        Some(_) => return Err(bad(format!("entry {id}: about.points must be a list of texts"))),
+    }
+    Ok((!out.is_empty()).then_some(Value::Object(out)))
 }
 
 /// `{values: number[2..60] (finite, ≥ 0), max?: number > 0, tint?: accent|ok|warn|danger, label?: text}`: a tiny line chart the
@@ -885,6 +946,62 @@ mod kin_tests {
         }
         let none = normalize(&json!({"id":"t", "kind":"tab", "title":"T", "actions":[{"id":"pin", "label":"Pin tab"}]})).unwrap();
         assert!(none["actions"][0].get("hint").is_none());
+    }
+
+    #[test]
+    fn a_time_is_kept_only_with_an_end_after_its_start() {
+        let with = |t: Value| normalize(&json!({"id":"s", "kind":"item", "title":"Standup", "time":t}));
+        assert_eq!(with(json!({"start": 1_000, "end": 2_000.9, "zone": "x"})).unwrap()["time"], json!({"start": 1_000, "end": 2_000}));
+        assert!(with(json!(null)).unwrap().get("time").is_none());
+        assert!(normalize(&json!({"id":"s", "kind":"item", "title":"Standup"})).unwrap().get("time").is_none());
+        for (bad, says) in [
+            (json!(5), "must be an object"),
+            (json!([1, 2]), "must be an object"),
+            (json!({}), "needs a start and an end"),
+            (json!({"start": 1}), "needs a start and an end"),
+            (json!({"start": null, "end": 2}), "needs a start and an end"),
+            (json!({"start": 2, "end": 2}), "end after it starts"),
+            (json!({"start": 3, "end": 2}), "end after it starts"),
+            (json!({"start": -1, "end": 2}), "start must be a time"),
+            (json!({"start": 1, "end": "2"}), "end must be a time"),
+            (json!({"start": 1, "end": 1e15}), "end must be a time"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn what_a_row_came_to_is_cut_to_short_lines() {
+        let with = |a: Value| normalize(&json!({"id":"s", "kind":"item", "title":"Launch", "about":a}));
+        let kept = |a: Value| with(a).unwrap().get("about").cloned();
+        assert_eq!(
+            kept(json!({"line": " 3 decided,\n5 actions ", "points": ["Go with\tthe blue theme", "  ", "Ship on Friday"], "by": "Ben"})),
+            Some(json!({"line": "3 decided, 5 actions", "points": ["Go with the blue theme", "Ship on Friday"]}))
+        );
+        assert_eq!(kept(json!({"line": null, "points": ["One"]})), Some(json!({"points": ["One"]})));
+        assert_eq!(kept(json!({"line": "4 actions", "points": []})), Some(json!({"line": "4 actions"})));
+        for nothing in [json!(null), json!({}), json!({"line": " ", "points": ["", "\n"]}), json!({"points": null})] {
+            assert_eq!(kept(nothing.clone()), None, "{nothing}");
+        }
+        // Characters, not bytes; the most of each.
+        let long = kept(json!({"line": "é".repeat(121), "points": vec!["ü".repeat(161); 14]})).unwrap();
+        assert_eq!(long["line"], json!(format!("{}…", "é".repeat(119))));
+        assert_eq!(long["points"], json!(vec![format!("{}…", "ü".repeat(159)); 12]));
+        assert_eq!(kept(json!({"line": "é".repeat(120), "points": ["ü".repeat(160)]})), Some(json!({"line": "é".repeat(120), "points": ["ü".repeat(160)]})));
+        for (bad, says) in [
+            (json!("3 decided"), "about must be an object"),
+            (json!(["One"]), "about must be an object"),
+            (json!({"line": 3}), "about.line must be a string"),
+            (json!({"points": "One"}), "about.points must be a list"),
+            (json!({"points": ["One", 2]}), "about.points must be a list"),
+            (json!({"points": [null]}), "about.points must be a list"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
     }
 
     #[test]

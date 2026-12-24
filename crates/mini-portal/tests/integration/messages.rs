@@ -219,6 +219,25 @@ fn a_reply_and_a_direct_message_reach_the_inbox_and_reading_them_clears_it() {
 }
 
 #[test]
+fn the_inbox_says_which_message_has_answers_to_pick() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let ask = |subject: Value, body: String| {
+        p.ok(send(&p, &c, &c.rahul, &id, json!({"subject": subject, "body": body})));
+        let all = p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &c.priya));
+        all["notifications"].as_array().unwrap().iter().max_by_key(|n| n["createdAt"].as_i64()).unwrap().clone()
+    };
+    let words = format!("@{{user:{priya}}} Blue or green?\n1. Blue\n2. Green");
+    let got = ask(json!("question"), words.clone());
+    assert_eq!((got["question"].as_bool(), got["body"].as_str()), (Some(true), Some(words.as_str())));
+    assert_eq!(ask(Value::Null, words.replace("Blue or", "Red or")).get("question"), None, "the same words, sent as a message");
+    // A question too long for the row to have all of its answers is only text there.
+    let long = ask(json!("question"), format!("@{{user:{priya}}} {}\n1. Blue\n2. Green", "a".repeat(1200)));
+    assert_eq!(long.get("question"), None);
+}
+
+#[test]
 fn people_outside_a_conversation_are_refused() {
     let p = start();
     let c = crew(&p);
@@ -573,6 +592,138 @@ fn an_open_channel_is_joined_by_asking_for_it_again() {
     assert_eq!(code(&p.get(&format!("{}/{secret}/messages", convs(&c)), &c.rahul)), (403, Some("not_a_member")));
 }
 
+#[test]
+fn a_mark_answers_a_message_for_those_who_read_it_and_tells_nobody() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let said = |body: &str| p.ok(send(&p, &c, &c.rahul, &id, json!({"body": body})))["message"]["id"].as_str().unwrap().to_string();
+    let (first, second) = (said("who can check the phones?"), said("and the florist?"));
+    let marks = |t: &str, q: &str| p.get(&format!("{}/{id}/reactions{q}", convs(&c)), t);
+    let mark = |t: &str, m: &str, emoji: &str, on: bool| p.post(&format!("{}/{id}/messages/{m}/reactions", convs(&c)), t, json!({"emoji": emoji, "on": on}));
+    let events = || p.ok(p.get(&format!("/orgs/{}/events?since=0", c.w.org), &c.rahul))["events"].as_array().unwrap().iter().filter(|e| e["type"] == "message.reacted").cloned().collect::<Vec<_>>();
+    assert_eq!(p.ok(marks(&c.priya, "")), json!({"conversation": id, "canReact": true, "canChange": true, "reactions": []}));
+
+    // On, on again (the same answer, no second event), someone else's, another kind.
+    let one = p.ok(mark(&c.priya, &first, "👍", true));
+    assert_eq!(one, json!({"message": first, "seq": 1, "marks": [{"emoji": "👍", "by": [priya]}]}));
+    assert_eq!(p.ok(mark(&c.priya, &first, "👍", true)), one);
+    p.ok(mark(&c.rahul, &first, "👍", true));
+    p.ok(mark(&c.priya, &second, "✅", true));
+    assert_eq!(p.ok(marks(&c.rahul, ""))["reactions"], json!([
+        {"message": first, "seq": 1, "marks": [{"emoji": "👍", "by": [priya, c.rahul_id]}]},
+        {"message": second, "seq": 2, "marks": [{"emoji": "✅", "by": [priya]}]},
+    ]));
+    assert_eq!(p.ok(marks(&c.rahul, "?since=1&limit=1"))["reactions"].as_array().unwrap().len(), 1);
+    // Off takes only one's own.
+    assert_eq!(p.ok(mark(&c.priya, &first, "👍", false))["marks"], json!([{"emoji": "👍", "by": [c.rahul_id]}]));
+    // The event names the message and nothing about the mark.
+    let got = events();
+    assert_eq!(got.len(), 4, "{got:?}");
+    assert_eq!(got[0]["data"], json!({"conversation": id, "message": first, "seq": 1}));
+    // Nobody is told, and the conversation is as unread as it was.
+    assert_eq!(p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), &c.rahul))["notifications"], json!([]));
+    assert_eq!(p.ok(p.get(&convs(&c), &c.priya))["conversations"][0]["unread"], 2);
+
+    // Not any mark, not a message of elsewhere, not from outside the conversation.
+    assert_eq!(mark(&c.priya, &first, "💣", true).0, 400);
+    assert_eq!(mark(&c.priya, "msg_nowhere", "👍", true).0, 404);
+    let other = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "dm", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    assert_eq!(p.post(&format!("{}/{other}/messages/{first}/reactions", convs(&c)), &c.priya, json!({"emoji": "👍", "on": true})).0, 404);
+    assert_eq!(code(&mark(&c.lena, &first, "👍", true)).0, 403);
+    assert_eq!(marks(&c.lena, "").0, 403);
+
+    // A viewer reads the marks but puts none.
+    let (vik, vik_id) = add_viewer(&p, &c, "vik@acme.test");
+    p.ok(p.post(&format!("{}/{id}/members", convs(&c)), &c.rahul, json!({"add": [format!("user:{vik_id}")]})));
+    let seen = p.ok(marks(&vik, "?since=1"));
+    assert_eq!((seen["canReact"].as_bool(), seen["reactions"][0]["message"].as_str()), (Some(false), Some(second.as_str())));
+    assert_eq!(code(&mark(&vik, &second, "👍", true)), (403, Some("read_only")));
+
+    // Someone added to a mail later neither sees nor marks what was written before.
+    let mail = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Plan", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    let old = p.ok(send(&p, &c, &c.rahul, &mail, json!({"subject": "Plan", "body": "between us"})))["message"]["id"].as_str().unwrap().to_string();
+    let room = format!("{}/{mail}", convs(&c));
+    p.ok(p.post(&format!("{room}/messages/{old}/reactions"), &c.priya, json!({"emoji": "👀", "on": true})));
+    p.ok(p.post(&format!("{room}/members"), &c.rahul, json!({"add": [format!("user:{vik_id}")]})));
+    assert_eq!(p.ok(p.get(&format!("{room}/reactions?since=0"), &vik)), json!({"conversation": mail, "canReact": true, "canChange": false, "reactions": []}));
+    assert_eq!(p.post(&format!("{room}/messages/{old}/reactions"), &vik, json!({"emoji": "👍", "on": true})).0, 404);
+}
+
+#[test]
+fn a_person_corrects_or_takes_back_what_they_wrote_and_everyone_reads_the_same() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let say = |body: Value| p.ok(send(&p, &c, &c.rahul, &id, body))["message"]["id"].as_str().unwrap().to_string();
+    let first = say(json!({"body": "Doors open at 9", "clientId": "c_1"}));
+    let second = say(json!({"body": "Lena brings the badges"}));
+    let one = |m: &str| format!("{}/{id}/messages/{m}", convs(&c));
+    let history = |t: &str| p.ok(p.get(&format!("{}/{id}/messages", convs(&c)), t))["messages"].as_array().unwrap().clone();
+    let events = |kind: &str| p.ok(p.get(&format!("/orgs/{}/events?since=0", c.w.org), &c.rahul))["events"].as_array().unwrap().iter().filter(|e| e["type"] == kind).cloned().collect::<Vec<_>>();
+    let inbox = |t: &str| p.ok(p.get(&format!("/orgs/{}/notifications", c.w.org), t))["notifications"].as_array().unwrap().clone();
+
+    // Its place, time and who has read it stay; the words and who they name change.
+    let was = history(&c.priya)[0].clone();
+    let now = p.ok(p.patch(&one(&first), &c.rahul, json!({"body": format!("Doors open at 8, @{{user:{priya}}}")})))["message"].clone();
+    assert_eq!((now["seq"].clone(), now["at"].clone(), now["mentions"].clone()), (was["seq"].clone(), was["at"].clone(), json!([format!("user:{priya}")])));
+    assert!(now["edited"].as_i64().unwrap() >= was["at"].as_i64().unwrap() && was.get("edited").is_none());
+    assert_eq!(history(&c.priya)[0], now);
+    assert_eq!(p.ok(p.get(&convs(&c), &c.priya))["conversations"][0]["unread"], 2);
+    // Someone named only now is told, once, and reads the words as they are.
+    assert_eq!(inbox(&c.priya).len(), 1);
+    p.ok(p.patch(&one(&first), &c.rahul, json!({"body": format!("Doors open at 8:30, @{{user:{priya}}}")})));
+    let told = inbox(&c.priya);
+    assert_eq!((told.len(), told[0]["body"].as_str().unwrap().contains("8:30")), (1, true), "{told:?}");
+    // No longer named: it is not in their inbox either.
+    let last = p.ok(p.patch(&one(&first), &c.rahul, json!({"body": "Doors open at 8:30"})))["message"].clone();
+    assert_eq!(inbox(&c.priya), Vec::<Value>::new());
+    // The same words again say nothing to anyone, and the send that made it is still that send.
+    assert_eq!(p.ok(p.patch(&one(&first), &c.rahul, json!({"body": "Doors open at 8:30"})))["message"], last);
+    assert_eq!(p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "Doors open at 9", "clientId": "c_1"})))["message"], last);
+    // The event names the message, never its words; the old ones left the log.
+    let changed = events("message.changed");
+    assert_eq!(changed.len(), 3, "{changed:?}");
+    assert_eq!(changed[0]["data"], json!({"conversation": id, "message": first, "seq": 1}));
+    let made = events("message.created");
+    assert_eq!((made[0]["data"].get("message"), made[1]["data"]["message"]["id"].as_str()), (None, Some(second.as_str())));
+
+    // Taken back: a sentence in its place, its marks gone, found by nobody, and it stays that way.
+    p.ok(p.post(&format!("{}/reactions", one(&second)), &c.priya, json!({"emoji": "👍", "on": true})));
+    let reply = p.ok(send(&p, &c, &c.priya, &id, json!({"body": "thanks", "replyTo": second})))["message"]["id"].as_str().unwrap().to_string();
+    let gone = p.ok(p.delete(&one(&second), &c.rahul))["message"].clone();
+    assert_eq!((gone["body"].as_str(), gone["seq"].as_i64(), gone["removed"].is_i64()), (Some("This message was taken back."), Some(2), true));
+    assert_eq!(p.ok(p.delete(&one(&second), &c.rahul))["message"], gone);
+    assert_eq!((history(&c.priya)[1].clone(), history(&c.priya)[2]["replyTo"].as_str()), (gone, Some(second.as_str())));
+    assert_eq!(p.ok(p.get(&format!("{}/{id}/reactions", convs(&c)), &c.priya))["reactions"], json!([]));
+    assert_eq!(p.ok(p.get(&format!("{}/search?q=badges", convs(&c)), &c.priya))["matches"], json!([]));
+    assert_eq!(p.ok(p.get(&format!("{}/search?q=taken", convs(&c)), &c.priya))["matches"], json!([]));
+    assert_eq!(events("message.changed").len(), 4);
+    assert_eq!(p.patch(&one(&second), &c.rahul, json!({"body": "again"})).0, 400);
+    assert_eq!(p.post(&format!("{}/reactions", one(&second)), &c.priya, json!({"emoji": "👍", "on": true})).0, 400);
+    // An answer that is taken back leaves the inbox of whoever it answered.
+    let answer = p.ok(send(&p, &c, &c.priya, &id, json!({"body": "at 8:30?", "replyTo": first})))["message"]["id"].as_str().unwrap().to_string();
+    assert!(inbox(&c.rahul).iter().any(|n| n["body"] == "at 8:30?"));
+    p.ok(p.delete(&one(&answer), &c.priya));
+    assert!(!inbox(&c.rahul).iter().any(|n| n["body"] == "at 8:30?"));
+
+    // Only one's own, only here, with something in it, and not a question others have answered.
+    assert_eq!(p.patch(&one(&first), &c.priya, json!({"body": "Doors open at 7"})).0, 403);
+    assert_eq!(p.delete(&one(&reply), &c.rahul).0, 403);
+    assert_eq!(p.delete(&one(&first), &c.lena).0, 403);
+    assert_eq!(p.patch(&one(&first), &c.rahul, json!({"body": "  "})).0, 400);
+    assert_eq!(p.patch(&one("msg_nowhere"), &c.rahul, json!({"body": "x"})).0, 404);
+    let question = say(json!({"subject": "question", "body": "Which door?\n1. Front\n2. Back"}));
+    assert_eq!(p.patch(&one(&question), &c.rahul, json!({"body": "Which door?\n1. Back\n2. Front"})).0, 400);
+    assert!(p.ok(p.delete(&one(&question), &c.rahul))["message"].get("subject").is_none());
+
+    // Mail stays as it was sent.
+    let mail = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Plan", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    let sent = p.ok(send(&p, &c, &c.rahul, &mail, json!({"body": "as agreed"})))["message"]["id"].as_str().unwrap().to_string();
+    let letter = format!("{}/{mail}/messages/{sent}", convs(&c));
+    assert_eq!((p.patch(&letter, &c.rahul, json!({"body": "as not agreed"})).0, p.delete(&letter, &c.rahul).0), (400, 400));
+}
+
 /// Joins `email` to Engineering and makes them a workspace `viewer` (the member list is replaced as a whole).
 fn add_viewer(p: &TestPortal, c: &Crew, email: &str) -> (String, String) {
     let (t, id) = p.join(&c.w.op, &c.w.org, email, "member", &[&c.w.eng]);
@@ -699,3 +850,64 @@ fn a_layout_travels_in_a_message_as_it_was_sent() {
     assert_eq!(seen["messages"][0]["body"].as_str().unwrap(), body);
 }
 
+
+/// Searching finds what opening each conversation would show, and nothing else.
+#[test]
+fn a_search_finds_only_messages_its_caller_could_open() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let say = |t: &str, conv: &str, body: &str| { p.ok(send(&p, &c, t, conv, json!({"body": body}))); };
+    say(&c.rahul, &id, "We decided on Postgres for the Übersicht");
+    say(&c.priya, &id, &format!("@{{user:{}}} SQLite would do", c.rahul_id));
+    say(&c.priya, &id, "so postgres it is, decided");
+    let find = |t: &str, q: &str| p.get(&format!("{}/search?{q}", convs(&c)), t);
+    let found = |t: &str, q: &str| seqs(&json!({"messages": p.ok(find(t, q))["matches"]}));
+
+    // Every word, in any order and case, newest first.
+    assert_eq!(found(&c.rahul, "q=decided%20POSTGRES"), vec![3, 1]);
+    assert_eq!(found(&c.rahul, "q=%C3%BCbersicht"), vec![1]);
+    assert_eq!(found(&c.rahul, "q=postgres%20sqlite"), Vec::<i64>::new());
+    // An id in a mention is not something anyone wrote.
+    assert_eq!(found(&c.rahul, "q=user"), Vec::<i64>::new());
+    assert_eq!(found(&c.rahul, &format!("q=postgres&by={priya}")), vec![3]);
+    let v = p.ok(find(&c.rahul, "q=postgres&limit=1"));
+    assert_eq!((v["matches"].as_array().unwrap().len(), v["more"].as_bool(), v["partial"].as_bool()), (1, Some(true), Some(false)));
+    let m = &v["matches"][0];
+    assert_eq!((m["conversation"].as_str(), m["title"].as_str(), m["text"].as_str()), (Some(id.as_str()), Some("eng"), Some("so postgres it is, decided")));
+    let v = p.ok(find(&c.rahul, "q=sqlite"));
+    assert_eq!((v["names"][format!("user:{priya}")].as_str(), v["names"][format!("user:{}", c.rahul_id)].as_str()), (Some("priya"), Some("rahul")), "{v}");
+
+    // One scope alone, and one kind.
+    let wide = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "dm", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    say(&c.rahul, &wide, "postgres, between us");
+    assert_eq!(found(&c.rahul, "q=postgres").len(), 3);
+    assert_eq!(found(&c.rahul, &format!("q=postgres&workspace={}", c.w.eng)), vec![3, 1]);
+    assert_eq!(found(&c.rahul, "q=postgres&project=prj_nowhere"), Vec::<i64>::new());
+    assert_eq!(found(&c.rahul, "q=postgres&kind=channel"), vec![3, 1]);
+
+    // Lena sees Engineering but is not in the channel, olga does not see Engineering at all. Neither is told that anything is there.
+    for t in [&c.lena, &c.outsider] {
+        let v = p.ok(find(t, "q=postgres"));
+        assert_eq!((&v["matches"], v["partial"].as_bool()), (&json!([]), Some(false)));
+    }
+    // Added to mail later, she finds what was said from then on.
+    let olga = me(&p, &c.outsider);
+    let mail = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "mail", "title": "Plan", "members": [format!("user:{priya}")]})))["conversation"]["id"].as_str().unwrap().to_string();
+    say(&c.rahul, &mail, "the budget before olga");
+    p.ok(p.post(&format!("{}/{mail}/members", convs(&c)), &c.rahul, json!({"add": [format!("user:{olga}")]})));
+    say(&c.rahul, &mail, "the budget after olga");
+    assert_eq!(found(&c.outsider, "q=budget"), vec![2]);
+    assert_eq!(found(&c.priya, "q=budget"), vec![2, 1]);
+
+    let long = "a".repeat(201);
+    for q in ["", "q=", "q=%20%20", &format!("q={long}"), "q=a%00b"] {
+        assert_eq!(find(&c.rahul, q).0, 400, "{q}");
+    }
+    // Looking moved nobody's read mark.
+    let unread: Vec<i64> = p.ok(p.get(&convs(&c), &c.priya))["conversations"].as_array().unwrap().iter().map(|c| c["unread"].as_i64().unwrap()).collect();
+    assert!(unread.iter().sum::<i64>() > 0, "{unread:?}");
+    // It goes with the workspace.
+    p.ok(p.delete(&format!("/workspaces/{}", c.w.eng), &c.w.op));
+    assert_eq!(found(&c.rahul, "q=postgres"), vec![1], "only the direct message is left");
+}

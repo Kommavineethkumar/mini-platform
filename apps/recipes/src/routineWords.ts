@@ -1,7 +1,8 @@
 // What a routine does, in a sentence: when it runs, when it runs next and how the last run went. Pure.
 import { type Routine, type RunRecord, type ScheduleForm, formatWhen, scheduleDays } from "./core";
+import { calendarWords } from "./calendar";
 import { afterWords } from "./chainWords";
-import { eventWhen } from "./events";
+import { waitWords } from "./when";
 import { namesOf } from "./runDid";
 
 const DAY_NAME = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -16,6 +17,7 @@ export function scheduleWords(f: ScheduleForm): string {
     case "weekdays": return `Every weekday at ${f.at}`;
     case "cron": return "On its own schedule";
     case "event": return "When something happens";
+    case "monthly": case "weeks": case "once": return calendarWords(f);
     default: {
       const days = scheduleDays(f);
       if (days.length === 7) return `Every day at ${f.at}`;
@@ -26,8 +28,8 @@ export function scheduleWords(f: ScheduleForm): string {
 }
 
 /** When a routine runs: at its times, when something happens, or both. */
-export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after">): string {
-  const when = r.triggerOnEvent ? eventWhen(r.triggerOnEvent) : "", after = afterWords(r);
+export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when">): string {
+  const when = waitWords(r), after = afterWords(r);
   if (after) return r.schedule.kind === "event" ? after : `${scheduleWords(r.schedule)}, and ${after.replace(/^A/, "a")}`;
   if (r.schedule.kind === "event") return when ? `When ${when}` : "Waits for something to happen";
   return when ? `${scheduleWords(r.schedule)}, and when ${when}` : scheduleWords(r.schedule);

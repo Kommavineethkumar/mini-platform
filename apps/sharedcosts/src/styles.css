@@ -12,6 +12,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A group is read in a few frames: grey bars for that long would only blink. */
 .waiting { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-slow) backwards; }
 .starters { justify-content: center; }
+.starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
 .figure { white-space: nowrap; }
 .reveal { display: contents; }
 
@@ -61,6 +62,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* In the question to whoever got one, a narrow pane puts the buttons under the words. */
 .who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .who .pay-who { flex: 1 1 12em; }
+/* A question about a cost. While it is open it reads as strongly as the title. */
+.asks { color: var(--muted); overflow-wrap: anywhere; }
+.asks[data-open] { color: var(--ink); font-weight: var(--fw-medium); }
 .all { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .balances { margin-inline: calc(-1 * var(--sp-2)); }
 .balance { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }

@@ -63,7 +63,7 @@ describe("which of an app's actions agents may run without asking, the data", ()
     expect(reachOf("canvas.*", "dev.mini.canvas", [])).toEqual({ actions: [], whole: true, everyApp: false });
   });
 
-  it("keeps only agent yeses that apply now and reach this app", () => {
+  it("keeps only agent permissions that apply now and reach this app", () => {
     expect(yeses().map((y) => y.hold.line.id)).toEqual(["rule:r1", "rule:r3", "rule:r2"]);
     expect(agentsFor("notes.delete.v1", yeses())).toEqual(["Agent", "Claude Code"]);
     expect(agentsFor("notes.list", yeses())).toEqual(["Agent", "Claude Code"]);
@@ -77,19 +77,19 @@ describe("which of an app's actions agents may run without asking, the data", ()
     expect(weightText(del)).toBe("Some of them delete or overwrite.");
     expect(weightText(all)).toBe("Some of them delete or overwrite, and some send data out.");
     expect(weightText(list)).toBe("");
-    expect(appAgentSummary(yeses(), "Notes", 4)).toBe("Agent and Claude Code may run all of Notes' actions without asking you first, from 3 yeses you gave.");
-    expect(appAgentSummary([del], "Notes", 4)).toBe("Agent may run 1 of Notes' 4 actions without asking you first, from a yes you gave.");
+    expect(appAgentSummary(yeses(), "Notes", 4)).toBe("Agent and Claude Code may run all of Notes' actions without asking you first, from 3 permissions you gave.");
+    expect(appAgentSummary([del], "Notes", 4)).toBe("Agent may run 1 of Notes' 4 actions without asking you first, from a permission you gave.");
     expect(appAgentSummary([], "Notes", 4)).toBe("You haven’t let any agent use Notes without asking. The rule for each action is under Technical details.");
     expect(appRevokedText(del, "Notes")).toBe("Agent will ask before it runs Delete note again");
     expect(appRestoredText(all, "Notes")).toBe("Put back. Claude Code can use Notes without asking");
-    expect(revokeLabel(del, "Notes")).toBe("Revoke Agent's yes for Delete note");
+    expect(revokeLabel(del, "Notes")).toBe("Revoke Agent's permission for Delete note");
   });
 
   it("says plainly when a yes reaches past this app", () => {
     const [every] = appAgentYeses(hostLedgerLines([line("rule:r9", { action: "*", kind: "other" })], NOW), "dev.mini.notes", ACTIONS);
     expect(every.everyApp).toBe(true);
     expect(reachText(every, "Notes")).toBe("Covers every app's actions, Notes' included.");
-    expect(revokeLabel(every, "Notes")).toBe("Revoke Agent's yes for every app's actions, not only Notes'");
+    expect(revokeLabel(every, "Notes")).toBe("Revoke Agent's permission for every app's actions, not only Notes'");
     expect(appRevokedText(every, "Notes")).toBe("Agent will ask before it runs any app's actions again");
   });
 });
@@ -139,7 +139,7 @@ describe("Agents in this app", () => {
   it("lists each yes with what it covers, Revoke where Undo works and Open where it does not", async () => {
     const client = fakeApi();
     const { onOpenLine, onYeses } = await mount(client);
-    expect(root.querySelector('[data-testid="app-agents-summary"]')?.textContent).toBe("Agent and Claude Code may run all of Notes' actions without asking you first, from 3 yeses you gave.");
+    expect(root.querySelector('[data-testid="app-agents-summary"]')?.textContent).toBe("Agent and Claude Code may run all of Notes' actions without asking you first, from 3 permissions you gave.");
     const rows = [...root.querySelectorAll('[data-testid="app-agent"]')];
     expect(rows.map((r) => r.getAttribute("data-line"))).toEqual(["rule:r1", "rule:r3", "rule:r2"]);
     expect(rows[0].textContent).toContain("Covers Delete note. Some of them delete or overwrite.");
@@ -154,13 +154,13 @@ describe("Agents in this app", () => {
   it("revokes one line on a press, and Undo puts back that same line once", async () => {
     const client = fakeApi();
     const { notify } = await mount(client);
-    await act(async () => { byLabel("Revoke Agent's yes for Delete note").click(); });
+    await act(async () => { byLabel("Revoke Agent's permission for Delete note").click(); });
     await flush();
     expect(client.calls).toEqual(["strike rule:r1"]);
     expect(notify).toHaveBeenCalledWith("Agent will ask before it runs Delete note again", expect.objectContaining({ action: "Undo", ttl: TOUCH_UNDO_MS }));
     const gone = must(root.querySelector('[data-testid="app-agent-revoked"]'));
     expect(gone.textContent).toContain("Revoked. Agent will ask before it runs Delete note again.");
-    await act(async () => { byLabel("Undo: put back Agent's yes").click(); });
+    await act(async () => { byLabel("Undo: put back Agent's permission").click(); });
     await flush();
     // The toast's Undo after the inline one does nothing more.
     const onAction = notify.mock.calls[0][1].onAction as () => void;
@@ -177,13 +177,13 @@ describe("Agents in this app", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const client = fakeApi({ restoreFails: true });
     await mount(client);
-    await act(async () => { byLabel("Revoke Claude Code's yes for Notes").click(); });
+    await act(async () => { byLabel("Revoke Claude Code's permission for Notes").click(); });
     await flush();
     expect(root.querySelector('[data-testid="app-agent-revoked"]')).not.toBeNull();
-    await act(async () => { byLabel("Undo: put back Claude Code's yes").click(); });
+    await act(async () => { byLabel("Undo: put back Claude Code's permission").click(); });
     await flush();
-    expect(root.textContent).toContain("reached its end while it was struck");
-    await act(async () => { byLabel("Revoke Agent's yes for Delete note").click(); });
+    expect(root.textContent).toContain("reached its end after you removed it");
+    await act(async () => { byLabel("Revoke Agent's permission for Delete note").click(); });
     await flush();
     await act(async () => { vi.advanceTimersByTime(TOUCH_UNDO_MS + 10); });
     await flush();
@@ -221,7 +221,7 @@ describe("the Library page", () => {
     expect(root.querySelector('[data-testid="action-agent-free"]')).toBeNull();
   });
 
-  it("with the lab on: each covered action says who runs it without asking, and the section lists the yeses", async () => {
+  it("with the lab on: each covered action says who runs it without asking, and the section lists the permissions", async () => {
     labTouch.value = true;
     vi.spyOn(api, "trust").mockResolvedValue({ lines: LINES });
     const openLedgerLine = vi.fn();
@@ -234,7 +234,7 @@ describe("the Library page", () => {
       "Claude Code runs it without asking, from your yes.",
     ]);
     expect(root.querySelectorAll('[data-testid="app-agent"]').length).toBe(3);
-    await act(async () => { byLabel("Open Agent's yes in the Trust ledger").click(); });
+    await act(async () => { byLabel("Open Agent's permission in What you've allowed").click(); });
     expect(openLedgerLine).toHaveBeenCalledWith("rule:r3");
   });
 });
