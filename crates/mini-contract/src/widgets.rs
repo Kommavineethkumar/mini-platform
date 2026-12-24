@@ -464,7 +464,12 @@ fn check_acts(o: &serde_json::Map<String, Value>) -> MiniResult<()> {
                 && ["placeholder", "done"].iter().all(|k| text_or_none(a, k))
                 && a.get("input").is_none_or(|v| v.is_null() || v.is_object()) =>
         {
-            Ok(())
+            // `day`: the input field that takes a day read out of the words. It cannot be the one the words go to.
+            match a.get("day") {
+                None | Some(Value::Null) => Ok(()),
+                Some(Value::String(d)) if !d.is_empty() && a.get("field").and_then(Value::as_str) != Some(d.as_str()) => Ok(()),
+                Some(_) => Err(inv("add.day must name another field than add.field")),
+            }
         }
         Some(_) => Err(inv("add needs id, label and field")),
     }
@@ -589,8 +594,8 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         check_open(f.get("open"), "footer")?;
     }
     if let Some(c) = o.get("chosen").filter(|c| !c.is_null()) {
-        if !c.as_object().is_some_and(|c| text_or_none(c, "text") && text_or_none(c, "gone")) {
-            return Err(inv("chosen needs text or gone"));
+        if !c.as_object().is_some_and(|c| text_or_none(c, "text") && text_or_none(c, "gone") && text_or_none(c, "ask")) {
+            return Err(inv("chosen needs text, gone or ask"));
         }
     }
     Ok(())
@@ -688,8 +693,8 @@ mod tests {
     #[test]
     fn what_was_chosen_is_checked() {
         let with = |c: Value| validate_data(&json!({"kind": "metric", "value": 1, "chosen": c}));
-        assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(Value::Null).is_ok());
-        assert!(with(json!({"text": 3})).is_err() && with(json!("Website")).is_err());
+        assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(json!({"ask": "note"})).is_ok() && with(Value::Null).is_ok());
+        assert!(with(json!({"text": 3})).is_err() && with(json!({"ask": true})).is_err() && with(json!("Website")).is_err());
     }
 
     #[test]
@@ -871,6 +876,17 @@ mod tests {
             json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add", "field": "text", "input": [1]}}),
         ] {
             assert!(validate_data(&bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn the_box_of_a_widget_may_name_a_field_for_a_day() {
+        let with = |day: Value| json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add", "field": "text", "day": day}});
+        for good in [json!("due"), Value::Null] {
+            assert!(validate_data(&with(good.clone())).is_ok(), "{good}");
+        }
+        for bad in [json!(""), json!("text"), json!(7), json!(true)] {
+            assert_eq!(validate_data(&with(bad.clone())).expect_err(&bad.to_string()).message, "add.day must name another field than add.field");
         }
     }
 

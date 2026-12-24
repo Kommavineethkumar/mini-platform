@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.58.0",
-    "sha256": "a718977ce3147a8757dc9c575e8a856698fe43164da22a1501b3fc808b1eb6d5",
-    "size": 2237477,
+    "sha256": "d933595cbe55f0095c41e88be3b688f6645806e31ef429b815f0ba010b8868f9",
+    "size": 2240099,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -5878,8 +5878,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.3.1",
-    "sha256": "30c23d88fca5fcfee5586bfec9c49f108fe01990395d69f8ea00809f70af6147",
-    "size": 329634,
+    "sha256": "23c38247ea4655d4e1410d0b667193c20f5f0f07d4415bbdb6f0b3bd68d5ed23",
+    "size": 329946,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7889,8 +7889,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.15.0",
-    "sha256": "ea7f54e741ed41ddff60cfdfdded06fbf451d7545a8969044bd36bd90f7b0a24",
-    "size": 296293,
+    "sha256": "58f3a21c4e036be87b061ef6aca136d0052a0dd3a94adc6fd6d3d2bf9f048334",
+    "size": 296596,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -11173,14 +11173,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.17.0",
-    "sha256": "7372b398b545a0e568f827292b355d174dba95de50c6a099e6b28becf114d077",
-    "size": 299352,
+    "version": "0.18.0",
+    "sha256": "0f19f855021e685207787905a199940932803ed7e7675c39bb216986eb9511e6",
+    "size": 301657,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14597,7 +14597,7 @@
         {
           "id": "bills.team.v1",
           "title": "See the team's subscriptions",
-          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -14651,6 +14651,10 @@
                     "lookedAfterBy": {
                       "type": "string",
                       "description": "“You” for the person"
+                    },
+                    "needsSomeoneToLookAfterIt": {
+                      "type": "boolean",
+                      "description": "Whoever looks after it can not any more, and the team was asked who does it from now on"
                     },
                     "state": {
                       "type": "string",
@@ -15047,14 +15051,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.45.0",
-    "sha256": "4e8345a686d2b85af0220ee70f47608a03e8d9f3e338aa937a95bec5f06e4532",
-    "size": 1305293,
+    "version": "1.46.0",
+    "sha256": "b346651a6775bddccc0b87ce0ceb7e8606eb34b176f02a1e5e5c2974123f2f67",
+    "size": 1316051,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.45.0",
+      "version": "1.46.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15098,7 +15102,9 @@
             "type": "object",
             "properties": {
               "url": {
-                "type": "string"
+                "type": "string",
+                "title": "Web address",
+                "description": "The page to open, like https://example.com"
               }
             },
             "required": [
@@ -15202,7 +15208,8 @@
             "properties": {
               "tabId": {
                 "type": "string",
-                "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+                "title": "Which tab",
+                "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
               },
               "runId": {
                 "type": "string",
@@ -15434,21 +15441,25 @@
             "properties": {
               "query": {
                 "type": "string",
-                "description": "The words to search for. Cut to 300 characters."
+                "title": "What to search for",
+                "description": "The words to search for, up to 300 characters."
               },
               "limit": {
                 "type": "integer",
+                "title": "How many results",
                 "minimum": 1,
                 "maximum": 10,
-                "description": "How many results to return, 1 to 10. Defaults to 8."
+                "description": "From 1 to 10. 8 when left out."
               },
               "newTab": {
                 "type": "boolean",
-                "description": "Open in a new agent tab instead of reusing the current one"
+                "title": "In a new tab",
+                "description": "Opens the results in a new agent tab, not in the one used last."
               },
               "tabId": {
                 "type": "string",
-                "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+                "title": "Which tab",
+                "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
               },
               "runId": {
                 "type": "string",
@@ -17594,16 +17605,24 @@
             "type": "object",
             "properties": {
               "q": {
-                "type": "string"
+                "type": "string",
+                "title": "Words to look for",
+                "description": "Words in the page’s title or address. Left out, every page."
               },
               "limit": {
-                "type": "number"
+                "type": "number",
+                "title": "At most this many",
+                "description": "The most pages to find."
               },
               "since": {
-                "type": "number"
+                "type": "number",
+                "title": "Visited since",
+                "description": "Only pages visited at or after this time, in milliseconds."
               },
               "until": {
-                "type": "number"
+                "type": "number",
+                "title": "Visited before",
+                "description": "Only pages visited at or before this time, in milliseconds."
               }
             }
           },
@@ -17666,23 +17685,35 @@
         {
           "id": "browser.bookmarks.list.v1",
           "title": "List bookmarks",
-          "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
+          "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time, those in one folder or those with given addresses. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
           "input": {
             "type": "object",
             "properties": {
               "sinceMs": {
                 "type": "number",
+                "title": "Added since",
                 "description": "Only bookmarks added at or after this time, in milliseconds."
               },
               "folder": {
                 "type": "string",
-                "description": "Only bookmarks in the folder with this name."
+                "title": "Only in this folder",
+                "description": "The name of a bookmarks folder."
+              },
+              "urls": {
+                "type": "array",
+                "title": "Only these pages",
+                "maxItems": 200,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Only the bookmarks with exactly these web addresses."
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
                 "minimum": 1,
                 "maximum": 5000,
-                "description": "At most this many, the newest ones."
+                "description": "The most bookmarks to list, the newest ones."
               }
             }
           },
@@ -19732,8 +19763,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.13.0",
-    "sha256": "bc0a7f071d56d2096e5d937c766998314b70b3ef4963b3f91031221914c71f79",
-    "size": 1208662,
+    "sha256": "7442ce6ddcae90e1f102546571a0b98763ca1400b005dc6be1b5ef3474e9e867",
+    "size": 1209978,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -20862,8 +20893,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.20.0",
-    "sha256": "11a25590080ffd7c4b0b34defcad581cf494df4d78c987f5810f82e5eebc43ec",
-    "size": 825439,
+    "sha256": "4bac5c60aa50e6f6e84eb1b4f01fa1bbad37f0ab1a9290cf61175d75bf19b377",
+    "size": 827561,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -20930,7 +20961,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, and read when the meetings that have a frame on the canvas are)"
+          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
         },
         {
           "id": "model",
@@ -20938,7 +20969,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -22668,7 +22699,7 @@
           "key": "labsBoardTime",
           "type": "boolean",
           "title": "Labs: Time on the board",
-          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
+          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -22821,14 +22852,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.11.0",
-    "sha256": "be71e1d5107d081debd8f7fb1ba8f2dec0749cac9e5a23be0c9a33eef0567480",
-    "size": 255458,
+    "version": "0.12.0",
+    "sha256": "19c1a3a8817f40fc6b7880613fd98932dbdf1fe8845bca5673004e5d94eabf01",
+    "size": 259837,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22891,6 +22922,13 @@
           "type": "boolean",
           "title": "Labs: Fill in hours from your day",
           "description": "A quiet line on Today says which hours of today are not here yet, and in the morning those of yesterday: your meetings from Schedule, your finished blocks from Focus and the tasks you finished on the Board. It opens a short list, one line for each hour, with its category guessed from what you chose before. Tick, change or leave out, give a value if you like, then add them with one press and one Undo. Private events come without their name and stay out unless you tick them. Nothing is added without your press, and the other apps are only read. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsHourTargets",
+          "type": "boolean",
+          "title": "Labs: Where you want your hours to go",
+          "description": "Set roughly how many hours a week you want for the categories you care about, filled in from your last weeks. 7-day patterns then shows this week beside it, a bar for each category with what went, what is planned and what you wanted, and the difference in words. When you plan an hour or the day, the category that is furthest from it is offered first, with its reason. Kept on this device; nothing is planned by itself. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -23856,8 +23894,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.18.0",
-    "sha256": "31cb64288c517a0a54a35e857bdc91b22f9b278899d77bf24a6c649b3451d2ab",
-    "size": 316901,
+    "sha256": "6928da38fa4425b4fdca3a81fcb3b15134305e53099c8a1e03c7e113cbe2a8c9",
+    "size": 317208,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -24355,14 +24393,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.16.0",
-    "sha256": "401e366c98b140185b1d30ca9f279908332ce12ec73cbfa4950a09fe7b2edc13",
-    "size": 270823,
+    "version": "0.17.0",
+    "sha256": "ca934b81fac8ea0e28c3e7df5477050ce3cc9022ecc1e3979d05251501e7df02",
+    "size": 272501,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24635,6 +24673,27 @@
                     "doneFor": {
                       "type": "string",
                       "description": "Who asked, when “turn” does it for them this time"
+                    },
+                    "notesForNext": {
+                      "type": "array",
+                      "description": "What people left for whoever does it next",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "description": "Who wrote it, “You” for the person"
+                          },
+                          "note": {
+                            "type": "string",
+                            "description": "Their own words"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "note"
+                        ]
+                      }
                     },
                     "takeTurns": {
                       "type": "array",
@@ -27151,8 +27210,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.16.0",
-    "sha256": "02aeacd5a06cc8dd4aded42ec040b4974e44f28ae697e29b8871b654d99eb693",
-    "size": 326956,
+    "sha256": "ac45a160f14d660fcd37cf730c99515754ce134dc13b64d44f4a8a125d95e623",
+    "size": 327260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -30556,14 +30615,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.30.0",
-    "sha256": "9c4ba52fc3b802dd548a7909499da5a91431ee456388fee46f60ebcdbeb2abf9",
-    "size": 833118,
+    "version": "0.31.0",
+    "sha256": "f132ecc38516780efad236b1ea68ff07c5b89f0b6c37f83561466a5b0f59b1e8",
+    "size": 839259,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.30.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30801,14 +30860,18 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
+          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to. While Bring in is open in a session, list Board's tasks, your notes in Notes, and the open pages and bookmarks in Browser, to put the ones you pick on cards.",
           "actions": [
             "schedule.live.upcoming.v1",
             "schedule.origin.events.v1",
             "teamboard.work.tasks.v1",
             "teamboard.tasks.list.v1",
             "teamboard.project.people.v1",
-            "teamboard.task.create.v1"
+            "teamboard.task.create.v1",
+            "notes.list.v1",
+            "notes.search.v1",
+            "browser.tabs.list.v1",
+            "browser.bookmarks.list.v1"
           ]
         },
         {
@@ -31421,8 +31484,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.26.0",
-    "sha256": "e1232a1a84480910e8ef6d426d062e04e30bb0f756365a7ede9d9c347257399b",
-    "size": 461335,
+    "sha256": "1f3480768202c0fa0d99cd1656a69d33faff25813541cb84ff55fd00daa52ea3",
+    "size": 470377,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -31867,8 +31930,8 @@
           "preview": {
             "kind": "list",
             "title": "Recent activity",
-            "value": 3,
-            "unit": "latest",
+            "value": "",
+            "subtitle": "1 failed today",
             "items": [
               {
                 "title": "Notes created a note",
@@ -31879,8 +31942,9 @@
                 "icon": "history"
               },
               {
-                "title": "Terminal started a session",
-                "icon": "history"
+                "title": "Tidy downloads failed",
+                "icon": "warn",
+                "tint": "warn"
               }
             ]
           }
@@ -31973,8 +32037,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.18.0",
-    "sha256": "b93738232739e481c60b88b603a9a904381b515680e2d382b75fc8c33acc15a3",
-    "size": 1190900,
+    "sha256": "847521efae07b9cfd3134636fb2497efa195c9675cb98ae5dceaac54cb84c5ca",
+    "size": 1191203,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -33138,8 +33202,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "0d54d0b5067d311a3ad5206dfa79f5122d6c9a457473d07e1e4953352a32e806",
-    "size": 180469,
+    "sha256": "39ef92fbc5cd8e61fead04f73d3c7d410d7f05fca5568fdc285bdb10ac36af2d",
+    "size": 180778,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -33231,8 +33295,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.20.0",
-    "sha256": "0734f67c61f2646ff393735976147192d84e1cbad92471aa4f178a90dd076e13",
-    "size": 1214387,
+    "sha256": "b3319ece4ce2cc6d67979680af4043ec502cacfe96dbef68c33e19b10c401c7c",
+    "size": 1221033,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -33270,10 +33334,14 @@
             "type": "object",
             "properties": {
               "path": {
-                "type": "string"
+                "type": "string",
+                "title": "Folder",
+                "description": "A folder in the workspace, like Invoices/2026. Left out, the workspace folder itself"
               },
               "includeHidden": {
-                "type": "boolean"
+                "type": "boolean",
+                "title": "Hidden files too",
+                "description": "Also files whose name starts with a dot"
               },
               "includeGit": {
                 "type": "boolean"
@@ -33337,19 +33405,27 @@
             "type": "object",
             "properties": {
               "query": {
-                "type": "string"
+                "type": "string",
+                "title": "Words to look for",
+                "description": "Part of a file’s name, or words in its text"
               },
               "path": {
-                "type": "string"
+                "type": "string",
+                "title": "Only in this folder",
+                "description": "A folder in the workspace, like Invoices. Left out, everywhere in it"
               },
               "maxDepth": {
-                "type": "integer"
+                "type": "integer",
+                "title": "How many folders deep",
+                "description": "How many folders inside folders to look through"
               },
               "byteBudget": {
                 "type": "integer"
               },
               "includeHidden": {
-                "type": "boolean"
+                "type": "boolean",
+                "title": "Hidden files too",
+                "description": "Also files whose name starts with a dot"
               },
               "folders": {
                 "type": "boolean",
@@ -33357,11 +33433,13 @@
               },
               "since": {
                 "type": "number",
-                "description": "Only files last changed at or after this time, in milliseconds."
+                "title": "Changed since",
+                "description": "Only files last changed at or after this time, in milliseconds"
               },
               "until": {
                 "type": "number",
-                "description": "Only files last changed at or before this time, in milliseconds."
+                "title": "Changed before",
+                "description": "Only files last changed at or before this time, in milliseconds"
               }
             },
             "required": [
@@ -33445,7 +33523,9 @@
             "type": "object",
             "properties": {
               "path": {
-                "type": "string"
+                "type": "string",
+                "title": "File",
+                "description": "A file in the workspace, like Invoices/March.csv"
               },
               "maxBytes": {
                 "type": "integer"
@@ -33557,16 +33637,24 @@
             "type": "object",
             "properties": {
               "path": {
-                "type": "string"
+                "type": "string",
+                "title": "File",
+                "description": "Where to write it in the workspace, like Reports/Week.md. A file that is there already is replaced"
               },
               "content": {
-                "type": "string"
+                "type": "string",
+                "title": "What to write",
+                "description": "The text of the file"
               },
               "checkpoint": {
-                "type": "boolean"
+                "type": "boolean",
+                "title": "Keep the earlier version",
+                "description": "Keeps the file as it was, to go back to. It does unless you say no (false)"
               },
               "createDirs": {
-                "type": "boolean"
+                "type": "boolean",
+                "title": "Make missing folders",
+                "description": "Makes the folders in the file’s place that are not there yet"
               },
               "expectedRevision": {
                 "type": "string",
@@ -33866,12 +33954,19 @@
         {
           "id": "files.folder.create.v1",
           "title": "Create a workspace folder",
-          "description": "Creates a new, empty folder inside the workspace. Fails if the name already exists or the folder it goes in is missing.",
+          "description": "Creates a new, empty folder inside the workspace. Fails if the folder it goes in is missing, or if the name is taken, unless ifTaken is number. Its undo moves the folder to Trash while it is empty.",
           "input": {
             "type": "object",
             "properties": {
               "path": {
                 "type": "string"
+              },
+              "ifTaken": {
+                "type": "string",
+                "enum": [
+                  "number"
+                ],
+                "description": "number: a taken name gets a number, like Copies 2, and the answer says which name it got"
               }
             },
             "required": [
@@ -33879,7 +33974,28 @@
             ]
           },
           "output": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The folder that was made"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this back: one of Files' own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -34057,16 +34173,20 @@
             "type": "object",
             "properties": {
               "path": {
-                "type": "string"
+                "type": "string",
+                "title": "File or folder",
+                "description": "What to copy, like Plans/Week.md"
               },
               "to": {
                 "type": "string",
-                "description": "The folder to copy into. Leave out to duplicate in place."
+                "title": "Into this folder",
+                "description": "The folder to copy into. Left out, the copy goes beside it"
               },
               "addToName": {
                 "type": "string",
+                "title": "Add to its name",
                 "maxLength": 80,
-                "description": "Words added to the copy's name: with 2026-12-24, Plan.md is copied as Plan 2026-12-24.md."
+                "description": "Words added to the copy’s name. With 2026-12-24, Plan.md is copied as Plan 2026-12-24.md"
               }
             },
             "required": [
@@ -34087,11 +34207,14 @@
             "type": "object",
             "properties": {
               "path": {
-                "type": "string"
+                "type": "string",
+                "title": "File or folder",
+                "description": "What to move, like Downloads/Plan.pdf"
               },
               "to": {
                 "type": "string",
-                "description": "The folder to move into. Empty for the workspace folder."
+                "title": "Into this folder",
+                "description": "The folder to move into, like Plans. Empty for the workspace folder itself"
               }
             },
             "required": [
@@ -34303,6 +34426,90 @@
           "handler": "worker"
         },
         {
+          "id": "files.tidy.move.v1",
+          "title": "Tidy the files you choose",
+          "description": "Moves the named files, directly in a folder, into the folders you name directly in it. A file whose name is taken there stays where it is, and nothing gets another name or is replaced. A code project and a folder that belongs to an app are refused. files.tidy.undo.v1 with the id of the answer puts the files back for 30 days.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The folder, inside the workspace. Leave out for the workspace folder."
+              },
+              "moves": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "folder": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "folder"
+                  ]
+                }
+              },
+              "id": {
+                "type": "string",
+                "description": "The id an earlier call gave, to add these files to the same tidy."
+              }
+            },
+            "required": [
+              "moves"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "moved": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "made": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "untracked": {
+                "type": "boolean"
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
           "id": "files.tidy.undo.v1",
           "title": "Undo a tidy",
           "description": "Puts back the files one tidy moved, each only while it is still where the tidy put it and its old name is free, then takes away the folders the tidy made if they are empty. Says what stayed. Files keeps the newest 10 tidies for 30 days.",
@@ -34311,6 +34518,11 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "most": {
+                "type": "number",
+                "minimum": 1,
+                "description": "Put back at most this many now. The answer says how many are left; call again for those."
               }
             },
             "required": [
@@ -34355,11 +34567,31 @@
               "text": {
                 "type": "string",
                 "description": "A short summary in plain words, ready to save as a note."
+              },
+              "more": {
+                "type": "number",
+                "description": "With most: how many are still to put back."
+              },
+              "back": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "description": "With most: each file put back, from where and to where."
               }
             }
           },
           "sideEffect": "local",
-          "handler": "worker"
+          "handler": "worker",
+          "timeoutMs": 120000
         },
         {
           "id": "files.large.v1",
@@ -34370,23 +34602,27 @@
             "properties": {
               "path": {
                 "type": "string",
-                "description": "The folder, inside the workspace. Leave out for the workspace folder."
+                "title": "Folder",
+                "description": "A folder in the workspace. Left out, the workspace folder itself"
               },
               "minMb": {
                 "type": "number",
+                "title": "Bigger than, in MB",
                 "minimum": 0,
-                "description": "Only files of this many MB or more."
+                "description": "Only files of this many MB or more"
               },
               "olderThanDays": {
                 "type": "number",
+                "title": "Not changed for this many days",
                 "minimum": 0,
-                "description": "Only files that have not changed for this many days."
+                "description": "Only files that have not changed for this many days"
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
                 "minimum": 1,
                 "maximum": 100,
-                "description": "How many files to list, 20 by default."
+                "description": "The most files to list. 20 when left out"
               }
             }
           },
@@ -35541,6 +35777,28 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "files.widget.folders.v1",
+          "title": "Folders a widget can show",
+          "description": "The folders to choose one from for the Recent files widget. To list a folder, use files.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "launcher": {
@@ -35577,7 +35835,7 @@
         {
           "id": "recent-files",
           "title": "Recent files",
-          "description": "The files you opened last, with the folder each is in",
+          "description": "The files you opened last, with the folder each is in, or the newest files in one folder you choose",
           "action": "files.widget.recent.v1",
           "sizes": [
             "s",
@@ -35588,6 +35846,20 @@
           "placements": [
             "sidebar",
             "dashboard"
+          ],
+          "options": [
+            {
+              "id": "folder",
+              "label": "Folder",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "Files I opened"
+                }
+              ],
+              "from": "files.widget.folders.v1"
+            }
           ],
           "preview": {
             "kind": "list",
@@ -35903,9 +36175,9 @@
         {
           "key": "labsTidy",
           "type": "boolean",
-          "title": "Labs: Tidy a folder",
-          "description": "Adds “Tidy this folder…” to the More menu in Files. It groups the loose files by kind, by month or by name, shows every folder and file before anything moves, and lets you leave out or rename any of them. One Undo puts everything back. Off by default; also in Settings › Labs.",
-          "default": false
+          "title": "Tidy this folder",
+          "description": "Adds “Tidy this folder…” to a folder’s More menu in Files. It puts the loose files into folders by kind, by month or by name. You see every folder and file before anything moves, can leave out or rename any of them, and can put it all back for 30 days. A code project is left alone.",
+          "default": true
         },
         {
           "key": "labsNames",
@@ -36039,8 +36311,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.17.0",
-    "sha256": "f276961c6690115a1e2f86fb1d3ebcc24c952f327349766b498499fb09cd7712",
-    "size": 277352,
+    "sha256": "f28a90171e9c6120be4c6c830403bd53002f83112595964f00cc7059b16beb1e",
+    "size": 280029,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -36458,6 +36730,71 @@
             "required": [
               "cards",
               "total"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "flashcards.cards.read.v1",
+          "title": "Read flashcards from a note",
+          "description": "Finds the cards in a text, one on each line with its two sides split by a dash, a tab or a colon (hola - hello), and gives a deck name made from its title. Adds nothing: give the cards to flashcards.cards.add.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The text of a note or a list."
+              },
+              "title": {
+                "type": "string",
+                "description": "The title of the note. When it is also the first line, that line is no card."
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "string",
+                "description": "A name for the deck, never that of a deck shared with others."
+              },
+              "cards": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "front": {
+                      "type": "string"
+                    },
+                    "back": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "front",
+                    "back"
+                  ]
+                }
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "left": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Lines that are not in cards: they have no two sides, or are past the 200 that can be added at once."
+              }
+            },
+            "required": [
+              "deck",
+              "cards",
+              "count",
+              "left"
             ]
           },
           "sideEffect": "none",
@@ -38774,6 +39111,28 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "flashcards.widget.decks.v1",
+          "title": "Decks a widget can show",
+          "description": "The decks to choose one from for the Flashcards widget. For other uses, use flashcards.decks.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "launcher": {
@@ -38894,7 +39253,21 @@
                 }
               }
             }
-          }
+          },
+          "options": [
+            {
+              "id": "deck",
+              "label": "Deck",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "Every deck"
+                }
+              ],
+              "from": "flashcards.widget.decks.v1"
+            }
+          ]
         }
       ],
       "roles": [
@@ -38906,14 +39279,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.23.0",
-    "sha256": "29661fead0c4670e7fa8c3963b710a49f767a99180f41812c079d9ee3628e82b",
-    "size": 285031,
+    "version": "0.22.0",
+    "sha256": "a5be09e7de1c532025d953133ea5c9f9fa2cf53a3fffb5877e56ac62cfb3a41c",
+    "size": 282839,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.23.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -38971,10 +39344,14 @@
             "type": "object",
             "properties": {
               "title": {
-                "type": "string"
+                "type": "string",
+                "title": "What it is for",
+                "description": "The name of the focus block"
               },
               "minutes": {
                 "type": "integer",
+                "title": "How many minutes",
+                "description": "How long the block lasts",
                 "minimum": 10,
                 "maximum": 180
               },
@@ -38982,7 +39359,9 @@
                 "type": "string"
               },
               "category": {
-                "type": "string"
+                "type": "string",
+                "title": "Category",
+                "description": "What it is counted under in Focus"
               },
               "expectedWorkspace": {
                 "type": "string"
@@ -39376,11 +39755,14 @@
             "properties": {
               "days": {
                 "type": "integer",
+                "title": "How many days",
+                "description": "How many days back to add up",
                 "minimum": 1,
                 "maximum": 90
               },
               "asIs": {
                 "type": "boolean",
+                "title": "Leave a finished block alone",
                 "description": "Only read: a block whose time is up is not ended and counted first."
               },
               "expectedWorkspace": {
@@ -39648,6 +40030,50 @@
           "handler": "worker"
         },
         {
+          "id": "focus.widget.lengths.v1",
+          "title": "Lengths a widget can start",
+          "description": "The person's own block lengths, to choose one from for the Focus widget. For other uses, use focus.presets.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.widget.abouts.v1",
+          "title": "What a widget can start a block for",
+          "description": "What the person's last blocks were for, to choose one from for the Focus widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "focus.break.start.v1",
           "title": "Take a break",
           "description": "Starts a break of 1 to 60 minutes (5 when no number is given). Mini shows the time left and says when it is over. Refused while a focus block is on.",
@@ -39803,7 +40229,7 @@
         {
           "id": "active",
           "title": "Focus",
-          "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today.",
+          "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today. It can start one length, for one thing.",
           "action": "focus.widget.active.v1",
           "sizes": [
             "s",
@@ -39850,7 +40276,33 @@
             },
             "markdown": "Focus · 12m left"
           },
-          "privacy": "private"
+          "privacy": "private",
+          "options": [
+            {
+              "id": "length",
+              "label": "Length",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "My lengths"
+                }
+              ],
+              "from": "focus.widget.lengths.v1"
+            },
+            {
+              "id": "about",
+              "label": "What it is for",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "Nothing set"
+                }
+              ],
+              "from": "focus.widget.abouts.v1"
+            }
+          ]
         }
       ],
       "settings": [
@@ -39909,13 +40361,6 @@
           "title": "Labs: A focus goal for the week",
           "description": "Set how many hours you want to focus this week, starting from what you averaged in your last weeks, and hours for up to three things if you like: a task, a title or a category you focused on lately. One quiet line under the timer then says how much is done and what it takes from here over the working days that are left (your own from Schedule when you set them there, else Monday to Friday). Pressing it opens the week by day, each thing with its share, and Edit goal. Finished blocks count, by the minutes really focused, never the pauses, and a week that falls short is not mentioned. The goal is kept on this device for each workspace and nobody else sees it. Off by default; also in Settings › Labs.",
           "default": false
-        },
-        {
-          "key": "labsPulledAway",
-          "type": "boolean",
-          "title": "Labs: What pulled you away",
-          "description": "When a focus block is paused, one row of small buttons under the timer asks what it was: Someone asked, A message, A thought, A break, or Something else in your own words, which are offered again the next time. One press answers, the same press takes it back, and it is fine to ignore. With Park a thought on, A thought opens its field. The finished block then says how often it was paused and why, and Where your time went says it for the week from 5 pauses up, with the hours most of them fell in. The latest 300 pauses are kept on this device for each workspace; your team and other apps never see them. Off by default; also in Settings › Labs.",
-          "default": false
         }
       ]
     }
@@ -39923,8 +40368,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.10.0",
-    "sha256": "1292a18fa6001f23f523401f5e8e4d4cb04877b823262db3655616d45b790425",
-    "size": 259919,
+    "sha256": "cca19d8b13efe3040c4dc9389578008a8891238c632070a01098ebc41a30426c",
+    "size": 260222,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -43578,8 +44023,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.3.1",
-    "sha256": "d3aa5a7d4c3d620290d18ce0f808a0214438ad31b144bccc5f2fef2f9aad9af5",
-    "size": 197775,
+    "sha256": "cf9537ee5cbcaf07794df34d47902f3fd2ebc57740f3ea203a07974e6b49bb11",
+    "size": 198086,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -43670,8 +44115,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.6.0",
-    "sha256": "3e61f125395984e289af01fccf37cb8052c5d3d81ba16002d91711cfaff02fb4",
-    "size": 249421,
+    "sha256": "8a96a6d7efe77b878095de2830dc0b4818497e282d18ead8fbb809a393b26ee4",
+    "size": 249722,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -46818,8 +47263,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.22.0",
-    "sha256": "8fc835401a97075d690e99a34ad85beafe1fae190c3722e52e14293259c7bcee",
-    "size": 370351,
+    "sha256": "6d417a574b396e89c34c839d7e7bc88f66aa844056cf88806a94248d3c22b9e1",
+    "size": 370671,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -47453,14 +47898,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.49.0",
-    "sha256": "a467aafabc292029041382395c8cba655d1d19bc4e46501aed0fd8bfaec1e34e",
-    "size": 882342,
+    "version": "1.50.0",
+    "sha256": "cbef5badef4694d689ee7cdc4dd0c8e98d7f84dcff46cdb1c7ce9630fc8ea7c9",
+    "size": 891285,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47515,13 +47960,16 @@
             "properties": {
               "text": {
                 "type": "string",
-                "description": "Note text (markdown-ish plain text)"
+                "description": "What the note says. Its first line becomes the title. Plain text or Markdown"
               },
               "pinned": {
-                "type": "boolean"
+                "type": "boolean",
+                "title": "Pin it",
+                "description": "Keeps the note at the top of the list"
               },
               "kind": {
                 "type": "string",
+                "title": "Kind of note",
                 "enum": [
                   "note",
                   "clip",
@@ -47530,7 +47978,7 @@
                   "recipe",
                   "notebook"
                 ],
-                "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
+                "description": "note, clip, bookmark, transcript, recipe or notebook. Left out, a text with a web url or from a Browser tab is a clip, and anything else a plain note"
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -47538,15 +47986,18 @@
               },
               "url": {
                 "type": "string",
-                "description": "Where the captured text came from (http or https)"
+                "title": "Where it came from",
+                "description": "The web address (http or https) of the page the text is from, shown under the note"
               },
               "sourceTitle": {
                 "type": "string",
-                "description": "Title of the page or document it came from"
+                "title": "Name of the page it came from",
+                "description": "The title of the page or document the text is from"
               },
               "app": {
                 "type": "string",
-                "description": "App the capture was sent from"
+                "title": "App it came from",
+                "description": "The app the text was sent from"
               },
               "kinFrom": {
                 "type": "string",
@@ -47606,10 +48057,12 @@
             "properties": {
               "pinned": {
                 "type": "boolean",
+                "title": "Only pinned notes",
                 "description": "Only pinned notes"
               },
               "kind": {
                 "type": "string",
+                "title": "Only this kind of note",
                 "enum": [
                   "note",
                   "clip",
@@ -47622,11 +48075,14 @@
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
+                "description": "The most notes to list, the newest ones",
                 "minimum": 1,
                 "maximum": 2000
               },
               "total": {
                 "type": "boolean",
+                "title": "Say how many there are",
                 "description": "Also say how many notes there are in all"
               }
             }
@@ -47685,10 +48141,13 @@
             "type": "object",
             "properties": {
               "query": {
-                "type": "string"
+                "type": "string",
+                "title": "Words to look for",
+                "description": "The words to look for in the title and the text"
               },
               "kind": {
                 "type": "string",
+                "title": "Only this kind of note",
                 "enum": [
                   "note",
                   "clip",
@@ -47701,6 +48160,8 @@
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
+                "description": "The most notes to find",
                 "minimum": 1,
                 "maximum": 200
               }
@@ -47826,15 +48287,18 @@
             "properties": {
               "from": {
                 "type": "string",
-                "description": "First day, YYYY-MM-DD"
+                "title": "From this day",
+                "description": "The first day, like 2026-12-24 (YYYY-MM-DD)"
               },
               "to": {
                 "type": "string",
-                "description": "Last day, YYYY-MM-DD, included"
+                "title": "Until this day",
+                "description": "The last day, like 2026-12-31 (YYYY-MM-DD). It counts too"
               },
               "today": {
                 "type": "string",
-                "description": "Optional. The person's day today, YYYY-MM-DD: a date written without a year is the nearest one to it"
+                "title": "Today’s date",
+                "description": "The day today, YYYY-MM-DD: a date written without a year is the nearest one to it. Without it, the date where Mini runs. Leave it out"
               }
             },
             "required": [
@@ -47886,6 +48350,56 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.todo.remove.v1",
+          "title": "Take a to-do out of a note",
+          "description": "Takes one open checkbox line out of a note, as the way back for one just added. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed. The rest of the note stays.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line the to-do was on, 0 for the first"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The words after the box, exactly as written"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "line",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "removed"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Takes the to-do “{text}” out of note {id}"
+          }
         },
         {
           "id": "notes.todo.reword.v1",
@@ -48092,7 +48606,8 @@
             "properties": {
               "since": {
                 "type": "number",
-                "description": "The moment to look from, in milliseconds since 1 January 1970"
+                "title": "Finished since",
+                "description": "The to-dos ticked from this moment until now, in milliseconds since 1 January 1970"
               }
             },
             "required": [
@@ -48477,22 +48992,26 @@
             "properties": {
               "olderThanDays": {
                 "type": "integer",
+                "title": "Not changed for this many days",
                 "minimum": 0,
                 "description": "Only to-dos in notes nobody has changed for this many days"
               },
               "query": {
                 "type": "string",
-                "description": "Only to-dos whose words or note title hold every word of this"
+                "title": "Only with these words",
+                "description": "Only to-dos that have every one of these words, in the to-do or in the title of its note"
               },
               "noteId": {
                 "type": "string",
-                "description": "Only to-dos in this note"
+                "title": "Only in this note",
+                "description": "Only to-dos in this note, by its id"
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
                 "minimum": 1,
                 "maximum": 500,
-                "description": "How many to-dos to answer, 200 unless you say"
+                "description": "The most to-dos to find. 200 when left out"
               }
             }
           },
@@ -48629,33 +49148,39 @@
             "properties": {
               "text": {
                 "type": "string",
-                "description": "What to add, as Markdown"
+                "title": "What to add",
+                "description": "What to add, as plain text or Markdown"
               },
               "id": {
                 "type": "string",
-                "description": "The note's id. Give this or title"
+                "title": "The note, by its id",
+                "description": "The note to add to, by its id. Give this or the title"
               },
               "title": {
                 "type": "string",
+                "title": "Title of the note",
                 "maxLength": 200,
-                "description": "The note's title, on one line. Capitals and extra spaces do not matter"
+                "description": "The title of the note to add to. Capitals and extra spaces do not matter"
               },
               "heading": {
                 "type": "string",
+                "title": "Under which heading",
                 "maxLength": 200,
-                "description": "The heading to put the text under, without its # marks"
+                "description": "The heading in the note to put the text under, without its # marks."
               },
               "at": {
                 "type": "string",
+                "title": "Where in the note",
                 "enum": [
                   "end",
                   "top"
                 ],
-                "description": "end (the default) adds after what is there. top adds under the title, or first under the heading; a heading it makes goes before the others"
+                "description": "end adds after what is there, and is the usual. top adds under the title, or first under the heading; a heading it makes goes before the others"
               },
               "replace": {
                 "type": "boolean",
-                "description": "Only with heading. true puts the text in place of all that is under that heading, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
+                "title": "Replace what is under the heading",
+                "description": "Only with a heading. Yes (true) puts the text in place of all that is under it, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -48682,7 +49207,7 @@
               },
               "undo": {
                 "type": "object",
-                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. After an add it takes out only the lines that were added; a new note goes to Trash. Left out after a replace when no earlier version was kept.",
                 "properties": {
                   "action": {
                     "type": "string"
@@ -48706,6 +49231,124 @@
           "preview": {
             "kind": "text",
             "template": "Adds to a note: “{text}”"
+          }
+        },
+        {
+          "id": "notes.append.undo.v1",
+          "title": "Take back what was added to a note",
+          "description": "Takes out the lines that one Add to a note put in, with the undo that it answered with, and leaves the rest of the note as it is now. When those lines were edited, taken out or are there twice, or the note is in Trash, nothing changes and it says why.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "lines": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many lines were added"
+              },
+              "chars": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Their characters in all"
+              },
+              "mark": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "A mark made from the lines, to know them by. It does not hold their words"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Where the first one was put, counted from 0"
+              },
+              "above": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Blank lines above them then"
+              },
+              "below": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Blank lines below them then"
+              },
+              "gap": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Blank lines there before them"
+              },
+              "last": {
+                "type": "boolean",
+                "description": "true when nothing came after them"
+              },
+              "head": {
+                "type": "boolean",
+                "description": "true when the first one is a heading made for the others"
+              },
+              "twice": {
+                "type": "boolean",
+                "description": "true when the same lines were in the note already"
+              },
+              "updatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "When the note was saved with them"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "lines",
+              "chars",
+              "mark",
+              "line",
+              "above",
+              "below",
+              "gap",
+              "updatedAt"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "object"
+              },
+              "removed": {
+                "type": "boolean",
+                "description": "true when the lines were taken out"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "note",
+              "removed"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Takes back out of note {id} the lines that were added to it, if they are still as they were added"
           }
         },
         {
@@ -48784,14 +49427,16 @@
             "properties": {
               "olderThanDays": {
                 "type": "integer",
+                "title": "Not changed for this many days",
                 "minimum": 1,
-                "description": "Not changed for this many days, 90 unless you say"
+                "description": "Notes nobody has changed for this many days. 90 when left out"
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
                 "minimum": 1,
                 "maximum": 200,
-                "description": "How many notes to list, 50 unless you say"
+                "description": "The most notes to list. 50 when left out"
               }
             }
           },
@@ -49013,6 +49658,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Leave the note alone if it changed after this time (an undo's guard)"
+              },
+              "expectedMark": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "With expectedUpdatedAt, for a note that adding to a note made: also move it when it was changed since but reads exactly as it was made and is not pinned"
               }
             },
             "required": [
@@ -49449,7 +50099,7 @@
                 "items": {
                   "type": "object"
                 },
-                "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet)"
+                "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
               }
             },
             "required": [
@@ -49900,6 +50550,119 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.widget.one.v1",
+          "title": "One note widget",
+          "description": "The first lines and the open to-dos of the one note a person chose, as a widget. To read a note, use notes.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.widget.notes.v1",
+          "title": "Notes to keep in view",
+          "description": "The notes edited last, to choose one from for the One note widget. To find notes, use notes.search.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.line.add.v1",
+          "title": "Add a line to a note",
+          "description": "Adds one line at the end of a note, written as the line before it: a to-do after a to-do, a list item after a list item. To add longer text, or to name the note by its title, use notes.append.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "The line, without a bullet or box"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "created": {
+                "type": "boolean",
+                "description": "true when there was no such note and one was made"
+              },
+              "note": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "created"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the line “{text}” to a note"
+          }
         }
       ],
       "widgets": [
@@ -50274,8 +51037,171 @@
               "id": "notes.todo.add.v1",
               "label": "Add a to-do",
               "field": "text",
+              "day": "day",
               "placeholder": "Add a to-do",
               "done": "Added to your To-dos note"
+            }
+          }
+        },
+        {
+          "id": "one",
+          "title": "One note",
+          "description": "A note you choose, always in view: its first lines, its to-dos to tick, and a line to add to it",
+          "action": "notes.widget.one.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "topbar"
+          ],
+          "privacy": "private",
+          "options": [
+            {
+              "id": "note",
+              "label": "Note",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "None yet"
+                }
+              ],
+              "from": "notes.widget.notes.v1"
+            }
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "One note",
+            "value": "",
+            "subtitle": "3 open to-dos",
+            "chosen": {
+              "text": "Moving house"
+            },
+            "glance": {
+              "text": "3 open to-dos",
+              "icon": "check"
+            },
+            "items": [
+              {
+                "id": "line-0",
+                "title": "Keys on Monday, van from nine",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.notes",
+                  "view": "main",
+                  "params": {
+                    "noteId": "n_a"
+                  }
+                }
+              },
+              {
+                "id": "n_a:3",
+                "title": "Label the boxes",
+                "subtitle": "Due today",
+                "icon": "note",
+                "private": true,
+                "tint": "warn",
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Mark done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 3,
+                    "text": "Label the boxes",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 3,
+                      "text": "Label the boxes",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_a:4",
+                "title": "Return the old keys",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Mark done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 4,
+                    "text": "Return the old keys",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 4,
+                      "text": "Return the old keys",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_a:5",
+                "title": "Tell the bank the new address",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Mark done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 5,
+                    "text": "Tell the bank the new address",
+                    "done": true
+                  },
+                  "done": "Marked done",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 5,
+                      "text": "Tell the bank the new address",
+                      "done": false
+                    }
+                  }
+                }
+              }
+            ],
+            "add": {
+              "id": "notes.line.add.v1",
+              "label": "Add a line",
+              "field": "text",
+              "placeholder": "Add a line",
+              "input": {
+                "id": "n_a"
+              },
+              "done": "Added to the note"
+            },
+            "footer": {
+              "text": "Open the note",
+              "open": {
+                "app": "dev.mini.notes",
+                "view": "main",
+                "params": {
+                  "noteId": "n_a"
+                }
+              }
             }
           }
         }
@@ -50693,14 +51619,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.8.0",
-    "sha256": "51372cd19290e5cd5f299fb30b4179eeafac6256eee4013f34cfadf2a4c72fe8",
-    "size": 318521,
+    "version": "0.9.0",
+    "sha256": "66fda38ab60d21ee41a55a5a61addc8ee9875591aed5fde91e4982a2a4cbafe5",
+    "size": 318952,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51912,6 +52838,7 @@
           "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there or take that back, or bring people in from it",
           "actions": [
             "schedule.events.list.v1",
+            "schedule.with.person.v1",
             "notes.search.v1",
             "notes.get.v1",
             "teamboard.tasks.list.v1",
@@ -51931,14 +52858,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.28.0",
-    "sha256": "2d3f6dac7bd9e4bd92c3022ab80e0d9637cc7cf132d630a77dd4c342e6da6ed8",
-    "size": 83414,
+    "version": "1.29.0",
+    "sha256": "ad2dc6536e7da290df3dca247e55cd91245a5ec1df478bda25bba704da6a1cb4",
+    "size": 84305,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52025,6 +52952,8 @@
             "properties": {
               "method": {
                 "type": "string",
+                "title": "What to do there",
+                "description": "GET reads the address. The others send something to it.",
                 "enum": [
                   "GET",
                   "POST",
@@ -52051,8 +52980,9 @@
               },
               "body": {
                 "type": "string",
+                "title": "What to send",
                 "maxLength": 1000000,
-                "description": "The request body as text. Send JSON as a string and set Content-Type."
+                "description": "The text to send. Send JSON as a string and set Content-Type."
               }
             },
             "required": [
@@ -52394,7 +53324,7 @@
         {
           "id": "platform.project.new.v1",
           "title": "Start an app project",
-          "description": "Makes a folder with a working starter app: a screen, a server with a database, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
+          "description": "Makes a folder with a working starter app: a screen, a database, with a server or without one, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
           "input": {
             "type": "object",
             "properties": {
@@ -52412,9 +53342,10 @@
                 "type": "string",
                 "enum": [
                   "react-python",
-                  "react-node"
+                  "react-node",
+                  "react-web"
                 ],
-                "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages."
+                "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages. react-web: the same screen with its database in the page and no server, so it also runs on Windows and phones: choose it for up to about 100,000 rows when the app needs no other program, no internet and no big files."
               }
             },
             "required": [
@@ -52860,8 +53791,9 @@
             "properties": {
               "text": {
                 "type": "string",
+                "title": "What to say",
                 "maxLength": 300,
-                "description": "The message, one plain sentence.",
+                "description": "The message, in one plain sentence.",
                 "minLength": 1
               }
             },
@@ -53053,25 +53985,30 @@
             "properties": {
               "prompt": {
                 "type": "string",
+                "title": "What to ask",
                 "maxLength": 100000,
-                "description": "Everything the model needs; it sees nothing else.",
+                "description": "Everything the model needs to know. It sees nothing else, so put in the text it is about.",
                 "minLength": 1
               },
               "system": {
                 "type": "string",
+                "title": "How it should answer",
                 "maxLength": 20000,
-                "description": "Standing instructions for the model."
+                "description": "Standing instructions for the model, like “Answer in two sentences”."
               },
               "maxTokens": {
                 "type": "integer",
+                "title": "Longest answer",
+                "description": "The most tokens the answer may take. 800 is about a page.",
                 "minimum": 1,
                 "maximum": 4000,
                 "default": 800
               },
               "model": {
                 "type": "string",
+                "title": "Which model",
                 "maxLength": 200,
-                "description": "A model id from platform.model.list.v1. Leave out for the default."
+                "description": "A model id from platform.model.list.v1. Left out, the usual one."
               }
             },
             "required": [
@@ -53733,38 +54670,44 @@
             "properties": {
               "id": {
                 "type": "string",
+                "title": "Short name",
                 "maxLength": 40,
-                "description": "A short name to change or remove it later. Leave out and one is made.",
+                "description": "A name to change or remove the reminder by later. Left out, one is made.",
                 "pattern": "^[A-Za-z0-9._-]+$"
               },
               "text": {
                 "type": "string",
+                "title": "What to say",
                 "maxLength": 300,
-                "description": "What the notification says.",
+                "description": "What the reminder says.",
                 "minLength": 1
               },
               "at": {
                 "type": "string",
+                "title": "Once, at this time",
                 "maxLength": 35,
-                "description": "Once, at this date and time with its offset from UTC, such as \"2026-03-14T17:00+05:30\". Within a year. The reminder is gone after it has shown, unless it repeats.",
+                "description": "The date and time with its offset from UTC, such as \"2026-03-14T17:00+05:30\", within a year. The reminder is gone after it has shown, unless it repeats.",
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,3})?)?(Z|[+-][0-9]{2}:[0-9]{2})$"
               },
               "inMinutes": {
                 "type": "integer",
+                "title": "Once, in this many minutes",
                 "minimum": 1,
                 "maximum": 1440,
-                "description": "Once, this many minutes from now, such as 10 for a timer. In place of at."
+                "description": "Counted from now, such as 10 for a timer. In place of at."
               },
               "every": {
                 "type": "string",
+                "title": "Again and again, every",
                 "maxLength": 6,
-                "description": "How often: a number and m, h or d, such as \"30m\" or \"2h\".",
+                "description": "A number and m, h or d, such as \"30m\" or \"2h\".",
                 "pattern": "^[0-9]{1,4}[mhd]$"
               },
               "daily": {
                 "type": "string",
+                "title": "Every day at",
                 "maxLength": 5,
-                "description": "A time of day in 24-hour form, such as \"09:00\".",
+                "description": "A time in 24-hour form, such as \"09:00\".",
                 "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
               },
               "days": {
@@ -56813,7 +57756,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "The teammate's name or email address, or with conversation its title as it was read. The person sees it when they are asked."
+                "description": "The teammate's name or email address, or with conversation its title as it was read, followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
               },
               "text": {
                 "type": "string",
@@ -58332,8 +59275,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.21.0",
-    "sha256": "ea7898e4190170faea1c3de7353d334681813475c72c4556a41945896940af50",
-    "size": 881318,
+    "sha256": "3507d26a762771c3222f3295c2ef956464f68ec9f0a097844123b6c03d2f629e",
+    "size": 882888,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -58818,7 +59761,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep the messages you send offline until the portal can be reached, and the conversations you put aside in Messages"
+          "reason": "Keep the messages you send offline until the portal can be reached, what you have written and not sent, and the conversations you put aside in Messages"
         }
       ],
       "settings": [
@@ -59153,14 +60096,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.17.0",
-    "sha256": "f1384c1aca51a0215fa82435ddc73f4bdce3958b37461ab78494bad47a3aa2a6",
-    "size": 1151716,
+    "version": "1.19.0",
+    "sha256": "cdec48ffae8026f3943383bac6da8b24e489a367e5688bd7e46477d2f0045b5b",
+    "size": 1224926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.17.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59576,6 +60519,110 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.dates.list.v1",
+          "title": "Give Schedule the dates you keep from PDFs",
+          "description": "For the person's Schedule: with Labs: Keep a PDF's dates on, the dates they circled in PDFs, by their own words and the PDF's title. Never where a file is kept or what else it says. Schedule asks only when the person picked Reader there; other apps and assistants are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "icon": {
+                "type": "string"
+              },
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "open": {
+                      "type": "object"
+                    },
+                    "done": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "day",
+                    "open"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "reader.dates.done.v1",
+          "title": "Tick off a date you keep from a PDF",
+          "description": "For the person's Schedule: marks one date they circled in a PDF as done, or not done again. The date stays circled in its PDF. Other apps and assistants are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "done": {
+                "type": "boolean",
+                "description": "False takes the mark back. Left out: done."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "undo": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "done"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -60076,6 +61123,10 @@
             "about",
             "item"
           ]
+        },
+        {
+          "id": "dates.items",
+          "version": "1.0.0"
         }
       ],
       "settings": [
@@ -60133,6 +61184,13 @@
           "type": "boolean",
           "title": "Labs: Copy a table as cells",
           "description": "Point at a table in a PDF, or use More › Tables in this PDF, to look over its cells, then copy them for a spreadsheet or save them as a CSV file. Works for tables with or without lines, and says when the columns are a guess. A table that is a picture is not found. Read on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTableMath",
+          "type": "boolean",
+          "title": "Labs: Work with a table on the page",
+          "description": "Rest on a column of figures in a PDF's table and its total is pencilled under the last one. Drag down over part of the column to add up only those cells, and press the figure for the average, the highest, the lowest or how many. When the table has a total of its own, a small tick says that it adds up, or a line says by how much it does not. Open in Tables saves the cells as a CSV file in the folder Tables from PDFs, only when you press it. Read on this device; percentages and mixed currencies are never added up. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -60206,10 +61264,45 @@
           "default": false
         },
         {
+          "key": "labsCutOut",
+          "type": "boolean",
+          "title": "Labs: Cut out a figure",
+          "description": "Scissors for the pages of a PDF. Press X, then press a chart, a table or a picture the Reader found by its caption, or drag around anything you like. The piece lands as a paper slip at the bottom, with its caption and page. From there save it to Notes with a way back to its page, copy it, or save it as a picture. Nothing leaves Reader until you press one of these, and the PDF itself is never sent. Notes shows the picture itself when its own Labs: Pictures in notes is on. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPaperTag",
           "type": "boolean",
           "title": "Labs: Put a PDF where it belongs",
           "description": "When you open a bill, a receipt, a booking or a recipe, a small paper tag hangs at the top of the first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook. The tag is then stamped with where it went. It shows only when Reader is sure what the paper is, and only for apps you have. Read on this device by rules, without an assistant, in English only. Card numbers, bank details, addresses and the file itself are never sent. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLearnWords",
+          "type": "boolean",
+          "title": "Labs: Learn a PDF's words",
+          "description": "Learn the words a PDF defines with Flashcards, and see the page get lighter as you do. More › Terms in this PDF makes a deck of them, each with the PDF's own meaning, and you choose which go. Each word then has a dotted line on the page that gets shorter as you learn it and is gone once you know it. Rest on a word at any time to see its meaning. Brings Terms explained with it. Nothing is sent until you press Add or Learn it, and the file never is. Needs Flashcards, and a PDF saved in your workspace. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsEchoes",
+          "type": "boolean",
+          "title": "Labs: Where your notes quote this PDF",
+          "description": "Open a PDF you saved words from, and each passage your notes quote has a faint pencil bracket beside it. Rest on one, or press it, to read what you wrote there and to open the note. More steps through them all. Reads your own notes on this device; nothing in the PDF or in Notes is changed, and nothing is shown while you present. PDFs in your workspace only. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsReviewWork",
+          "type": "boolean",
+          "title": "Labs: See a review through",
+          "description": "In a project, a comment of a review can become a task on the project's board. The comment then says how that task stands, who has it and when it is due, and with Review notes on the page on, its marker gets a tick when the task is done. The top of the review says how many comments are settled, with one small segment for each. For two or more open comments, More opens a new event in Schedule with those comments in its notes, to go over them together. You add people and create it there. Reader asks Board how the tasks stand when the review opens, when you come back to it and when a comment gets a task. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsKeepDates",
+          "type": "boolean",
+          "title": "Labs: Keep a PDF's dates",
+          "description": "In the list of dates of a PDF of your workspace, circle a day that is still ahead. The page shows the same ring, the date waits under your own words for it, and in its last week Reader's start screen says so. Schedule can show it too, when you pick Reader under Dates from your apps. Ask for a day a week before as well, or tick it off. A duty can become a task on your board, after you look it over. Kept on this device; the file and where it is are never shown or sent. Only a date written with its day, month and year can be kept. Brings the list of dates, amounts and duties along. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -60224,13 +61317,16 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, and what you made from a PDF in another app, on this device"
+          "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, the words of a PDF you are learning, the dates you keep from a PDF, which tables you saved for Tables, and what you made from a PDF in another app, on this device"
         },
         {
           "id": "actions.invoke",
-          "reason": "For four Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Undo takes some of these back. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file and where you keep it are never sent",
+          "reason": "For ten Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Keep a PDF's dates: a duty you make a task goes to Board the same way. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. See a review through: Schedule gets a length to find an open time, and the title and open comments of the review in the new event you ask for; Board gets nothing about the review. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file is never sent, and where you keep it is told only to Notes",
           "actions": [
             "files.pdf.keep.v1",
+            "files.picture.keep.v1",
+            "files.create.v1",
+            "files.folder.create.v1",
             "teamboard.task.create.v1",
             "teamboard.tasks.list.v1",
             "schedule.event.create.v1",
@@ -60238,7 +61334,10 @@
             "schedule.time.open.v1",
             "schedule.about.list.v1",
             "flashcards.cards.add.v1",
+            "flashcards.deck.get.v1",
+            "flashcards.decks.list.v1",
             "focus.session.start.v1",
+            "notes.about.v1",
             "bills.upcoming.v1",
             "bills.add.v1",
             "bills.restore.v1",
@@ -60259,7 +61358,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
+          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Send to Notes or a note that quotes the PDF, or send it a piece you cut out, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there, or Schedule when you choose Open Schedule after you keep a date"
         },
         {
           "id": "shell.sidebar",
@@ -60277,8 +61376,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.24.0",
-    "sha256": "42f2088c085c478e1f8662e262b80d8f46cf5bd20a3cc5aaef40f6c8b59e53da",
-    "size": 496677,
+    "sha256": "d8f8fb537ad9d4d3c9584963e896fe0fb0d6db78d21642e7c0307113efaee91f",
+    "size": 536028,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -60377,7 +61476,7 @@
         {
           "id": "recipes.find.v1",
           "title": "Find a ready-made recipe",
-          "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Reads and changes nothing.",
+          "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Asked in general what Mini can do by itself ('what can you automate', 'set up my week'), it answers with setUp instead: one sheet that offers a few routines to choose from. Reads and changes nothing.",
           "input": {
             "type": "object",
             "properties": {
@@ -60439,6 +61538,24 @@
                       "type": "array",
                       "description": "What it could start on: triggerOnEvent, when (in words) and the eventInputs it can fill from what happened"
                     }
+                  }
+                }
+              },
+              "setUp": {
+                "type": "object",
+                "description": "Only for a general question: Set up my week, with text to pass on, examples and open, the view that shows it",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "examples": {
+                    "type": "array"
+                  },
+                  "open": {
+                    "type": "object"
                   }
                 }
               }
@@ -60615,6 +61732,36 @@
                   "type": "integer"
                 },
                 "description": "Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view)"
+              },
+              "list": {
+                "type": "object",
+                "description": "The list this run is one of, so that all of its runs are kept to undo together (taken only from the person or Recipes' own view)",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "n": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Its place in the list, from 0"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "What this run is for, by name"
+                  }
+                },
+                "required": [
+                  "id",
+                  "n",
+                  "name"
+                ]
+              },
+              "next": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The id of an earlier run of this recipe that left out part of a long list: this run does the ones that one did not come to (taken only from the person or Recipes' own view)"
               },
               "fromTeam": {
                 "type": "array",
@@ -61037,6 +62184,8 @@
             "properties": {
               "day": {
                 "type": "string",
+                "title": "Which day",
+                "description": "The day to sum up. Today when left out",
                 "enum": [
                   "today",
                   "yesterday"
@@ -61073,27 +62222,33 @@
             "type": "object",
             "properties": {
               "items": {
+                "title": "What to list",
                 "description": "The list, or the JSON text of one. In a recipe's step: {{steps.0.output.todos}}"
               },
               "line": {
+                "title": "How a line reads",
                 "type": "string",
                 "description": "How a line reads, with {{item}}, {{item.title}} (any field) and {{itemNumber}}. Left out: \"- {{item}}\", the thing's title or name"
               },
               "groupBy": {
                 "type": "string",
-                "description": "A field to put the things under headings by"
+                "title": "Put under headings by",
+                "description": "A detail (a field) of each thing to group them by, like note"
               },
               "sortBy": {
                 "type": "string",
-                "description": "A field to sort by, smallest, earliest or A first"
+                "title": "Sort by",
+                "description": "A detail (a field) of each thing to sort by, like title or date: smallest, earliest or A first"
               },
               "newestFirst": {
                 "type": "boolean",
-                "description": "The other way round: newest, latest or biggest first. Without sortBy, by the field that says when"
+                "title": "Turn the order round",
+                "description": "Newest, latest or biggest first. Without a detail to sort by, by the one that says when"
               },
               "limit": {
                 "type": "integer",
-                "description": "The most lines, 1 to 1000. 100 when left out, and then a last line says how many more there are"
+                "title": "At most this many lines",
+                "description": "From 1 to 1000. 100 when left out, and then a last line says how many more there are"
               },
               "where": {
                 "description": "Only the things whose field fits, or a list of these that must all fit",
@@ -61125,14 +62280,16 @@
               },
               "empty": {
                 "type": "string",
-                "description": "The text when nothing is left. Nothing when left out"
+                "title": "If there is nothing",
+                "description": "What to write when the list is empty. Nothing when left out"
               },
               "dateFields": {
                 "type": "array",
+                "title": "Write these as dates",
                 "items": {
                   "type": "string"
                 },
-                "description": "Fields that hold a date or a time, to write as 24 Dec or 24 Dec 14:30"
+                "description": "Details (fields) that hold a date or a time, to write as 24 Dec or 24 Dec 14:30"
               },
               "tzOffsetMinutes": {
                 "type": "integer",
@@ -61176,18 +62333,21 @@
             "properties": {
               "text": {
                 "type": "string",
-                "description": "The text, one thing on each line. Empty lines and lines that are there twice are left out, and a \"- \" at the start of one is taken off"
+                "title": "Text to split",
+                "description": "One thing on each line. Empty lines and lines that are there twice are left out, and a \"- \" at the start of one is taken off"
               },
               "kind": {
                 "type": "string",
+                "title": "What each line is",
                 "enum": [
                   "text",
                   "web address"
                 ],
-                "description": "What each line is. text when left out: every line is kept"
+                "description": "text keeps every line, and is the usual"
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many lines",
                 "minimum": 1,
                 "maximum": 1000,
                 "description": "The most lines to keep. 50 when left out"
@@ -61279,7 +62439,8 @@
               },
               "empty": {
                 "type": "string",
-                "description": "The text when every part is empty. Nothing when left out"
+                "title": "If there is nothing",
+                "description": "What to write when every part is empty. Nothing when left out"
               }
             },
             "required": [
@@ -62337,6 +63498,50 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "recipes.widget.run.v1",
+          "title": "Run a recipe widget",
+          "description": "The one recipe a person chose, whether it is running and how its last run went, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.widget.recipes.v1",
+          "title": "Recipes a widget can show",
+          "description": "The recipes to choose one from for the Run a recipe widget. To find a recipe, use recipes.find.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "launcher": {
@@ -62367,6 +63572,24 @@
             ],
             "mode": "screen",
             "action": "recipes.launcher.routines.v1"
+          },
+          {
+            "id": "set-up",
+            "title": "Set up my week",
+            "subtitle": "Choose a few things Mini does by itself",
+            "icon": "cal",
+            "keywords": [
+              "routine",
+              "automatic",
+              "automation",
+              "by itself",
+              "get started"
+            ],
+            "mode": "open",
+            "view": "main",
+            "input": {
+              "setUp": true
+            }
           }
         ]
       },
@@ -62543,6 +63766,94 @@
               "tint": "danger"
             }
           }
+        },
+        {
+          "id": "run",
+          "title": "Run a recipe",
+          "description": "One recipe you choose, with a button that runs it, Stop while it runs, and how the last run went",
+          "action": "recipes.widget.run.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "placements": [
+            "sidebar",
+            "topbar"
+          ],
+          "privacy": "private",
+          "options": [
+            {
+              "id": "recipe",
+              "label": "Recipe",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "None yet"
+                }
+              ],
+              "from": "recipes.widget.recipes.v1"
+            }
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Run a recipe",
+            "value": "",
+            "subtitle": "Last run worked",
+            "updatedAt": 1794400000000,
+            "items": [
+              {
+                "id": "tidy",
+                "title": "Tidy the downloads",
+                "subtitle": "Moves old files into folders by month",
+                "icon": "folder",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.recipes",
+                  "view": "main",
+                  "params": {
+                    "recipeId": "tidy"
+                  }
+                }
+              },
+              {
+                "id": "run_1",
+                "title": "Every step worked",
+                "subtitle": "Last run",
+                "icon": "check",
+                "tint": "ok",
+                "time": 1794396400000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.recipes",
+                  "view": "main",
+                  "params": {
+                    "recipeId": "tidy"
+                  }
+                }
+              }
+            ],
+            "actions": [
+              {
+                "id": "recipes.run.v1",
+                "label": "Run",
+                "icon": "play",
+                "input": {
+                  "id": "tidy"
+                }
+              }
+            ],
+            "chosen": {
+              "text": "Tidy the downloads"
+            },
+            "glance": {
+              "text": "Last run worked",
+              "icon": "check",
+              "tint": "ok"
+            }
+          }
         }
       ],
       "intents": [
@@ -62689,8 +64000,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.16.0",
-    "sha256": "da0131c11934f5999e16f3832a02f9143c491deb9c27b021e921a03df38f6909",
-    "size": 383445,
+    "sha256": "ef643fa81e23c596149f5b2d910a700d3563e6b62cbf7ba622b0022ea248298a",
+    "size": 385825,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -63033,14 +64344,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.56.0",
-    "sha256": "2f6fd2614812c56c3f2b18cedf5833b774564b6e6d8ba188c2e53e61c7b9a551",
-    "size": 487255,
+    "version": "0.57.0",
+    "sha256": "0c69f5034a4bb4ce4c7b516f9e3c34ce46137a8d81c6632f068b11e18db3c938",
+    "size": 491419,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.56.0",
+      "version": "0.57.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -63093,7 +64404,7 @@
         },
         {
           "id": "schedule",
-          "reason": "Check once a minute, only while reminders are on and Mini is open, whether one of your events is about to start or has just ended"
+          "reason": "Check once a minute, only while reminders are on and Mini is open, whether one of your events is about to start or has just ended, and once in the morning what your apps have on that day, when you ask for that note"
         }
       ],
       "actions": [
@@ -63294,19 +64605,23 @@
             "properties": {
               "from": {
                 "type": "string",
-                "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+                "title": "From this day",
+                "description": "The first day, like 2026-12-24 (YYYY-MM-DD, local). Today when left out."
               },
               "to": {
                 "type": "string",
-                "description": "Optional. Last day, YYYY-MM-DD, local, included. Default six days after from. At most 31 days from from."
+                "title": "Until this day",
+                "description": "The last day, like 2026-12-31 (YYYY-MM-DD, local). It counts too. Left out, six days after the first; at most 31 days after it."
               },
               "limit": {
                 "type": "number",
-                "description": "Optional. Most events to return. Default 40, at most 100."
+                "title": "At most this many",
+                "description": "The most events to list. 40 when left out, 100 at most."
               },
               "person": {
                 "type": "string",
-                "description": "Optional. A person's user id: only the events they host or are asked to, and your own Only me events."
+                "title": "Only with this person",
+                "description": "A person’s user id: only events they host or are asked to, and your own Only me events."
               },
               "unattended": {
                 "type": "boolean",
@@ -63644,27 +64959,33 @@
             "properties": {
               "title": {
                 "type": "string",
-                "description": "What the event is called, up to 120 characters."
+                "title": "What it is called",
+                "description": "The name of the event, up to 120 characters."
               },
               "date": {
                 "type": "string",
-                "description": "The day, YYYY-MM-DD, local time."
+                "title": "Day",
+                "description": "The day, like 2026-12-24 (YYYY-MM-DD, local time)."
               },
               "time": {
                 "type": "string",
-                "description": "The start time, HH:mm, 24-hour, local time."
+                "title": "Starts at",
+                "description": "The time it starts, like 14:30 (HH:mm, 24-hour, local time)."
               },
               "minutes": {
                 "type": "number",
-                "description": "Optional. How long it lasts. Default 30, at least 5."
+                "title": "How many minutes",
+                "description": "How long it lasts, at least 5 minutes. 30 when left out."
               },
               "notes": {
                 "type": "string",
-                "description": "Optional. Up to 2000 characters."
+                "title": "Notes",
+                "description": "Anything to keep with the event, up to 2000 characters."
               },
               "link": {
                 "type": "string",
-                "description": "Optional. An https link to join somewhere outside Mini."
+                "title": "Link to join",
+                "description": "A web address to join it at, starting with https, for a call somewhere outside Mini."
               },
               "about": {
                 "type": "object",
@@ -64113,6 +65434,59 @@
           "handler": "worker"
         },
         {
+          "id": "schedule.from.list.v1",
+          "title": "When events made from an app's things are",
+          "description": "The coming events on this workspace's or project's shared schedule that were made from a thing in the asking app, and those over for less than a week: the way back to that thing, the event's id, its day, start and end. Answered only to that app.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "back": {
+                      "type": "object",
+                      "description": "the view params that open the thing in the asking app"
+                    },
+                    "eventId": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD; with eventId it opens the event"
+                    },
+                    "start": {
+                      "type": "string",
+                      "description": "local time, YYYY-MM-DDTHH:mm"
+                    },
+                    "end": {
+                      "type": "string",
+                      "description": "local time, YYYY-MM-DDTHH:mm"
+                    },
+                    "past": {
+                      "type": "boolean",
+                      "description": "true when it is over"
+                    }
+                  }
+                }
+              },
+              "incomplete": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "events"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "schedule.about.today.v1",
           "title": "Board tasks planned earlier today",
           "description": "The Board tasks the person had set time aside for today, where that time is over and no other time is planned: each task's id and that time. Answered only to the Dashboard and to the person.",
@@ -64243,6 +65617,28 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "schedule.dates.morning.v1",
+          "title": "Morning note",
+          "description": "Runs once a day at the time the person chose under Dates from your apps, and shows one note with what the picked apps have on that day. Only that note itself runs it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -64405,6 +65801,62 @@
             },
             "required": [
               "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "schedule.with.person.v1",
+          "title": "Private events with someone",
+          "description": "The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "who": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Full names and email addresses of one person, at most 6."
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 200 days."
+              }
+            },
+            "required": [
+              "who",
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "off": {
+                "type": "boolean",
+                "description": "true when the person keeps these titles in Schedule"
+              },
+              "incomplete": {
+                "type": "boolean"
+              },
+              "problem": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "events"
             ]
           },
           "sideEffect": "none",
@@ -64850,7 +66302,7 @@
           "key": "labsAppDates",
           "type": "boolean",
           "title": "Labs: Dates from your apps",
-          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Where you pick the apps you can also ask for one note in the morning with what they have on that day. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -64939,7 +66391,7 @@
         {
           "key": "titlesInApps",
           "type": "boolean",
-          "title": "Show my event titles in Focus, Capital, Check-ins and the Dashboard",
+          "title": "Show my event titles in Focus, Capital, Check-ins, People and the Dashboard",
           "description": "They stay on this device. When this is off, only the Up next widget and the Dashboard's Today card still name your Only me events.",
           "default": true
         },
@@ -64995,14 +66447,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.14.0",
-    "sha256": "2ef5ea28827d3e530f86f35ebd183ea6da77fd232df2b18ecc357ce248d25008",
-    "size": 327170,
+    "version": "0.15.0",
+    "sha256": "7601e59f4177724532557e42c720d5caf901bb6671bc4bb7ed2eaa9dab95d86f",
+    "size": 329113,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65220,6 +66672,10 @@
                       "type": "string",
                       "description": "The id of the trip in the Trips app that these costs are for"
                     },
+                    "settleBy": {
+                      "type": "string",
+                      "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                    },
                     "shared": {
                       "type": "object",
                       "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -65409,6 +66865,10 @@
               "trip": {
                 "type": "string",
                 "description": "The id of the trip in the Trips app that these costs are for"
+              },
+              "settleBy": {
+                "type": "string",
+                "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
               },
               "shared": {
                 "type": "object",
@@ -65847,6 +67307,10 @@
               "trip": {
                 "type": "string",
                 "description": "The id of the trip in the Trips app that these costs are for"
+              },
+              "settleBy": {
+                "type": "string",
+                "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
               },
               "shared": {
                 "type": "object",
@@ -66449,6 +67913,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -66940,6 +68408,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -67291,6 +68763,10 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
+                  },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -67652,6 +69128,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -68007,6 +69487,10 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
+                  },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -68388,6 +69872,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -68763,6 +70251,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -69119,6 +70611,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -69470,6 +70966,10 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
+                  },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -69827,6 +71327,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70008,6 +71512,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70100,7 +71608,7 @@
         {
           "id": "sharedcosts.group.update.v1",
           "title": "Change a group",
-          "description": "Renames a group, archives it or takes it out of the archive, or changes its currency while it has no costs.",
+          "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs.",
           "input": {
             "type": "object",
             "properties": {
@@ -70126,6 +71634,10 @@
                 "type": "string",
                 "maxLength": 64,
                 "description": "The id of the trip in the Trips app that these costs are for. Empty takes the link away."
+              },
+              "settleBy": {
+                "type": "string",
+                "description": "A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away."
               }
             },
             "required": [
@@ -70187,6 +71699,10 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
+                  },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -70349,6 +71865,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70509,6 +72029,10 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
+                  },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -70681,6 +72205,10 @@
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
                   },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70846,6 +72374,10 @@
                   "trip": {
                     "type": "string",
                     "description": "The id of the trip in the Trips app that these costs are for"
+                  },
+                  "settleBy": {
+                    "type": "string",
+                    "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
                   "shared": {
                     "type": "object",
@@ -71577,8 +73109,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "e759d7d0532a95d1d417519c0fccea4d6cf134c40732dff2b7f5e83e08e7a803",
-    "size": 251664,
+    "sha256": "e91c8e2eb65ea1de8e2fdcb22cc92544a4da970690eaa4c4a912607261ff5e79",
+    "size": 251966,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -73277,8 +74809,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "9b3c8e173dd8370849ba62b6775f95d9c9a0b1b5f7beff16c54b8bbc5a89f186",
-    "size": 259175,
+    "sha256": "9a7b54a948f8b3636ad93cf3df3b30c10f9586cdbf565e65a061b014e00de3b3",
+    "size": 259491,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -73749,8 +75281,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.5.1",
-    "sha256": "7ea7a64ae964c03dc751d75592f94b7423a5915299915c9d5449f28fb31ad821",
-    "size": 347225,
+    "sha256": "d6b67b8b47006059a49cd1438e56635e1032265a68ecc6f73571a2aefdd80586",
+    "size": 347539,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -74205,8 +75737,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.34.0",
-    "sha256": "ec31cd72ae550b377d337f7aaa5eebd1832289bc755c6ad6f3e43aa2aac964c6",
-    "size": 703260,
+    "sha256": "7d1f45e8464b2f48ada687d65ba66683f2c603c45176545c6c056eea2af462ca",
+    "size": 705085,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -74271,21 +75803,28 @@
             "properties": {
               "assignee": {
                 "type": "string",
-                "description": "\"me\", \"unassigned\", \"bots\" (any bot or agent), \"mybots\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
+                "title": "Whose tasks",
+                "description": "me, unassigned, or a person’s name or email. For bots and agents: \"bots\" (any), \"mybots\", an address (user:<id> or bot:<ownerId>/<botId>) or \"agent:<name>\""
               },
               "column": {
                 "type": "string",
-                "description": "Column name or id, e.g. \"Doing\""
+                "title": "Only in this column",
+                "description": "A column by its name, like Doing, or its id"
               },
               "label": {
-                "type": "string"
+                "type": "string",
+                "title": "Only with this label",
+                "description": "A label on the task"
               },
               "query": {
                 "type": "string",
-                "description": "Words that must appear in the title or notes"
+                "title": "Words to look for",
+                "description": "Words that must be in the title or the notes"
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
+                "description": "The most tasks to list",
                 "minimum": 1,
                 "maximum": 500
               },
@@ -74483,17 +76022,20 @@
             "properties": {
               "days": {
                 "type": "integer",
+                "title": "How many days",
                 "minimum": 1,
                 "maximum": 90,
-                "description": "How many days back for finished tasks and ahead for due ones. Default 7. 1 is today for finished tasks, today and tomorrow for due ones."
+                "description": "How many days back for finished tasks and ahead for due ones. 7 when left out. 1 is today for finished tasks, today and tomorrow for due ones."
               },
               "project": {
                 "type": "string",
-                "description": "A project id from teamboard.projects.list.v1. Default the current board. Leave out on a personal board."
+                "title": "Project",
+                "description": "A project id from teamboard.projects.list.v1. Left out, the board that is open. A personal board has none."
               },
               "assignee": {
                 "type": "string",
-                "description": "\"me\", or a person's name or email: only their tasks. Default everyone's. On a personal board every task is yours."
+                "title": "Whose tasks",
+                "description": "me, or a person’s name or email. Left out, everyone’s. On a personal board every task is yours."
               }
             }
           },
@@ -74824,25 +76366,33 @@
             "properties": {
               "title": {
                 "type": "string",
-                "description": "What needs doing (up to 200 characters)"
+                "title": "What needs doing",
+                "description": "The task in a few words, up to 200 characters"
               },
               "notes": {
-                "type": "string"
+                "type": "string",
+                "title": "Notes",
+                "description": "Anything else to know about the task"
               },
               "column": {
                 "type": "string",
-                "description": "Column name or id (default: the first column, To do)"
+                "title": "Column",
+                "description": "A column by its name or id. Left out, the first one, To do"
               },
               "assignee": {
                 "type": "string",
-                "description": "\"me\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
+                "title": "Who does it",
+                "description": "me, or a person’s name or email. For bots and agents: an address (user:<id> or bot:<ownerId>/<botId>) or \"agent:<name>\""
               },
               "due": {
                 "type": "string",
-                "description": "Due date, YYYY-MM-DD, or today, tomorrow or in a week"
+                "title": "Due",
+                "description": "A day like 2026-12-24 (YYYY-MM-DD), or today, tomorrow or in a week"
               },
               "labels": {
                 "type": "array",
+                "title": "Labels",
+                "description": "Words to find the task by, one in each line",
                 "items": {
                   "type": "string"
                 }
@@ -75961,6 +77511,7 @@
               "id": "teamboard.task.create.v1",
               "label": "Add a task for today",
               "field": "title",
+              "day": "due",
               "input": {
                 "due": "today"
               },
@@ -76109,6 +77660,7 @@
               "id": "teamboard.task.create.v1",
               "label": "Add a task",
               "field": "title",
+              "day": "due",
               "input": {
                 "assignee": "me"
               },
@@ -76438,8 +77990,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.29.0",
-    "sha256": "5eecdd39afc16bfd85529553027096bd624940e83718dbd79e97439f08a23f27",
-    "size": 628932,
+    "sha256": "ef1a1d349736c165bcade942dcbd6462a774e55a5218e5f46d062904fa06bd0f",
+    "size": 629224,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -78038,8 +79590,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.2.0",
-    "sha256": "999a63887efd91396ea44ce438154e1805fe2a1a938988008ff2db2a66e49664",
-    "size": 293137,
+    "sha256": "8c69b355111296a9fb4e4d568da13ed9ed9b53da589c9de81b8086cea8cc5163",
+    "size": 293449,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -78619,8 +80171,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.14.0",
-    "sha256": "ed019c5683b4ff1f8eae6ad4f89c4322f1129043d30bb119cbe766c25fa0a0ba",
-    "size": 329925,
+    "sha256": "cb156c8feaaa70c82be0195049059ab5e9cb006c67b6ddd7382a2670f737d467",
+    "size": 330742,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -78755,7 +80307,21 @@
               "placeholder": "Add something to pack",
               "done": "On the packing list"
             }
-          }
+          },
+          "options": [
+            {
+              "id": "trip",
+              "label": "Trip",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "The next one"
+                }
+              ],
+              "from": "trips.widget.trips.v1"
+            }
+          ]
         }
       ],
       "actions": [
@@ -82574,6 +84140,28 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "trips.widget.trips.v1",
+          "title": "Trips a widget can show",
+          "description": "The trips that are on or coming, to choose one from for the Next trip widget. For other uses, use trips.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "capabilities": [
@@ -82650,8 +84238,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.12.0",
-    "sha256": "fec17e211bdaa7887af05cbcc49a272b169c3f72f77d8253bd663e5ffe206ddd",
-    "size": 233838,
+    "sha256": "e69ae93ebfcec3b066100caaa2a2d9cb0622d535f7f493b7926f9f62ed9bb20d",
+    "size": 234130,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -82821,8 +84409,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.18.0",
-    "sha256": "66d49283b80be93de29a04ffccbcdad1cf443a82f2fa315854ddde6b20baebba",
-    "size": 329221,
+    "sha256": "5bf4d8e4c76a228295824e63b2efa71db4d978aac3f13ce58c2b1e9b1f92e41e",
+    "size": 329529,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
