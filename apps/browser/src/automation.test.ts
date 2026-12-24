@@ -470,8 +470,6 @@ describe("fill, press, select, hover, scroll", () => {
   });
 });
 
-// ------------------------------------------------------------------------------------------------ fill_form
-
 // ------------------------------------------------------------------------------------------------ pages agents can only read
 
 describe("a page agents can only read", () => {
@@ -507,17 +505,9 @@ describe("a page agents can only read", () => {
     await start("https://shop.example/other");
     expect(await call("browser.click.v1", { ref: "e2" })).toMatchObject({ ok: true });
   });
-
-  it("a mark made while a form is being filled in stops the fields that are left", async () => {
-    await start();
-    await call("browser.snapshot.v1", {});
-    resetOps();
-    wv.perform.mockImplementationOnce(async () => { mark(); return { trusted: true }; });
-    const r = await call("browser.fill_form.v1", { fields: [{ ref: "e3", text: "SAVE10" }, { ref: "e3", text: "SAVE20" }] }).catch((e: unknown) => e);
-    expect(wv.perform).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(r)).not.toContain('"filled":2');
-  });
 });
+
+// ------------------------------------------------------------------------------------------------ fill_form
 
 describe("browser.fill_form.v1", () => {
   const form = (p = "e", doc = "d1") => makePage(doc, p, [
@@ -528,6 +518,14 @@ describe("browser.fill_form.v1", () => {
   const typed = () => wv.perform.mock.calls.map((c) => c[1]);
   const ready = async () => { page = form(); const t = await start(); await call("browser.snapshot.v1", {}); resetOps(); return t; };
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("stops at the next field once the person marks the page so agents can only read it", async () => {
+    await ready();
+    wv.perform.mockImplementationOnce(async () => { store.set("browser.agentReadPages", [Reads.pageKey("https://shop.example/cart")]); return { trusted: true }; });
+    const e = await call("browser.fill_form.v1", { fields: three(), submit: true }).catch((x: unknown) => x);
+    expect(e).toMatchObject({ code: "denied_by_rule", message: expect.stringContaining("agents can only read it") });
+    expect(typed()).toHaveLength(1);
+  });
 
   it("types every field in order with one input each, and never presses a key or clicks", async () => {
     await ready();
