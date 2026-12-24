@@ -175,6 +175,14 @@ article strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(-
 article .time { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; color: var(--muted); font-weight: var(--fw-medium); }
 article p { margin: var(--sp-1) 0 var(--sp-2); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); font-variant-numeric: tabular-nums; }
 
+/* A row that can be acted on: what it says, then its buttons at the end of the line; in a narrow pane the buttons go under it. */
+article.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+article.row > .row-main { flex: 1 1 220px; min-width: 0; } /* style-ok: the least that keeps a title readable beside the buttons */
+article.row > .row-main p { margin-bottom: 0; }
+article.row > form { flex: 1; }
+.row-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.row-acts button + button { margin-left: 0; }
+
 /* KPI cards: flat metric tiles with tabular Google Sans Code figures */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--sp-25); margin: var(--sp-35) 0 var(--sp-1); }
 .kpi {
