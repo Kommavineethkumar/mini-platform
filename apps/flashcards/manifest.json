@@ -280,6 +280,69 @@
       "handler": "worker"
     },
     {
+      "id": "flashcards.answered.v1",
+      "title": "See how many cards were reviewed",
+      "description": "Tells how many answers the person gave in reviews on each of the last 7 days, today first, and in which decks. It never says which cards or how well they went. Use this when the person asks how much they reviewed.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "The person's own calendar day, as YYYY-MM-DD"
+                },
+                "answers": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "decks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "answers": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "answers"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "date",
+                "answers",
+                "decks"
+              ]
+            }
+          }
+        },
+        "required": [
+          "days"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "flashcards.cards.search.v1",
       "title": "Find flashcards",
       "description": "Finds cards by words on either side, in one deck or in all of them. Accents and capitals do not matter. Use this when the person asks about a card, or before you change or delete one.",

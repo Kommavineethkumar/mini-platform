@@ -27,6 +27,9 @@ const ADDED_RULES: readonly string[] = [
   '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg[data-more-x]{--fade-s: 0px;--fade-e: 0px;-webkit-mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent);mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent);}}',
   '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg:is([data-more-x="start"], [data-more-x="both"]){--fade-s: 28px;}}',
   '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg:is([data-more-x="end"], [data-more-x="both"]){--fade-e: 28px;}}',
+  // An offer stands on the ground it is on: a Banner without its wash (offerLine.css).
+  ".mini-banner.mini-offer{background: transparent;}",
+  ".mini-banner.mini-offer .mini-banner-glyph{color: var(--muted);}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
