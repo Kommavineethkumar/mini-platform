@@ -169,6 +169,24 @@ describe("Thread", () => {
     expect(buttons("Show changes")).toHaveLength(1);
   });
 
+  it("in a narrow window with the app on show, says what a new version did over the box, until it is dismissed or read in the chat", async () => {
+    const news = () => root.querySelector(".bd-thread-news")?.textContent ?? "";
+    show({ turns: [turn("a")], head: 0, apart: true, onShowChanges: vi.fn() });
+    expect(news()).toBe("");
+    show({ turns: [turn("a"), turn("b", { say: "Added a total." })], head: 1, apart: true, onShowChanges: vi.fn() });
+    expect(news()).toContain("Added a total.");
+    expect(news()).toContain("Version 2");
+    await click("Dismiss");
+    expect(news()).toBe("");
+    expect(document.activeElement).toBe(box());
+    const three = [turn("a"), turn("b"), turn("c", { say: "Added a chart." })];
+    show({ turns: three, head: 2, apart: true });
+    expect(news()).toContain("Added a chart.");
+    show({ turns: three, head: 2 });
+    show({ turns: three, head: 2, apart: true });
+    expect(news()).toBe("");
+  });
+
   it("opens the changes of the turn asked for", async () => {
     const onShowChanges = vi.fn();
     show({ turns: [turn("a"), turn("b")], head: 1, onShowChanges });
