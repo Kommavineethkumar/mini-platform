@@ -127,7 +127,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 /* Recent check-ins heading, with a quiet streak line beside it. */
-.feed-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-25); }
+.feed-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-25); }
 /* What stands beside the heading keeps together at the end of the row. */
 .feed-head h2 { margin: 0; margin-inline-end: auto; }
 .streak { font-size: var(--fs-sm); }
@@ -219,7 +219,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 [dir="rtl"] .who-chev { transform: scaleX(-1); }
 .who-line[aria-expanded="true"] .who-chev { transform: rotate(90deg); }
 .who-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding-block-start: var(--sp-2); padding-inline-start: var(--sp-4); }
-@media (pointer: coarse) { .who-line { align-items: center; } }
+@media (pointer: coarse) { .who-line { align-items: center; } .who-chev { align-self: center; } }
 .who-body[hidden] { display: none; }
 .who-body p, .who-lists, .who-lists dd { margin: 0; }
 .who-lists { display: flex; flex-direction: column; gap: var(--sp-1); line-height: var(--lh); }
