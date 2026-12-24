@@ -243,7 +243,7 @@ function TerminalView({ step, masked }: { step: Step; masked?: boolean }) {
   return (
     <div class="term-view" style={{ borderRadius: "var(--r-md)", background: "var(--term-bg)", color: "var(--term-ink)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
-        <code style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
+        <code style={{ flex: 1, minWidth: 0, paddingBlock: "var(--sp-1)", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
         {code !== undefined && <Pill kind={code === 0 ? "ok" : "danger"}>exit {code}</Pill>}
         {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
       </div>

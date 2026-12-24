@@ -12,7 +12,7 @@ it("takes only the first decision when normal and full-auto approvals arrive bef
   try {
     await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} onApprovePlan={approve} />, root));
     const buttons = [...root.querySelectorAll<HTMLButtonElement>("button")];
-    const normal = buttons.find((b) => b.textContent?.includes("Approve & Execute"));
+    const normal = buttons.find((b) => b.textContent?.includes("Approve & execute"));
     const full = buttons.find((b) => b.textContent?.includes("Approve (Full auto)"));
     if (!normal || !full) throw new Error("Expected both approval choices");
     await act(() => { normal.click(); full.click(); });
@@ -146,7 +146,7 @@ it.each(["approval", "revision request"] as const)("reports unconfirmed %s only 
   const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent === text)!;
   const field = () => root.querySelector("input");
   const display = () => root.querySelector('[role="status"]')?.textContent;
-  const press = () => button(kind === "approval" ? "Approve & Execute" : "Send feedback");
+  const press = () => button(kind === "approval" ? "Approve & execute" : "Send feedback");
   const feedback = "Keep my exact revision wording.";
   try {
     await show(original);
@@ -187,7 +187,7 @@ it("preserves the dispatch warning when an approval was already saved on that sa
   }} onApprovePlan={approve} />, root));
   try {
     await show("draft");
-    await act(() => { [...root.querySelectorAll("button")].find(b => b.textContent === "Approve & Execute")?.click(); });
+    await act(() => { [...root.querySelectorAll("button")].find(b => b.textContent === "Approve & execute")?.click(); });
     await show("approved");
     await act(async () => { finish(false); await held; });
     expect(root.textContent).toContain("Approved");
@@ -220,7 +220,7 @@ it.each(["approved", "executing"] as const)("keeps unsent feedback copyable when
     expect(recovery()?.readOnly).toBe(true);
     expect(root.querySelector("form.plan-revise")).toBeNull();
     expect(button("Send feedback")).toBeUndefined();
-    expect(button("Approve & Execute")).toBeUndefined();
+    expect(button("Approve & execute")).toBeUndefined();
     expect(revise).not.toHaveBeenCalled();
     expect(approve).not.toHaveBeenCalled();
 
