@@ -2,7 +2,7 @@
 // permissions need consent, then an Installing step while the host works and the installed screen.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
-import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, textPx } from "@mini/kit";
+import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, SETTLE_SM, settle, textPx } from "@mini/kit";
 import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
@@ -90,6 +90,15 @@ export function InstallFlow(props: {
   /** The press that started the host call installs (no review expected), so the Installing step shows while it runs. */
   const [installing, setInstalling] = useState(false);
   const act = useAction();
+  // "Who is this for?" and Confirm share one dialog, which stays: the step inside it settles, forward and back.
+  const step = useRef<HTMLDivElement>(null);
+  const stepAt = useRef(confirming);
+  useLayoutEffect(() => {
+    if (stepAt.current === confirming) return;
+    stepAt.current = confirming;
+    const body = step.current?.parentElement;
+    if (body) settle(body, SETTLE_SM);
+  }, [confirming]);
 
   const finish = (app: InstalledApp, reach?: string[], had?: ShellApp) => {
     // A new name or icon for an app that is here is said in one line; there is nothing to open or to turn on.
@@ -187,7 +196,7 @@ export function InstallFlow(props: {
           <Button onClick={() => setConfirming(false)} disabled={act.busy}>Back</Button>
           <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
         </>}>
-        <div data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+        <div ref={step} data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
           <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
           <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{copy.line}</div>
         </div>
@@ -208,7 +217,7 @@ export function InstallFlow(props: {
       </>}>
       {fixed && !act.error && <div class="muted" role="status" style={{ fontSize: "var(--fs-body)" }}>{!target.updating ? "Checking what it asks for…" : "Checking what changed in this version…"}</div>}
       {!fixed && (
-        <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+        <div ref={step} role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {opts.map((o) => (
             <Radio name="scope" checked={pick === o.value} disabled={Boolean(o.disabled)} onChange={() => setPick(o.value)} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.label}</b>} sub={o.disabled ?? o.hint} />
           ))}

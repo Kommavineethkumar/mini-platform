@@ -1,6 +1,6 @@
 // The list action as the host's worker runs it: which rooms it reads, what the setting changes, what it does with a huge
 // schedule. The shaping itself is in agent-events.test.ts.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { collabScopeKey } from "@mini/types";
 import { ME_KEY } from "../src/reminders";
 import { READ_CAP } from "../src/widgets";
@@ -38,6 +38,12 @@ const run = async (h: ReturnType<typeof harness>, input: unknown = { from: "2024
 };
 
 describe("the list action in the worker", () => {
+  it("lists an event with a join link where there is no URL, as in Mini's workers", async () => {
+    const h = harness({ settings: { chatReadsPrivate: true }, kv: { [`${PERSONAL}/e/call`]: saved({ title: "Design review", link: "https://meet.example.com/abc?x=1" }), [`${PERSONAL}/e/bad`]: saved({ title: "Not a link", link: "https://" }) } });
+    await worker();
+    vi.stubGlobal("URL", undefined);
+    try { expect((await run(h)).events.map((e) => [e.title, e.link])).toEqual([["Design review", "https://meet.example.com/abc?x=1"]]); } finally { vi.unstubAllGlobals(); }
+  });
   it("the list action reads the rooms the widget reads, skips tombstones, and never reads another workspace's team cache", async () => {
     const h = harness({
       context: teamContext,
@@ -153,6 +159,31 @@ describe("the list action in the worker", () => {
       const moved = { [`${teamPrefix()}/e/t1`]: saved({ start: at(5, 14), end: at(5, 15), attendees: [sam] }) };
       const out = await run(harness({ context: teamContext, kv: { ...moved, [`${REPLIES}/meta`]: {}, ...Object.fromEntries([answer("t1", "u2", {})]) } }));
       expect(out.events[0]?.answers).toEqual({ coming: ["Rico"], maybe: [], cannot: [], noAnswer: ["Sam"] });
+    });
+  });
+
+  describe("which time suited", () => {
+    const sam: Person = { id: "u2", name: "Sam" };
+    const WHICH = `${teamPrefix()}-which-time`, QUESTION = "11111111-2222-3333-4444-555555555555";
+    const suits = (by: string, suit: string, writer = by) => [`${WHICH}/e/a~${QUESTION}~${by}`, { value: { choices: { [at(5, 10)]: suit }, name: "Someone" }, by: writer, seq: 2 }] as const;
+    const shared = { [`${teamPrefix()}/e/${QUESTION}`]: saved({ attendees: [sam, { id: "u3", name: "Kim" }, { id: "u4", name: "Lee" }] }), [`${WHICH}/meta`]: {} };
+
+    it("agrees with the page: who said it works is coming, only from their own entry, and what they answer the event with is newer", async () => {
+      const kv = { ...shared, ...Object.fromEntries([suits("u2", "yes"), suits("u3", "maybe"), suits("u4", "yes", "u2")]) };
+      expect((await run(harness({ context: teamContext, kv }))).events[0]?.answers).toEqual({ coming: ["Rico", "Sam"], maybe: [], cannot: [], noAnswer: ["Kim", "Lee"] });
+      const REPLIES = `${teamPrefix()}-replies`;
+      const reply: Reply = { answer: "no", start: at(5, 10), of: at(5, 10), name: "Sam" };
+      const both = { ...kv, [`${REPLIES}/meta`]: {}, [`${REPLIES}/e/${replyId(QUESTION, dayKey(at(5, 10)), "u2")}`]: { value: reply, by: "u2", seq: 1 } };
+      expect((await run(harness({ context: teamContext, kv: both }))).events[0]?.answers).toEqual({ coming: ["Rico"], maybe: [], cannot: ["Sam"], noAnswer: ["Kim", "Lee"] });
+    });
+
+    it("says nothing of a question that is no event, and reads only the answers to the events it lists", async () => {
+      const kv = { [`${teamPrefix()}/e/t1`]: saved(), [`${WHICH}/meta`]: {}, ...Object.fromEntries([suits("u2", "yes")]) };
+      const h = harness({ context: teamContext, kv });
+      const out = await run(h);
+      expect(out.events).toHaveLength(1);
+      expect(out.events[0]).not.toHaveProperty("answers");
+      expect(h.reads.some((k) => k.startsWith(WHICH))).toBe(false);
     });
   });
 

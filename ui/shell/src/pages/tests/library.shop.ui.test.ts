@@ -48,7 +48,7 @@ describe("the Library card name", () => {
     const css = readFileSync(`${process.cwd()}/src/pages/library/library.css`, "utf8");
     const min = Number(/--lb-card-min:\s*(\d+)px/.exec(css)?.[1]);
     expect(min).toBeGreaterThanOrEqual(200);
-    expect(css).toMatch(/\.lib-grid\[role="list"\]\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fill, minmax\(var\(--lb-card-min\), 1fr\)\)/);
+    expect(css).toMatch(/\.lib-grid\[role="list"\]\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fill, minmax\(min\(100%, var\(--lb-card-min\)\), 1fr\)\)/);
     expect(css).toMatch(/\.lib-grid \.lib-open\s*\{[^}]*white-space:\s*normal/);
     // WebKit ignores a clamp on a <button>, so it sits on the span inside it.
     expect(css).toMatch(/\.lib-grid \.lib-open-t\s*\{[^}]*-webkit-line-clamp:\s*2/);

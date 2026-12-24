@@ -2,7 +2,9 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 
 /** `ctx.cap` is generic in its result; the fake answers with one fixed shape per op, so it vouches for the type here. */
 const reply = <T>(value: unknown): T => value as T;
-type FileRec = { content: string; kind: string; mtime: number };
+/** `raw`: the bytes of a file made from base64, for one that is not text (a picture). */
+type FileRec = { content: string; kind: string; mtime: number; raw?: Buffer };
+const sizeOf = (file: FileRec) => file.raw?.length ?? new TextEncoder().encode(file.content).length;
 const ROOT = "${workspace}";
 /** `flags.caseInsensitive` makes host.fs rename treat "A.txt" and "a.txt" as the same destination, like the default macOS disk. */
 export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key: string, value: unknown) => Promise<void>) {
@@ -51,7 +53,7 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
       switch (op) {
         case "stat": {
           const file = files.get(path);
-          if (file) return reply({ exists: true, kind: file.kind, size: new TextEncoder().encode(file.content).length, mtime: file.mtime });
+          if (file) return reply({ exists: true, kind: file.kind, size: sizeOf(file), mtime: file.mtime });
           if (descendants.length || dirs.has(path)) return reply({ exists: true, kind: "dir", size: 0, mtime: 100 });
           return reply({ exists: false });
         }
@@ -61,22 +63,28 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
           const entries = [...names].map((name) => {
             const full = path ? `${path}/${name}` : name;
             const file = files.get(full);
-            return { name, kind: file?.kind ?? "dir", size: file ? new TextEncoder().encode(file.content).length : 0, mtime: file?.mtime ?? 100 };
+            return { name, kind: file?.kind ?? "dir", size: file ? sizeOf(file) : 0, mtime: file?.mtime ?? 100 };
           });
           return reply({ entries });
         }
         case "read": {
           const file = files.get(path);
           if (!file) throw new Error("not found");
-          const size = new TextEncoder().encode(file.content).length;
-          if (args.encoding === "base64") return reply({ content: b64.encode(file.content), encoding: "base64", size });
+          const size = sizeOf(file);
+          if (args.offset !== undefined || args.length !== undefined) {
+            const part = (file.raw ?? Buffer.from(file.content, "utf8")).subarray(args.offset ?? 0, (args.offset ?? 0) + (args.length ?? size));
+            return reply({ data: part.toString(args.encoding === "base64" ? "base64" : "utf8"), size });
+          }
+          if (args.encoding === "base64") return reply({ content: file.raw?.toString("base64") ?? b64.encode(file.content), encoding: "base64", size });
           if (unreadable.has(path)) throw new Error("file is not valid UTF-8 text; read it with encoding \"base64\"");
           return reply({ content: file.content, size });
         }
         case "write": files.set(path, { content: args.content, kind: "file", mtime: Date.now() }); return reply({ ok: true });
         case "create": {
           if (files.has(path) || descendants.length || dirs.has(path)) throw new Error("something already exists at that path");
-          files.set(path, { content: args.encoding === "base64" ? b64.decode(args.content ?? "") : args.content ?? "", kind: "file", mtime: Date.now() });
+          // The host refuses base64 it cannot decode before it makes the file.
+          if (args.encoding === "base64" && !/^[A-Za-z0-9+/]*={0,2}$/.test(args.content ?? "")) throw Object.assign(new Error("`content` is not valid base64"), { code: "invalid_input" });
+          files.set(path, { ...(args.encoding === "base64" ? { raw: Buffer.from(args.content ?? "", "base64") } : {}), content: args.encoding === "base64" ? b64.decode(args.content ?? "") : args.content ?? "", kind: "file", mtime: Date.now() });
           return reply({ ok: true });
         }
         case "mkdir": {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, type WgData } from "@mini/kit";
+import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, useExit, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
 import { normalizeWidgetData } from "../core/data";
@@ -104,12 +104,15 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const hasMenu = !editing && !bare && (pin || !!sendable(store, inst));
   const view = tileView(store, inst, st, act);
   const canEdit = !store.fixed.value;
+  // While editing, a removed widget fades where it stood (styles.css, --exit) and the others then have somewhere to go.
+  const tile = useRef<HTMLElement | null>(null);
+  useExit(tile);
   const still = pin || (inst.ref.t === "builtin" && inst.ref.id === "capture"); // nothing in it is read from anywhere, so nothing to refresh
   // Right click (Control-click) opens the tile's menu when it has one, else Edit widget, except on text fields and links, which keep the browser's own menu.
   const menu = (e: MouseEvent) => { if ((!canEdit && !hasMenu) || (e.target as HTMLElement).closest("input,textarea,select,a,[contenteditable]")) return; e.preventDefault(); if (hasMenu) openTileMenu(inst.id, { x: e.clientX, y: e.clientY }); else openEdit(inst.id, { x: e.clientX, y: e.clientY }); };
   return (
     <section
-      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-look={look ? "" : undefined} data-menu={hasMenu && !still ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
+      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => { tile.current = el; ctl.register(inst.id, el); }} data-id={inst.id} data-look={look ? "" : undefined} data-menu={hasMenu && !still ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
       {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => {

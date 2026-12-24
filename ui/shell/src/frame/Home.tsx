@@ -1,13 +1,14 @@
 // The home page: what the first empty pane shows. A greeting, a line to ask the Agent, what is going on now, where to pick
 // up, and the apps. Every row is something Mini already has (state/home.ts says which); a section with nothing in it is not
-// drawn, so a new person sees the greeting, the question and the apps and nothing that looks broken. The other empty panes
+// drawn (what teammates did, frame/HomeTeam.tsx, is one of them), so a new person sees the greeting, the question and the apps and nothing that looks broken. The other empty panes
 // of a split keep to "Open something here" and the apps (`EmptyPaneApps`).
 //
 // With "The desk at this hour" on (labs.deskhour), the page also carries the light of the hour, the sun or moon on its arc
 // and the day's list (frame/DeskHour.tsx). The proposals other labs make on the start page (Seasons, Mise en place, The next
 // thing) sit under the question, one card at most.
-import { AppIcon, Button, Icon, ago } from "@mini/kit";
+import { AppIcon, Button, Icon, ago, useKeepFocus } from "@mini/kit";
 import type { ApprovalRequest } from "@mini/types";
+import { sharedKeyOf } from "@mini/types/sharedItem";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api/client";
@@ -17,20 +18,26 @@ import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
 import { showHomeRequests } from "../state/homeShown";
+import { sameThing, shelfShown, type Thing } from "../state/homeTeam";
 import { columns, CORE } from "../state/layout";
 import { openList } from "../state/openApps";
 import { pageIcon, resolvePage } from "../state/pages";
 import { waitText } from "../state/requestSnooze";
-import type { SbEntry } from "../state/sidebarModel";
+import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/resumeModel";
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
+import { shelfRows } from "../state/teamShelf";
 import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeSection } from "./HomeSection";
+import { HomeShelf } from "./HomeShelf";
+import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
+import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
+import { StarterCard } from "./StarterCard";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryIcon, EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
@@ -269,11 +276,21 @@ export function Home({ column, note }: { column: number; /** A line about this p
     el?.addEventListener("keydown", onPageKey);
     return () => el?.removeEventListener("keydown", onPageKey);
   }, []);
+  // A row that goes while it has the keyboard (pressed and read, or a teammate left) hands it to the one next to it.
+  useKeepFocus(page);
   const t = now.value;
   // Titles stay off the page while Mini is locked or the person is presenting; the page itself stays.
   const quiet = lockedNow.value || audienceContext.value.presenting;
   const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t);
-  const recent = live ? recentRows(entries.value, closedViews(), live.covers, t, appName) : [];
+  const atWork = live ? entries.value.filter((e) => live.covers.has(keyOf(e))) : [];
+  const working = (thing: Thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) }));
+  const news = useTeamNews(!quiet, working, t, page);
+  // One thing, one row: what "With your team" shows is not on the shelf here, and what either shows is not in "Pick up" as well.
+  const shelf = shelfShown(quiet ? [] : shelfRows.value, (r) => working(r) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
+  const things: readonly Thing[] = [...news.things, ...shelf.rows];
+  const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => things.some((thing) => (thing.appId === row.appId && thing.key === key) || sameThing(thing, row));
+  const covers = live && things.length ? new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && withTeam(e)).map(keyOf)]) : live?.covers;
+  const recent = covers ? recentRows(entries.value, closedViews().filter((v) => !withTeam({ appId: v.appId, id: "", title: v.name }, sharedKeyOf(v.params) ?? undefined)), covers, t, appName) : [];
   const waits = live?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const user = frameUserName.value;
@@ -291,13 +308,17 @@ export function Home({ column, note }: { column: number; /** A line about this p
         </header>
         {note}
         <AskLine column={column} />
+        <NewHereCard quiet={quiet === true} />
         <SeasonCard />
         <MiseCard />
         <NextThingCard />
+        <StarterCard />
         {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
         <div class="home-main">
           <div class="home-side">
             {live && <RightNow rows={live.rows} onMenu={setMenu} />}
+            <WithTeam news={news} />
+            <HomeShelf {...shelf} />
             {desk && <DeskToday column={column} />}
           </div>
           <Recent rows={recent} column={column} onMenu={setMenu} />

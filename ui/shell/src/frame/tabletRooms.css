@@ -44,6 +44,7 @@ html:root[data-tablet-rooms] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ic
 .tr-head h2 { flex: 1; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .tr-actions { display: flex; gap: var(--sp-2); }
 .tr-btn { min-height: 44px; min-width: 44px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--pill); box-shadow: var(--pill-shadow); color: var(--ink); display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); cursor: default; }
+.tr-btn:hover { box-shadow: var(--hover-shadow); }
 .tr-sub { margin: var(--sp-1) 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
 .tr-cards { list-style: none; margin: 0; padding: var(--sp-05); display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sp-3); overflow-y: auto; min-height: 0; }
 .tr-card { width: 100%; min-height: 44px; padding: var(--sp-3); border: 0; border-radius: var(--r-xl); background: var(--wash, var(--fill)); color: var(--ink); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); text-align: left; cursor: default; }

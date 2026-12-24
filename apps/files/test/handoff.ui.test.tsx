@@ -120,13 +120,13 @@ it("a right-click on a row opens its menu without opening the file", async () =>
   await mount({ "a.ts": "x", "b.ts": "y", "lib/c.ts": "z" });
   await open("a.ts");
   expect((await rightClick("b.ts")).defaultPrevented).toBe(true);
-  expect(names()).toEqual(["Open", "Open in Editor", "Open a terminal here", "Copy path", "Rename", "Move to Trash"]);
+  expect(names()).toEqual(["Open", "Open in Editor", "Open a terminal here", "Copy path", "Run a recipe on this…", "Rename", "Move to Trash"]);
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("a.ts");
   await press(menuItem("Copy path")); await settle();
   expect(writeText).toHaveBeenCalledExactlyOnceWith("b.ts");
   expect(sdk.toast).toHaveBeenLastCalledWith("Copied the path");
   await rightClick("lib");
-  expect(names()).toEqual(["Open", "Open a terminal here", "Copy path", "Rename", "Move to Trash"]);
+  expect(names()).toEqual(["Open", "Open a terminal here", "Copy path", "Run a recipe on this folder…", "Rename", "Move to Trash"]);
   await press(menuItem("Open a terminal here"));
   expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/lib` } });
   await rightClick("b.ts");

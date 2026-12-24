@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago, textPx } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
@@ -44,10 +44,6 @@ export function Members() {
   // Under 600 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 600;
-  const box = useRef<HTMLDivElement>(null);
-  const setBox = useCallback((el: HTMLDivElement | null) => { box.current = el; boxRef(el); }, [boxRef]);
-  // The page buttons follow the table when a row leaves it.
-  const underTable = { box, selector: ".portal-pager" };
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
   const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
@@ -244,11 +240,11 @@ export function Members() {
         </dl></Arrive>
       )}
 
-      <Panel shows={tab} box={setBox} class={narrow ? "portal-stacked" : ""} style={{ minWidth: 0 }}>
+      <Panel shows={tab} box={boxRef} class={narrow ? "portal-stacked" : ""} style={{ minWidth: 0 }}>
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
-            <TableRows key="active" keys={rows.map((m) => m.userId)} under={underTable}><Table rows={rows} label="Members" columns={narrow ? [
+            <TableRows key="active" keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
@@ -270,7 +266,7 @@ export function Members() {
         <Async res={list} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
           {({ rows: rowsR }) => (<>
             <Note icon="info">{RESTORE_SCOPE}</Note>
-            <TableRows key="removed" keys={rowsR.map((m) => m.userId)} under={underTable}><Table rows={rowsR} label="Removed people" columns={narrow ? [
+            <TableRows key="removed" keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} />
@@ -709,7 +705,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
             <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{email}</div>
             {c?.url && <CodeRow label="Invite link" value={c.url} />}
             {c?.token && <CodeRow label="Invite code" value={c.token} />}
-            {!c?.token && <div class="muted" style={{ fontSize: textPx(12.5) }}>
+            {!c?.token && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>
               {entry.replacementFor ? "Replacement not confirmed." : status === "pending" ? "Invitation exists, but its original code cannot be shown again."
                 : status === "accepted" ? "This teammate already accepted." : status === "revoked" || status === "expired" ? `This invitation is ${status}.`
                 : "Creation not confirmed."}
@@ -810,10 +806,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       </div>
       <div>
         <div class="lbl">Workspaces</div>
-        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading workspaces…</div> : wsFailure ? <div>
+        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Loading workspaces…</div> : wsFailure ? <div>
           <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{plainReason(wsFailure)}</div>
           <Button size="sm" disabled={busy} onClick={retryWorkspaces}>Retry workspaces</Button>
-        </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No workspaces yet. They join the organisation only.</div> : (
+        </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No workspaces yet. They join the organisation only.</div> : (
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={labelsById.get(bare(w.id)) ?? w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>

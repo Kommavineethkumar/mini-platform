@@ -49,28 +49,36 @@ export function Tools(p: SurfaceProps) {
     session.removeTool(gone.id);
     requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".sf-tool-title[aria-current='true']")?.focus());
   };
-  // New view starts from a template; it is the screen's primary only while there is no view yet (then Save is).
+  // New view starts from a template. While there is no view yet the templates are the screen, so nothing hides behind a menu.
   const newView = (
-    <MenuButton icon="plus" label="New view" kind={tools.length ? undefined : "primary"}>
+    <MenuButton icon="plus" label="New view">
       {(close) => TOOL_TEMPLATES.map((t) => (
         <MenuItem key={t.id} sub={t.hint} onClick={() => { close(); void create(t.id, t.title, t.source); }}>{t.title}</MenuItem>
       ))}
     </MenuButton>
   );
 
+  if (!tools.length) {
+    return (
+      <div ref={root} class="sf sf-tool-start">
+        <Empty icon="puzzle" title="No views yet" sub="A view is a tab of your own in the inspector, for one kind of object. Start from one of these and change it." />
+        <ul aria-label="Templates">
+          {TOOL_TEMPLATES.map((t) => <li key={t.id}><button type="button" onClick={() => void create(t.id, t.title, t.source)}><b>{t.title}</b><span>{t.hint}</span></button></li>)}
+        </ul>
+      </div>
+    );
+  }
+
   return (
     <div ref={root} class="sf sf-tools">
       <aside class="sf-tool-list" aria-label="Views">
-        {tools.length === 0
-          ? <Empty icon="puzzle" title="No views yet. Start from a template." sub="A view is a custom tab for a kind of object." action={newView} />
-          : newView}
+        {newView}
         <ul ref={list}>
           {tools.map((t) => (
             <li key={t.id} data-flip-key={t.id}>
               <div class="sf-tool-row">
                 <Toggle on={t.enabled} label={`${t.title} is on`} onChange={(on) => void session.setToolEnabled(t.id, on)} />
-                <button type="button" class="sf-tool-title" aria-current={t.id === tool?.id ? "true" : undefined} onClick={() => setSelectedId(t.id)}
-                  title={t.enabled ? `Tab order: ${session.views.list().find((d) => d.id === `tool:${t.id}`)?.priority ?? 0}` : undefined}>{t.title}</button>
+                <button type="button" class="sf-tool-title" aria-current={t.id === tool?.id ? "true" : undefined} onClick={() => setSelectedId(t.id)}>{t.title}</button>
                 {fresh.has(t.id) && <span class="sf-new">New</span>}
               </div>
               {!t.enabled && t.error && <p class="sf-error-text">View turned off after an error: {t.error}.</p>}

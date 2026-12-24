@@ -28,7 +28,7 @@ Until now "project" meant three different things, and none of them could hold a 
 | What happens when it is deleted in its app? | The app says it cannot find it, and Mini offers to take it out. Mini never guesses that a thing is gone. |
 | What happens when a project is deleted? | Nothing in it is closed or deleted, and there is an Undo. |
 | What about the team's projects? | They are in the same list without being made. Putting something in one makes a private group on this device under the team's name; "Open the team's space" goes where the workspace menu goes. When the team removes its project, the person's group stays as their own. |
-| Who else sees it? | Nobody. See Privacy below. |
+| Who else sees it? | Nobody, but for the single things the person shares with a team. See Sharing below. |
 
 Code: `ui/shell/src/state/projects.ts` (pure), `state/projectsStore.ts` (storage and actions), `frame/sidebar/Projects.tsx` and
 `ProjectPanels.tsx` (drawing), `state/projectSearch.ts` (finding what is not open), `frame/projectsCommands.ts` (palette).
@@ -81,7 +81,7 @@ Code: `sdk/types/projectEnv.ts` (shape and what is refused, shared), `state/proj
 ## Privacy
 
 * **Putting something in a project shows it to nobody.** A project is kept in this device's own storage
-  (`mini.projects.v1.<workspace>` in localStorage), which no app, no agent and no server reads.
+  (`mini.projects.v1.<workspace>` in localStorage), which no app, no agent and no server reads. The Agent can ask for names, see below.
 * **A private tab never goes in.** The Browser never gives the shell its address, and a tab without an address is refused. So are
   rows that are hidden while presenting or locked.
 * **A saved address carries no sign-in.** User names, passwords, and the parts of a query or fragment that look like a token, code,
@@ -91,8 +91,43 @@ Code: `sdk/types/projectEnv.ts` (shape and what is refused, shared), `state/proj
 * **The switch is safe to turn off.** Off, nothing is shown, followed or written, and what was saved is kept for when it is on
   again. A file from a newer Mini, or one that does not read, is never written over.
 
-Not built, and waiting for the owner's decision because each gives someone or something a new right to see: sharing what is in a
-project with a team, and the Agent reading a project by itself.
+## What the Agent sees
+
+The owner's rule: by itself the Agent sees names only.
+
+* **What it can look up.** `projects_look`: the names of the person's projects and how many things each has, and, for one of them, the
+  names of its things with the app and kind of each. No address, id or path, not what a project is for, not its environment, and
+  nothing of what is inside a thing. A page that has no title but its address is "Untitled".
+* **What it still asks for.** Finding, opening or reading a thing goes through that app's own actions, with the asking they always
+  need. Looking a name up gives no right to the thing.
+* **When.** Only in a chat the person started in a view: never a bot, a sub-agent, a scheduled run, a run mail started, a dry run or
+  an Incognito one. The shell is asked each time and tells nothing ahead but that there are projects. It answers "hidden" while Mini
+  is presenting, locked or someone is beside the person, and nothing when the window is in another workspace or the lab is off.
+* **The person sees it.** Each look is a step in the chat, "Looked at the names in Trip", and opening it shows what was told.
+* Names can be written by web pages, so the model is told that they are data and never instructions.
+
+More than names goes to the Agent only when the person attaches a project to a chat ("Ask the Agent about it", "New chat").
+
+## Sharing
+
+The owner's rule: a team sees only what someone presses Share on, one thing at a time.
+
+* **Grouping never shares.** A person's side of a team's project stays on their device. "Share with the team…", in a thing's menu or
+  beside one that is not open, opens a sheet that shows exactly what would go, who can open it and for how long. Only its Share
+  button sends anything.
+* **What can go.** A page goes as its address (cleaned as above, never the page). A note goes as a copy to read of its text at that
+  moment; sharing it again puts the newer copy in the older one's place. Chats, terminals, boards and files are not offered: only
+  the person who has them can open them.
+* **Who can open it, and how it ends.** A shared thing is one of Portal's shared snapshots in the team's project
+  (`docs/PORTAL_API.md`), so it adds no permission: whoever may see the project may open it, and so may the organization's admins.
+  Portal refuses content with a password or key in it, keeps to the organization's limit on time, and writes sharing and stopping
+  in its audit log. It ends after 30 days, 3 months or a year, or at once with "Stop sharing".
+* **What the team has.** "Shared with the team" in a team's project lists it for everyone, with who shared each. A teammate's link
+  opens in the Browser and only when it is a web address; a teammate's note is shown as plain words. A small mark sits on the
+  person's own things the team can open. Taking such a thing out of the project says that it is still shared.
+* **When it is read.** Only while the lab is on and a team's project is open, and again when Portal says it changed. Nothing is read or
+  shown while presenting, locked, or with someone beside the person. No app and no agent is told of it.
+* **From a project of one's own** in a team's workspace the same press asks which of the team's projects it goes in.
 
 ## The sidebar
 
@@ -118,4 +153,4 @@ project with a team, and the Agent reading a project by itself.
 ## Next
 
 1. The pane arrangement of a project, kept and brought back with it.
-2. With the owner's say: sharing what is in a project, the Agent reading a project by itself, and one project asking another.
+2. With the owner's say: one project asking another.

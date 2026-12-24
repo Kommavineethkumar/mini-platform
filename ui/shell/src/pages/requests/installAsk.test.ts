@@ -11,10 +11,10 @@ describe("what an install request asks for", () => {
     expect(ask.lines.map((l) => [l.title, l.sentence, l.sensitive])).toEqual([
       ["Network", "Send and receive data with any website", true],
       ["Run programs", "Run programs on this computer: git, node, npm and 14 more", true],
-      ["Git (read and change)", `See and change (stage, commit, worktrees) git repositories in ${WORKSPACE}`, true],
+      ["Git (read and change)", `See and change (stage, commit, worktrees, fetch and push) git repositories in ${WORKSPACE}`, true],
       ["Activity log", "Read the activity log", true],
     ]);
-    expect(ask.rest.map((l) => l.title)).toEqual(["Notifications", "Its own storage", "AI models", "Schedule", "Shorten text"]);
+    expect(ask.rest.map((l) => l.title)).toEqual(["Notifications", "Its own storage", "AI models", "Schedule", "Shorten or translate text"]);
     expect(ask.rest.some((l) => l.sensitive)).toBe(false);
     expect(ask.more).toBe(0);
     // Every line is the shared table's, never a sentence of this page's own.

@@ -79,7 +79,7 @@ it("returns to the search field when a search is cleared", async () => {
   expect(focused()).toBe(field);
 });
 
-it("puts focus on the question a run asks, and back on Run when it is answered or cancelled", async () => {
+it("puts focus on the question a run asks, back on Run when it is cancelled, and on what the run gave when it ends", async () => {
   const recipe: Recipe = { id: "tidy", title: "Tidy", description: "", icon: "wand", category: "notes", inputs: [], prompt: "", steps: [{ action: "notes.tidy.v1", label: "Tidy the list", input: {}, ask: true }], apps: [], actions: ["notes.tidy.v1"], mode: "ask" };
   const out: RunOutput = { id: "r", recipeId: "tidy", at: 0, durationMs: 0, via: "manual", status: "ok", summary: "Done", steps: [] };
   vi.mocked(mini.cap).mockResolvedValue({ actions: [{ id: "notes.tidy.v1", title: "Tidy the list", appId: "dev.mini.notes", sideEffect: "local" }] } as never);
@@ -93,7 +93,8 @@ it("puts focus on the question a run asks, and back on Run when it is answered o
   await press(named("Run it too"));
   await vi.waitFor(() => expect(run).toHaveBeenCalled());
   await settle();
-  expect(focused()).toBe(named("Run"));
+  expect(focused().getAttribute("aria-label")).toBe("What the run gave");
+  expect(focused().textContent).toContain("Done");
 });
 
 it("returns from the event picker to its button, or to the name it asks for", async () => {
@@ -101,7 +102,7 @@ it("returns from the event picker to its button, or to the name it asks for", as
   await draw("");
   await press(named("Choose an event"));
   await press(need(root.querySelector<HTMLElement>(".rc-evt-opt"), "event"));
-  expect(KNOWN_EVENTS).toContain(root.querySelector("code")?.textContent?.trim());
+  expect(KNOWN_EVENTS).toContain(root.querySelector(".rc-evt-what")?.getAttribute("title"));
   expect(focused()).toBe(named("Change"));
   await press(focused());
   await press(named("Another event…"));
