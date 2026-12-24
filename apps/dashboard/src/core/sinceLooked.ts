@@ -7,8 +7,9 @@
 // the person was away. Whatever comes while they look only moves the mark along: it is on the page, so it was not missed.
 //
 // All of it is this person's own, in their own storage on this device. Nothing of it is ever in a shared room.
-import { dayShown, type TeamDate } from "./dates";
-import { beginOf, turnsId, untilWords, type Duty } from "./duties";
+import { dayNumber, dayShown, type TeamDate } from "./dates";
+import { beginOf, dayIn, dayText, daysId, turnsId, untilWords, type Duty } from "./duties";
+import { coveredFor, coveredMark, daysWords } from "./dutyAway";
 import { shown } from "./amounts";
 import { ofWords, whereWords, type Goal } from "./goals";
 import { nameOf, type Notice } from "./notices";
@@ -171,18 +172,40 @@ export const dateThings = (list: readonly TeamDate[], me: Me, now: number): Thin
 }));
 
 /** A turn is news once it is this person's, whoever or whatever made it so but they themselves. `rows`: the room, for who handed it over. */
-export const dutyThings = (list: readonly Duty[], rows: readonly RoomEntry[], me: Me, now: number): Thing[] => list.map((d) => {
-  const mark = d.on ? d.turn.who.id : "";
-  return {
+export const dutyThings = (list: readonly Duty[], rows: readonly RoomEntry[], me: Me, now: number): Thing[] => list.flatMap((d): Thing[] => {
+  const mark = d.on ? d.has.who.id : "", covers = coverThing(d, rows, me, now);
+  return [{
     id: d.key, mark,
     news: (was) => {
       if (!d.on || !me || mark !== me || was === me) return null;
-      const over = rows.find((e) => e.id === turnsId(d.key));
-      const last = [{ by: "", at: beginOf(d.zone, d.turn.start) }, d, ...(over ? [over] : [])].reduce((a, b) => (b.at > a.at ? b : a));
+      const over = rows.filter((e) => e.id === turnsId(d.key) || e.id === daysId(d.key));
+      // After days that somebody covered the turn is theirs again from the day after.
+      const today = dayIn(d.zone, now), back = d.covered.filter((c) => c.start === d.has.start).flatMap((c) => c.days).map((day) => (dayNumber(day) ?? 0) + 1).filter((n) => n <= today);
+      const last = [{ by: "", at: beginOf(d.zone, back.length ? dayText(Math.max(...back)) : d.has.start) }, d, ...over].reduce((a, b) => (b.at > a.at ? b : a));
       return last.by === me ? null : { need: true, at: last.at, did: "Your turn:", title: d.title, tail: untilWords(d, now) };
     },
-  };
+  }, ...(covers ? [covers] : [])];
 });
+/** So many of them stay under the longest mark. */
+const COVERS = "+days", COVERS_KEPT = 5;
+/** The thing itself, for a line that says something of a part of it. */
+export const placeOf = (id: string): string => (id.endsWith(COVERS) ? id.slice(0, -COVERS.length) : id);
+/** Single days of a duty that somebody covers are news to the two they are about, once each, when somebody else arranged it. */
+function coverThing(d: Duty, rows: readonly RoomEntry[], me: Me, now: number): Thing | null {
+  const all = me ? coveredFor(d, me, now).slice(-COVERS_KEPT) : [], row = rows.find((e) => e.id === daysId(d.key)), today = dayText(dayIn(d.zone, now));
+  if (!row || !all.length) return null;
+  return {
+    id: `${d.key}${COVERS}`, mark: all.map(coveredMark).join(","),
+    news: (was) => {
+      const had = new Set(was?.split(","));
+      // Days this person has today are told as their turn, and those they had and are over as nothing.
+      const c = row.by === me ? undefined : all.find((x) => !had.has(coveredMark(x)) && (x.for.id === me || (x.days.some((day) => day > today) && !(d.has.who.id === me && x.days.includes(today)))));
+      if (!c) return null;
+      const over = c.days.every((day) => day < today);
+      return { need: c.who.id === me, at: row.at, ...(c.who.id === me ? { did: `You cover for ${c.for.name}:` } : { who: c.who.name, did: over ? "covered for you:" : "covers for you:" }), title: d.title, tail: daysWords(c.days, now) };
+    },
+  };
+}
 
 export const linkThings = (list: readonly TeamLink[], me: Me): Thing[] => list.map((l) => ({
   id: l.key, mark: "1",

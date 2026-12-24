@@ -7,9 +7,10 @@ import { signal } from "@preact/signals";
 import { uid } from "./core/doc";
 import { dayNumber } from "./core/dates";
 import {
-  DUTIES_LAST_KEY, DUTIES_MAX, DUTIES_ROOM, FULL, ahead, called, dayIn, dutiesNow, dutiesProblem, dutyId, fromNow, handOver, leftOver, newDuty, newTurns, sameDuty, turnFrom, turnsId, turnsIn, untilWords,
-  type DutiesValue, type Duty, type DutyFields, type DutyValue, type Every, type Handed, type Person, type Turn, type TurnsValue,
+  DUTIES_LAST_KEY, DUTIES_MAX, DUTIES_ROOM, FULL, ahead, called, coverFor, coverOn, dayIn, daysId, daysIn, daysKept, dutiesNow, dutiesProblem, dutyId, fromNow, handOver, leftOver, newDays, newDuty, newTurns, sameDuty, turnAt, turnFrom, turnsId, turnsIn, untilWords,
+  type Cover, type Covered, type DaysValue, type DutiesValue, type Duty, type DutyFields, type DutyValue, type Every, type Handed, type Person, type Turn, type TurnsValue,
 } from "./core/duties";
+import { coveredFor, coveredMark, coveredSaid, daysWords, whoOn } from "./core/dutyAway";
 import type { RoomEntry } from "./core/teamLinks";
 import { plain } from "./core/teamToday";
 import type { Store } from "./store";
@@ -28,6 +29,7 @@ const conflict = (e: unknown) => codeOf(e) === "collab_conflict";
 /** What is typed for a new duty and not added yet. */
 export interface DutyDraft { title: string; people: Person[]; every: Every; weekday: number }
 type Change = Record<string, Handed | null>;
+type Covers = Record<string, Cover | null>;
 
 export class Duties extends TeamRoom<DutiesValue> {
   /** What the room holds, as it came. Null: not read yet. */
@@ -40,7 +42,7 @@ export class Duties extends TeamRoom<DutiesValue> {
   /** People who wrote something here, for when Board cannot say who is in the team. */
   readonly met = signal<readonly Person[]>([]);
   private asked = { key: "", at: -Infinity, ok: false };
-  private had: Map<string, { start: string; who: string }> | null = null;
+  private had: Map<string, { start: string; who: string; covered: string[] }> | null = null;
 
   constructor(store: Store, now?: () => number) {
     super(store, {
@@ -65,11 +67,14 @@ export class Duties extends TeamRoom<DutiesValue> {
   /** Say once when somebody else put this person on a turn, or took theirs. What the calendar does is no news. */
   private sayMine(entries: readonly RoomEntry[]): void {
     const me = this.me(), now = this.now(), all = dutiesNow(entries, now), had = this.had;
-    this.had = new Map(all.map((d) => [d.key, { start: d.turn.start, who: d.turn.who.id }]));
-    const one = all.find((d) => { const w = had?.get(d.key); return w && w.start === d.turn.start && w.who !== d.turn.who.id && (w.who === me || d.turn.who.id === me); });
-    const last = one && [entries.find((e) => e.id === turnsId(one.key)), entries.find((e) => e.id === dutyId(one.key))].sort((a, b) => (b?.seq ?? 0) - (a?.seq ?? 0))[0];
+    this.had = new Map(all.map((d) => [d.key, { start: d.turn.start, who: d.has.who.id, covered: coveredFor(d, me, now).map(coveredMark) }]));
+    // Single days first: that somebody covers today is told as that, not as a turn.
+    const days = all.flatMap((d) => { const w = had?.get(d.key), c = w && coveredFor(d, me, now).find((x) => !w.covered.includes(coveredMark(x))); return c && entries.find((e) => e.id === daysId(d.key))?.by !== me ? [coveredSaid(d, c, me, now)] : []; })[0];
+    if (days) { this.store.announce.value = days; return; }
+    const one = all.find((d) => { const w = had?.get(d.key); return w && w.start === d.turn.start && w.who !== d.has.who.id && (w.who === me || d.has.who.id === me); });
+    const last = one && [turnsId(one.key), dutyId(one.key), daysId(one.key)].map((id) => entries.find((e) => e.id === id)).sort((a, b) => (b?.seq ?? 0) - (a?.seq ?? 0))[0];
     if (!one || !last || last.by === me) return;
-    this.store.announce.value = one.turn.who.id === me ? `Your turn: ${one.title} ${untilWords(one, now)}.` : `${one.turn.who.name} has ${one.title} in your place.`;
+    this.store.announce.value = one.has.who.id === me ? `Your turn: ${one.title} ${untilWords(one, now)}.` : `${one.has.who.name} has ${one.title} in your place.`;
   }
 
   time(): number { return this.now(); }
@@ -179,6 +184,68 @@ export class Duties extends TeamRoom<DutiesValue> {
     }, `${t.by.id === this.me() ? "You have" : `${t.by.name} has`} ${d.title} ${this.when(d, t)} again.`);
   }
 
+  // ---------------------------------------------------------------- single days of a turn
+  /**
+   * Say who has some days of one turn, in one write. `seen`: who had each as the person saw it. A turn that somebody handed over
+   * meanwhile stays handed over: the days in it are looked at again once ours are written, since the two are not one entry.
+   */
+  private async putDays(r: Room<DutiesValue>, name: string, key: string, seen: { turn: Turn; who: Record<string, string> }, give: Covers, lost: string | null): Promise<string | { before: Covers; e: { pending?: boolean } }> {
+    const id = daysId(key), me = this.me();
+    const now = (): Duty | undefined => dutiesNow(r.entries(), this.now()).find((x) => x.key === key);
+    const taken = (d: Duty): string | null => {
+      const t = turnFrom(d, turnsIn(r.entries(), key), seen.turn.start);
+      if (!t || t.end !== seen.turn.end) return lost ?? "Someone just changed how often turns change on this duty, so nothing was changed. Look again who has it.";
+      return t.who.id === seen.turn.who.id ? null : lost ?? `Someone was first: ${t.who.id === me ? "you have" : `${t.who.name} has`} this turn now, so nothing more was changed.`;
+    };
+    for (let i = 0; i < TRIES; i++) {
+      const d = now(), cur = r.get(id), days = daysIn(r.entries(), key);
+      if (!d) return GONE;
+      const why = taken(d);
+      if (why) return why;
+      if (Object.keys(give).some((day) => (dayNumber(day) ?? 0) < dayIn(d.zone, this.now()))) return "Some of those days are over, so nothing was changed. Look again who has them.";
+      const has = (day: string): Person => coverOn(seen.turn, days, day) ?? seen.turn.who, other = Object.keys(seen.who).filter((day) => has(day).id !== seen.who[day]);
+      if (other[0]) {
+        const p = has(other[0]), theirs = daysWords(other.filter((day) => has(day).id === p.id), this.now());
+        return lost ?? `Someone was first: ${p.id === me ? "you have" : `${p.name} has`} ${theirs} now, so nothing more was changed.`;
+      }
+      const next = { ...days }, before: Covers = {};
+      for (const [day, c] of Object.entries(give)) { before[day] = days[day] ?? null; if (c) next[day] = c; else delete next[day]; }
+      try {
+        const e = await r.update(id, newDays(daysKept(next, d, this.now()), name), cur?.pending ? undefined : { ifSeq: cur?.seq ?? 0 }), after = now();
+        const late = after ? taken(after) : GONE;
+        if (!late) return { before, e };
+        // Nothing of ours is left to come back with that turn.
+        await r.update(id, newDays(daysKept(days, d, this.now()), name), { ifSeq: e.seq }).catch(() => {});
+        return late;
+      } catch (e) { if (!conflict(e)) throw e; }
+      if (r.get(id)?.seq === cur?.seq) await new Promise((go) => setTimeout(go, WAIT_MS * (i + 1)));
+    }
+    return "Others are changing this duty right now, so nothing was changed. Try again.";
+  }
+  private days(d: Duty, t: Turn, days: readonly string[], p: Person, said: string): Promise<Said> {
+    const c = p.id === t.who.id ? null : coverFor(p, t.who.id), all = <T>(of: (day: string) => T): Record<string, T> => Object.fromEntries(days.map((day) => [day, of(day)]));
+    return this.change(async (r, self) => {
+      const done = await this.putDays(r, self.name, d.key, { turn: t, who: all((day) => whoOn(d, t, day).id) }, all(() => c), null);
+      if (typeof done === "string") return done;
+      this.offerUndo(`${said}${this.later(done.e)}`, async (back, me) => {
+        const undone = await this.putDays(back, me.name, d.key, { turn: t, who: all(() => p.id) }, done.before, AFTER);
+        return typeof undone === "string" ? undone : undefined;
+      }, `${d.title} is as it was.`, "The workspace changed, so the turn was left as it is.");
+    });
+  }
+  /** Somebody has these days of a turn, and the rest of it stays whose it is. */
+  cover(d: Duty, t: Turn, days: readonly string[], p: Person): Promise<Said> {
+    const back = days[days.length - 1] ?? "", rest = (dayNumber(back) ?? 0) + 1 < (dayNumber(t.end) ?? 0) && p.id !== t.who.id;
+    return this.days(d, t, days, p, `${p.id === this.me() ? "You have" : `${p.name} has`} ${d.title} ${daysWords(days, this.now())}${rest ? `, then ${called(t.who, this.me())} again` : ""}. Everyone in ${this.place()} sees it.`);
+  }
+  /** What is still to come of the days somebody covers goes back to whose turn it is. */
+  uncover(d: Duty, c: Covered): Promise<Said> {
+    const t = turnAt(d, turnsIn(this.rows.peek() ?? [], d.key), c.start), today = dayIn(d.zone, this.now()), days = c.days.filter((day) => (dayNumber(day) ?? 0) >= today);
+    return this.days(d, t, days, c.for, `${c.for.id === this.me() ? "You have" : `${c.for.name} has`} ${d.title} ${daysWords(days, this.now())} again.`);
+  }
+  /** This person, as one who can be on a duty. */
+  self(): Person | null { const s = this.scope.peek()?.self; return s ? { id: s.id, name: s.name, ...(this.team.peek()?.some((p) => p.id === s.id) ? { team: true as const } : {}) } : null; }
+
   // ---------------------------------------------------------------- the duties
   /** Those who are in the team now are written down as such, so it can be told once they have left. */
   private written(v: DutyFields): DutyFields { const team = this.team.peek(); return { ...v, people: v.people.map((p) => (team?.some((x) => x.id === p.id) ? { ...p, team: true as const } : p)) }; }
@@ -225,7 +292,7 @@ export class Duties extends TeamRoom<DutiesValue> {
     return this.change(async (r) => {
       const id = dutyId(was.key), e = r.get(id);
       if (!e) return;
-      const value = structuredClone(e.value) as DutyValue, turns = structuredClone(r.get(turnsId(was.key))?.value) as TurnsValue | undefined;
+      const value = structuredClone(e.value) as DutyValue, turns = structuredClone(r.get(turnsId(was.key))?.value) as TurnsValue | undefined, days = structuredClone(r.get(daysId(was.key))?.value) as DaysValue | undefined;
       try { await r.remove(id, e.pending ? undefined : { ifSeq: was.seq }); }
       catch (x) {
         if (!conflict(x)) throw x;
@@ -236,12 +303,13 @@ export class Duties extends TeamRoom<DutiesValue> {
         await back.update(id, newDuty(value, me.name, "back"), { ifSeq: 0 }).catch(there);
         // Turns that were handed over stay for a while by themselves; somebody may have cleared them.
         if (turns && !back.get(turnsId(was.key))) await back.update(turnsId(was.key), newTurns(turns.turns, me.name), { ifSeq: 0 }).catch(there);
+        if (days && !back.get(daysId(was.key))) await back.update(daysId(was.key), newDays(days.days, me.name), { ifSeq: 0 }).catch(there);
       }, `${was.title} is back.`, "The workspace changed, so the duty was not put back.");
     });
   }
 
   protected override conflict(id: string, theirs: RoomEntry | undefined): void {
-    this.store.say(id.startsWith("turns.") ? "Someone else changed who has a turn while you were offline, so theirs was kept. Look whether it is still right."
+    this.store.say(!id.startsWith("duty.") ? "Someone else changed who has a turn while you were offline, so theirs was kept. Look whether it is still right."
       : theirs ? "Someone else changed the same duty while you were offline, so theirs was kept." : "Someone else removed a duty you changed while you were offline.", "info");
   }
   /** Changes the Portal would not take after all: say so once. */

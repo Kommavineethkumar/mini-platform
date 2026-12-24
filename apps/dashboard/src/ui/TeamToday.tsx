@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, MenuItem, useCollabRoom, useListMotion } from "@mini/kit";
 import { LINE_MAX, linesNow, plain, togetherToday, whenWords, type ShownLine, type TeamLine } from "../core/teamToday";
 import { SCHEDULE_APP } from "../core/briefing";
-import { awayToday } from "../core/duties";
+import { awayDays, awayToday } from "../core/duties";
 import { duties } from "../dutiesState";
 import type { Store } from "../store";
 import { TeamToday, VIEW_ONLY } from "../teamTodayState";
@@ -32,11 +32,11 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const round = useMemo(() => duties(store), [store]);
   useEffect(() => round.hold(), [round]);
   void audience.value; // subscribe: `redact` reads the current audience
-  const now = store.minute.value;
+  const now = store.minute.value, due = (round.rows.value?.length ?? 0) > 0;
   const { entries, peers, readOnly, status, room } = useCollabRoom<TeamLine, never>(team.room.value);
   const scope = team.scope.value;
   useEffect(() => team.prune(), [team, entries, status, now]);
-  useEffect(() => { if (scope) void team.readSchedule(); }, [team, scope, now, store.decls.value]);
+  useEffect(() => { if (scope) void team.readSchedule(due); }, [team, scope, now, store.decls.value, due]);
   useEffect(() => round.meet(entries), [round, entries]);
   useEffect(() => round.tick(), [round, round.rows.value, now, round.failed.value]);
   const card = useRef<HTMLElement>(null);
@@ -50,6 +50,7 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const read = team.schedule.value;
   const together = read && showsAll(read.privacy) ? togetherToday(read.out, now) : { events: [], more: false };
   const away = read && showsAll(read.privacy) ? awayToday(read.out, now) : [], turns = round.list(now);
+  const ahead = read && showsAll(read.privacy) ? awayDays(read.ahead) : [];
   const here = new Set(peers.map((p) => p.id));
   const lines = !canWrite && mine ? [mine, ...others] : others;
   const some = lines.length > 0 || together.events.length > 0 || turns.length > 0 || away.length > 0;
@@ -75,7 +76,7 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
       </div>
       {lines.length > 0 && <Lines lines={lines} me={me} here={here} now={now} most={turns.length > 0 ? SHOWN_BESIDE : SHOWN} />}
       {away.length > 0 && <AwayLine away={away} />}
-      {turns.length > 0 && <DutyLines team={round} list={turns} away={away} now={now} />}
+      {turns.length > 0 && <DutyLines team={round} list={turns} away={ahead} now={now} />}
       {together.events.length > 0 && (
         <div class="tt-next">
           <h3 class="wu-h" id="tt-next">Together today</h3>

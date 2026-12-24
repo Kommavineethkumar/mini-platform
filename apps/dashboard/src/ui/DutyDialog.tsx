@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, IconButton, Select } from "@mini/kit";
 import {
-  EVERY_WORDS, FULL, PEOPLE_MAX, TITLE_MAX, ahead, called, dayIn, fromNow, myZone, startFor, thenWords, turnsIn, turnsNow, untilWords, weekdayOf, weekdayWords, zoneWords,
+  EVERY_WORDS, FULL, PEOPLE_MAX, TITLE_MAX, ahead, called, dayIn, daysIn, fromNow, myZone, startFor, thenWords, turnsIn, turnsNow, untilWords, weekdayOf, weekdayWords, zoneWords,
   type Duty, type DutyFields, type Every, type Person,
 } from "../core/duties";
 import { dayNumber } from "../core/dates";
@@ -92,12 +92,12 @@ export function DutyDialog({ id }: { /** The duty to change (its key). */ id?: s
   );
   const err = (what: "title" | "people") => (problem?.what === what ? problem.why : undefined);
   const free = team.people().filter((p) => !form.people.some((x) => x.id === p.id));
-  const turns = was ? turnsIn(team.rows.value ?? [], was.duty.key) : {}, v = fields();
+  const turns = was ? turnsIn(team.rows.value ?? [], was.duty.key) : {}, days = was ? daysIn(team.rows.value ?? [], was.duty.key) : {}, v = fields();
   const kept = was ? Object.keys(ahead(turns, was.duty, now)).length : 0;
   const ends = !!was && kept > 0 && (v.every !== was.form.every || (v.every !== "day" && form.weekday !== was.form.weekday));
-  const seen: Duty | null = form.people.length ? { ...(was?.duty ?? { key: "", by: "", name: "", at: 0, seq: 0, pending: false }), ...v, ...turnsNow(v, ends ? {} : turns, now) } : null;
+  const seen: Duty | null = form.people.length ? { ...(was?.duty ?? { key: "", by: "", name: "", at: 0, seq: 0, pending: false }), ...v, ...turnsNow(v, ends ? {} : turns, now, days) } : null;
   const says = (d: Duty) => {
-    const who = called(d.turn.who, me), first = who === "you" ? "You" : who, forWhom = d.turn.handed ? `, for ${called(d.turn.by, me)}` : "", until = untilWords(d, now), then = thenWords(d, me, now);
+    const who = called(d.has.who, me), first = who === "you" ? "You" : who, forWhom = d.has.handed ? `, for ${called(d.has.by, me)}` : "", until = untilWords(d, now), then = thenWords(d, me, now);
     return `${first} ${who === "you" ? "have" : "has"} ${d.on && until !== "today" ? "it now" : "it"}${forWhom}${until ? `${forWhom ? "," : ""} ${until}` : ""}${then ? `, ${then}` : ""}.`;
   };
   const zones = [...new Set([was?.form.zone ?? form.zone, myZone()])];

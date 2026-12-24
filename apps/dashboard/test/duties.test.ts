@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  awayFor, awayToday, awayWords, beginOf, changeWords, dayIn, dutiesNow, dutiesProblem, dutyId, fromNow, handOver, isZone, leftOver, newDuty, newTurns, onlyOne, sameDuty, startFor, thenWords, turnFrom, turnsId, turnsNow, untilWords, weekdayOf, workdayFrom,
+  awayDays, awayFor, awayToday, awayWords, beginOf, changeWords, dayIn, dutiesNow, dutiesProblem, dutyId, fromNow, handOver, isZone, leftOver, newDuty, newTurns, onlyOne, sameDuty, startFor, thenWords, turnFrom, turnsId, turnsNow, untilWords, weekdayOf, workdayFrom,
   type DutyFields, type Every, type Handed, type Person,
 } from "../src/core/duties";
 import { dayNumber } from "../src/core/dates";
@@ -152,12 +152,12 @@ describe("who is away", () => {
     for (const out of [null, {}, { events: [] }, { away: "x" }, { away: one, private: true }, { away: one, problem: "locked" }, { away: [null, 3, a("", "2026-01-07", "2026-01-11"), a("X", "soon", "2026-01-11"), { person: "Y" }] }]) expect(awayToday(out, now)).toEqual([]);
   });
   it("a name counts for somebody only while it can be nobody else", () => {
-    const away = awayToday({ away: [a("asha", "2026-01-07", "2026-01-11"), a("Ben", "2026-01-07", "2026-01-11", { yours: true })] }, now), team = [A, B, C];
-    expect(awayFor(A, away, "ben", team, [])?.name).toBe("asha");
-    expect(awayFor(A, away, "ben", null, [A])).toBeNull(); // the team is not known: there may be another Asha
-    expect(awayFor(A, away, "ben", [...team, { id: "asha2", name: "Asha" }], [])).toBeNull();
-    expect(awayFor(A, [...away, ...away.filter((x) => !x.yours)], "ben", team, [])).toBeNull();
-    expect([awayFor(B, away, "ben", null, [])?.yours, awayFor(B, away, "cleo", team, [])]).toEqual([true, null]);
+    const away = awayDays({ away: [a("asha", "2026-01-07", "2026-01-11"), a("Ben", "2026-01-07", "2026-01-11", { yours: true })] }), team = [A, B, C];
+    expect(awayFor(A, away, "ben", team, []).map((x) => x.name)).toEqual(["asha"]);
+    expect(awayFor(A, away, "ben", null, [A])).toEqual([]); // the team is not known: there may be another Asha
+    expect(awayFor(A, away, "ben", [...team, { id: "asha2", name: "Asha" }], [])).toEqual([]);
+    expect(awayFor(A, [...away, ...away.filter((x) => !x.yours)], "ben", team, [])).toEqual([]);
+    expect([awayFor(B, away, "ben", null, []).map((x) => x.yours), awayFor(B, away, "cleo", team, [])]).toEqual([[true], []]);
     expect(onlyOne("Cleo", team, [], undefined)?.id).toBe("cleo");
   });
 });

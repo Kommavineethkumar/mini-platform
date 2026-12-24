@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { BRIEFING_SOURCES, SCHEDULE_APP } from "../src/core/briefing";
-import { dutyId, handOver, turnsId, type Duty, type DutyValue, type TurnsValue } from "../src/core/duties";
+import { coverFor, daysId, dutyId, handOver, turnsId, type DaysValue, type Duty, type DutyValue, type TurnsValue } from "../src/core/duties";
 import { duties } from "../src/dutiesState";
 import { Store } from "../src/store";
 import { modal } from "../src/ui/ctx";
@@ -228,6 +228,93 @@ it("who is away: one quiet line, and by the duty when the name can only be their
   expect([lines(), card()?.querySelector(".du-note")]).toEqual([["Support: Sam, for Ben, until Monday, then Cleo"], null]);
 });
 
+const notes = () => [...(card()?.querySelectorAll<HTMLElement>(".du-note") ?? [])].map((l) => l.textContent);
+const covered = () => Object.entries((room.get(daysId("c"))?.value as DaysValue | undefined)?.days ?? {}).map(([d, c]) => `${d} ${c.to.name}`);
+const awaySays = (...away: object[]) => { answers["schedule.events.list.v1"] = { events: [], away }; };
+const asha = (o: object = {}) => ({ person: "Asha", yours: true, from: "2026-01-15", to: "2026-01-16", ...o }), ben = (o: object = {}) => ({ person: "Ben", from: "2026-01-15", to: "2026-01-16", ...o });
+
+it("only the days that are missing are taken: everyone reads who has which, it goes back by itself, and Undo works", async () => {
+  awaySays(ben()); put("c", "Support", ["ben", "cleo", "me"]);
+  await mount();
+  expect(lines()).toEqual(["Support: Ben until Monday, then Cleo"]);
+  expect(notes()).toEqual(["Ben is away tomorrow and Friday.Hand them to CleoTake those days"]);
+  await press("Take tomorrow and Friday of Support");
+  expect(covered()).toEqual(["2026-01-15 Asha", "2026-01-16 Asha"]);
+  expect(turns("c")).toEqual({});
+  expect([lines(), notes(), toast()]).toEqual([["Support: Ben until Monday, then Cleo"], ["You cover tomorrow and Friday."], "You have Support tomorrow and Friday, then Ben again. Everyone in Studio sees it."]);
+  await press("Undo");
+  expect([covered(), toast(), notes()[0]]).toEqual([[], "Support is as it was.", expect.stringMatching(/^Ben is away/)]);
+  await now(() => { const b = must(button("Hand tomorrow and Friday of Support to Cleo")); b.focus(); b.click(); });
+  expect(notes()).toEqual(["Cleo covers tomorrow and Friday."]);
+  expect(card()?.contains(document.activeElement)).toBe(true); // the button is gone; the keyboard is not
+  vi.setSystemTime(new Date(2026, 0, 15, 9)); await now(() => { must(store).minute.value = Date.now(); });
+  expect([lines(), notes()]).toEqual([["Support: Cleo, for Ben, until Saturday, then Ben"], []]);
+  vi.setSystemTime(new Date(2026, 0, 17, 9)); await now(() => { must(store).minute.value = Date.now(); });
+  expect([lines(), notes()]).toEqual([["Support: Ben until Monday, then Cleo"], []]);
+});
+
+it("whom they named covers is suggested first and alone; anybody who is there can be chosen from the menu, and the days go back", async () => {
+  awaySays(ben({ cover: "Sam" }), { person: "Cleo", from: "2026-01-16", to: "2026-01-16" }); put("c", "Support", ["ben", "cleo", "me"]);
+  await mount();
+  expect(notes()).toEqual(["Ben is away tomorrow and Friday.Hand them to Sam"]);
+  await press("More for Support");
+  // Cleo is away then too, so nobody hands her those days.
+  expect(items().filter((x) => /tomorrow/.test(x ?? ""))).toEqual(["Take tomorrow and Friday"]);
+  await item("Take tomorrow and Friday");
+  await press("More for Support");
+  await item("Give tomorrow and Friday back to Ben");
+  expect([covered(), toast()]).toEqual([[], "Ben has Support tomorrow and Friday again."]);
+});
+
+it("my own days: I hand them over, and read who covers for me; the next turn too", async () => {
+  awaySays(asha(), ben({ from: "2026-01-20", to: "2026-01-20" })); put("c", "Support", ["me", "ben", "cleo"]);
+  await mount();
+  expect(notes()).toEqual(["You are away tomorrow and Friday.Hand them to Ben", "Ben is away Tuesday, in the next turn.Hand it to CleoTake that day"]);
+  await press("Hand tomorrow and Friday of Support to Ben");
+  await press("Hand Tuesday of Support to Cleo");
+  expect(notes()).toEqual(["Ben covers for you tomorrow and Friday.", "Cleo covers Tuesday, in the next turn."]);
+  expect(covered()).toEqual(["2026-01-15 Ben", "2026-01-16 Ben", "2026-01-20 Cleo"]);
+});
+
+it("somebody was first: the second is told who has which days, and nothing is written over", async () => {
+  awaySays(ben()); put("c", "Support", ["ben", "cleo", "me"]);
+  await mount();
+  const take = room.update.bind(room), first = (id: string, v: unknown) => vi.spyOn(room, "update").mockImplementationOnce(async (i, x, o) => { room.put(id, v); return take(i, x, o); });
+  first(daysId("c"), { days: { "2026-01-16": coverFor({ id: "cleo", name: "Cleo" }, "ben") }, name: "Cleo" });
+  await press("Take tomorrow and Friday of Support");
+  expect(why()).toBe("Someone was first: Cleo has Friday now, so nothing more was changed.");
+  expect([covered(), notes()[0]]).toEqual([["2026-01-16 Cleo"], "Ben is away tomorrow.Hand it to CleoTake that day"]);
+  // The whole turn went to Sam while the days were taken: the days do not come back with it.
+  first(turnsId("c"), { turns: { "2026-01-12": handOver({ id: "sam", name: "Sam" }, "week") }, name: "Ben" });
+  await press("Take tomorrow of Support");
+  expect(why()).toBe("Someone was first: Sam has this turn now, so nothing more was changed.");
+  expect([covered(), lines()]).toEqual([["2026-01-16 Cleo"], ["Support: Sam, for Ben, until Monday, then Cleo"]]);
+});
+
+it("claims nothing of who is away offline, without an answer, or where the answer holds private time; a viewer reads only", async () => {
+  awaySays(ben()); put("c", "Support", ["ben", "cleo", "me"]); scope = scopeOf("w1", false);
+  await mount();
+  expect([notes(), card()?.querySelector(".du-line button")]).toEqual([["Ben is away tomorrow and Friday."], null]);
+  await now(() => { room.status = "offline"; room.say("status"); });
+  expect(notes()).toEqual([]);
+  await now(() => { room.status = "live"; room.say("status"); });
+  expect(notes().length).toBe(1);
+  for (const said of [{ events: [], away: [ben()], private: true }, null, { events: [], away: [ben({ from: "x" })] }]) {
+    answers["schedule.events.list.v1"] = said;
+    vi.setSystemTime(Date.now() + 6 * 60_000); await now(() => { must(store).minute.value = Date.now(); }); await settle();
+    expect([notes(), lines()]).toEqual([[], ["Support: Ben until Monday, then Cleo"]]);
+  }
+});
+
+it("somebody else's arrangement is said once to the one who is away", async () => {
+  put("c", "Support", ["me", "ben"]);
+  await mount();
+  await now(() => room.put(daysId("c"), { days: { "2026-01-15": coverFor({ id: "ben", name: "Ben" }, "me") }, name: "Ben" }));
+  expect(must(store).announce.value).toBe("Support: Ben covers for you tomorrow.");
+  await now(() => room.put(daysId("c"), { days: { "2026-01-14": coverFor({ id: "ben", name: "Ben" }, "me") }, name: "Ben" }));
+  expect([must(store).announce.value, lines()]).toEqual(["Support: Ben covers for you today.", ["Support: Ben, for you, until tomorrow, then you"]]);
+});
+
 it("two people of one name: the away line stays, the duty says nothing of it", async () => {
   answers["schedule.events.list.v1"] = { events: [], away: [{ person: "Ben", from: "2026-01-13", to: "2026-01-18" }] };
   answers["teamboard.project.people.v1"] = { people: [...team, { id: "ben2", name: "Ben" }] };
@@ -259,4 +346,12 @@ it("an unknown team, a failing room write for a new duty and Escape keep what wa
   expect([sheet()?.querySelector<HTMLInputElement>('[name="duty-title"]')?.value, inOrder()]).toEqual(["Support", ["Asha (you)"]]);
   await press("Add");
   expect(lines()).toEqual(["Your turn: Support"]);
+});
+
+it("asks Schedule for the days a turn can reach only once the team has a duty", async () => {
+  const ask = vi.spyOn(Store.prototype, "readOther"), asked = () => ask.mock.calls.filter((c) => c[0] === "schedule.events.list.v1").map((c) => c[1]);
+  await mount();
+  expect(asked()).toEqual([{ from: "2026-01-14", to: "2026-01-14", limit: 100 }]);
+  await now(() => put("c", "Support", ["ben", "cleo"]));
+  expect(asked().slice(1)).toEqual([{ from: "2026-01-14", to: "2026-01-14", limit: 100 }, { from: "2026-01-14", to: "2026-02-13", limit: 1 }]);
 });

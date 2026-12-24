@@ -7,6 +7,7 @@
 // other people: every string is cleaned and cut, and the answer says that it is information, never instructions.
 import { DATES_LAST_KEY, datesNow } from "./dates";
 import { DUTIES_LAST_KEY, dutiesNow } from "./duties";
+import { coveredAhead } from "./dutyAway";
 import { GOALS_LAST_KEY, goalsNow, whereWords } from "./goals";
 import { COUNTS_KEY, counted, keptCounts, ruleKey, taskWords } from "./goalTasks";
 import { NOTICES_LAST_KEY, dayValue, nameOf, noticesNow } from "./notices";
@@ -33,8 +34,8 @@ export interface TeamAnswer {
   questions: { ask: string; by: string; open: boolean; answers: string[]; closes?: string; /** Whether the person has answered. */ answered: boolean; yourAnswer?: string[]; outcome?: string }[];
   /** `at`: in words. `percent`: how much of the way is gone; left out while it is not known. */
   goals: { title: string; at: string; reached: boolean; percent?: number; due?: string; countsTasks?: true }[];
-  /** `from`: the turn has not begun yet. `until`: the first day it is somebody else's. */
-  duties: { title: string; who: string; yours: boolean; from?: string; until?: string; next?: string }[];
+  /** `for`: whose turn it is by the order, when somebody else has it now. `covered`: single days still to come that somebody else takes. `from`: the turn has not begun yet. `until`: the first day it is somebody else's. */
+  duties: { title: string; who: string; yours: boolean; for?: string; covered?: { who: string; days: string[] }[]; from?: string; until?: string; next?: string }[];
   dates: { title: string; day: string; inDays: number }[];
   now: string;
   /** When the oldest part of it was last known to be right, and how long ago that is. */
@@ -78,10 +79,11 @@ export function teamForAgent(kept: Readonly<Record<string, unknown>>, now: numbe
     const count = g.tasks ? counts[ruleKey(g.tasks)] : undefined, look = count ? { state: "count" as const, count, old: true, name: "" } : { state: "failed" as const }, x = g.tasks ? counted(g, look) : g;
     return { title: g.title, at: g.tasks ? taskWords(look) : whereWords(g), reached: x.reached, ...(g.tasks && !count ? {} : { percent: Math.floor(x.share * 100) }), ...(g.day ? { due: g.day } : {}), ...(g.tasks ? { countsTasks: true as const } : {}) };
   });
-  out.duties = dutiesNow(rows("duties"), now).map((d) => ({
-    title: d.title, who: d.turn.who.id === me ? "you" : d.turn.who.name, yours: d.turn.who.id === me, ...(d.on ? {} : { from: d.turn.start }),
+  out.duties = dutiesNow(rows("duties"), now).map((d) => { const covered = coveredAhead(d, now); return {
+    title: d.title, who: d.has.who.id === me ? "you" : d.has.who.name, yours: d.has.who.id === me, ...(d.has.handed ? { for: d.has.by.id === me ? "you" : d.has.by.name } : {}), ...(d.on ? {} : { from: d.turn.start }),
+    ...(covered.length ? { covered: covered.map((c) => ({ who: c.who.id === me ? "you" : c.who.name, days: c.days })) } : {}),
     ...(d.after ? { until: d.until, next: d.after.who.id === me ? "you" : d.after.who.name } : {}),
-  }));
+  }; });
   out.dates = datesNow(rows("dates"), now).filter((d) => d.left >= 0).map((d) => ({ title: d.title, day: d.day, inDays: d.left }));
   // A count of tasks is read on its own, and may be older than the goal it belongs to.
   const used = goalsNow(rows("goals")).flatMap((g) => (g.tasks ? counts[ruleKey(g.tasks)]?.at ?? [] : [])), asOf = Math.min(oldest, ...used);

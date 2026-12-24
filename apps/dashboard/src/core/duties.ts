@@ -3,6 +3,9 @@
 //
 //   duty.<key>   the name, the people in order, how often it changes, and the day one turn began (`start`) with the first of them
 //   turns.<key>  turns that somebody else took, by the day each begins
+//   days.<key>   single days that somebody covers for whoever has that turn. An entry of its own: an older Dashboard does not know it,
+//                leaves it out, and never writes over it. A day that is covered names for whom, and counts only while that person has
+//                the turn it is in: handed over whole, a turn is handed over whole. After the day the turn is theirs again by itself.
 //
 // Whose turn it is is never written down. Turns are counted from `start` by the calendar, never by hours, and turn n belongs to
 // person n of the order, round and round. So:
@@ -30,6 +33,8 @@ const HANDED_MAX = 60;
 const NAME_MAX = 64, DAY_MS = 24 * 3_600_000, MIN = 60_000;
 /** What a removed duty left, or turns long over, goes this much later. */
 const LEFT_DAYS = 3;
+/** Covered days one duty keeps, and for how long after them: the person who was away reads what was arranged when they are back. */
+const COVERED_MAX = 90, COVERED_KEPT = 35;
 
 export type Every = "day" | "week" | "2weeks";
 /** `team`: they were in the team when they were chosen, so once they are not they have left. */
@@ -40,7 +45,10 @@ export interface DutyValue extends DutyFields { name: string; did?: "changed" | 
 /** `every`: how often turns changed when it was handed over. `pair`: the other turn of a swap. */
 export interface Handed { to: Person; every: Every; pair?: string }
 export interface TurnsValue { turns: Record<string, Handed>; name: string }
-export type DutiesValue = DutyValue | TurnsValue;
+/** `for`: who has the turn that day is in (their id); it counts only while that is so. */
+export interface Cover { to: Person; for: string }
+export interface DaysValue { days: Record<string, Cover>; name: string }
+export type DutiesValue = DutyValue | TurnsValue | DaysValue;
 
 export interface Turn {
   /** The day it begins, and the day the next one does ("2026-01-12"): days in the duty's zone. */
@@ -50,11 +58,17 @@ export interface Turn {
   by: Person;
   handed: boolean;
 }
+/** Days of one turn that one person covers for another, soonest first. */
+export interface Covered { who: Person; for: Person; /** The day the turn begins. */ start: string; days: string[] }
 export interface Duty extends DutyFields {
   key: string;
   by: string; name: string; at: number; did?: DutyValue["did"]; seq: number; pending: boolean;
   /** The turn now; on a weekend, for a duty that goes by workdays, the one that comes. */
   turn: Turn;
+  /** Who has it today: the turn itself, or the days in it that somebody covers. */
+  has: Turn;
+  /** Every day that is covered, those just over too. */
+  covered: Covered[];
   /** The turn has begun. */
   on: boolean;
   /** When whoever has it now is done: the first turn after it that is somebody else's. Null when there is nobody else. */
@@ -66,9 +80,10 @@ export interface Duty extends DutyFields {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const ID = /^(duty|turns)\.([A-Za-z0-9][A-Za-z0-9_-]{0,99})$/;
+const ID = /^(duty|turns|days)\.([A-Za-z0-9][A-Za-z0-9_-]{0,99})$/;
 export const dutyId = (key: string) => `duty.${key}`;
 export const turnsId = (key: string) => `turns.${key}`;
+export const daysId = (key: string) => `days.${key}`;
 const isEvery = (v: unknown): v is Every => v === "day" || v === "week" || v === "2weeks";
 const isPerson = (v: unknown): v is Person => isObj(v) && typeof v.id === "string" && v.id.length > 0 && v.id.length <= 200 && typeof v.name === "string";
 const person = (p: Person): Person => ({ id: p.id, name: plain(p.name, NAME_MAX) || "A teammate", ...(p.team ? { team: true as const } : {}) });
@@ -152,8 +167,37 @@ export function turnFrom(d: DutyFields, turns: Turns, start: string): Turn | nul
   return slot.from === n ? turnOf(d, turns, slot) : null;
 }
 
-/** The turn now and what follows it. */
-export function turnsNow(d: DutyFields, turns: Turns, now: number): Pick<Duty, "turn" | "on" | "after" | "until" | "next"> {
+type Days = Readonly<Record<string, Cover>>;
+/** Who covers a day of this turn, or null: nobody does, or for somebody who does not have it any more. */
+export const coverOn = (t: Turn, days: Days, day: string): Person | null => { const c = days[day]; return c && c.for === t.who.id && c.to.id !== t.who.id ? c.to : null; };
+/** The turn a day is in. */
+export const turnAt = (d: DutyFields, turns: Turns, day: string): Turn => turnOf(d, turns, slotAt(d, num(day)));
+function coveredIn(d: DutyFields, turns: Turns, days: Days): Covered[] {
+  const out: Covered[] = [];
+  for (const day of Object.keys(days).sort()) {
+    const t = turnAt(d, turns, day), who = coverOn(t, days, day), had = out.find((c) => c.start === t.start && c.who.id === who?.id);
+    // A daily duty has nothing on a weekend, though that belongs to the turn that comes.
+    if (!who || day < t.start) continue;
+    if (had) had.days.push(day); else out.push({ who, for: t.who, start: t.start, days: [day] });
+  }
+  return out;
+}
+
+/** The turn now, who has it today, and what follows. */
+export function turnsNow(d: DutyFields, turns: Turns, now: number, days: Days = {}): Pick<Duty, "turn" | "has" | "covered" | "on" | "after" | "until" | "next"> {
+  const plainly = byTurns(d, turns, now), { turn, on } = plainly, covered = coveredIn(d, turns, days), today = dayIn(d.zone, now), who = on ? coverOn(turn, days, dayText(today)) : null;
+  if (!who) return { ...plainly, has: turn, covered };
+  let from = today, to = today + 1;
+  while (from > num(turn.start) && coverOn(turn, days, dayText(from - 1))?.id === who.id) from--;
+  while (to < num(turn.end) && coverOn(turn, days, dayText(to))?.id === who.id) to++;
+  const has: Turn = { start: dayText(from), end: dayText(to), who, by: turn.who, handed: true };
+  if (to < num(turn.end)) return { ...plainly, has, covered, until: has.end, after: { ...turn, start: has.end, who: coverOn(turn, days, has.end) ?? turn.who } };
+  // To the end of the turn. When the next one is theirs too, they have it for as long as that goes on.
+  if (plainly.next.who.id !== who.id) return { ...plainly, has, covered, until: turn.end, after: plainly.next };
+  const then = byTurns(d, turns, beginOf(d.zone, turn.end));
+  return { ...plainly, has, covered, until: then.until, after: then.after };
+}
+function byTurns(d: DutyFields, turns: Turns, now: number): Pick<Duty, "turn" | "on" | "after" | "until" | "next"> {
   const today = dayIn(d.zone, now), slot = slotAt(d, today), turn = turnOf(d, turns, slot);
   let last = turn, after: Turn | null = null;
   // Far enough to pass every hand-over that is kept and come round once.
@@ -171,6 +215,12 @@ export const ahead = (turns: Turns, d: Pick<DutyFields, "every" | "zone">, now: 
   return Object.fromEntries(Object.entries(turns).filter(([day]) => num(day) + long > today).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, HANDED_MAX));
 };
 
+/** Covered days worth keeping. */
+export const daysKept = (days: Days, d: Pick<DutyFields, "zone">, now: number): Record<string, Cover> => {
+  const today = dayIn(d.zone, now);
+  return Object.fromEntries(Object.entries(days).filter(([day]) => num(day) + COVERED_KEPT > today).sort(([a], [b]) => (a < b ? -1 : 1)).slice(-COVERED_MAX));
+};
+
 // ---------------------------------------------------------------- the room
 
 /** Why the room must not keep a value (the room's `validate`), or null when it may. */
@@ -178,6 +228,7 @@ export function dutiesProblem(id: string, v: unknown): string | null {
   const kind = ID.exec(id)?.[1];
   if (!kind || !isObj(v)) return "not a duty";
   if (kind === "turns") return isObj(v.turns) && Object.keys(v.turns).length <= HANDED_MAX && Object.entries(v.turns).every(([day, h]) => dayNumber(day) !== null && isObj(h) && isPerson(h.to) && isEvery(h.every)) ? null : "not turns";
+  if (kind === "days") return isObj(v.days) && Object.keys(v.days).length <= COVERED_MAX && Object.entries(v.days).every(([day, c]) => dayNumber(day) !== null && isObj(c) && isPerson(c.to) && typeof c.for === "string" && c.for.length > 0 && c.for.length <= 200) ? null : "not days";
   if (!plain(v.title, TITLE_MAX)) return "no name";
   if (!isEvery(v.every) || dayNumber(v.start) === null || !isZone(v.zone)) return "no days";
   const people = v.people;
@@ -188,6 +239,8 @@ export const newDuty = (v: DutyFields, name: string, did?: DutyValue["did"]): Du
   ({ title: plain(v.title, TITLE_MAX), people: v.people.map(person), every: v.every, start: v.start, zone: v.zone, name: plain(name, NAME_MAX), ...(did ? { did } : {}) });
 export const newTurns = (turns: Record<string, Handed>, name: string): TurnsValue => ({ turns, name: plain(name, NAME_MAX) });
 export const handOver = (to: Person, every: Every, pair?: string): Handed => ({ to: person(to), every, ...(pair ? { pair } : {}) });
+export const newDays = (days: Record<string, Cover>, name: string): DaysValue => ({ days, name: plain(name, NAME_MAX) });
+export const coverFor = (to: Person, whose: string): Cover => ({ to: person(to), for: whose });
 /** The two say the same: the same people one after another, on the same days, whoever stands first. */
 export function sameDuty(a: DutyFields, b: DutyFields): boolean {
   if (a.title !== b.title || a.every !== b.every || a.zone !== b.zone || a.people.length !== b.people.length) return false;
@@ -204,6 +257,10 @@ export const turnsIn = (entries: readonly RoomEntry[], key: string): Turns => {
   const e = entries.find((x) => x.id === turnsId(key));
   return e && dutiesProblem(e.id, e.value) === null ? (e.value as TurnsValue).turns : {};
 };
+export const daysIn = (entries: readonly RoomEntry[], key: string): Days => {
+  const e = entries.find((x) => x.id === daysId(key));
+  return e && dutiesProblem(e.id, e.value) === null ? (e.value as DaysValue).days : {};
+};
 
 /** The duties, in the same order for everyone. */
 export function dutiesNow(entries: readonly RoomEntry[], now: number): Duty[] {
@@ -212,7 +269,8 @@ export function dutiesNow(entries: readonly RoomEntry[], now: number): Duty[] {
     const v = e.value as DutyValue, key = e.id.slice("duty.".length);
     const d: DutyFields = { title: plain(v.title, TITLE_MAX), people: v.people.map(person), every: v.every, start: v.start, zone: v.zone };
     const turns = Object.fromEntries(Object.entries(turnsIn(entries, key)).map(([day, h]) => [day, { ...h, to: person(h.to) }]));
-    return [{ ...d, key, by: e.by, name: plain(v.name, NAME_MAX), at: e.at, ...(v.did === "changed" || v.did === "back" ? { did: v.did } : {}), seq: e.seq, pending: e.pending === true, ...turnsNow(d, turns, now) }];
+    const days = Object.fromEntries(Object.entries(daysIn(entries, key)).map(([day, c]) => [day, { ...c, to: person(c.to) }]));
+    return [{ ...d, key, by: e.by, name: plain(v.name, NAME_MAX), at: e.at, ...(v.did === "changed" || v.did === "back" ? { did: v.did } : {}), seq: e.seq, pending: e.pending === true, ...turnsNow(d, turns, now, days) }];
   }).sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.key < b.key ? -1 : 1)).slice(0, SHOWN_MAX);
 }
 
@@ -223,7 +281,8 @@ export function dutiesNow(entries: readonly RoomEntry[], now: number): Duty[] {
 export function leftOver(entries: readonly RoomEntry[], now: number): RoomEntry[] {
   const kept = new Set(entries.filter((e) => e.id.startsWith("duty.")).map((e) => e.id.slice("duty.".length))), today = Math.floor(now / DAY_MS);
   return entries.filter((e) => {
-    if (e.pending || !e.id.startsWith("turns.") || !(e.at > 0 && e.at + LEFT_DAYS * DAY_MS < now) || dutiesProblem(e.id, e.value) !== null) return false;
+    if (e.pending || e.id.startsWith("duty.") || !(e.at > 0 && e.at + LEFT_DAYS * DAY_MS < now) || dutiesProblem(e.id, e.value) !== null) return false;
+    if (e.id.startsWith("days.")) return !kept.has(e.id.slice("days.".length)) || Object.keys((e.value as DaysValue).days).every((day) => num(day) + COVERED_KEPT + LEFT_DAYS < today);
     // By any clock, and for the longest turn: whatever began before this is over.
     const over = Object.keys((e.value as TurnsValue).turns).every((day) => num(day) + LONG["2weeks"] + LEFT_DAYS < today);
     return over || !kept.has(e.id.slice("turns.".length));
@@ -236,7 +295,7 @@ export const FULL = `The team has ${DUTIES_MAX} duties already. Remove one you n
 
 const localDay = (at: number): number => { const d = new Date(at); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS; };
 /** "tomorrow", "Monday", "Mon 26 Jan": a day of the reader's calendar. */
-function dayWord(n: number, now: number): string {
+export function dayWord(n: number, now: number): string {
   const left = n - localDay(now);
   if (left === 0) return "today";
   if (left === 1) return "tomorrow";
@@ -280,17 +339,22 @@ export const nameKey = (name: string): string => plain(name, NAME_MAX).normalize
  * away, so "until Monday" means the same as it does for a duty.
  */
 export function awayToday(out: unknown, now: number): AwayNow[] {
-  if (!isObj(out) || !Array.isArray(out.away) || out.private !== undefined || out.problem !== undefined) return [];
-  const today = localDay(now), all: AwayNow[] = [];
-  for (const a of out.away.slice(0, 200)) {
-    if (!isObj(a)) continue;
-    const from = dayNumber(a.from), to = dayNumber(a.to), name = plain(a.person, NAME_MAX);
-    if (from === null || to === null || from > today || to < today || !name) continue;
-    const back = workdayFrom(to + 1), word = dayWord(back, now);
-    all.push({ name, until: word === "tomorrow" ? "today" : `until ${word}`, cover: plain(a.cover, NAME_MAX), yours: a.yours === true });
-  }
-  return all.sort((a, b) => Number(b.yours) - Number(a.yours)).slice(0, NAMES);
+  const today = localDay(now);
+  return awayDays(out).flatMap((a): AwayNow[] => (a.from > today || a.to < today ? [] : [{ name: a.name, until: awayUntil(a, now), cover: a.cover, yours: a.yours }]))
+    .sort((a, b) => Number(b.yours) - Number(a.yours)).slice(0, NAMES);
 }
+/** Days in a row that somebody is away, as Schedule says it: the first and the last, counted as `dayNumber` counts. */
+export interface AwaySpan { name: string; from: number; to: number; cover: string; yours: boolean }
+/** Everything the answer says of who is away, by the rule of `awayToday`. */
+export function awayDays(out: unknown): AwaySpan[] {
+  if (!isObj(out) || !Array.isArray(out.away) || out.private !== undefined || out.problem !== undefined) return [];
+  return out.away.slice(0, 200).flatMap((a: unknown): AwaySpan[] => {
+    if (!isObj(a)) return [];
+    const from = dayNumber(a.from), to = dayNumber(a.to), name = plain(a.person, NAME_MAX);
+    return from === null || to === null || to < from || !name ? [] : [{ name, from, to, cover: plain(a.cover, NAME_MAX), yours: a.yours === true }];
+  });
+}
+export function awayUntil(a: Pick<AwaySpan, "to">, now: number): string { const word = dayWord(workdayFrom(a.to + 1), now); return word === "tomorrow" ? "today" : `until ${word}`; }
 const AWAY_SHOWN = 3;
 /** "Rico until Monday, Sam covers; Dana today". */
 export function awayWords(all: readonly AwayNow[]): string {
@@ -307,9 +371,12 @@ export function onlyOne(name: string, team: readonly Person[] | null, others: re
   const found = new Map([...others, ...team].filter((p) => p.id !== not && nameKey(p.name) === key).map((p) => [p.id, p]));
   return found.size === 1 ? [...found.values()][0] ?? null : null;
 }
-/** What the away list says of one person, or null when it says nothing that can only be about them. */
-export function awayFor(p: Person, all: readonly AwayNow[], me: string | undefined, team: readonly Person[] | null, others: readonly Person[]): AwayNow | null {
-  if (p.id === me) return all.find((a) => a.yours) ?? null;
-  const named = all.filter((a) => !a.yours && nameKey(a.name) === nameKey(p.name));
-  return named.length === 1 && named[0] && onlyOne(p.name, team, others, me)?.id === p.id ? named[0] : null;
+/**
+ * When one person is away, soonest first; nothing where that cannot only be about them. Nobody is away twice on one day: two
+ * stretches of one name that meet are two people.
+ */
+export function awayFor(p: Person, all: readonly AwaySpan[], me: string | undefined, team: readonly Person[] | null, others: readonly Person[]): AwaySpan[] {
+  const his = all.filter((a) => (p.id === me ? a.yours : !a.yours && nameKey(a.name) === nameKey(p.name))).sort((a, b) => a.from - b.from);
+  if (p.id === me) return his;
+  return his.every((a, i) => i === 0 || a.from > (his[i - 1]?.to ?? 0)) && onlyOne(p.name, team, others, me)?.id === p.id ? his : [];
 }

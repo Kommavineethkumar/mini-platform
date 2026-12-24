@@ -3,7 +3,7 @@
 // counts is in core/sinceLooked.ts, what is remembered in sinceState.ts: on this device, and nobody else is told.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, useKeepFocus } from "@mini/kit";
-import { lineWords, type News } from "../core/sinceLooked";
+import { lineWords, placeOf, type News } from "../core/sinceLooked";
 import { since, type Here } from "../sinceState";
 import type { Store } from "../store";
 import { toBar } from "./ctx";
@@ -35,7 +35,7 @@ function List({ store, line, news, seen }: { store: Store; line: string; news: N
     return () => { if (card?.contains(document.activeElement)) setTimeout(() => { const on = document.activeElement; if (!on || on === document.body) toBar(); }, 0); };
   }, []);
   const shown = all || news.length <= SHOWN + 1 ? news : news.slice(0, SHOWN), need = shown.filter((n) => n.need), rest = shown.filter((n) => !n.need);
-  const press = (n: News) => void goTo(n.source, n.id).then((there) => { if (!there) store.say("That is not on your Dashboard any more.", "info"); });
+  const press = (n: News) => void goTo(n.source, placeOf(n.id)).then((there) => { if (!there) store.say("That is not on your Dashboard any more.", "info"); });
   const group = (id: string, title: string, list: News[], both: boolean) => list.length > 0 && (
     <>
       {both && <h3 id={id} class="wu-h">{title}</h3>}
