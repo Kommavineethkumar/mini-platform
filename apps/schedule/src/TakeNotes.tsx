@@ -1,6 +1,7 @@
 // "Take notes" in the event dialog (meetingNotes.ts): one quiet button near the times, "Open notes" once there are some, and
 // one line about last time for a repeating event. Nothing is drawn until Notes has said it is here.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
 import { Button } from "@mini/kit";
 import { NOTES_APP, comesAlong, findNotes, lastSaid, refusedSaid, startNotes, type MeetingFacts, type MeetingId, type NotesClient, type NotesFound } from "./meetingNotes";
@@ -10,7 +11,7 @@ const client: NotesClient = {
   actions: () => mini.cap<unknown>("actions.invoke", "list", {}),
 };
 
-export function TakeNotes({ meeting, facts, shared, changed, current }: {
+export function TakeNotes({ meeting, facts, shared, changed, current, also }: {
   meeting: MeetingId;
   /** The saved event, read at the press; null when it does not happen that day any more. */
   facts: () => MeetingFacts | null;
@@ -20,6 +21,8 @@ export function TakeNotes({ meeting, facts, shared, changed, current }: {
   changed: boolean;
   /** Whether the schedule this was drawn for is still the one shown. */
   current: () => boolean;
+  /** What else can be done with the event (RecipeThis.tsx), after the button; `alone` where Notes is not here, so there is no button. */
+  also?: (alone: boolean) => ComponentChildren;
 }) {
   const [found, setFound] = useState<NotesFound | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +45,7 @@ export function TakeNotes({ meeting, facts, shared, changed, current }: {
     return () => { live.current = false; off(); };
   }, [key, series, start]);
 
-  if (!found) return null;
+  if (!found) return <>{also?.(true)}</>;
   const open = (noteId: string) => mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId } });
   const last = found.last, brings = comesAlong(found);
 
@@ -72,6 +75,7 @@ export function TakeNotes({ meeting, facts, shared, changed, current }: {
         <Button type="button" size="sm" icon="note" busy={busy} onClick={() => void press()}
           title={found.note ? "Open the notes of this event in Notes" : "Make a note for this event in Notes"}
           describedBy={[about ? aboutId : "", brings ? lastId : ""].filter(Boolean).join(" ") || undefined}>{found.note ? "Open notes" : "Take notes"}</Button>
+        {also?.(false)}
         {about && <span class="mn-said" id={aboutId}>{about}</span>}
       </div>
       {last && (

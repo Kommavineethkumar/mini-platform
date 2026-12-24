@@ -5,13 +5,13 @@
 // A change is written before it shows: what a person sees here is what the team sees. When it does not go through they are told so,
 // and nothing is sent later behind their back.
 import { computed, effect, signal, untracked } from "@preact/signals";
-import type { CollabScope, MiniEvent } from "@mini/types";
+import { collabScopeKey, type CollabScope, type ContextsTree, type MiniEvent } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { HostError, explain } from "../api/client";
 import { announce } from "./announce";
-import { parseCoreDoc, readCoreRoom, writeCoreRoom, type CoreOp } from "./coreRooms";
+import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, openItemOf } from "./itemDiscussions";
-import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { afterRead, missedOps, patchEntries } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
@@ -52,10 +52,21 @@ function lastSeen(s: CollabScope): ReadonlyMap<string, ShelfEntry> {
   const was = readLast()[lastKey(s)]?.entries;
   return new Map((Array.isArray(was) ? was : []).map((e) => (e && typeof e === "object" ? parseShelfEntry(e) : null)).filter((e) => e !== null).map((e) => [e.id, e]));
 }
-/** An account that is no longer on this computer leaves nothing of its team's here. */
-function forgetGone(accounts: readonly { id: string; status?: string }[]): void {
-  const here = new Set(accounts.filter((a) => a.status !== "signed_out").map((a) => a.id));
-  const was = readLast(), kept = Object.entries(was).filter(([, l]) => here.has(l?.account));
+/**
+ * An account that is no longer on this computer leaves nothing of its team's here, and nor does a workspace or project the person is
+ * no longer in. Which those are is known only while the account is online.
+ */
+function forgetGone(accounts: ContextsTree["accounts"]): void {
+  const here = new Map(accounts.filter((a) => a.status !== "signed_out").map((a) => [a.id, a]));
+  const inside = (l: Last[string] | undefined, key: string): boolean => {
+    const a = here.get(l?.account ?? "");
+    if (a?.status !== "online") return !!a;
+    return a.orgs.some((o) => o.workspaces.some((w) => {
+      const ids = { account: a.id, orgId: o.id, workspaceId: w.id };
+      return key.endsWith(`|${collabScopeKey("workspace", ids)}`) || w.projects.some((p) => key.endsWith(`|${collabScopeKey("project", { ...ids, projectId: p.id })}`));
+    }));
+  };
+  const was = readLast(), kept = Object.entries(was).filter(([key, l]) => inside(l, key));
   if (kept.length !== Object.keys(was).length) writeLast(Object.fromEntries(kept));
 }
 
@@ -90,16 +101,16 @@ export function loadShelf(scope: CollabScope): Promise<void> {
   else if (whole && !have.entries.size) put(scope, { status: "loading" });
   const read = (async () => {
     try {
-      const doc = await readCoreRoom(scope, "shelf", whole ? 0 : have.head);
+      const since = whole ? 0 : have.head, doc = await readCoreRoom(scope, "shelf", since);
       const cur = shelves.peek().get(scope.key);
       if (!doc || !cur) return;
       // What was known from before a failure or from this computer is older than any whole read, whatever its numbers say.
-      put(scope, { status: "ready", head: whole ? doc.head : Math.max(cur.head, doc.head), entries: patchEntries(whole ? new Map() : cur.entries, doc, parseShelfEntry) });
+      put(scope, { status: "ready", ...afterRead(whole ? { head: 0, entries: new Map() } : cur, since, doc, parseShelfEntry) });
     } catch (e) {
       const cur = shelves.peek().get(scope.key);
       if (!cur) return;
       // No longer this person's to see. Anything else is a Portal that did not answer: what is known stays.
-      const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
+      const closed = roomClosed(e);
       if (closed) remember(scope, null);
       put(scope, { status: "failed", ...(closed ? { entries: new Map() } : {}) });
     } finally { reads.delete(scope.key); }
@@ -150,9 +161,11 @@ async function change(scope: CollabScope, plan: (now: ReadonlyMap<string, ShelfE
     if (!ops.length) return;
     const r = await writeCoreRoom(scope, "shelf", session, ops);
     if (r?.applied.length) {
-      const entries = new Map(shelves.peek().get(scope.key)?.entries);
+      const cur = shelves.peek().get(scope.key), entries = new Map(cur?.entries);
       for (const a of r.applied) {
         const e = set[a.i];
+        // Its own event was quicker, and maybe a teammate's after it.
+        if (a.seq <= (cur?.head ?? 0)) continue;
         if (!e) entries.delete(ops[a.i]?.id ?? ""); else if ((entries.get(e.id)?.seq ?? 0) < a.seq) entries.set(e.id, { ...e, seq: a.seq });
       }
       // Its head stays: a change between ours and the last one read has still to arrive.
