@@ -25,9 +25,10 @@ import f20 from "./dev.mini.schedule/icon.svg?raw";
 import f21 from "./dev.mini.sysmon/icon.svg?raw";
 import f22 from "./dev.mini.teamboard/icon.svg?raw";
 import f23 from "./dev.mini.terminal/icon.svg?raw";
-import f24 from "./dev.mini.theme-dusk/icon.svg?raw";
-import f25 from "./dev.mini.vault/icon.svg?raw";
-import f26 from "./dev.mini.voice/icon.svg?raw";
+import f24 from "./dev.mini.testing/icon.svg?raw";
+import f25 from "./dev.mini.theme-dusk/icon.svg?raw";
+import f26 from "./dev.mini.vault/icon.svg?raw";
+import f27 from "./dev.mini.voice/icon.svg?raw";
 
 /** Each app's icon in this pack, as SVG text, by app id. */
 export const ICONS: Readonly<Record<string, string>> = {
@@ -55,7 +56,8 @@ export const ICONS: Readonly<Record<string, string>> = {
   "dev.mini.sysmon": f21,
   "dev.mini.teamboard": f22,
   "dev.mini.terminal": f23,
-  "dev.mini.theme-dusk": f24,
-  "dev.mini.vault": f25,
-  "dev.mini.voice": f26,
+  "dev.mini.testing": f24,
+  "dev.mini.theme-dusk": f25,
+  "dev.mini.vault": f26,
+  "dev.mini.voice": f27,
 };

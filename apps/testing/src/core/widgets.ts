@@ -1,0 +1,54 @@
+// The "Tests" widget and the two lists other callers may read: names and whether it passed, nothing else.
+import { type Book, dayWord, truth } from "./history";
+import type { Collection } from "./types";
+
+export interface Row { c: Collection; book: Book }
+const nameOr = (c: Collection): string => c.name.trim() || "Collection";
+
+export interface WidgetItem { id: string; title: string; subtitle: string; icon: string; badge?: string; tint?: "ok" | "danger"; private: true; open: { app: string; view: string; params: { collection: string } } }
+export function testsWidget(rows: readonly Row[], now: number, app: string, limit = 6) {
+  const ran = rows.filter((r) => r.c.requests.length);
+  if (!ran.length) return { kind: "empty" as const, title: "Tests", updatedAt: now, empty: { text: "No tests yet. Open Tests and send a first request." }, glance: { text: "No tests yet", icon: "check" } };
+  const items = ran.map(({ c, book }): WidgetItem & { rank: number } => {
+    const last = book.runs[book.runs.length - 1], said = truth(book.runs, now), bad = last ? last.total - last.passed : 0;
+    return {
+      id: c.id, title: nameOr(c), private: true, open: { app, view: "main", params: { collection: c.id } },
+      subtitle: last && said ? `${last.passed} of ${last.total} passed · ${said.text}` : `${c.requests.length} ${c.requests.length === 1 ? "request" : "requests"}, not run yet`,
+      icon: !last ? "play" : bad ? "warn" : "check", ...(last ? { badge: bad ? `${bad} failed` : "Passed", tint: bad ? "danger" as const : "ok" as const } : {}),
+      rank: bad ? 0 : last ? 1 : 2,
+    };
+  }).sort((a, b) => a.rank - b.rank);
+  const failing = items.filter((i) => i.rank === 0).length, never = items.every((i) => i.rank === 2);
+  return {
+    kind: "list" as const, title: "Tests", updatedAt: now, items: items.slice(0, limit).map(({ rank: _rank, ...i }) => i),
+    ...(items.length > limit ? { footer: { text: `${items.length - limit} more`, open: { app, view: "main" } } } : {}),
+    glance: { text: failing ? `${failing} failing` : never ? "Not run yet" : "All passing", icon: failing ? "warn" : "check", ...(never ? {} : { tint: failing ? "danger" as const : "ok" as const }) },
+  };
+}
+
+export const collectionsList = (list: readonly Collection[]) => ({ collections: list.map((c) => ({ id: c.id, name: nameOr(c), requests: c.requests.map((r) => ({ id: r.id, name: r.name || "Request", checks: r.checks.length })) })) });
+export const resultsList = (rows: readonly Row[], now: number) => ({
+  collections: rows.map(({ c, book }) => {
+    const last = book.runs[book.runs.length - 1], said = truth(book.runs, now);
+    return { id: c.id, name: nameOr(c), ...(last ? { ranAt: last.at, tookMs: last.ms, passed: last.passed, total: last.total, history: said?.text ?? "", requests: last.facts.map((f) => ({ name: c.requests.find((r) => r.id === f.r)?.name || "Request", passed: f.ok })) } : {}) };
+  }),
+});
+
+/** "Run a set of tests" in the command bar. */
+export function setsScreen(rows: readonly Row[], now: number) {
+  return {
+    screen: "list" as const, placeholder: "Find a collection",
+    items: rows.filter((r) => r.c.requests.length).slice(0, 100).map(({ c, book }) => {
+      const last = book.runs[book.runs.length - 1], n = c.requests.length;
+      return {
+        id: c.id, title: nameOr(c).slice(0, 200), subtitle: `${n} ${n === 1 ? "request" : "requests"}${last ? `, last run ${dayWord(last.at, now)}` : ""}`, icon: "play",
+        tags: last ? [last.passed === last.total ? { text: "Passed", tone: "ok" as const } : { text: `${last.total - last.passed} failed`, tone: "danger" as const }] : [],
+        actions: [
+          { do: "run" as const, title: "Run all", icon: "play", action: "testing.run.v1", input: { collection: c.id }, after: "refresh" as const },
+          { do: "open" as const, title: "Open in Tests", icon: "popout", view: "main", params: { collection: c.id } },
+        ],
+      };
+    }),
+    empty: { title: "No tests yet", text: "Open Tests to send a first request and add checks." },
+  };
+}
