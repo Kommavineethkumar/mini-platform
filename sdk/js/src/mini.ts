@@ -50,7 +50,7 @@ import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
 import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
-import { insertText, TEXT_INSERT } from "./textInsert";
+import { insertText, noteField, TEXT_INSERT } from "./textInsert";
 import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
 
 export interface MiniEventMap {
@@ -177,7 +177,7 @@ export interface MiniEnv {
   root?: {
     classList: { toggle(c: string, on?: boolean): unknown };
     dataset?: Record<string, string | undefined>;
-    style?: { setProperty(k: string, v: string): void; removeProperty(k: string): unknown };
+    style?: { setProperty(k: string, v: string): void; removeProperty(k: string): unknown; colorScheme?: string };
     setAttribute?(k: string, v: string): void;
     removeAttribute?(k: string): void;
   } | null;
@@ -288,6 +288,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const root = getEnv().root;
     root?.classList.toggle("mini", true);
     root?.classList.toggle("dark", t === "dark");
+    // The boot script wrote it on the root for the first frame (vite.ts), where the kit's own rule can't change it. Left as it was, a
+    // page whose theme changed keeps the old scheme: its see-through parts and native controls stay light in the dark.
+    if (root?.style?.colorScheme) root.style.colorScheme = t;
     if (!root?.dataset) return;
     if (material) root.dataset.material = material; else delete root.dataset.material;
   }
@@ -949,7 +952,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       }
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) {
-        stopSelection = installSelection(bridge, e.document);
+        const stopReport = installSelection(bridge, e.document), stopNoting = noteField(e.document);
+        stopSelection = () => { stopReport(); stopNoting(); };
         // Living seams: selected text says where it was made (the app's `mini.seam.place`, ids only), so a quote of it leads back there.
         selectionPlace(bridge, () => seam.placeNow());
       }
@@ -1332,11 +1336,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
     kv: kvApi,
     fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
-    /** `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. */
+    /** `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. */
     git: makeGit({ ...callerBase }),
     net: makeNet({ ...callerBase }),
     model: makeModel({ ...callerBase }),
-    /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`. Needs `condense`. HOST_API "condense". */
+    /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`, or translate it: `mini.condense.translate({ texts, to: "en" })`. Needs `condense`. HOST_API "condense". */
     condense: makeCondense({ ...callerBase }),
     vault: makeVault({ ...callerBase }),
     portal: makePortal({ ...callerBase }),

@@ -117,6 +117,12 @@ export function plannedWords(all: readonly Slot[], today: string): string {
   return `Planned ${words}${all.length > 1 ? ` and ${all.length - 1} more` : ""}`;
 }
 
+/** Its start alone, for a list of today's tasks: "Planned 2:00 PM", "Planned tomorrow 9:00 AM". */
+export function plannedAt(s: Slot, today: string): string {
+  const at = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: localeHour12() }).format(s.start).replace(/[\u2009\u202f\u00a0]/g, " ");
+  return s.day === today ? `Planned ${at}` : `Planned ${dayWord(s.day, today).replace(/^Tomorrow/, "tomorrow")} ${at}`;
+}
+
 export interface Offer { /** Times up to the end of the due day (every time, when there is no due date ahead). */ first: Slot[]; /** Times after it. */ later: Slot[]; /** Said above `later`. */ said: string }
 
 /**

@@ -4,6 +4,8 @@
 .set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
 /* A group that only says why it has no options here (Appearance, Top bar in a theme frame): the same room under the note as over it. */
 .set-group-head:last-child { padding-bottom: var(--sp-3); }
+/* An error said inside a card stands clear of the row above it and of the card's edge below it. */
+.set-group > .mini-error-note { margin: var(--sp-1) 0 var(--sp-35); }
 /* The card title is an h3 (a heading for assistive tech, SettingGroup): it keeps the text face and spacing of the row it
    always was, not the browser's heading margins or the kit's display face for headings. */
 .set-group-head .t { margin: 0; font: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -183,7 +185,7 @@
 /* A list of checkboxes under its own title: the whole width, in as many columns as fit. */
 .set-wide { border-top: 1px solid var(--hair); }
 .set-wide .set-row > .tx { flex-basis: 100%; }
-.set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-25) var(--sp-4); justify-items: start; padding-top: var(--sp-1); }
+.set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-25) var(--sp-4); justify-items: start; padding-top: var(--sp-1); }
 /* The accent's list is the kit's own (it can draw a colour per row), its field is a field among the selects beside it: the
    same chevron, in the same place. */
 .set-layout .mini-listbox { position: relative; }

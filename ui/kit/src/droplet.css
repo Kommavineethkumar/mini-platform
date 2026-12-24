@@ -9,6 +9,12 @@
   pointer-events: none;
   transition: opacity var(--dur-fast) var(--ease);
 }
+/* Where the materials are solid because nothing is blurred behind them (Linux, tokens.css; Windows below 1.5x, windows.css), the glass is
+   the same solid: at 74 % with no blur the board's own words showed through the drops' labels. */
+:root:where([data-platform="linux"]) .droplet { --droplet-glass: var(--x-droplet, var(--mat-regular)); }
+@media (max-resolution: 1.49dppx) {
+  :root:where([data-platform="windows"]:not([data-material="liquid"], [data-transparency="full"])) .droplet { --droplet-glass: var(--x-droplet, var(--mat-regular)); }
+}
 /* What it sits on is moving: the drops gather into the bead (script), and the bead steps aside. */
 .droplet[data-gathered] { opacity: 0; }
 

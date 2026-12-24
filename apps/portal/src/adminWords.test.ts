@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditAbout, auditPackage, auditWords, byDay, dayWords, healthWords, monthWords, osName, plainCount, plainSize, timeWords, whenWords } from "./adminWords";
+import { auditAbout, auditBeyond, auditPackage, auditRuns, auditWords, byDay, dayWords, healthWords, monthWords, osName, plainCount, plainSize, runAbout, runWords, timeWords, whenWords } from "./adminWords";
 import type { AuditRow } from "./types";
 
 const row = (o: Partial<AuditRow>): AuditRow => ({ id: "a1", actorKind: "user", action: "task.create", targetKind: "task", targetId: "tsk_01a2", detail: {}, at: 0, ...o });
@@ -123,5 +123,43 @@ describe("the days of the activity log", () => {
   it("says how long ago for today and the time of day under any other heading", () => {
     expect(timeWords(now - 5 * 60_000, now)).toBe("5 min ago");
     expect(timeWords(at(23, 23), now)).toMatch(/11:05|23:05/);
+  });
+});
+
+describe("the Activity rows", () => {
+  const known = (kind: string, id: string) => ({ "user usr_a": "Ana Ruiz", "user usr_b": "Ben Ode", "workspace ws_d": "Design" } as Record<string, string>)[`${kind} ${id}`] ?? "";
+  const by = (o: Partial<AuditRow>) => row({ actorUserId: "usr_a", ...o });
+
+  it("does not repeat the name of someone who acted on their own account", () => {
+    expect(auditBeyond(by({ action: "auth.login", targetKind: "user", targetId: "usr_a", detail: { name: "Ana Ruiz" } }), undefined, known)).toBe("");
+    // An id may carry the account it belongs to.
+    expect(auditBeyond(by({ action: "auth.login", targetKind: "user", targetId: "acct/usr_a" }), undefined, known)).toBe("");
+    expect(auditBeyond(by({ targetKind: "workspace", targetId: "ws_d", detail: { userId: "usr_a" } }), undefined, known)).toBe("Design");
+    expect(auditBeyond(by({ targetKind: "workspace", targetId: "ws_d", detail: { userId: "usr_b" } }), undefined, known)).toBe("Ben Ode · Design");
+    expect(auditBeyond(by({ targetKind: "user", targetId: "usr_b" }), undefined, known)).toBe("Ben Ode");
+    // The portal itself is nobody's account.
+    expect(auditBeyond(row({ actorKind: "system", targetKind: "user", targetId: "usr_a" }), undefined, known)).toBe("Ana Ruiz");
+  });
+
+  it("puts three or more equal actions in a row by one person together", () => {
+    const t = (id: string, o: Partial<AuditRow> = {}) => by({ id, targetId: `tsk_${id}`, ...o });
+    const runs = auditRuns([t("5"), t("4"), t("3"), t("2", { actorUserId: "usr_b" }), t("1"), t("0")]);
+    expect(runs.map((r) => r.rows.length)).toEqual([3, 1, 1, 1]);
+    // A newer event joins the run without giving it another key, so an open one stays open.
+    expect(auditRuns([t("6"), t("5"), t("4"), t("3")])[0]?.key).toBe(runs[0]?.key);
+    expect(auditRuns([])).toEqual([]);
+  });
+
+  it("counts a run by things when each is another one, and by times when it is the same one", () => {
+    const run = (action: string, ids: string[], kind = "task") => ({ key: "k", first: by({ action }), rows: ids.map((id) => by({ action, targetKind: kind, targetId: id })) });
+    expect(runWords(run("task.create", ["a", "b", "c"]))).toBe("Created 3 tasks");
+    expect(runWords(run("invite.create", ["a", "b", "c"], "invite"))).toBe("Invited 3 people");
+    expect(runWords(run("knowledge.entry.read", ["a", "b", "c"], "knowledge"))).toBe("Read 3 knowledge entries");
+    expect(runWords(run("task.update", ["a", "a", "a"]))).toBe("Updated a task 3 times");
+    expect(runWords(run("auth.login", ["a", "b", "c"], "user"))).toBe("Signed in 3 times");
+    expect(runWords(run("task.create", ["a"]))).toBe("Created a task");
+    expect(runAbout(["One", "Two", "Two", "", "Three", "Four"])).toBe("One, Two and 2 more");
+    expect(runAbout(["One", "Two"])).toBe("One and Two");
+    expect(runAbout(["", ""])).toBe("");
   });
 });

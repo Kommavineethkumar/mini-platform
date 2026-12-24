@@ -319,7 +319,7 @@ it("has a team workspace’s list without a project, and none of it in a persona
 
 it("opens its room only on Release gates, and closes it on leaving them or the project", async () => {
   await mount(App);
-  expect(opened).toEqual(["replies"]);
+  expect(opened).toEqual(["replies", "round", "blockers"]);
   await gates();
   expect(opened).toContain("signoffs");
   await send("context", { ...LOCAL });

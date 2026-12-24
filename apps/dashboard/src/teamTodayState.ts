@@ -1,18 +1,16 @@
 // Team today: the shared room behind the card and the person's own draft. Made only while the card shows (ui/TeamToday.tsx), so
 // hidden, in a personal workspace or on a parked Dashboard no room is open and nobody sees this person here.
-import { mini, type CollabRoom, type CollabScope, type MiniCollab } from "@mini/sdk";
+import type { CollabRoom, CollabScope } from "@mini/sdk";
 import { signal } from "@preact/signals";
 import { BRIEFING_SOURCES, SCHEDULE_APP } from "./core/briefing";
 import { LINE_MAX, TEAM_ROOM, dayEnd, lineOf, lineProblem, linesNow, newLine, plain, type TeamLine } from "./core/teamToday";
 import { dayOf } from "./core/wrapup";
 import type { Store } from "./store";
+import { codeOf, collab } from "./teamRoom";
 
 type Room = CollabRoom<TeamLine, never>;
 /** While the card shows, Schedule is asked again after this long, at the Dashboard's next minute tick. */
 const READ_AGAIN_MS = 5 * 60_000;
-const collab = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
-/** Which room error it was (`CollabError`); a host error of another kind has none. */
-const codeOf = (e: unknown): string => (e as { collabCode?: string } | null)?.collabCode ?? "";
 
 export const VIEW_ONLY = "You can view this. Only members can add a line.";
 function whyNot(e: unknown): string {

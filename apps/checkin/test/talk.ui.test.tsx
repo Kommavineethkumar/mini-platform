@@ -18,14 +18,14 @@ function makeRoom(o: { viewer?: boolean; label?: string } = {}) {
   return Object.assign(room, { says: (id: string, checkin: string, text: string, by = "u1", at = NOW - HOUR / 2, name = "Kept name") => room.put(`r:${id}`, { kind: "reply", on: checkin, text, name }, by, at) });
 }
 type Fake = ReturnType<typeof makeRoom>;
-let room: Fake, opens = 0;
+let room: Fake, opens: string[] = [];
 const call = vi.fn(async (action: string, _input?: unknown, _o?: unknown): Promise<unknown> => action === "teamboard.task.create.v1" ? { task: { id: "t1", title: "Waiting on API keys" } } : { tasks: [] });
 const openView = vi.fn();
 const mini = fake as unknown as Record<string, unknown>, was = { cap: fake.cap, call: fake.call, ui: fake.ui };
 let offered = true;
 const join = (r: Fake) => {
-  room = r; opens = 0;
-  joinRooms([r], () => { opens++; });
+  room = r; opens = [];
+  joinRooms([r], name => { opens.push(name); });
 };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
@@ -53,7 +53,7 @@ it("stays quiet when nobody has replied, and has nothing in a personal workspace
   await mount(App);
   expect(entry("2").querySelector(".talk")?.textContent).toBe("ReplyMake a task");
   expect(root.querySelector(".talk-thread")).toBeNull();
-  expect(opens).toBe(1);
+  expect(opens).toEqual(["replies", "round", "blockers"]);
   await reset();
   state.context = LOCAL;
   saveLocal(list);
@@ -61,7 +61,7 @@ it("stays quiet when nobody has replied, and has nothing in a personal workspace
   await mount(App);
   expect(root.querySelectorAll("article")).toHaveLength(2);
   expect(root.querySelector(".talk")).toBeNull();
-  expect(opens).toBe(0);
+  expect(opens).toEqual([]);
 });
 
 it("replies by keyboard: the box takes focus, Ctrl+Enter sends and keeps it, Escape closes and gives it back", async () => {

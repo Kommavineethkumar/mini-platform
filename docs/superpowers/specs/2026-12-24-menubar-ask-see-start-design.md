@@ -19,7 +19,7 @@ Three views of one window.
   With bots, the name on top is a button: Mini, or a bot that can answer now (`agent.bots.list.v1`, read when the window opens). A bot is written to in its own chat, and the window shows what was said since it was picked.
 - **Control panel.** Switches first (Pause work, Do Not Disturb, Presenting), then Chat, New app, New note, Talk, Search, Background tasks and the pinned actions, then what waits and what is at work, then the apps pinned to the sidebar (nine at most) and All apps. The window opens on home or on the panel, whichever was used last (my call).
 
-The next event, the focus timer and my tasks each have a row under status while there is something to say (D123).
+The next event, the focus timer and my tasks each have a row under status while there is something to say (D123). A widget's row also offers the widget's first button ("Pause", "Lock now"), pressed without opening Mini, and Undo in its place for a few seconds after one that can be taken back (`GlanceWidget.button`, act `widget`; `docs/CONTRACT.md` § 3.7).
 
 Pause, Background tasks, Customize this window…, Settings and Quit are under More. Escape goes one step back, then closes. Typing anywhere writes in the box. Unsent words and the view used last stay when the window closes, also after the desktop lets the hidden window go (the main shell holds them in memory; a lock forgets the words).
 
@@ -56,6 +56,17 @@ A press on the head sends `menubar.drag` and then the window op `startDrag` (`pa
 - The conversation here keeps the names, never the bytes. A lock drops what was waiting.
 - What waits stays in the window's own page and nowhere else. On a Mac a closed window is let go after a minute, and the main shell keeps the words for the next one; so while something waits the page says so (`menubar.hold`) and the desktop holds on to the closed window. Only critical memory still takes it, and the next window then says that what was added is gone (`keep.files`), so the words are never sent alone unnoticed.
 - The clipboard is read when the person presses the button, never before. When the system refuses, the box says which keys paste.
+
+## Talking (D159)
+
+The microphone in the box and Talk in the control panel begin a talk; the bar (`pages/menubar/TalkBar.tsx`) stands where the box is until it ends. One round button does what comes next: send now, talk, talk over the answer, stop the work, try again. Escape, the X, Back or simply typing ends it.
+
+- `state/glanceTalk.ts` is the talk: whose turn it is and what comes next. The words are an ordinary `ask` in the window's chat, so approvals, Stop, bots and going on by typing are unchanged. An answer that is one more question for the person ("I need your answer first") is said once.
+- **Voice does the listening and the speaking.** Its session frame in the main window gets `voice.sayit {on, recorded}`, `voice.listen`, `voice.send`, `voice.say {text}`, `voice.retry` and `voice.end`, and answers with its `voice.session` state (`hearing` is new). `recorded` means the sound comes as a recording, so the browser's own recogniser is not used.
+- **The window records.** The main window is often hidden, and `state/mic.ts` lets nothing listen in a hidden window. So while a talk is on in the open window, the microphone Voice asks for is opened there: the model carries `talk.mic {id, deviceId?, stop?}`, and the window answers with the act `mic` (`open`, `level`, `clip`, `error`; `state/micElsewhere.ts`, `pages/menubar/talkMic.ts`). Voice's grant, the one recording at a time, the length cap and the "Mic in use" sign are the same code as before. The recording passes through the desktop, which takes a long `glance.act` only for this and for a message with files.
+- **The system's question.** Asking for the microphone can put the system's own question in front of the window and take its keyboard. The page says so first (`menubar.asking`), and for at most a minute losing the keyboard does not close the window. When Mac or Windows refuses, the bar opens the system's list (`menubar.mic.settings`).
+- **Closing** ends the talk. With words in the air, what was recorded is still read, and the words wait in the box (`said`), not sent. A lock forgets them; Presenting ends the talk.
+- Hands-free, 12 seconds of quiet before the microphone goes off, and at most 700 characters read out (the rest is on screen) are my calls.
 
 ## Privacy
 

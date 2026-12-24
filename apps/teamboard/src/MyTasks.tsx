@@ -8,6 +8,7 @@ import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { useLiveSync } from "./live";
+import { HandedOver } from "./HandedOver";
 
 const POLL_PLAIN_MS = 15_000;
 const POLL_LIVE_MS = 30_000;
@@ -69,7 +70,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       if (scope.active && ticket === scope.accessTicket) setQuickAddUser("");
     }
   }, [api, ctx.account, scope]);
-  const refresh = () => { void load(); void refreshQuickAdd(); };
+  const [asked, setAsked] = useState(0);
+  const refresh = () => { void load(); void refreshQuickAdd(); setAsked(n => n + 1); };
 
   // a task assigned to me, moved or finished anywhere in the organisation shows up as it happens
   const live = useLiveSync({ enabled: true, scope: { account: ctx.account, orgId: bare(ctx.org) }, onChange: () => void load() });
@@ -232,6 +234,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             })}
           </div>
         ))}
+        {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} />}
       </div>
     </div>
   );

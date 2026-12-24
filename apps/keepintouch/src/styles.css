@@ -1,0 +1,95 @@
+html, body, #app { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--ground); }
+.boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
+
+/* One centred column; a person opened in a wide pane takes a second one beside it. Each scrolls by itself. */
+.keepintouch { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.keepintouch p, .keepintouch h2, .keepintouch h3 { margin: 0; }
+.keepintouch ul { margin: 0; padding: 0; list-style: none; }
+.kt-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
+.keepintouch[data-beside] { display: grid; grid-template-columns: minmax(0, 640px) minmax(320px, 420px); justify-content: center; overflow: hidden; }
+.keepintouch[data-beside] > .kt-main, .kt-beside { min-height: 0; height: 100%; overflow: auto; }
+
+/* ---------------------------------------------------------------- head */
+.kt-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.kt-sum { flex: 1 1 8em; min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.kt-filters { display: flex; flex-direction: column; gap: var(--sp-25); }
+.kt-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
+.kt-starters { justify-content: center; }
+
+/* ---------------------------------------------------------------- lists */
+.kt-groups { container: kt / inline-size; display: flex; flex-direction: column; gap: var(--sp-5); }
+.kt-group { display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.kt-count { color: var(--muted); font-weight: var(--fw-regular); }
+.kt-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+/* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
+.kt-card > li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
+.kt-card > li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
+.kt-card > li + li { border-top: 1px solid var(--hair-0); }
+.kt-card .mini-lr, .kt-card .mini-lr-main { border-radius: inherit; }
+.kt-card .mini-lr-main, .kt-card button.mini-lr { padding-block: var(--sp-2); }
+.kt-more { margin-top: var(--sp-1); }
+/* Under "Say hello" the button is what people come for, so it never waits for a hover; in the long list it does. */
+.kt-card .mini-lr-actions { gap: var(--sp-1); }
+.kt-deleted .mini-lr-actions, .kt-lines .mini-lr-actions { opacity: 1; }
+.kt-card > li:not([data-quiet]) .mini-lr-actions { opacity: 1; }
+.kt-did { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+/* In a narrow pane the name gets the whole width: the button goes under it, and in the long list into the "More" menu. */
+@container kt (max-width: 27em) {
+  .kt-card > li:not([data-quiet]) .mini-lr[data-actions] { flex-wrap: wrap; padding-bottom: var(--sp-2); }
+  .kt-card > li:not([data-quiet]) .mini-lr-main { flex: 1 0 100%; padding-bottom: var(--sp-15); }
+  .kt-card > li:not([data-quiet]) .mini-lr-actions { margin-inline-start: calc(28px + var(--sp-3) + var(--sp-25)); /* style-ok: the avatar's width */ }
+  .kt-card > li[data-quiet] [data-col="act"] { display: none; }
+}
+.kt-fact { display: inline-block; white-space: nowrap; }
+/* The day as a leaf of a calendar. */
+.kt-leaf { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; min-width: calc(34px * var(--text-scale)); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-tight); }
+.kt-leaf b { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.kt-leaf[data-today] { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-text); }
+.kt-leaf[data-today] b { color: inherit; }
+
+/* ---------------------------------------------------------------- one person */
+.kt-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
+.kt-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.kt-beside-head { display: flex; align-items: center; gap: var(--sp-25); padding-bottom: var(--sp-2); }
+.kt-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.kt-page { display: flex; flex-direction: column; gap: var(--sp-4); }
+.kt-page .kt-known { margin-bottom: calc(-1 * var(--sp-25)); overflow-wrap: anywhere; }
+.kt-state { font-size: var(--fs-lead); line-height: var(--lh-tight); }
+.kt-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.kt-acts .kt-did { min-height: var(--hit); }
+.kt-grow { flex: 1; }
+.kt-facts { display: grid; gap: var(--sp-15); margin: 0; }
+.kt-facts > div { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: var(--sp-2); }
+.kt-facts dt { color: var(--muted); overflow-wrap: anywhere; }
+.kt-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.kt-leap { display: block; }
+.kt-copy { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.kt-copy > span { min-width: 0; }
+.kt-copy > span > span { display: block; }
+.kt-copy .ib { margin-block: calc(-1 * var(--sp-1)); }
+.kt-deleted { margin-inline: calc(-1 * var(--sp-3)); }
+.keepintouch .kt-lines { margin: 0 calc(-1 * var(--sp-2)) var(--sp-15); }
+.kt-lines .mini-lr .mini-lr-title { font-weight: var(--fw-regular); white-space: pre-line; }
+.kt-lines[data-days] .mini-lr .mini-lr-title { font-weight: var(--fw-medium); }
+.kt-lines .mini-lr-meta { opacity: 0; }
+.kt-lines .mini-lr:is(:hover, :focus-visible) .mini-lr-meta { opacity: 1; }
+@media (hover: none) { .kt-lines .mini-lr-meta { opacity: 1; } }
+
+/* ---------------------------------------------------------------- forms */
+.kt-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.kt-form .hint { margin: 0; }
+.kt-two { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.kt-two > * { flex: 1 1 130px; min-width: 0; }
+.kt-field { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
+.kt-field > * { max-width: 100%; }
+.kt-field > .lbl { margin-bottom: 0; padding: 0; }
+.kt-field > legend.lbl { padding-bottom: var(--sp-15); }
+.kt-field .hint { margin: 0; }
+.kt-date { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.kt-add { display: flex; box-sizing: border-box; width: 100%; align-items: flex-start; gap: var(--sp-2); }
+.kt-add > :first-child { flex: 1; min-width: 0; }
+.kt-other { display: flex; width: 100%; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
+.kt-foot-start { margin-inline-end: auto; }
+.kt-tickhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
+.kt-ticks { display: flex; flex-direction: column; gap: var(--sp-25); margin-top: calc(-1 * var(--sp-2)); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }

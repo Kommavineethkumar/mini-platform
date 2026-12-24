@@ -1,0 +1,158 @@
+// Storage. One key per dish (`dish:<id>`), `shelf` with one short row per dish (so the list and the search open one key, not
+// hundreds), one key per month of planned meals (`plan:2026-12`), `shopping`, `basics`, and `undo` with what the last changes
+// replaced. Every change reads what it touches, works on it, and is written in one step only if nothing else changed it
+// meanwhile; otherwise it starts again. What a change replaced is worked out from the difference, so every change can be undone.
+import type { WorkerCtx } from "@mini/sdk/worker";
+import { monthOf } from "./days";
+import { type Dish, type DishRow, LIMITS, readDish, readRow, rowOf } from "./dish";
+import { inOrder, type Meal, readMeals } from "./plan";
+import { LINES_MAX, linesOf, readBasics, readShopping, type Shopping } from "./shopping";
+
+const SHELF = "shelf", SHOPPING = "shopping", BASICS = "basics", UNDO = "undo", DISH = "dish:", PLAN = "plan:";
+const TRIES = 5;
+const UNDO_MAX = 30;
+const UNDO_MS = 7 * 86_400_000;
+const UNDO_BYTES = 500_000;
+/** Dinners this old are forgotten by the shopping list. */
+const SHOPPED_DAYS = 60;
+
+export const refuse = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
+
+type Values = Record<string, unknown>;
+type Records = Record<string, unknown>;
+const isObj = (v: unknown): v is Records => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** What a change works on. Only the parts asked for are there; the rest is empty and is not written. */
+export interface State {
+  rows: Map<string, DishRow>;
+  /** The dishes asked for, by id. Set one to write it, delete it to take it off the shelf. */
+  dishes: Record<string, Dish>;
+  /** The planned meals of the months asked for. */
+  meals: Record<string, Meal>;
+  shopping: Shopping;
+  basics: string[];
+}
+export interface Want { dishes?: readonly string[]; days?: readonly string[]; shopping?: boolean }
+
+const keysFor = (w: Want): string[] => [SHELF, BASICS, ...(w.shopping ? [SHOPPING] : []), ...new Set((w.days ?? []).map((d) => PLAN + monthOf(d))), ...new Set((w.dishes ?? []).map((id) => DISH + id))];
+
+async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Values> {
+  return (await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys })).values ?? {};
+}
+
+function stateOf(values: Values): State {
+  const shelf = isObj(values[SHELF]) && Array.isArray(values[SHELF].rows) ? values[SHELF].rows : [];
+  const dishes: State["dishes"] = {}, meals: State["meals"] = {};
+  for (const [key, v] of Object.entries(values)) {
+    if (key.startsWith(DISH)) { const d = readDish(v); if (d) dishes[d.id] = d; }
+    if (key.startsWith(PLAN)) for (const m of readMeals(v)) if (PLAN + monthOf(m.date) === key) meals[m.id] = m;
+  }
+  return { rows: new Map(shelf.flatMap((r) => { const row = readRow(r); return row ? [[row.id, row]] : []; })), dishes, meals, shopping: readShopping(values[SHOPPING]), basics: readBasics(values[BASICS]) };
+}
+
+export const read = async (ctx: WorkerCtx, want: Want = {}): Promise<State> => stateOf(await getMany(ctx, keysFor(want)));
+
+// ------------------------------------------------------------------ undo
+
+/** Records as they were before a change: `null` for one that was not there. */
+interface Before { dishes: Records; meals: Records; lines: Records; shopped: Records; groups: Records; basics?: string[] }
+interface Kept { id: string; at: number; before: Before; /** What the change left, as short marks: undone only while dishes and meals are still so. */ after: Record<string, string>; days: string[] }
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+function mark(v: unknown): string {
+  const s = JSON.stringify(isObj(v) ? Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)) : null);
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0;
+  return `${s.length}.${h}`;
+}
+function replaced(was: Records, now: Records): Records {
+  const out: Records = {};
+  for (const id of new Set([...Object.keys(was), ...Object.keys(now)])) if (!same(was[id], now[id])) out[id] = was[id] ?? null;
+  return out;
+}
+
+function keep(id: string, at: number, was: State, now: State): Kept {
+  const before: Before = {
+    dishes: replaced(was.dishes, now.dishes), meals: replaced(was.meals, now.meals), lines: replaced(was.shopping.lines, now.shopping.lines), shopped: replaced(was.shopping.meals, now.shopping.meals),
+    groups: replaced(was.shopping.groups, now.shopping.groups), ...(same(was.basics, now.basics) ? {} : { basics: was.basics }),
+  };
+  const after: Kept["after"] = {}, days = new Set<string>();
+  for (const d of Object.keys(before.dishes)) after[d] = mark(now.dishes[d]);
+  for (const m of Object.keys(before.meals)) { after[m] = mark(now.meals[m]); for (const x of [was.meals[m], now.meals[m]]) if (x) days.add(x.date); }
+  return { id, at, before, after, days: [...days] };
+}
+const readKept = (v: unknown): Kept[] => (isObj(v) && Array.isArray(v.items) ? v.items.filter((k): k is Kept => isObj(k) && typeof k.id === "string" && typeof k.at === "number" && isObj(k.before) && isObj(k.after) && Array.isArray(k.days)) : []);
+
+/** The newest changes, as many as fit. */
+function trimmed(list: readonly Kept[], now: number): Kept[] {
+  let room = UNDO_BYTES;
+  return list.slice(0, UNDO_MAX).filter((k, i) => { room -= JSON.stringify(k).length; return i === 0 || (room > 0 && k.at > now - UNDO_MS); });
+}
+
+/** Puts back what a change replaced, unless a dish or a planned meal was changed again since. */
+export async function takeBack(ctx: WorkerCtx, id: string): Promise<void> {
+  const gone = refuse("That can no longer be undone.", "not_found");
+  const kept = readKept((await getMany(ctx, [UNDO]))[UNDO]).find((k) => k.id === id);
+  if (!kept) throw gone;
+  await write(ctx, { dishes: Object.keys(kept.before.dishes), days: kept.days, shopping: true }, (s, all) => {
+    const k = all.find((x) => x.id === id);
+    if (!k) throw gone;
+    const b = k.before, put = <T>(to: Record<string, T>, from: Records | undefined): void => { for (const [key, v] of Object.entries(from ?? {})) if (v === null) delete to[key]; else to[key] = v as T; };
+    for (const [key, was] of Object.entries(k.after)) if (mark(s.dishes[key] ?? s.meals[key]) !== was) throw refuse("It was changed again since, so it was left as it is.", "conflict");
+    put(s.dishes, b.dishes); put(s.meals, b.meals); put(s.shopping.lines, b.lines); put(s.shopping.meals, b.shopped); put(s.shopping.groups, b.groups);
+    if (b.basics) s.basics = b.basics;
+    return { undo: all.filter((x) => x !== k) };
+  });
+}
+
+// ------------------------------------------------------------------ writing
+
+function check(s: State, was: State): void {
+  if (s.rows.size > LIMITS.dishes && s.rows.size > was.rows.size) throw refuse(`A cookbook holds up to ${LIMITS.dishes} dishes. Delete one you do not cook any more.`, "conflict");
+  if (linesOf(s.shopping).length > LINES_MAX && linesOf(s.shopping).length > linesOf(was.shopping).length) throw refuse(`The shopping list holds up to ${LINES_MAX} things. Clear what is ticked first.`, "conflict");
+}
+
+/** Reads, works, and writes in one step. `work` may run again, so it must not keep anything outside. */
+async function write<T>(ctx: WorkerCtx, want: Want, work: (s: State, kept: Kept[]) => T & { undo?: Kept[] }): Promise<T> {
+  const keys = [...keysFor(want), UNDO];
+  for (let i = 0; i < TRIES; i++) {
+    const values = await getMany(ctx, keys), was = stateOf(values), s = stateOf(values), kept = readKept(values[UNDO]);
+    const out = work(s, kept);
+    for (const [id, d] of Object.entries(s.dishes)) if (!same(d, was.dishes[id])) s.rows.set(id, rowOf(d));
+    for (const id of want.dishes ?? []) if (!s.dishes[id]) s.rows.delete(id);
+    check(s, was);
+
+    const entries: Values = {}, deleteKeys: string[] = [];
+    const set = (key: string, value: unknown): void => { if (!same(values[key], value)) entries[key] = value; };
+    if (!same([...was.rows.values()], [...s.rows.values()])) set(SHELF, { v: 1, rows: [...s.rows.values()] });
+    for (const id of new Set([...(want.dishes ?? []), ...Object.keys(s.dishes)])) { const d = s.dishes[id]; if (d) set(DISH + id, d); else if (Object.hasOwn(values, DISH + id)) deleteKeys.push(DISH + id); }
+    for (const month of new Set((want.days ?? []).map(monthOf))) {
+      const meals = inOrder(Object.values(s.meals).filter((m) => monthOf(m.date) === month));
+      if (meals.length) set(PLAN + month, { v: 1, meals }); else if (Object.hasOwn(values, PLAN + month)) deleteKeys.push(PLAN + month);
+    }
+    if (want.shopping && !same(was.shopping, s.shopping)) set(SHOPPING, { v: 1, lines: linesOf(s.shopping), meals: s.shopping.meals, groups: s.shopping.groups });
+    if (!same(was.basics, s.basics)) set(BASICS, { v: 1, items: s.basics });
+    if (out.undo) set(UNDO, { v: 1, items: out.undo });
+    // A new dish has a key that was not read: it must still be free.
+    const checks = Object.fromEntries([...new Set([...keys, ...Object.keys(entries)])].map((key) => [key, Object.hasOwn(values, key) ? { present: true, value: values[key] } : { present: false }]));
+    const r = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys });
+    if (r.swapped) return out;
+  }
+  throw refuse("Your cookbook was changed from another place at the same moment. Try again.", "conflict");
+}
+
+/** Makes a change that can be undone. Answers with what `work` made of it and the change's id, or no id when nothing changed.
+ *  A small change with a way back of its own (a tick) is not remembered, so it does not push out the ones that need it. */
+export async function change<T>(ctx: WorkerCtx, want: Want, work: (s: State) => T, remember = true): Promise<{ out: T; undo: string | null }> {
+  const now = Date.now(), id = `u_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
+  const r = await write(ctx, want, (s, kept) => {
+    const was = copyOf(s), out = work(s);
+    const old = Object.entries(s.shopping.meals).filter(([, m]) => Date.parse(m.date) < now - SHOPPED_DAYS * 86_400_000);
+    for (const [meal] of old) delete s.shopping.meals[meal];
+    const k = keep(id, now, was, s), changed = [k.before.dishes, k.before.meals, k.before.lines, k.before.shopped, k.before.groups].some((x) => Object.keys(x).length) || !!k.before.basics;
+    return { out, changed, ...(changed && remember ? { undo: trimmed([k, ...kept], now) } : {}) };
+  });
+  return { out: r.out, undo: r.changed && remember ? id : null };
+}
+/** The records as they are now. The rows are not needed: they follow from the dishes. */
+const copyOf = (s: State): State => ({ ...s, dishes: { ...s.dishes }, meals: { ...s.meals }, basics: [...s.basics], shopping: { lines: { ...s.shopping.lines }, meals: { ...s.shopping.meals }, groups: { ...s.shopping.groups } } });

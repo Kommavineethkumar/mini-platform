@@ -1,11 +1,13 @@
 // Pick several files (Labs): the names a rename of many would give, and what is wrong with any of them. Pure.
 import { parentPath, requireLeafName } from "../policy";
 
-export type RenameWay = "replace" | "add" | "number";
+export type RenameWay = "replace" | "add" | "number" | "inside";
 export type RenameRule =
   | { way: "replace"; find: string; to: string }
   | { way: "add"; text: string; where: "before" | "after" }
-  | { way: "number"; name: string; from: number };
+  | { way: "number"; name: string; from: number }
+  /** A whole new name for each path (inside/), endings too; one with none keeps its own. */
+  | { way: "inside"; names: ReadonlyMap<string, string> };
 
 export interface PickedItem { path: string; name: string; kind: string }
 export interface NamePlan extends PickedItem {
@@ -32,6 +34,7 @@ export function newNames(items: readonly PickedItem[], rule: RenameRule): string
   const digits = String(start + items.length - 1).length;
   return items.map((item, index) => {
     const [stem, ending] = splitEnding(item.name, item.kind);
+    if (rule.way === "inside") return rule.names.get(item.path) ?? item.name;
     if (rule.way === "replace") return rule.find ? stem.split(rule.find).join(rule.to) + ending : item.name;
     if (rule.way === "add") return rule.where === "before" ? rule.text + stem + ending : stem + rule.text + ending;
     const base = rule.name.trim();
