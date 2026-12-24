@@ -11,6 +11,8 @@ import { ask, askDraft, closeQuestion, findAsked, keepAsk, loadPicks, making, pi
 import { draftOf, keepDraft, learnNames, nameFor, type Thread } from "../state/itemThread";
 import { toast } from "../state/store";
 import { placeOf, setDecided, type NameOf } from "./ItemOutcomes";
+import { useMentions } from "./MentionList";
+import { StatusHint } from "./StatusHint";
 
 // ---------------------------------------------------------------- at the top, while it waits
 
@@ -74,7 +76,7 @@ export function QuestionCard({ m, q, t, decided, nameOf, children }: { m: Messag
       <p class="idisc-text" id={`${id}-q`}>{children}</p>
       <ul>
         {q.answers.map((answer, i) => {
-          const who = tally.picked[i], names = namesOf(who, me, nameOf), share = tally.people ? who.length / tally.people : 0;
+          const who = tally.picked[i], names = namesOf(who, me, nameOf, tally.via), share = tally.people ? who.length / tally.people : 0;
           return <li key={answer}>{can
             ? <AnswerButton answer={answer} who={who} names={names} share={share} on={mine.includes(i)} onPress={() => void press(i)} />
             : <div class="idisc-ans">
@@ -123,6 +125,7 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
   const id = useId();
   useEffect(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, []);
   const change = (d: Partial<AskDraft>) => { const next = { ...draft, ...d }; setDraft(next); keepAsk(t.ref, next); };
+  const at = useMentions({ t, item: t.item, field, words: { text: draft.text, picked: draft.people }, change: (d) => change({ text: d.text, people: d.picked }) });
   const ready = readyQuestion(draft.text, draft.answers, draft.several);
   const cancel = () => {
     // Only a question so far is a comment again, unless another one was begun.
@@ -140,6 +143,7 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
+    if (e.target === field.current && at.key(e)) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); }
     // A question is one line, so Enter goes on to the first answer.
     if (e.key === "Enter" && e.target === field.current) { e.preventDefault(); field.current?.form?.querySelector<HTMLInputElement>(".idisc-answers input")?.focus(); }
@@ -147,13 +151,17 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
   return (
     <form class="idisc-foot idisc-hand idisc-task" aria-labelledby={`${id}-t`} onSubmit={(e) => { e.preventDefault(); void go(); }} onKeyDown={onKey}>
       <h3 id={`${id}-t`}>Ask with answers</h3>
-      <textarea ref={field} class="inp" rows={2} aria-label="Question" placeholder="Your question" maxLength={QUESTION_MAX} value={draft.text} readOnly={busy} onInput={(e) => change({ text: e.currentTarget.value })} />
+      <div class="idisc-write">
+        {at.list}
+        <textarea ref={field} class="inp" rows={2} aria-label="Question" placeholder="Your question. Type @ to ask a teammate." maxLength={QUESTION_MAX} value={draft.text} readOnly={busy} onInput={(e) => { change({ text: e.currentTarget.value }); at.look(e.currentTarget); }} {...at.field} />
+      </div>
       <div class="idisc-answers">
         {fields(draft.answers).map((a, i, all) => <input key={i} class="inp" aria-label={`Answer ${i + 1}`} placeholder={i < 2 ? `Answer ${i + 1}` : "Another answer (optional)"} maxLength={ANSWER_MAX} value={a} readOnly={busy}
           onInput={(e) => change({ answers: all.map((x, n) => (n === i ? e.currentTarget.value : x)) })} />)}
       </div>
       <Segmented kind="choice" label="How many answers a person can pick" value={draft.several ? "several" : "one"} onChange={(v) => change({ several: v === "several" })} items={[{ value: "one", label: "One answer" }, { value: "several", label: "Several" }]} />
       <p class="idisc-quiet" role="status">{"why" in ready && ready.why ? ready.why : `Everyone in ${placeOf(t)} sees who picked what.`}</p>
+      <StatusHint scope={t.item.scope} people={draft.people.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       {failed && <ErrorNote error={`Not asked. ${failed}`} />}
       <div class="idisc-send">
         <Button size="sm" onClick={cancel}>Cancel</Button>

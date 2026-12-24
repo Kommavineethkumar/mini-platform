@@ -159,12 +159,19 @@ const NEAR = 0.6;
  * note any other way ("Send to…") is known by its title, as if it had been sent with those words.
  */
 export function finishedLines(markdown: string, tasks: readonly { id: string; title: string; done: boolean }[], sent: readonly Sent[], today: string): NoteLine[] {
-  const done = new Set(tasks.flatMap((t) => (t.done ? [t.id] : []))), known = new Set(sent.map((s) => s.id));
-  if (!done.size) return [];
-  const lines = taskLines(markdown);
+  if (!tasks.some((t) => t.done)) return [];
+  const on = tasksOnLines(markdown, tasks, sent, today);
+  return taskLines(markdown).filter((l) => !l.done && on.get(l.line)?.done);
+}
+
+/** The task each to-do line certainly is, ticked lines too, by line. A line that only looks like a task has none. */
+export function tasksOnLines<T extends { id: string; title: string }>(markdown: string, tasks: readonly T[], sent: readonly Sent[], today: string): Map<number, T> {
+  const byId = new Map(tasks.map((t) => [t.id, t])), known = new Set(sent.map((s) => s.id)), out = new Map<number, T>();
+  if (!tasks.length) return out;
   // A decision has no box, so what was sent as one is no to-do here.
-  const matched = matchSent(lines, [...sent.filter((s) => !s.decision), ...tasks.flatMap((t): Sent[] => (known.has(t.id) ? [] : [{ key: t.id, board: "", words: t.title, title: t.title, id: t.id, at: 0 }]))], today);
-  return lines.filter((l) => { const m = l.done ? undefined : matched.get(l.line); return !!m?.sure && !!m.sent.id && done.has(m.sent.id); });
+  const all = [...sent.filter((s) => !s.decision), ...tasks.flatMap((t): Sent[] => (known.has(t.id) ? [] : [{ key: t.id, board: "", words: t.title, title: t.title, id: t.id, at: 0 }]))];
+  for (const [line, m] of matchSent(taskLines(markdown), all, today)) { const t = m.sure && m.sent.id ? byId.get(m.sent.id) : undefined; if (t) out.set(line, t); }
+  return out;
 }
 
 export interface Match { sent: Sent; sure: boolean }

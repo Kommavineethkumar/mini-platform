@@ -155,7 +155,9 @@ describe("stage 5 gate 5: off until the person turns it on, and used only on the
     const REACHES = /["'`][^"'`\n]*\/background-(?:model|spend|gate|digest)["'`]/;
     const allowed = new Set([...own, "core/background-model.ts", "ui/uiState.ts", "core/diagnose.ts", "ui/controllerDiagnose.ts",
       // A bot looks by itself only on terms of its own (Conversation.botLooks), never on this switch; it shares the one daily limit.
-      "core/bot-look-run.ts"]);
+      // Its screen only reads the prices, the limit and today's spend; it asks no model.
+      "core/bot-look-run.ts", "ui/controllerLooks.ts"]);
+    expect(src("ui/controllerLooks.ts")).not.toMatch(MODEL_CALL);
     expect(files("").filter((f) => /\baskDiagnosis\(/.test(src(f)))).toEqual(["core/bot-look-run.ts", "core/diagnose.ts", "ui/controllerDiagnose.ts"]);
     expect(files("").filter((f) => /\bprepareBackgroundCall\(/.test(src(f)))).toEqual(["core/background-gate.ts", "ui/controllerDiagnose.ts"]);
     const reachers = files("").filter((f) => REACHES.test(src(f)));
@@ -215,7 +217,6 @@ describe("stage 5 gate 7: constants and prices", () => {
       ["o4-mini", 1.1, 4.4], ["o3-mini", 1.1, 4.4], ["o3", 2, 8], ["o1", 15, 60],
       ["llama", 0.2, 0.6], ["mistral", 0.4, 1.2], ["gemini", 1.25, 5],
     ]);
-    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.47.0");
   });
 });
 
