@@ -79327,14 +79327,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.15.0",
+    "version": "2.16.0",
     "sha256": "02b8c9e6408344af3cfedc1f3ff5d009c352f528a00ac897cdc19bbde3c4a105",
     "size": 310866,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.15.0",
+      "version": "2.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
