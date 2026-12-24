@@ -143,3 +143,37 @@ describe("a card Mini suggests by itself", () => {
     expect(must().parts[0]?.find.path).toBe("#mine");
   });
 });
+
+describe("a card made of parts picked on the page", () => {
+  const page = async (_t: string, s: string) => (s.includes('"#pic"') ? part("", { pictured: true }) : s.includes('"#gone"') ? null : part("words", { label: "Its own name" }));
+  const open = (c: Partial<Parameters<typeof m.openPickedDraft>[2]> = {}) => m.openPickedDraft("t", URL_, { parts: [{ path: "#a" }, { path: "#pic" }], by: "person", ...c }, { evalIn: page });
+  it("opens filled in, in the page's look, named after the page, and is not kept", async () => {
+    m.closeCardDraft(); tabs.value = { tabs: [{ id: "t", url: URL_, title: "Order 1234 | Shop" }] };
+    expect(await open()).toBe(true);
+    expect(must()).toMatchObject({ name: "Order 1234", look: "page", picked: { by: "person", left: 0 }, changed: true });
+    expect(must().parts.map((p) => [p.find.path, p.label])).toEqual([["#a", "Its own name"], ["#pic", ""]]);
+    expect(saveSiteCard).not.toHaveBeenCalled();
+  });
+  it("takes the agent's names and look, cut to size", async () => {
+    m.closeCardDraft();
+    expect(await open({ by: "agent", look: "facts", name: "My order", parts: [{ path: "#a", label: "L".repeat(90) }] })).toBe(true);
+    expect(must()).toMatchObject({ name: "My order", look: "facts" });
+    expect(must().parts[0]?.label.length).toBeLessThanOrEqual(40);
+  });
+  it("joins the card this page has, without changing its name or repeating a part, and says what didn't fit", async () => {
+    m.closeCardDraft();
+    const have = (path: string) => ({ id: path, label: path, as: "text" as const, find: { path } });
+    siteCards.value = { ...NO_CARDS, cards: [{ schema: SITE_CARD_SCHEMA, id: "mine", name: "Mine", at: 1, match: { host: "shop.example" }, parts: ["#a", "#b", "#c"].map(have) }] };
+    expect(await open({ parts: [{ path: "#a" }, { path: "#d" }, { path: "#e" }] })).toBe(true);
+    expect(must()).toMatchObject({ id: "mine", name: "Mine", picked: { left: 1 } });
+    expect(must().parts.map((p) => p.find.path)).toEqual(["#a", "#b", "#c", "#d"]);
+  });
+  it("opens nothing over a card being worked on, for a page that moved on, or when nothing is there", async () => {
+    await add("#mine", part("a"));
+    expect(await open()).toBe(false); expect(must().parts[0]?.find.path).toBe("#mine");
+    m.closeCardDraft();
+    expect(await open({ parts: [{ path: "#gone" }] })).toBe(false);
+    expect(await m.openPickedDraft("t", "https://www.shop.example/other", { parts: [{ path: "#a" }], by: "person" }, { evalIn: page })).toBe(false);
+    expect(m.cardDraft.value).toBeNull();
+  });
+});
