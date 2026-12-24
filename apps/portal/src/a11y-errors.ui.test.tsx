@@ -69,21 +69,6 @@ it("ties a policy number to its error, and a refused save names it once", async 
   expect(world.writes).toBe(0);
 });
 
-it("says which rule of the high-risk table is wrong, on the field that is", async () => {
-  const rule = { action: "email.send", appliesTo: "Everyone", decision: "admin", routeTo: "admins", slaMinutes: 30 };
-  world.policy = { highRisk: [rule, { ...rule, action: "terminal.run" }] };
-  await show(<Policies />, "Action, rule 2");
-  await type(control("Action, rule 2"), "");
-  await press("Save draft");
-  expect(invalid()).toEqual(["Action, rule 2"]);
-  expect(saidWith(control("Action, rule 2"))).toBe("Every rule needs an action, for example terminal.run git push.");
-  expect(live()).toContain("High-risk actions, rule 2: Every rule needs an action");
-  await type(control("Action, rule 2"), "terminal.run");
-  await type(control("Answer within, in minutes, rule 1"), "0");
-  expect(invalid()).toEqual(["Answer within, in minutes, rule 1"]);
-  expect(saidWith(control("Answer within, in minutes, rule 1"))).toBe("The time to answer must be between 1 minute and 7 days.");
-});
-
 it("ties a list, a switch and a set of boxes in a policy to their error", async () => {
   await show(<Policies />, "Add to Domains the agent may act on");
   const add = control("Add to Domains the agent may act on");

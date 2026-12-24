@@ -6,7 +6,7 @@ import type { Recipe, Routine, ScheduleForm } from "../src/core";
 import { spent, suggestionList } from "../src/suggestions";
 import { type TeamRecipes, keepTold, openTeamRecipes, readTold, teamKey, teamList } from "../src/teamRecipes";
 import { resultList } from "../src/teamResults";
-import { myWhen, newestOf, readRuns, runnerList, whenOf } from "../src/teamRuns";
+import { myWhen, readRuns, runnerList, whenOf } from "../src/teamRuns";
 import { collabOf, fakeKv, relay, teamScope } from "./teamNet";
 
 const recipe = (over: Partial<Recipe> = {}): Recipe => ({ id: "weekly", title: "Weekly summary", description: "", icon: "note", category: "notes", inputs: [], prompt: "", steps: [{ action: "notes.search.v1", input: { query: "week" } }], apps: ["dev.mini.notes"], actions: ["notes.search.v1"], mode: "ask", createdAt: 5, updatedAt: 5, ...over });
@@ -64,12 +64,6 @@ describe("the lines a room holds", () => {
     for (const bad of [null, "runs", [], line({ v: 2 }), line({ kind: "result" }), line({ when: "" }), line({ when: 5 }), line({ when: "\u200b\u202e " }), { ...line(), when: { toString: () => "x" } }]) expect(readRuns(bad)).toBeNull();
     expect(readRuns(line({ by: 7, when: "Every\n\u202eMonday\u0000", more: "x" }))).toEqual({ v: 1, kind: "runs", by: "A teammate", when: "Every Monday" });
     expect(readRuns(line({ when: "é".repeat(9000) }))?.when).toHaveLength(400);
-  });
-  it("finds the newest result that person shared from that recipe", () => {
-    const [runner] = runnerList([entry(`runs~${SAMS}~usr_kim`, "usr_kim", line())], "usr_sam");
-    const result = (id: string, by: string, title: string, from: string | undefined, at: number) => entry(`result~r_${id}~${by}`, by, { v: 1, kind: "result", by, title, recipe: "Weekly summary", text: "Words", ...(from ? { from } : {}) }, at);
-    const results = resultList([result("a", "usr_kim", "Old", SAMS, 1), result("b", "usr_kim", "New", SAMS, 2), result("c", "usr_kim", "Elsewhere", undefined, 3), result("d", "usr_sam", "Sam’s", SAMS, 4)], "usr_sam");
-    expect(runner && newestOf(runner, results)?.title).toBe("New");
   });
   it("means nothing to what an older Recipes reads from the room", () => {
     const entries = [entry(`runs~${SAMS}~usr_kim`, "usr_kim", line())];

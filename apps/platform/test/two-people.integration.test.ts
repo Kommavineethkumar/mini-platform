@@ -1,12 +1,15 @@
 // The team actions for people in one project, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
 // What Ben does in Mini's own window is done here the way the shell does it: the same rooms, titles and entries.
 import { expect, it } from "vitest";
+import { parseCoreDoc } from "@mini/types/coreRoom";
 import { entryValue } from "@mini/types/discussionIndex";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { itemLink } from "@mini/types/itemLink";
 import { activityId } from "@mini/types/teamActivity";
 import { shelfValue } from "@mini/types/teamShelf";
 import { dayAfter } from "@mini/types/teamStatus";
+import { explained, findWords, parseWord, wordValue } from "@mini/types/teamWords";
+import { askValue } from "@mini/types/whoToAsk";
 import { team } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.canvas", KEY = "board_1", ID = discussionEntryId(APP, KEY);
@@ -292,6 +295,35 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who is here now and what 
   } finally { await t.end(); }
 }, 120_000);
 
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what the team's words mean and who to ask, and explains one after its person has seen it", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const EXPLAIN = "platform.team.words.explain.v1";
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    const ws = String((await asha.call("GET", "/contexts")).active.workspace).replace(/^.*\//, "");
+    const room = (p: Person, name: string, op?: Record<string, unknown>) => p.call(op ? "POST" : "GET", `/collab/workspace/${ws}/${name}${op ? "/ops" : ""}?account=${p.account}&org=${t.org}&app_id=core`, op && { session: `s-${p.name}`, ops: [{ op: "set", ...op }] });
+    const read = async (p: Person, about?: string) => (await p.asAgent("Claude", "platform.team.words.read.v1", about ? { about } : {})).output;
+    expect(await read(asha)).toMatchObject({ words: [], ask: [], total: 0, note: expect.stringContaining("has not written down"), gaps: [] });
+
+    // As Mini's own window writes them: Ben asks for one, and the workspace's list says who looks after billing.
+    await room(ben, "words", { id: "word:npi", value: wordValue({ word: "NPI", asked: { id: ben.id, name: "Ben" } }, "Ben") });
+    await room(ben, "starters", { id: "who-to-ask", value: askValue([{ id: "a", topic: "Billing", who: { id: ben.id, name: "Ben" } }, { id: "b", topic: "Website", who: { id: "u_gone", name: "Leo" } }], "Ben") });
+    expect(await read(asha)).toMatchObject({ words: [{ word: "NPI", askedBy: "Ben" }], ask: [{ topic: "Billing", ask: "Ben" }, { topic: "Website", ask: "Leo", left: true }], gaps: [] });
+
+    const { card, done } = await allowed(asha, EXPLAIN, { title: "NPI", text: "New product introduction" });
+    // The card says which word and what it will say.
+    expect(JSON.stringify(card)).toContain("NPI");
+    expect(card).toMatchObject({ preview: { text: "New product introduction" }, undo: { state: "undoable" } });
+    expect(done.output).toEqual({ word: "NPI", means: "New product introduction", answers: "Ben" });
+    // Ben's Mini reads it as an explained word of Asha's, and so does an agent of Vic, who may only look.
+    const kept = findWords(explained(parseCoreDoc(await room(ben, "words")).entries.flatMap((e) => parseWord(e) ?? [])), "npi");
+    expect(kept).toMatchObject([{ word: "NPI", means: "New product introduction", by: { id: asha.id, name: "Asha" }, via: "Claude", asked: { id: ben.id } }]);
+    expect((await read(vic, "npi")).words).toMatchObject([{ word: "NPI", means: "New product introduction", writtenBy: "Asha", via: "Claude" }]);
+    expect(JSON.stringify((await allowed(vic, EXPLAIN, { title: "QBR", text: "Quarterly review" })).done)).toContain("may look at this workspace");
+    expect(JSON.stringify((await allowed(ben, EXPLAIN, { title: "npi", text: "Something else" })).done)).toContain("written down already");
+  } finally { await t.end(); }
+}, 120_000);
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("an agent asks the team a question, another finds and answers it, each after its person saw the words", async () => {
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
   try {
@@ -365,3 +397,31 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a coding agent connected over MCP lists
     expect((await read(his, link.replace(/ws=[^&]*/, "ws=ws_nobody"))).message).toMatch(/That link is for a workspace you are not in\./);
   } finally { await t.end(); }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who waits for whom, and asks about a task its person gave once she says yes", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const direct = (p: Person, method: string, path: string, body?: unknown) => p.call(method, `/portal/${p.account}/${path}`, body);
+    const { task } = await direct(asha, "POST", `projects/${t.project}/tasks`, { title: "Release page", assignee: `user:${ben.id}` });
+    const seen = async (p: Person) => (await p.asAgent("Claude", "platform.team.waiting.v1")).output;
+    expect(await seen(asha)).toMatchObject({ gaps: [], onOthers: { tasks: [{ task: task.id, title: "Release page", to: "Ben", stands: "no_answer", where: "Launch", link: expect.stringContaining("dev.mini.teamboard") }] }, onYou: { tasks: [] } });
+    expect(await seen(ben)).toMatchObject({ onOthers: { tasks: [] }, onYou: { tasks: [{ task: task.id, title: "Release page", addedBy: "Asha", where: "Launch" }] } });
+
+    const { card, done } = await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "Can it go out on Friday?" });
+    expect(JSON.stringify(card)).toMatch(/Release page/);
+    expect(JSON.stringify(card)).toMatch(/Can it go out on Friday\?/);
+    expect(JSON.stringify(card)).toMatch(/Ben/);
+    expect(done).toMatchObject({ status: "ok", output: { asked: true, to: "Ben" } });
+    // Ben reads it on the task, as Asha's words through her agent.
+    const { comments } = await direct(ben, "GET", `tasks/${task.id}/comments`);
+    expect(comments).toEqual([expect.objectContaining({ author: expect.objectContaining({ id: asha.id }), via: "Claude", body: `@{${ben.id}} Can it go out on Friday?` })]);
+    expect((await seen(asha)).onOthers.tasks[0]).toMatchObject({ stands: "you_asked", said: "Can it go out on Friday?" });
+    await direct(ben, "POST", `tasks/${task.id}/comments`, { body: `@{${asha.id}} Yes, on Friday.` });
+    expect((await seen(asha)).onOthers.tasks[0]).toMatchObject({ stands: "they_wrote", said: "Yes, on Friday." });
+    // Nobody is asked about a task that is done.
+    await direct(ben, "PATCH", `tasks/${task.id}`, { column: "done" });
+    expect((await seen(asha)).onOthers.tasks).toEqual([]);
+    expect(await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "And now?" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/not a task Asha gave/) } });
+  } finally { await t.end(); }
+});
