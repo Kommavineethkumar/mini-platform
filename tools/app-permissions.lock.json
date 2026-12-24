@@ -125,7 +125,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.19.0",
+    "version": "0.20.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -238,11 +238,12 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.19.0",
+    "version": "1.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "agent.ask.v1"
+          "agent.ask.v1",
+          "canvas.copies.where.v1"
         ]
       },
       "host.fs": {
@@ -333,7 +334,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.41.0",
+    "version": "1.42.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -356,7 +357,8 @@
           "portal.page.takeDown.v1",
           "files.picture.keep.v1",
           "files.picture.read.v1",
-          "teamboard.work.tasks.v1"
+          "teamboard.work.tasks.v1",
+          "canvas.copies.where.v1"
         ]
       },
       "collab.messages": {},
@@ -543,8 +545,13 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "canvas.copies.where.v1"
+        ]
+      },
       "host.fs": {
         "mode": "rw",
         "roots": [

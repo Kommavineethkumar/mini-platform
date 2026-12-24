@@ -27,7 +27,7 @@ With the switch off nothing on the screen changes, and nothing is read or writte
 ## What is remembered
 
 One record for each pair (`apps/canvas/src/copies.ts`, `mini.canvas.copies.v1`): the board and the frame, the workspace, the note's id,
-its title, when both were last the same, and the words both had then, line by line, each with its shape and its frame. A frame is a line of
+its title, the board's name then, when both were last the same, and the words both had then, line by line, each with its shape and its frame. A frame is a line of
 its own, whose frame is itself. For a table `ref` is the file's path, and `table` says which columns are the board's. The newest 60 are kept.
 
 It is kept **on this device only**. A note is a person's own, and its id and a file's path are about this computer, so none of it goes onto a
@@ -159,6 +159,35 @@ one that is searched for by name says "Save it as CSV in Tables first" and opens
 * Rows with no words, or over 400 characters with their columns, stay in the file and are said. A file of over 2,000 rows, over 900 KB, or
   without headings is not laid out, and it says why.
 
+## The way back
+
+A person who stands in the note or the table sees which board it is on, gets to its frame in one press, and can start a board from there.
+
+* **Notes**: the bar under a note says "On the board Launch plan", or "On 2 boards" with a small list, beside the Board tasks it is on. More has one
+  row, "Lay out on a board…", or "Open its board" once it is on one. It stands in for "Put on a board", which copies the same words once, so the
+  two never stand together; with the switch off that row is back. Only a person's own notes, and no notebooks.
+* **Tables**: the menu of the file's name has "On the board Launch plan" under the file, and More the same one row, for a saved CSV or TSV of the
+  workspace. With changes that are not saved it says "As it was last saved", since that is what Canvas reads.
+* **Files**: the same row behind "More…" in the menu of an open CSV or TSV. It is not in the menu of a row in the list, which is full.
+* **An Excel file** has no row anywhere: Canvas keeps none in step.
+
+`canvas.copies.where.v1` answers it (`apps/canvas/src/copiesWhere.ts`): `{ kind, ref }` gives `{ on, boards }`, at most 8 boards, the newest first, each with its
+name, its frame's name and the params that open Canvas there. `on` is the switch: with it off, or without Canvas, the other apps show
+nothing. Notes may ask about a note, Tables and Files about a file, and the person about either; every other app, every agent's run and every
+guest is refused. The apps ask when the note or the file opens and when the person comes back, never on a timer, and keep nothing of the answer
+(`sdk/js/src/onBoards.ts`, which all three share).
+
+* A frame that is gone from its board is left out (the copy of the board on this device says so), and so is a deleted board, one the person was taken off, and one of
+  another project. When a frame goes between the look and the press, Canvas says that what the link was for was deleted, and opens the board as usual.
+* A person's own boards are named as they are now. The workspace's board has the name it had when the two were last brought together, which the record keeps (`boardTitle`).
+
+"Lay out on a board…" opens Canvas with `{ layOut: { kind, id, at } }` (`layAsk.ts`), and Canvas shows "Lay out a note or table" at the preview of it. Nothing
+goes on a board before "Put on the board". The board is the one that is open in Canvas, and the preview names it when the person came from another app and has more
+than one. A press counts once and for ten minutes, so a restored window does not bring it back. While the board is presented, or an earlier version of it is up, Canvas
+says to close that first. Someone who may only look is told so in the preview.
+
+Notes opens Canvas itself. Tables and Files may not open other apps' views, and need not for this: they send the same params as the data of the `canvas.open` intent.
+
 ## Files: a picture or slides
 
 "Save to Files…" (Export, and the command menu; `useSaveToFiles.tsx`, `saveFiles.ts`, `SaveToFiles.tsx`) keeps the board, a frame or a
@@ -180,4 +209,4 @@ the menu is the one from before.
 ## What never leaves
 
 Who wrote what, comments, votes and speaker notes are in neither. The note's id, the file's path, their titles and what is written there that
-nobody ticked never go to the board. No agent action reads the records.
+nobody ticked never go to the board. No agent action reads the records: `canvas.copies.where.v1` refuses every agent.

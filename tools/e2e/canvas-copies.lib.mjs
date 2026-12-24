@@ -25,7 +25,7 @@ async function load(dir, entry) {
   return import(pathToFileURL(file).href);
 }
 
-/** The host with Canvas in it. `call` runs an action as Canvas, or with `host.shellToken` as the person; `pending` is every action a person was asked about. */
+/** The host with Canvas in it. `http` is a request with any token, `token` Canvas's own. `call` runs an action as Canvas, or with `host.shellToken` as the person; `pending` is every action a person was asked about. */
 export async function canvasOnHost(script, entry) {
   const at = process.argv.indexOf("--binary"), binary = at > 0 ? process.argv[at + 1] : process.env.MINI_E2E_BINARY;
   if (!binary) throw new Error(`${script} needs the real host: pass --binary <path> or MINI_E2E_BINARY`);
@@ -48,7 +48,7 @@ export async function canvasOnHost(script, entry) {
       throw Object.assign(new Error(data?.error?.message ?? `${action}: ${JSON.stringify(data)}`), { code: data?.error?.code });
     };
     globalThis.__mini = { context: { workspace: host.workspaceId }, call: (action, input) => call(action, input), request: async (m, p, b) => (await http(m, p, b, token)).data };
-    return { host, ws: host.workspaceId, call, pending, close, c: await load(dir, entry) };
+    return { host, ws: host.workspaceId, call, pending, close, http, token, c: await load(dir, entry) };
   } catch (e) { await close(); throw e; }
 }
 
