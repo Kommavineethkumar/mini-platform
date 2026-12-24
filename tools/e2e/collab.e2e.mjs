@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3563,6 +3563,67 @@ async function sharedItems() {
 }
 
 /**
+ * "Look at this with me" (collaboration-framework.md, "Asking teammates to come and look"): an ask from one Mini reaches the
+ * teammate it names and the answer comes back, both inside heartbeats of `core/people`. What is sent and what is made of it is the
+ * shell's own module (state/joinMeLogic.ts); the card, the list and opening the item are not driven here (unit tests hold them).
+ */
+async function joinMe() {
+  const m = {};
+  metrics.scenarios["join-me"] = m;
+  const beat = (h, session, live, o) => h.call("POST", `/api/v1/collab/workspace/${enc(h.wsId)}/people/presence?account=${enc(h.acct)}&org=${enc(h.org)}&app_id=core`, { session, ...(live ? { live } : {}) }, o);
+  const place = (h) => ({ account: h.acct, org: h.org, workspace: h.wsId });
+  /** The first heartbeat this host's shell hears, as its shell reads it, that `pick` finds something in. */
+  const heard = async (h, what, from, pick) => {
+    const read = (ev) => { const b = ev.type === "portal.collab.presence" ? sdk.beatHere(ev, place(h)) : null; const got = b && pick(b); return got ? { from: b.from, name: b.name, got } : null; };
+    const f = await h.shellRec.wait(what, (ev) => !!read(ev), 10000, from);
+    return { ...read(f.ev), at: f.at };
+  };
+  const a = await userOf(A), b = await userOf(B), key = `Plans/${run}-join.md`, item = { appId: APP, viewId: "main", key, title: "Launch plan" };
+  m.feedLiveMs = await feedsLive(roomName("join-me"));
+
+  // Alice asks Bob. A heartbeat right behind it, which the host may fold into one with it, still carries the ask.
+  let t = now();
+  let book = new Map([[b, { id: `ask_${run}`, name: "Bob", item, at: Date.now() }]]);
+  const live = () => ({ v: 1, since: 0, name: "The boss", ...sdk.extrasOf(book, [], Date.now()) });
+  await Promise.all([beat(A, "e2e-join-a", live()), beat(A, "e2e-join-a", live()), beat(A, "e2e-join-a", live())]);
+  const ask = await heard(B, "Bob's Mini to hear Alice's ask", t, (x) => !x.mine && sdk.parseAsk(x.live, b));
+  m.askMs = r1(ask.at - t);
+  must(ask.from === a && ask.name === "Alice", "the ask does not carry who sent it, by the portal's word", ask);
+  must(canon(ask.got) === canon({ id: `ask_${run}`, item }), "the ask changed on its way", ask.got);
+  must(!B.rec.since(t).some((f) => JSON.stringify(f.ev).includes(`ask_${run}`)), "an app's socket carried an ask");
+
+  // Bob answers. Alice hears it from Bob, and so does Bob's other window, marked as his own.
+  t = now();
+  await beat(B, "e2e-join-b", { v: 1, since: 0, ...sdk.extrasOf(new Map(), [{ id: ask.got.id, say: "coming", at: Date.now() }], Date.now()) });
+  const said = await heard(A, "Alice's Mini to hear the answer", t, (x) => !x.mine && sdk.parseAnswers(x.live).length && sdk.parseAnswers(x.live));
+  m.answerMs = r1(said.at - t);
+  book = sdk.answered(book, said.from, said.got, Date.now());
+  must(book.get(b)?.say === "coming", "the answer does not settle the ask", { said, book: [...book] });
+  must(!sdk.extrasOf(book, [], Date.now()).asks, "an answered ask is still sent");
+  await heard(B, "Bob's other window to hear his answer", t, (x) => x.mine && sdk.parseAnswers(x.live).some((y) => y.id === ask.got.id));
+
+  // Nothing is stored: a Mini that comes later finds no ask.
+  const room = (await A.call("GET", `/api/v1/collab/workspace/${enc(A.wsId)}/people?account=${enc(A.acct)}&org=${enc(A.org)}&app_id=core`)).json;
+  must(!JSON.stringify(room).includes(`ask_${run}`), "the ask was stored", room);
+
+  // The most an ask can hold still goes through: 24 people, and the longest key and title.
+  const many = new Map(Array.from({ length: 24 }, (_, i) => [i ? `usr_${String(i).padStart(32, "0")}` : b, { id: `ask_${run}_big`, name: "x", item: { appId: APP, viewId: "main", key: "\u20ac".repeat(120), title: "\u20ac".repeat(120) }, at: Date.now() }]));
+  t = now();
+  const big = { v: 1, app: APP, view: "main", key: "\u20ac".repeat(120), title: "\u20ac".repeat(120), since: Date.now(), ...sdk.extrasOf(many, [], Date.now()) };
+  must(big.asks?.[0]?.to.length === 24, "the largest ask was left out", big);
+  await beat(A, "e2e-join-a", big);
+  must((await heard(B, "Bob's Mini to hear the largest ask", t, (x) => !x.mine && sdk.parseAsk(x.live, b))).got.id === `ask_${run}_big`, "another ask came");
+
+  // Someone who may only look can be asked and can ask: the portal relays their heartbeat like anyone's.
+  await ensureViewer(roomName("join-me"), m);
+  const v = await userOf(VW);
+  t = now();
+  await beat(VW, "e2e-join-v", { v: 1, since: 0, ...sdk.extrasOf(new Map([[a, { id: `ask_${run}_v`, name: "Alice", item, at: Date.now() }]]), [], Date.now()) });
+  must((await heard(A, "Alice's Mini to hear the viewer's ask", t, (x) => !x.mine && sdk.parseAsk(x.live, a))).from === v, "the viewer's ask came from someone else");
+  return m;
+}
+
+/**
  * The team shelf (collaboration-framework.md, "Team shelf"; core room `core/shelf`): what one person keeps reaches the other's
  * shell, two people keeping one item make one entry, a move and a line made at once both stay, taking off and Undo, and a viewer
  * who reads the shelf and cannot change it. Entries are written and read with the shell's own module (state/teamShelfLogic.ts).
@@ -3658,8 +3719,9 @@ const SCENARIOS = [
   { name: "messages-own-bots", run: messagesOwnBots },
   { name: "messages-nonmember", run: messagesNonmember },
   { name: "messages-grant", run: messagesGrant },
-  // Mini's own: who is here, discussions and the team shelf, over any app
+  // Mini's own: who is here, asking them to come and look, discussions and the team shelf, over any app
   { name: "shared-items", run: sharedItems },
+  { name: "join-me", run: joinMe },
   { name: "team-shelf", run: teamShelf },
   // Portal's Messages view in the real shell (Chrome): installs Portal itself, so it runs with any --app.
   { name: "portal-messages-ui", run: portalMessagesUi },

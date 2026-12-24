@@ -64,6 +64,8 @@ export interface TeamComment {
   number: number;
   version: string;
   part?: TeamPart;
+  /** The comment that this one answers. */
+  to?: string;
   /** The maker has dealt with it. */
   done: boolean;
   waiting?: true;
@@ -92,6 +94,8 @@ export interface TeamApps {
   /** What was said about one app, oldest first. */
   comments(key: string): TeamComment[];
   say(app: Pick<TeamApp, "key" | "number" | "version">, text: string, part?: TeamPart): Promise<void>;
+  /** Answer a comment on an app. An answer to an answer stands under the same comment. */
+  reply(app: Pick<TeamApp, "key" | "number" | "version">, to: TeamComment, text: string): Promise<void>;
   unsay(id: string): Promise<void>;
   /** The maker has dealt with a comment, or has not after all. */
   setDone(id: string, done: boolean): Promise<void>;
@@ -108,7 +112,7 @@ export interface TeamApps {
 }
 
 interface CardValue { v: 1; name: string; about: string; by: string; number: number; version: string; sum: string; pieces: number; question?: string; mark?: AppMark; of?: TeamBase }
-interface CommentValue { v: 1; app: string; text: string; by: string; number: number; version: string; part?: TeamPart }
+interface CommentValue { v: 1; app: string; text: string; by: string; number: number; version: string; part?: TeamPart; to?: string }
 interface DoneValue { v: 1; app: string }
 interface AnswerValue { v: 1; app: string; good: boolean; by: string; number: number; version: string }
 interface UsedValue { v: 1; app: string; number: number; version: string }
@@ -116,6 +120,7 @@ type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue;
 interface Piece { v: 1; t: string }
 
 const SHA = /^[0-9a-f]{64}$/;
+const COMMENT_ID = /^say~[a-z0-9]{1,40}~[^~]{1,80}$/;
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 /** Someone's words on one line, with nothing in them that a screen cannot show. */
 const line = (v: unknown, most: number): string => (typeof v === "string" ? cut(v.replace(/[\p{Cc}\u2028\u2029\s]+/gu, " ").trim(), most) : "");
@@ -156,8 +161,8 @@ function readPart(raw: unknown): TeamPart | undefined {
 }
 function readComment(raw: unknown): CommentValue | undefined {
   if (!isRecord(raw) || raw.v !== 1 || typeof raw.app !== "string" || typeof raw.version !== "string" || !SHA.test(raw.version)) return undefined;
-  const text = words(raw.text, MAX_COMMENT), part = readPart(raw.part);
-  return text ? { v: 1, app: raw.app, text, by: line(raw.by, 60), number: readNumber(raw.number), version: raw.version, ...(part ? { part } : {}) } : undefined;
+  const text = words(raw.text, MAX_COMMENT), part = readPart(raw.part), to = typeof raw.to === "string" && COMMENT_ID.test(raw.to) ? raw.to : undefined;
+  return text ? { v: 1, app: raw.app, text, by: line(raw.by, 60), number: readNumber(raw.number), version: raw.version, ...(part ? { part } : {}), ...(to ? { to } : {}) } : undefined;
 }
 const readDone = (raw: unknown): DoneValue | undefined => (isRecord(raw) && raw.v === 1 && typeof raw.app === "string" ? { v: 1, app: raw.app } : undefined);
 const readAnswer = (raw: unknown): AnswerValue | undefined =>
@@ -211,6 +216,12 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
   const run = async (work: () => Promise<unknown>) => { try { await work(); } catch (e) { throw said(e); } };
   const keyOf = (projectId: string) => `app~${slug(projectId)}~${me}`;
 
+  const write = async (app: Pick<TeamApp, "key" | "number" | "version">, text: string, about: Pick<CommentValue, "part" | "to">) => {
+    const value: CommentValue = { v: 1, app: app.key, text: words(text, MAX_COMMENT), by: called, number: app.number, version: app.version, ...about };
+    if (!value.text) return;
+    const id = [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, "0")).join("");
+    await run(() => room.update(`say~${id}~${me}`, value));
+  };
   const usedId = (key: string, of: TeamBase) => `used~${key}~${ownerOf(of.app)}`;
   const list = () => cards().flatMap((e): TeamApp[] => {
     const c = own(e, readCard);
@@ -293,16 +304,12 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
         const done = room.get(doneId(e.id, key));
         return [{
           id: e.id, app: key, text: c.text, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
-          ...(c.part ? { part: c.part } : {}), done: done?.by === maker, ...(e.pending ? { waiting: true as const } : {}),
+          ...(c.part ? { part: c.part } : {}), ...(c.to ? { to: c.to } : {}), done: done?.by === maker, ...(e.pending ? { waiting: true as const } : {}),
         }];
       }).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
     },
-    async say(app, text, part) {
-      const value: CommentValue = { v: 1, app: app.key, text: words(text, MAX_COMMENT), by: called, number: app.number, version: app.version, ...(part ? { part: { label: line(part.label, 80), path: part.path } } : {}) };
-      if (!value.text) return;
-      const id = [...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(36).padStart(2, "0")).join("");
-      await run(() => room.update(`say~${id}~${me}`, value));
-    },
+    say: (app, text, part) => write(app, text, part ? { part: { label: line(part.label, 80), path: part.path } } : {}),
+    reply: (app, to, text) => write(app, text, { to: to.to ?? to.id }),
     async unsay(id) { if (id.startsWith("say~") && ownerOf(id) === me) await run(() => room.remove(id)); },
     async setDone(id, done) {
       const app = own(room.get(id), readComment)?.app;
