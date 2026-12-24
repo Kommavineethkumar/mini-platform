@@ -1105,7 +1105,7 @@ async function oneRecipe(ctx: WorkerCtx, id: string): Promise<WidgetData> {
     keys.length ? kv.many<RunRecord[]>(ctx, keys) : new Map<string, RunRecord[]>(),
     marks.length ? kv.many<number>(ctx, marks.map((m) => KEY.noteStop + m.runId)) : new Map<string, number>(),
   ]);
-  return oneRecipeWidget({ recipe, asked: true, runs: [...(recent ?? []), ...[...history.values()].flat()], marks, stopping: new Set(marks.filter((m) => stops.has(KEY.noteStop + m.runId)).map((m) => m.runId)) });
+  return oneRecipeWidget({ recipe, asked: true, runs: [...(recent ?? []), ...[...history.values()].flat()], marks, stopping: new Map(marks.flatMap((m) => { const at = stops.get(KEY.noteStop + m.runId); return at === undefined ? [] : [[m.runId, at] as const]; })) });
 }
 
 /** A run began: a card that shows this recipe says so at once, with Stop, instead of when it ends. A host that shows none drops it. */

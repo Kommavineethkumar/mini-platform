@@ -34,8 +34,10 @@ describe("the card of one recipe", () => {
     const w = card({ marks: [mark, { runId: "z", recipeId: "other", at: NOW }], runs: [run()] });
     expect(w.actions).toEqual([{ id: "recipes.run.stop.v1", label: "Stop", icon: "stop", input: { runId: "run_1" }, done: "Stopping after this step" }]);
     expect([w.items?.length, w.glance?.text]).toEqual([1, "Running"]);
-    const s = card({ marks: [mark], stopping: new Set(["run_1"]) });
+    const s = card({ marks: [mark], stopping: new Map([["run_1", NOW]]) });
     expect([s.actions, s.items?.[0]?.subtitle]).toEqual([undefined, "Stops after this step"]);
+    // One that was cut off never says it ended: a while after Stop, it can be run again.
+    expect(card({ marks: [mark], stopping: new Map([["run_1", NOW - 3 * 60_000]]) }).actions?.[0]?.label).toBe("Run");
     // A mark left behind by a Mini that was closed is no run.
     expect(card({ marks: [{ ...mark, at: NOW - 24 * 3600_000 }] }).actions?.[0]?.label).toBe("Run");
   });

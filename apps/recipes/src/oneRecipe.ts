@@ -11,6 +11,9 @@ export const ONE_WIDGET = "run";
 const TITLE = "Run a recipe";
 const open = (recipeId?: string) => ({ app: "dev.mini.recipes", view: "main", params: recipeId ? { recipeId } : { tab: "recipes" } });
 
+/** A run told to stop ends after the step under way. One that says nothing for this long was cut off (Mini was closed): Run is back. */
+const STOP_ENDS_MS = 2 * 60_000;
+
 /** Why this recipe opens its page instead of running from the card, or "" when it runs from it. */
 export function opensFirst(r: Recipe): string {
   if (runsAsIs(r)) return "";
@@ -38,8 +41,8 @@ export interface OneRecipeState {
   /** Its runs, in any order, by hand and by its routines. */
   runs: readonly RunRecord[];
   marks: readonly RunningMark[];
-  /** The runs somebody pressed Stop for, by `runId`. */
-  stopping?: ReadonlySet<string>;
+  /** The runs somebody pressed Stop for, by `runId`, and when. */
+  stopping?: ReadonlyMap<string, number>;
 }
 
 export function oneRecipeWidget({ recipe, asked, runs, marks, stopping }: OneRecipeState, now = Date.now()): WidgetData {
@@ -49,7 +52,7 @@ export function oneRecipeWidget({ recipe, asked, runs, marks, stopping }: OneRec
       chosen: { ask: "recipe", ...(asked ? { gone: "recipe" } : {}) }, footer: { text: "See all recipes", open: open() }, glance: { text: "No recipe chosen", icon: "wand" },
     };
   }
-  const live = marks.filter((m) => m.recipeId === recipe.id && isLive(m, now)).sort((a, b) => b.at - a.at)[0];
+  const live = marks.filter((m) => m.recipeId === recipe.id && isLive(m, now) && now - (stopping?.get(m.runId) ?? now) < STOP_ENDS_MS).sort((a, b) => b.at - a.at)[0];
   const ending = !!live && !!stopping?.has(live.runId);
   const last = lastRunOf(runs, recipe.id), end = last && came(last), first = opensFirst(recipe);
   const row = { id: recipe.id, title: recipe.title || "Untitled recipe", icon: /^[a-z0-9-]{1,40}$/.test(recipe.icon) ? recipe.icon : "wand", private: true, open: open(recipe.id) };
