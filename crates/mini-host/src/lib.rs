@@ -92,6 +92,7 @@ pub mod remote;
 pub mod retention;
 pub mod schedule;
 pub mod service;
+pub mod service_data;
 pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
 pub mod card; // Trust: the approval card the host builds for a request (TRUST-SPEC.md 5.2)
 pub mod sidebar;
@@ -394,6 +395,7 @@ impl HostBuilder {
             binary_frame_sockets: Default::default(),
             wire: Default::default(),
             frame_source: Default::default(),
+            services: services.clone(),
             decided,
             caps,
             worker: self.worker.take(),

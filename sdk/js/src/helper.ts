@@ -153,6 +153,7 @@ export function createHelper(host: HelperHost, options: HelperOptions): Helper {
   // An exit the app did not ask for. The event carries the exit code; the output comes from `status`.
   const offExit = host.on("service.exited", (e) => {
     if (e.id !== id || e.expected === true || current.phase !== "ready") return;
+    if (typeof e.proxy === "string" && e.proxy !== current.proxy) return; // the same helper in another workspace
     const code = typeof e.code === "number" ? ` (exit code ${e.code})` : "";
     const base = { phase: "failed" as const, message: `${command} stopped unexpectedly${code}.`, logTail: "" };
     set(base);

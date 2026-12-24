@@ -1479,6 +1479,12 @@ fn finish_authorized_install(
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
     check_previous(previous.as_ref())?;
+    // An app with its own server is mostly updated from a file, by the person or the agent who builds it. Another version of it
+    // is an update like any other: it is checked first and the version before stays for a day.
+    let update = update.or_else(|| {
+        let prev = previous.as_ref().filter(|p| crate::service_data::has_own_data(&p.manifest) && p.version != pkg.manifest.version)?;
+        Some(crate::updates::UpdateInfo { from: prev.version.clone(), added: vec![], via: "review".into() })
+    });
     // A version that reads an older shape of data than the installed one wrote cannot open it, and data too large to keep a copy
     // of cannot be moved: both are refused before anything changes.
     migrate::check_before(state, previous.as_ref(), &pkg.manifest)?;
@@ -1576,6 +1582,27 @@ fn finish_authorized_install(
             return Err(e);
         }
     }
+    // An app with its own server: no server of it runs from here until the new version is recorded, and what it saved is copied
+    // first, so there is always a way back (service_data.rs). Without a copy there is no update.
+    let mut data_copy = None;
+    let _servers = match &previous {
+        Some(prev) if crate::service_data::has_own_data(&prev.manifest) => {
+            let held = state.services.hold(&app.id);
+            match crate::service_data::keep_copy(&state.services, &app.id, &prev.version) {
+                Ok(copy) => data_copy = copy,
+                Err(e) => {
+                    drop_files(Some(prev));
+                    let msg = format!("{} {} was not installed, so {} stays. {}", app.manifest.name, app.version, prev.version, e.message);
+                    if update.is_some() {
+                        crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
+                    }
+                    return Err(MiniError { message: msg, ..e });
+                }
+            }
+            Some(held)
+        }
+        _ => None,
+    };
     // The old version's work has stopped and the new one is not yet recorded: move the stored data to the shape the new version
     // reads. From here until the new record is written, other writes to the app's data are refused (the hold). If the migration
     // fails the data is put back, and the old version stays with it exactly as it was.
@@ -1612,7 +1639,7 @@ fn finish_authorized_install(
     // fails nothing of it was written: the old record and grants stay, and so must the data and files they read.
     let installed = match (&previous, &update) {
         // An update keeps the old files, grants and (if it moved them) the data from before, for the rollback (updates.rs).
-        (Some(prev), Some(info)) => crate::updates::on_updated(state, prev, &app, &old_grants, &candidate_grants, info, migration.as_ref()),
+        (Some(prev), Some(info)) => crate::updates::on_updated(state, prev, &app, &old_grants, &candidate_grants, info, migration.as_ref(), data_copy.as_deref()),
         _ => state.store.app_install(&app, &candidate_grants, None),
     };
     if let Err(e) = installed {

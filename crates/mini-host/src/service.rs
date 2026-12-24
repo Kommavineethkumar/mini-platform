@@ -9,6 +9,9 @@
 //!   declared command) `${port}` becomes a free loopback port the host picked, `${dataDir}` the app's
 //!   own folder `<profile>/services/<appId>`. With `${port}` the call returns once the helper accepts
 //!   connections on it. Starting an id that is already running returns it (`alreadyRunning: true`).
+//!   With `confined: true` in the manifest, `${appDir}` is the installed package (so an app brings its server with it), the
+//!   system holds the helper to the app's own files, and each workspace has its own helper and folder (service_data.rs).
+//! * `request {id, path, method?, body?}`: a worker's way to a running helper.
 //! * `stop {id}` → `{stopped}`: SIGTERM to the helper's process group, SIGKILL after 3 s.
 //! * `status {id?}` → `{service}` or `{services}`, with live memory/CPU of the whole process group (Linux).
 //! * `probe {}` → `{commands: [{command, path}]}`: which declared commands exist on this machine.
@@ -76,6 +79,9 @@ const PASS_ENV: &[&str] = &[
 struct Svc {
     app_id: String,
     id: String,
+    /// Its key among the app's helpers and its place in the proxy path: `id`, or one per workspace for a confined helper
+    /// (service_data.rs).
+    key: String,
     command: String,
     path: PathBuf,
     args: Vec<String>,
@@ -108,6 +114,9 @@ impl Svc {
     fn running(&self) -> bool {
         !*self.done.borrow()
     }
+    fn proxy(&self) -> String {
+        format!("/api/v1/service/{}/{}", self.app_id, self.key)
+    }
     /// `stats`: a sample from `Services::stats_for` (empty for a helper known to have exited).
     fn view(&self, stats: &HashMap<u32, GroupStats>) -> Value {
         let exit = self.exit.lock().unwrap().clone();
@@ -133,7 +142,7 @@ impl Svc {
             "running": running,
             "startedAt": self.started_at,
             "exit": exit,
-            "proxy": format!("/api/v1/service/{}/{}", self.app_id, self.id),
+            "proxy": self.proxy(),
             "stats": if running { self.pid.and_then(|p| stats.get(&p)).map(GroupStats::json) } else { None },
             "logTail": tail_chars(&tail, 2048),
         })
@@ -153,11 +162,25 @@ pub struct Services {
     profile: PathBuf,
     map: Mutex<HashMap<(String, String), Arc<Svc>>>,
     state: OnceLock<Weak<HostState>>,
+    /// Apps whose data is being copied or put back: nothing of theirs starts meanwhile ([`Services::hold`]).
+    held: Mutex<std::collections::HashSet<String>>,
     /// The last process-table sample (see `stats_for`). A tokio mutex: held across the blocking sample so callers that arrive
     /// meanwhile wait for it instead of starting their own.
     stats: tokio::sync::Mutex<Option<StatsSample>>,
     #[cfg(test)]
     samples: std::sync::atomic::AtomicUsize,
+}
+
+/// While it lives, no helper of the app runs or starts ([`Services::hold`]).
+pub struct Held {
+    of: Arc<Services>,
+    app_id: String,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.of.held.lock().unwrap().remove(&self.app_id);
+    }
 }
 
 /// How long one process-table sample answers status calls.
@@ -176,6 +199,7 @@ impl Services {
             profile: profile.into(),
             map: Mutex::new(HashMap::new()),
             state: OnceLock::new(),
+            held: Default::default(),
             stats: tokio::sync::Mutex::new(None),
             #[cfg(test)]
             samples: Default::default(),
@@ -208,6 +232,36 @@ impl Services {
 
     pub fn bind(&self, state: &S) {
         let _ = self.state.set(Arc::downgrade(state));
+    }
+
+    pub fn profile(&self) -> &Path {
+        &self.profile
+    }
+
+    /// Stop every helper of an app and keep any from starting until the guard goes. It waits for them: call it off the async
+    /// runtime.
+    pub fn hold(self: &Arc<Self>, app_id: &str) -> Held {
+        self.held.lock().unwrap().insert(app_id.to_string());
+        let list = self.of_app(app_id);
+        for s in &list {
+            s.stopping.store(true, std::sync::atomic::Ordering::Relaxed);
+            if let Some(tx) = s.kill.lock().unwrap().take() {
+                let _ = tx.send(false);
+            }
+        }
+        let until = std::time::Instant::now() + STOP_GRACE + Duration::from_secs(2);
+        while list.iter().any(|s| s.running()) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut map = self.map.lock().unwrap();
+        for s in list {
+            if s.running() {
+                kill_group(s.pid, true);
+            }
+            map.remove(&(s.app_id.clone(), s.key.clone()));
+        }
+        drop(map);
+        Held { of: self.clone(), app_id: app_id.to_string() }
     }
 
     /// `<profile>/services/<appId>`.
@@ -252,7 +306,7 @@ impl Services {
                 n += 1;
             }
             stop_svc(&s, false).await;
-            self.map.lock().unwrap().remove(&(s.app_id.clone(), s.id.clone()));
+            self.map.lock().unwrap().remove(&(s.app_id.clone(), s.key.clone()));
         }
         n
     }
@@ -358,6 +412,7 @@ impl Services {
                 if let (Some("app.uninstalled"), Some(true), Some(app)) = (kind, purge, app) {
                     if state.store.apps_by_id(app).map(|v| v.is_empty()).unwrap_or(false) {
                         self.stop_app(app).await;
+                        crate::service_data::forget(&self.profile, app);
                         let dir = self.data_dir(app);
                         if dir.starts_with(self.profile.join("services")) && dir.exists() {
                             // Thousands of files, perhaps: delete them off the async workers.
@@ -457,11 +512,13 @@ impl Capability for ServiceCap {
                 (Actor::App { app_id }, None) if !app_id.is_empty() => app_id.clone(),
                 _ => return Err(MiniError::forbidden("Only the app itself can manage its services.")),
             };
+            let confined = is_confined(&call.constraints);
+            let key_of = |id: &str| crate::service_data::slot(&svcs, &app_id, id, &call.context, confined).key;
             let out = match call.op.as_str() {
                 "start" => start(&svcs, &app_id, &call.context, &call.constraints, &call.args).await?,
-                "request" => request(&svcs, &app_id, &call.args).await?,
+                "request" => request(&svcs, &app_id, &key_of(&service_id(&call.args)?), &call.args).await?,
                 "stop" => {
-                    let id = service_id(&call.args)?;
+                    let id = key_of(&service_id(&call.args)?);
                     match svcs.get(&app_id, &id) {
                         Some(s) => {
                             let was = s.running();
@@ -474,7 +531,7 @@ impl Capability for ServiceCap {
                 }
                 "status" => match call.args.get("id").filter(|v| !v.is_null()) {
                     Some(_) => {
-                        let id = service_id(&call.args)?;
+                        let id = key_of(&service_id(&call.args)?);
                         let full_log = call.args.get("log").and_then(Value::as_bool).unwrap_or(false);
                         let svc = svcs.get(&app_id, &id);
                         let stats = svcs.stats_for(svc.as_slice()).await;
@@ -485,7 +542,8 @@ impl Capability for ServiceCap {
                         }) })
                     }
                     None => {
-                        let list = svcs.of_app(&app_id);
+                        let mut list = svcs.of_app(&app_id);
+                        list.retain(|s| s.key == key_of(&s.id));
                         let stats = svcs.stats_for(&list).await;
                         json!({ "services": list.iter().map(|s| s.view(&stats)).collect::<Vec<_>>() })
                     }
@@ -511,6 +569,14 @@ fn service_id(args: &Value) -> MiniResult<String> {
         return Err(MiniError::invalid("`id` must be 1–64 characters of A-Z a-z 0-9 . _ -"));
     }
     Ok(id.to_string())
+}
+
+fn updating() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "The app is being updated. Try again in a moment.").with_detail(json!({ "reason": "updating" }))
+}
+
+fn is_confined(constraints: &Value) -> bool {
+    constraints.get("confined").and_then(Value::as_bool) == Some(true)
 }
 
 fn allowlist(constraints: &Value) -> Vec<String> {
@@ -589,9 +655,8 @@ pub fn resolve_command(entry: &str, data_dir: &Path) -> Option<PathBuf> {
 
 /// `request {id, path, method?, body?}` → `{status, contentType, body}`: a worker has no HTTP of its own, so its actions (and
 /// through them the agent, a schedule or another app) reach the app's own running helper here. `body` goes out as JSON.
-async fn request(svcs: &Arc<Services>, app_id: &str, args: &Value) -> MiniResult<Value> {
-    let id = service_id(args)?;
-    let svc = svcs.get(app_id, &id).filter(|v| v.running()).ok_or_else(|| MiniError::not_found("That service is not running."))?;
+async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) -> MiniResult<Value> {
+    let svc = svcs.get(app_id, key).filter(|v| v.running()).ok_or_else(|| MiniError::not_found("That service is not running."))?;
     let port = svc.port.ok_or_else(|| MiniError::invalid("That service has no port."))?;
     let path = args.get("path").and_then(Value::as_str).unwrap_or("/");
     if !path.starts_with('/') || path.len() > 8192 || path.split('?').next().is_some_and(|p| p.contains("..")) || path.bytes().any(|b| b <= b' ' || b == 0x7f) {
@@ -643,7 +708,13 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
     if !allowed.iter().any(|c| c == command) {
         return Err(MiniError::forbidden(format!("`{command}` is not one of the services this app may run")));
     }
-    if let Some(s) = svcs.get(app_id, &id) {
+    if svcs.held.lock().unwrap().contains(app_id) {
+        return Err(updating());
+    }
+    let confined = is_confined(constraints);
+    let slot = crate::service_data::slot(svcs, app_id, &id, ctx, confined);
+    let key = slot.key;
+    if let Some(s) = svcs.get(app_id, &key) {
         // The app was updated while its helper ran: the new version's screen must not talk to the old version's server.
         if s.running() && s.own_dir.is_some() && s.own_dir != Some(app_dir(svcs, app_id, ctx)?) {
             stop_svc(&s, false).await;
@@ -654,7 +725,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
             v["alreadyRunning"] = Value::Bool(true);
             return Ok(json!({ "service": v }));
         }
-        svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
+        svcs.map.lock().unwrap().remove(&(app_id.to_string(), key.clone()));
     }
     let raw_args: Vec<String> = match args.get("args") {
         None | Some(Value::Null) => Vec::new(),
@@ -685,13 +756,13 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
             ));
         }
     }
-    let data_dir = svcs.data_dir(app_id);
+    let data_dir = slot.dir;
     std::fs::create_dir_all(&data_dir).map_err(|e| MiniError::internal(format!("could not create the service folder: {e}")))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(svcs.profile.join("services"), std::fs::Permissions::from_mode(0o700));
-        let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
+        let _ = std::fs::set_permissions(svcs.data_dir(app_id), std::fs::Permissions::from_mode(0o700));
     }
     let path = resolve_command(command, &data_dir)
         .ok_or_else(|| MiniError::not_found(format!("`{command}` is not installed on this machine")).with_detail(json!({ "reason": "command_missing", "command": command })))?;
@@ -702,7 +773,6 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
     let port = if wants_port { Some(free_port()?) } else { None };
     // `confined: true` in the manifest: the system holds the helper to the app's own files, its own data folder and its own
     // port, with no way out to the network (mini-caps confine.rs). Where that cannot be done, it does not start.
-    let confined = constraints.get("confined").and_then(Value::as_bool) == Some(true);
     let own_dir = if confined || raw_args.iter().any(|a| a.contains("${appDir}")) { Some(app_dir(svcs, app_id, ctx)?) } else { None };
     let argv: Vec<String> = raw_args
         .iter()
@@ -761,6 +831,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
     let svc = Arc::new(Svc {
         app_id: app_id.to_string(),
         id: id.clone(),
+        key: key.clone(),
         command: command.to_string(),
         path: path.clone(),
         args: argv,
@@ -822,7 +893,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
                 st.emit(
                     Event::new(
                         "service.exited",
-                        json!({ "appId": svc.app_id, "id": svc.id, "code": code, "signal": signal, "expected": expected }),
+                        json!({ "appId": svc.app_id, "id": svc.id, "proxy": svc.proxy(), "code": code, "signal": signal, "expected": expected }),
                     )
                     .for_app(&svc.app_id),
                 );
@@ -830,7 +901,13 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
             }
         });
     }
-    svcs.map.lock().unwrap().insert((app_id.to_string(), id.clone()), svc.clone());
+    svcs.map.lock().unwrap().insert((app_id.to_string(), key.clone()), svc.clone());
+    // An update began while this one was starting: it must not write to data that is being copied.
+    if svcs.held.lock().unwrap().contains(app_id) {
+        stop_svc(&svc, true).await;
+        svcs.map.lock().unwrap().remove(&(app_id.to_string(), key.clone()));
+        return Err(updating());
+    }
     if let Some(st) = svcs.state.get().and_then(|w| w.upgrade()) {
         crate::background::announce_changed(&st, "service");
     }
@@ -840,7 +917,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         loop {
             if !svc.running() {
                 let v = svc.view(&HashMap::new());
-                svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
+                svcs.map.lock().unwrap().remove(&(app_id.to_string(), key.clone()));
                 return Err(MiniError::new(ErrorCode::UpstreamError, format!("`{command}` exited before it was ready"))
                     .with_detail(json!({ "reason": "exited", "exit": v["exit"], "logTail": v["logTail"] })));
             }
@@ -850,7 +927,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
             if tokio::time::Instant::now() >= deadline {
                 let v = svc.view(&HashMap::new()); // only `logTail` is used: no sample
                 stop_svc(&svc, true).await;
-                svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
+                svcs.map.lock().unwrap().remove(&(app_id.to_string(), key.clone()));
                 return Err(MiniError::new(ErrorCode::Timeout, format!("`{command}` did not open its port within {ready_ms} ms"))
                     .with_detail(json!({ "reason": "not_ready", "logTail": v["logTail"] })));
             }
@@ -1155,6 +1232,12 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
         return Err(forbidden("Only the app that started this service can reach it."));
     }
     let svc = svcs.get(&app, &id).filter(|v| v.running()).ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
+    // A view belongs to one workspace: it does not reach the server that holds another one's data.
+    if let Some(view) = caller.view_authority.as_ref().filter(|_| svc.key != svc.id) {
+        if crate::service_data::slot(&svcs, &app, &svc.id, &view.context, true).key != svc.key {
+            return Err(err(ErrorCode::NotFound, "That service is not running."));
+        }
+    }
     if let Some(pipes) = svc.stdio.as_ref() {
         if !path.is_empty() {
             return Err(err(ErrorCode::InvalidInput, "A stdio service is reached at its own address, with no path."));
