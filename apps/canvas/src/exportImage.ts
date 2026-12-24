@@ -10,6 +10,7 @@ import { lookOfTeam } from "@mini/deck/look";
 import type { TeamLook } from "@mini/types";
 import { slideDeck, slidesIn } from "./exportSlides";
 import { exportSvg } from "./exportSvg";
+import { openPictures, pictureOf } from "./pictures";
 import { buildTree, type Doc } from "./model";
 import type { Palette } from "./render";
 import type { TextMeasure } from "./textLayout";
@@ -54,9 +55,11 @@ export interface PngOptions {
 }
 
 /** The shapes in scope as a PNG at 2 pixels per canvas unit: null when there is nothing to draw, a rejection when the engine cannot make one. */
-export function exportPng(doc: Doc, scope: ExportScope, opts: PngOptions): Promise<Blob> | null {
+export function exportPng(doc: Doc, scope: ExportScope, opts: PngOptions, ready = false): Promise<Blob> | null {
   const scene = exportScene(doc, scope, canvasTextMeasure(opts.palette.font));
   if (!scene) return null;
+  // Pictures are opened first: one still on its way would be a patch of its colour.
+  if (!ready && [...doc.values()].some(pictureOf)) return openPictures(doc).then(() => exportPng(doc, scope, opts, true) ?? Promise.reject(new Error("nothing to draw")));
   const { bounds } = scene, size = pngSize(bounds);
   const painted = paintBoard(scene.layout, opts.palette, { vp: { x: bounds.x, y: bounds.y, zoom: 1 }, w: bounds.w, h: bounds.h, dpr: size.scale }, opts.background ? "solid" : "none", opts.things ?? null);
   if (!painted) return Promise.reject(new Error("no 2D canvas"));

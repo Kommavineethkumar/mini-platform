@@ -61,8 +61,8 @@ export function useSendReady(needs: ReadyNeeds): SendReady {
     catch { mini.ui.toastError("Files could not open this picture."); }
   };
   return {
-    folderRows: here.length > 1 ? [{ key: "send-ready", label: "Get pictures ready to send…", icon: "image", onSelect: () => start(here) }] : [],
-    rows: (path, kind = "file") => canBeReady({ path, kind }) ? [{ key: "send-ready", label: "Get ready to send…", icon: "image", onSelect: () => void one(path) }] : [],
+    folderRows: here.length > 1 ? [{ key: "send-ready", label: "Get pictures ready to send…", icon: "shield", onSelect: () => start(here) }] : [],
+    rows: (path, kind = "file") => canBeReady({ path, kind }) ? [{ key: "send-ready", label: "Get ready to send…", icon: "shield", onSelect: () => void one(path) }] : [],
     picked: { some: (rows) => rows.some(usable), open: start },
     layer: (jobs) => mine && <ReadySheet key={mine.pictures.map(({ path }) => path).join("\n")} pictures={mine.pictures} more={mine.more} onClose={() => setOpen(undefined)} onMake={(items) => {
       if (!needs.available() || jobs.running) return "Files is busy with another change. Try again in a moment.";

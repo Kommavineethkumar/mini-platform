@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, Field, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
@@ -320,7 +320,7 @@ function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?
       {f.sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>}
       {note}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", marginTop: "var(--sp-2)", alignItems: "center" }}>
-        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} style={{ all: "unset", cursor: "pointer", color: "var(--muted)", marginLeft: "var(--sp-05)" }}>×</button>}</span>)}
+        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" class="portal-chip-x" aria-label={`Remove ${t}`} title={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}><Icon name="x" size={12} /></button>}</span>)}
         {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
         {tags.length === 0 && disabled && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>None</span>}
       </div>

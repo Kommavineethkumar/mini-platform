@@ -10,7 +10,7 @@ export function OptionChip({ option, pressed, onClick, small }: { option: Pick<F
   const style = { "--hue": colorHue(option.color) } as Record<string, string>;
   const cls = `opt${small ? " sm" : ""}${pressed ? " on" : ""}`;
   if (!onClick) return <span class={cls} style={style}>{option.label}</span>;
-  return <button type="button" class={cls} style={style} aria-pressed={!!pressed} onClick={onClick}>{pressed && <Icon name="check" size={11} />}{option.label}</button>;
+  return <button type="button" class={cls} style={style} aria-pressed={!!pressed} onClick={onClick}>{pressed && <Icon name="check" size={12} />}{option.label}</button>;
 }
 
 interface ControlProps {

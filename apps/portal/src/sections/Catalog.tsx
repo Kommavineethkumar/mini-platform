@@ -50,7 +50,7 @@ export function Catalog() {
   // The less used views are also one click away in "More actions"; the "Show" picker still lists every view.
   const more = [
     ...views.filter((v) => v.value === "templates" || v.value === "rollouts").map((v) => ({ label: v.label, icon: v.value === "templates" ? "layers" : "send", onClick: () => setTab(v.value) })),
-    ...(s.isOperator ? [{ label: "Import signed bundle", icon: "download", onClick: () => s.go("server", { open: "advanced" }) }] : []),
+    ...(s.isOperator ? [{ label: "Import signed bundle", icon: "upload", onClick: () => s.go("server", { open: "advanced" }) }] : []),
   ];
   // Apps' page tabs sit above this section (nav.ts), so its own views are one picker, on the same line as what narrows them.
   const show = views.length > 1 ? <div class="adm-show"><Select ariaLabel="Show" value={active} onChange={setTab} options={views} /></div> : undefined;

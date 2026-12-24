@@ -145,7 +145,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
           `Their access to ${s.org.name} ends at the time you choose.`,
           `Personal data on their devices is never touched.`,
           `The action is written to the activity log.`,
-        ].map((t) => <div key={t} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}><span style={{ color: "var(--ok)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="check" size={13} /></span>{t}</div>)}
+        ].map((t) => <div key={t} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}><span style={{ color: "var(--ok)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="check" size={14} /></span>{t}</div>)}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
         <Select label="When" value={when} options={options.map((o) => ({ value: o.value, label: o.label }))} onChange={when => edit({ when })} />

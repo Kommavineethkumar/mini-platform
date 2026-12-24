@@ -67,7 +67,7 @@ export function ChangeCheckSheet({ check, title, edit, onClose }: { check: Chang
         </div>
         {error && <ErrorNote error={error} />}
         {result && !checking && (old
-          ? <div class="bsx-verdict warn" role="status"><Icon name="warn" size={13} /><span>Out of date. {title} or your edit has changed since this check on {stampText(result.at)}.</span></div>
+          ? <div class="bsx-verdict warn" role="status"><Icon name="warn" size={14} /><span>Out of date. {title} or your edit has changed since this check on {stampText(result.at)}.</span></div>
           : <div role="status" style={small}>{result.stopped ? "Stopped before all of them finished. " : "Finished. "}Nothing was saved. To keep your change, close this and save.</div>)}
         {sums.length > 0 && <ul aria-label="Totals" style={{ margin: 0, padding: 0, listStyle: "none", ...small }}>{sums.map((x) => <li key={x}>{x}</li>)}</ul>}
         {result && <div class="muted" style={{ fontSize: textPx(11.5) }}>{CHECK_CAVEAT} Better and worse count problems only: it failed, gave no answer or went in circles.</div>}

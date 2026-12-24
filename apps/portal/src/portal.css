@@ -62,7 +62,8 @@
 .pt-need-body p { margin: var(--sp-05) 0 0; }
 .pt-need-due { display: block; font-size: var(--fs-meta); color: var(--muted); }
 .pt-need-due[data-overdue] { color: var(--danger-ink); }
-.pt-need-dot { color: var(--accent); font-size: var(--fs-micro); }
+.pt-need-dot { flex: none; align-self: center; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); forced-color-adjust: none; }
+.pt-outlink { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .pt-need-presence { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .pt-need-empty { margin: 0; font-size: var(--fs-sm); }
 
@@ -1016,7 +1017,7 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-can { padding-left: var(--sp-8); font-size: var(--pt-fs-sm); }
 .pt-can > ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .pt-can li { display: flex; align-items: flex-start; gap: var(--sp-15); }
-.pt-can li > svg { flex: none; margin-top: var(--sp-05); color: var(--ok); }
+.pt-can li > svg { flex: none; margin-top: var(--icon-top-12); color: var(--ok); }
 
 /* Plain markup. The work order, evidence, handoff and rehearsal readers write bare sections, headings, paragraphs and lists, which
    wore the browser's own margins and indents, with neighbouring buttons touching. They take Mini's sizes and spacing here. Everything

@@ -948,9 +948,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
         row: <MenuItem icon={LANE_ICON[o.value] ?? "move"} onClick={pick(() => (one ? act.move(view, o.value) : act.moveMany(o.value)))}>{`Move to ${o.label}`}</MenuItem>,
       }))),
       one && !fixed && choices.length > 0 && { key: "stack", rank: 2, row: <MenuItem icon="layers" onClick={showMenu("stack")}><span ref={stackRow}>Stack onto</span></MenuItem> },
-      one && !fixed && tucked && { key: "unstack", rank: 1, row: <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem> },
+      one && !fixed && tucked && { key: "unstack", rank: 1, row: <MenuItem icon="minus" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem> },
       one && !fixed && stackMore > 0 && { key: "stack-name", rank: 1, row: <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem> },
-      one && !fixed && stackMore > 0 && { key: "spread", rank: 1, row: <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem> },
+      one && !fixed && stackMore > 0 && { key: "spread", rank: 1, row: <MenuItem icon="grid" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem> },
       // What one card leads on to: who does it and when, its task on the Board, an app, or any other app.
       one && !!actionItems && !readonly && { key: "action", rank: 2, sep: true, row: <MenuItem icon="flag" onClick={pick(() => actionItems?.edit(view.id, textEl.current))}>{actionItems?.of(view.id) ? "Who and when" : "Make it an action"}</MenuItem> },
       one && !!taskStep && { key: "task", rank: 2, sep: !actionItems, row: <MenuItem icon={TASK_ICON} shortcut={KEYS.task.toUpperCase()} onClick={pick(() => taskStep?.run())}>{taskStep?.label}</MenuItem> },
@@ -3946,10 +3946,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const addList = useCallback((lane: string, list: readonly (string | NewCard)[], about: CardAbout | undefined, undone: () => void, says?: string): string[] => {
     const r = ctxRef.current.room;
     if (!r) return [];
-    const texts = list.map((c) => (typeof c === "string" ? { text: c, source: undefined } : c));
+    const texts = list.map((c) => (typeof c === "string" ? { text: c, source: undefined, media: undefined } : c));
     setFind((f) => (finding(f) && !texts.every(({ text }) => cardMatches({ text, by: ctxRef.current.me }, f)) ? NO_FIND : f));
     setSaid("");
-    const made = texts.flatMap(({ text, source }) => add(lane, text, about, true, undefined, source) ?? []);
+    const made = texts.flatMap(({ text, source, media }) => add(lane, text, about, true, media, source) ?? []);
     if (made.length === 0) return [];
     const offered = r.readOnly ? null : offerUndo(r, {
       text: says ?? `${cardsText(made.length)} added`, items: [], failed: LIST_UNDO_FAILED,
@@ -5369,10 +5369,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       canRun && warmLabOn && warmLive && { key: "warm-end", rank: 1, row: <MenuItem icon="check" onClick={menuDo(finishWarm)}>Finish the warm-up</MenuItem> },
       !!live && huddleOn && inHuddle(live) && { key: "huddle-end", rank: 1, row: <MenuItem icon="logout" onClick={menuDo(() => { if (live) leaveHuddle(live); })}>Leave the huddle</MenuItem> },
       // Where the session goes on.
-      copyable && { key: "canvas", rank: 2, row: <MenuItem icon="note" onClick={menuDo(() => { void putOnBoard(); })}>Put on a board</MenuItem> },
+      copyable && { key: "canvas", rank: 2, row: <MenuItem icon="grid" onClick={menuDo(() => { void putOnBoard(); })}>Put on a board</MenuItem> },
       copyable && { key: "app", rank: 2, row: <MenuItem icon="puzzle" onClick={menuDo(() => { void makeApp(null); })}>Make an app from this</MenuItem> },
       canCopy() && { key: "task", rank: 2, row: <MenuItem icon={TASK_ICON} onClick={menuDo(() => { void addToTask(); })}>{ADD_TO_TASK}</MenuItem> },
-      carryOn && canCopy() && { key: "take", rank: 2, row: <MenuItem icon="external" onClick={menuDo(() => { void takeAway(null); })}>{TAKE_SHAPE}</MenuItem> },
+      carryOn && canCopy() && { key: "take", rank: 2, row: <MenuItem icon="popout" onClick={menuDo(() => { void takeAway(null); })}>{TAKE_SHAPE}</MenuItem> },
       bringable && otherPlaces > 0 && { key: "bring", rank: 2, row: <MenuItem icon="plus" onClick={menuDo(() => setBringing(true))}>{BRING}</MenuItem> },
       toBuild.length > 0 && { key: "fan-out", rank: 2, row: <MenuItem icon="wand" onClick={menuDo(() => { void fanOutToBuilder(); })}>{fanOutLabel(toBuild.length)}</MenuItem> },
       !!live && { key: "people", rank: 1, row: <MenuItem icon="users" onClick={menuDo(() => setPeople(!showPeople))}>{showPeople ? "Hide people" : "Show people"}</MenuItem> },
@@ -5392,7 +5392,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       helperOn && !rs.readOnly && !helper && { key: "helper", rank: 3, row: <MenuItem icon="wand" agent onClick={menuDo(inviteHelper)}>Invite the helper</MenuItem> },
       // The people here.
       !!live && playOn && others && { key: "wave", rank: 3, row: <MenuItem icon="hand" onClick={menuDo(() => { if (live) sendWave(live, null); })}>Wave at everyone</MenuItem> },
-      !!live && playOn && others && { key: "say", rank: 3, row: <MenuItem icon="send" onClick={menuDo(() => { if (live) setTimeout(() => openSay(live), 0); })}>Say something</MenuItem> },
+      !!live && playOn && others && { key: "say", rank: 3, row: <MenuItem icon="chat" onClick={menuDo(() => { if (live) setTimeout(() => openSay(live), 0); })}>Say something</MenuItem> },
       !!live && huddleOn && !inHuddle(live) && { key: "huddle", rank: 2, row: <MenuItem icon="mic" onClick={menuDo(() => { if (live) joinHuddle(live); })}>Join the huddle</MenuItem> },
       !!live && (playOn || soundsOn) && { key: "sounds", rank: 3, row: <MenuItem icon="speaker" check={soundsOn} onClick={menuDo(() => { setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); })}>Play sounds</MenuItem> },
       // The cards as they are shown.

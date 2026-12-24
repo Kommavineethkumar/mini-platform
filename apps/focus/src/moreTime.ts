@@ -5,6 +5,8 @@
 export const MORE_MIN = 5;
 /** The shortest and the longest a block may be when it starts. More time never takes it past the longest. */
 export const BLOCK_MIN = 10, BLOCK_MAX = 180;
+/** A length typed for one block, in whole minutes, or undefined when a block cannot be that long. */
+export const onceAsked = (typed: string): number | undefined => { const n = /^\d{1,3}$/.test(typed.trim()) ? Number(typed) : Number.NaN; return n >= BLOCK_MIN && n <= BLOCK_MAX ? n : undefined; };
 /** The most one call may change. */
 export const CHANGE_MAX = 60;
 

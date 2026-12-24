@@ -322,7 +322,7 @@ export function SettingsPage(props: PageProps) {
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} near={near} none={missing?.say} sections={searchable} slash={!OWN_FIND.has(section)} inputRef={search} onPick={(h) => { go(h.value, h.row, { focus: true }); setQ(""); }} />
               {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">
-            <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>
+            <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}><Icon name="left" size={14} />Settings</button></div>
             <Body max={920} gap={20}>
               {warnings.map((w) => (
                 <Banner role="status" icon="org">{w.message}</Banner>

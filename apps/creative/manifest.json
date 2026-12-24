@@ -204,7 +204,8 @@
   ],
   "intents": [
     { "intent": "share.text", "title": "Add to a Creative session", "view": "main" },
-    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" }
+    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" },
+    { "intent": "share.file", "title": "Add to a Creative session", "view": "main", "types": ["image/png", "image/jpeg", "image/webp"] }
   ],
   "capabilities": [
     {
