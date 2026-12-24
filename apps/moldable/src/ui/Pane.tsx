@@ -91,7 +91,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
   // What the view holds as a table, in the order and with the search the person has on it.
   const shownRows = useRef<Extract<ViewSpec, { kind: "table" }>["rows"]>();
   const spec = built && "spec" in built ? built.spec : undefined;
-  const asTable = !spec ? undefined : spec.kind === "table" ? spec : spec.kind === "bars" || spec.kind === "treemap" || spec.kind === "graph" ? toTable(spec) : undefined;
+  const asTable = !spec ? undefined : spec.kind === "table" ? spec : spec.kind === "bars" || spec.kind === "treemap" || spec.kind === "graph" || spec.kind === "line" ? toTable(spec) : undefined;
   const [said, setSaid] = useState("");
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(""), 4000); return () => clearTimeout(t); }, [said]);
   const copyTable = async () => {
