@@ -115,13 +115,19 @@ export function backToPinShortcut(e: ModsLike & { key: string; target?: EventTar
   if (e.isComposing || e.keyCode === 229 || e.repeat) return false;
   return !(e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]"));
 }
+/** ⇧⌘B / Ctrl+Shift+B: save this page to Read later. The letter as typed; the physical key only on a layout that types no Latin letters. */
+export function readLaterShortcut(e: ModsLike & { key: string; code?: string }): boolean {
+  if (!(e.metaKey || e.ctrlKey) || (e.metaKey && e.ctrlKey) || !e.shiftKey || e.altKey) return false;
+  const k = e.key.toLowerCase();
+  return k === "b" || (!/^[a-z]$/.test(k) && e.code === "KeyB");
+}
 /** ⌥⌘K / Ctrl+Alt+K: what agents saved for this site. Not with Shift, and not AltGr+K (a letter on some keyboards). */
 export function agentStorageShortcut(e: ModsLike & { key: string; code?: string; getModifierState?: (k: string) => boolean }): boolean {
   if (!(e.metaKey || e.ctrlKey) || !e.altKey || e.shiftKey || e.getModifierState?.("AltGraph")) return false;
   return (e.code || `Key${e.key.toUpperCase()}`) === "KeyK";
 }
 export function isAppShortcut(e: ModsLike & { key: string; code?: string }): boolean {
-  if (inspectShortcut(e) || agentStorageShortcut(e) || markdownLinkShortcut(e) || findInTabsShortcut(e) || newTabInGroupShortcut(e)) return true;
+  if (inspectShortcut(e) || agentStorageShortcut(e) || markdownLinkShortcut(e) || findInTabsShortcut(e) || newTabInGroupShortcut(e) || readLaterShortcut(e)) return true;
   if ((e.altKey || e.metaKey) && ["ArrowLeft", "ArrowRight"].includes(e.key)) return true;
   if (!(e.metaKey || e.ctrlKey)) return false;
   return ["t", "n", "w", "l", "f", "d", "r", ",", "[", "]", "{", "}", "=", "+", "-", "0", "q", "h", "m"].includes(e.key.toLowerCase()) || /^[1-9]$/.test(e.key) || (e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code ?? "")) || (e.shiftKey && !e.altKey && (e.code === "KeyP" || e.key.toLowerCase() === "p"));

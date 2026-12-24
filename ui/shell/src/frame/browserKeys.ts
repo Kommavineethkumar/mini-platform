@@ -46,6 +46,8 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (k === "n" && e.shiftKey) return "browser.newPrivateTab";
   // Pin or unpin the tab (⇧⌘P). The physical key only on non-Latin layouts, so Dvorak's ⇧⌘L (its P key) stays the Look panel's.
   if (e.shiftKey && (k === "p" || (!/^[a-z]$/.test(k) && code === "KeyP"))) return "browser.pinTab";
+  // Read page later (⇧⌘B), by the same rule. ⌘B alone stays the page's.
+  if (e.shiftKey && (k === "b" || (!/^[a-z]$/.test(k) && code === "KeyB"))) return "browser.readLater";
   if (k === "l" && !e.shiftKey) return "browser.focusAddress";
   if (k === "f" && !e.shiftKey) return "browser.find";
   if (k === "r") return "browser.reload";
@@ -59,4 +61,4 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
 }
 
 /** Commands that must be sent once while a key is held: the frame still consumes the repeats. */
-export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.newPrivateTab" || cmd === "browser.reopenClosedTab" || cmd === "browser.reopenWindow" || cmd === "browser.pinTab" || cmd === "browser.copyMarkdownLink" || cmd === "browser.newTabInGroup" || cmd === "browser.findInTabs";
+export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.newPrivateTab" || cmd === "browser.reopenClosedTab" || cmd === "browser.reopenWindow" || cmd === "browser.pinTab" || cmd === "browser.copyMarkdownLink" || cmd === "browser.newTabInGroup" || cmd === "browser.findInTabs" || cmd === "browser.readLater";

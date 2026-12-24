@@ -116,6 +116,15 @@ describe("browserShortcutCommand", () => {
     expect(browserShortcutCommand(ctrlAlt, true)).toBeNull();
     expect(browserKeyOnce("browser.newTabInGroup")).toBe(true);
   });
+  it("saves the page to Read later with ⇧⌘B and Ctrl+Shift+B, once however long it is held, and leaves ⌘B and AltGr alone", () => {
+    expect(browserShortcutCommand(key("B", "KeyB", { shift: true }), true)).toBe("browser.readLater");
+    // A layout that types no Latin letters goes by the physical key; on Dvorak ⇧⌘ with the B key is ⇧⌘X, which is not ours.
+    expect(browserShortcutCommand(key("И", "KeyB", { shift: true }), true)).toBe("browser.readLater");
+    expect(browserShortcutCommand(key("X", "KeyB", { shift: true }), true)).toBeNull();
+    expect(browserShortcutCommand(key("b", "KeyB"), true)).toBeNull();
+    expect(browserShortcutCommand(key("B", "KeyB", { shift: true, alt: true }), true)).toBeNull();
+    expect(browserKeyOnce("browser.readLater")).toBe(true);
+  });
   it("leaves ⌘K, ⇧⌥⌘K, a bare K, AltGr+K and a held-down chord's neighbours alone", () => {
     expect(browserShortcutCommand(key("k", "KeyK"), true)).toBeNull();
     expect(browserShortcutCommand(key("K", "KeyK", { shift: true, alt: true }), true)).toBeNull();

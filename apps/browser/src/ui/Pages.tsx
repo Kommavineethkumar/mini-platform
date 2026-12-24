@@ -24,6 +24,7 @@ import { copyText } from "../clipboard";
 import { focusFell } from "./focusFell";
 import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
+import { StartLater } from "./StartLater";
 import { useOpens, useRowMotion, useStepSettle } from "./rowMotion";
 import { ClearDataPanel } from "./ClearData";
 import { LookAgainForget } from "./LookAgainForget";
@@ -473,7 +474,7 @@ export const importUndone = (removed: number): string =>
   removed ? `Removed ${removed.toLocaleString()} imported ${removed === 1 ? "bookmark" : "bookmarks"}` : "Those imported bookmarks were already gone";
 
 /** Middle-click props for a page button: button 1 opens the page in a background tab rather than starting autoscroll. */
-function middleOpens(open: ((url: string) => void) | undefined, url: string) {
+export function middleOpens(open: ((url: string) => void) | undefined, url: string) {
   if (!open) return {};
   return {
     onMouseDown: (e: MouseEvent) => { if (e.button === 1) e.preventDefault(); },
@@ -561,7 +562,7 @@ function StarterTile({ s, onOpen, onOpenBackground }: { s: (typeof STARTERS)[num
 }
 
 /** The tab a list of pages is shown in (Look again's chips read in its profile), with its id so a list shown in another tab looks again. */
-type ListViewer = (NonNullable<TileViewer> & { id?: string; openedAt?: number }) | null;
+export type ListViewer = (NonNullable<TileViewer> & { id?: string; openedAt?: number }) | null;
 
 function previewClick(e: MouseEvent, url: string, profile?: string | null) {
   if (!e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.button !== 0) return false;
@@ -569,23 +570,23 @@ function previewClick(e: MouseEvent, url: string, profile?: string | null) {
   return !!source && !!peekLink(source.id, url, profile);
 }
 
-const ROW_MENU_WIDTH = 220;
+export const ROW_MENU_WIDTH = 220;
 
 /** Copy a page's address, and say how it went. */
-async function copyAddress(url: string) {
+export async function copyAddress(url: string) {
   if (await copyText(url)) mini.ui.toast("Address copied");
   else mini.ui.toastError("Could not copy the address");
 }
 
 /** The other places a page in one of Mini's own lists can open: a new tab behind this one, and beside this tab. Each is there only where the Browser can do it. */
-interface OpenWays { background?(url: string): void; beside?(url: string): void }
+export interface OpenWays { background?(url: string): void; beside?(url: string): void }
 
 /**
  * A click on a page in one of Mini's own lists (Look again, Labs): at the change on a plain click when it wears a chip, else as it
  * is now. Cmd- or Ctrl-click opens it in a new tab behind this one (as Look again's links do); Option-click opens it beside this tab,
  * except on a row wearing a chip, where Option-click keeps its meaning of "as it is now" in this tab.
  */
-function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: MouseEvent, onOpen: (url: string) => void, onOpenAtChange?: (url: string) => void, ways: OpenWays = {}) {
+export function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: MouseEvent, onOpen: (url: string) => void, onOpenAtChange?: (url: string) => void, ways: OpenWays = {}) {
   if (previewClick(e, url)) return;
   if ((e.metaKey || e.ctrlKey) && ways.background) { ways.background(url); return; }
   if (e.altKey && ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) { ways.beside(url); return; }
@@ -594,7 +595,7 @@ function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: Mous
 }
 
 /** A row's hover text: the address (and the chip's words), then what a Cmd-click and an Option-click do here. */
-function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFor>, now: number, ways: OpenWays, onOpenAtChange?: (url: string) => void): string {
+export function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFor>, now: number, ways: OpenWays, onOpenAtChange?: (url: string) => void): string {
   const hints: string[] = [];
   if (ways.background) hints.push(`${isApplePlatform() ? "Cmd- or Ctrl-click" : "Ctrl-click"} opens it in a new tab behind this one`);
   if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push(`${keyClick("Alt")} opens it beside this tab`);
@@ -699,6 +700,8 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
           <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} onOpenBackground={onOpenBackground} />)}</div>
         </section>
       )}
+      {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => onOpen("mini://readlater")} middle={(url) => middleOpens(onOpenBackground, url)}
+        onOpen={(url, e) => openPage(url, undefined, e, onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
       {fresh && (
         <div class="start-import" data-flip-key="import">
           <ImportBookmarksButton kind="ghost" />
@@ -1072,7 +1075,7 @@ const HISTORY_PAGE_STEP = 400;
 const HIST_TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 // Lowercasing can make Greek sigma depend on its position in the surrounding word.
-const bookmarkSearchText = (value: string) => value.toLowerCase().replaceAll("ς", "σ").normalize("NFC");
+export const bookmarkSearchText = (value: string) => value.toLowerCase().replaceAll("ς", "σ").normalize("NFC");
 const BOOKMARKS_PAGE_STEP = 200;
 
 /** Asks before "Open all" opens a big folder; only the first OPEN_ALL_CAP go, so the page never floods with tabs. */
