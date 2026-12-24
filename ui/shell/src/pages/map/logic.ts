@@ -15,7 +15,7 @@ export interface Frame {
 
 export function framesOf(tree: ContextsTree): Frame[] {
   const out: Frame[] = tree.local.map((w) => ({
-    id: w.id, name: w.name, group: "On this Mac", context: { workspace: w.id }, projects: [], active: tree.active.workspace === w.id && !tree.active.account, local: true,
+    id: w.id, name: w.name, group: "On this computer", context: { workspace: w.id }, projects: [], active: tree.active.workspace === w.id && !tree.active.account, local: true,
   }));
   for (const a of tree.accounts) for (const o of a.orgs) for (const w of o.workspaces) {
     const ctx: Context = { account: a.id, org: o.id, workspace: w.id };

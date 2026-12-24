@@ -35,7 +35,7 @@ const LAYOUT_NAMES = ((names: string[]) => `${names.slice(0, -1).join(", ")} or 
 // The rows, worded once and shared by the parts that use them.
 const S = {
   look: { section: "appearance", row: "look", title: "Look", sub: "Classic, or Liquid Glass for the bars and surfaces." },
-  theme: { section: "appearance", row: "theme", title: "Theme", sub: "Light, dark, or follow your Mac." },
+  theme: { section: "appearance", row: "theme", title: "Theme", sub: "Light, dark, or follow your computer." },
   accent: { section: "appearance", row: "accent", title: "Accent color", sub: "Buttons, selection and focus rings." },
   density: { section: "appearance", row: "density", title: "Density", sub: "Compact tightens rows and controls." },
   textSize: { section: "appearance", row: "text-size", title: "Text size", sub: "Scales Mini's text on this device." },

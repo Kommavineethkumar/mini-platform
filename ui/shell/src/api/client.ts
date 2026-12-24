@@ -28,7 +28,7 @@ export class HostError extends Error {
 export function explain(e: unknown): string {
   if (e instanceof HostError) {
     switch (e.code) {
-      case "unauthenticated": return "Mini lost its session with this Mac. Reload the window to reconnect.";
+      case "unauthenticated": return "Mini lost its session with this computer. Reload the window to reconnect.";
       case "forbidden": return "You do not have permission to do that.";
       case "not_found": return e.message || "That item no longer exists.";
       case "denied_by_rule": return e.message || "A rule blocks this action.";
@@ -41,7 +41,7 @@ export function explain(e: unknown): string {
       default: return e.message || "Something went wrong.";
     }
   }
-  if (e instanceof TypeError) return "Cannot reach Mini on this Mac. Is it still running?";
+  if (e instanceof TypeError) return "Cannot reach Mini on this computer. Is it still running?";
   return e instanceof Error ? e.message : String(e);
 }
 
@@ -1003,7 +1003,7 @@ export const api = {
  * The shell's own verdict refuses such controls before any press; this holds even if one slips past it.
  */
 export class HandHeldError extends Error {
-  constructor() { super("That needs your hand on the Mac."); this.name = "HandHeldError"; }
+  constructor() { super("That needs your hand on your computer."); this.name = "HandHeldError"; }
 }
 const HAND_HELD = [
   "decide", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",

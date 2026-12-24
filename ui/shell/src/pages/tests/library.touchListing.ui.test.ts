@@ -63,7 +63,7 @@ describe("a listing's map", () => {
     expect(tile("host.pty")?.hasAttribute("data-amber")).toBe(true);
     expect(tile("vault")?.getAttribute("data-state")).toBe("dim");
     expect(map.querySelectorAll("button.cmap-tile")).toHaveLength(0);
-    expect(q('[data-says="host.pty"]')?.textContent).toContain("Terminal Buddy could open terminal sessions on this Mac.");
+    expect(q('[data-says="host.pty"]')?.textContent).toContain("Terminal Buddy could open terminal sessions on this computer.");
     expect(q("[data-says-off]")).toBeNull();
     expect(q("[data-testid=listing-touch-note]")?.textContent).toBe("Nothing is allowed until you install it. The install review lets you switch off anything not marked Automatic.");
     // A press on a tile changes nothing and calls nothing.

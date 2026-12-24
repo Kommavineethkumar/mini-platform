@@ -433,7 +433,7 @@ export function existingText(a: ExistingApp): string {
 }
 
 /** What replacing removes, for the confirmation. */
-export const REPLACE_LOSSES = ["Everything the app stored on this Mac", "Its settings", "The permissions you gave it"] as const;
+export const REPLACE_LOSSES = ["Everything the app stored on this computer", "Its settings", "The permissions you gave it"] as const;
 
 // ---------------------------------------------------------------- several installs of one app
 

@@ -675,7 +675,7 @@ export function NewWorkspaceDialog() {
     catch (e) { setErr(explain(e)); setBusy(false); }
   };
   return (
-    <Dialog title="New local workspace" sub="Local workspaces stay on this Mac." width={440} onClose={close}
+    <Dialog title="New local workspace" sub="Local workspaces stay on this computer." width={440} onClose={close}
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={go}>Create</Button></>}>
       <Field label="Name" value={name} onInput={setName} placeholder="Mini planning" autoFocus onEnter={go} />
       <Field label="Folder (optional)" value={folder} onInput={setFolder} placeholder="~/projects/mini" mono hint="Apps that work with files start here." onEnter={go} />

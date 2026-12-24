@@ -18,7 +18,7 @@ export interface CaptureProps {
   speech?: unknown;
 }
 
-const MAC = "the Mac";
+const MAC = "your computer";
 
 export function Capture({ land, say, haptic, now = () => new Date(), speech = globalThis }: CaptureProps) {
   const lang = (globalThis.navigator?.language || "en-US").slice(0, 35);
@@ -111,7 +111,7 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
         </fieldset>
       )}
       <p class="sl-why" aria-live="polite">{whyLine(u)}</p>
-      <button type="button" class="tb-btn on sl-send" disabled={!l} onClick={send}>Send to the Mac</button>
+      <button type="button" class="tb-btn on sl-send" disabled={!l} onClick={send}>Send to your computer</button>
       {shown.length > 0 && (
         <>
           <h2 class="m-h">Captured</h2>

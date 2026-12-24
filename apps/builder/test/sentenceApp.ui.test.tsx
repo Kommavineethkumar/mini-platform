@@ -168,7 +168,7 @@ describe("From sentence to app in Builder", () => {
     await press("Publish…");
     const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
     expect(sheet.textContent).toContain("Publish Focus timer 0.1.0");
-    expect(sheet.textContent).toContain("Keep its own data on this Mac");
+    expect(sheet.textContent).toContain("Keep its own data on this computer");
     expect(sheet.textContent).toContain("Show progress and messages in Mini");
     const radios = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
     expect(radios.map((r) => [r.value, r.checked, r.disabled])).toEqual([["me", true, false], ["project", false, true], ["workspace", false, true], ["org", false, true]]);

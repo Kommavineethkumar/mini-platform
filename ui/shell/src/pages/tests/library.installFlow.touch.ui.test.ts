@@ -39,7 +39,7 @@ it("lists the permissions with the switch off, as today", async () => {
   const text = document.body.textContent ?? "";
   expect(text).toContain("Review install");
   expect(text).toContain("Permissions");
-  expect(text).toContain("Open terminal sessions on this Mac");
+  expect(text).toContain("Open terminal sessions on this computer");
   expect(document.body.querySelector('[data-testid="capability-map"]')).toBeNull();
   expect(document.body.querySelectorAll('input[type="checkbox"]').length).toBe(2);
 });
@@ -54,7 +54,7 @@ it("shows the map in place of the list with the switch on", async () => {
   const pty = map.querySelector<HTMLElement>('[data-cap="host.pty"]')!;
   expect(pty.dataset.state).toBe("lit");
   expect(pty.hasAttribute("data-amber")).toBe(true);
-  expect(pty.textContent).toContain("Open terminal sessions on this Mac");
+  expect(pty.textContent).toContain("Open terminal sessions on this computer");
   expect(map.querySelector<HTMLElement>('[data-cap="host.process"]')!.dataset.state).toBe("dim");
   expect(map.querySelector<HTMLElement>('[data-cap="storage.kv"]')!.textContent).toContain("Automatic.");
 });

@@ -135,7 +135,7 @@ export function changesLine(c: RunChanges): string {
     c.memories ? `${count(c.memories, "memory", "memories")} saved` : "",
     c.other ? count(c.other, "other change") : "",
   ].filter(Boolean);
-  if (!parts.length) return c.unsure ? "Some changes may not be listed" : "Nothing changed on your Mac";
+  if (!parts.length) return c.unsure ? "Some changes may not be listed" : "Nothing changed on your computer";
   return `${parts.join(", ")}${c.unsure ? ", some may not be listed" : ""}`;
 }
 

@@ -110,9 +110,9 @@ export const handCommand = (params: HandWire) => ({ op: "focus_app" as const, ap
 export function lastLine(l: HandLast): string {
   if (l.say) return l.say;
   switch (l.state) {
-    case "clicked": return "Clicked on the Mac.";
-    case "caret": return "Caret placed on the Mac.";
-    case "refused": return "That needs your hand on the Mac.";
+    case "clicked": return "Clicked on your computer.";
+    case "caret": return "Caret placed on your computer.";
+    case "refused": return "That needs your hand on your computer.";
     case "changed": return "That changed under the cursor. Nothing was pressed; try again.";
     default: return "Nothing to press there.";
   }

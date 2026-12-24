@@ -67,7 +67,7 @@ describe("what joining did (ACC-03, ACC-06)", () => {
 });
 
 describe("suggested apps (ACC-04, ACC-06)", () => {
-  it("offers the suggested apps not on this Mac, once each, by name", () => {
+  it("offers the suggested apps not on this computer, once each, by name", () => {
     const cat = [
       entry("dev.mini.terminal", "Terminal", { suggested: true }),
       entry("dev.mini.notes", "Notes", { suggested: true }),

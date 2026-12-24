@@ -25,7 +25,7 @@ Installing runs a **permission review** for every capability that is not granted
 ```text
 Capability Tour 0.1.0 by ? asks for:
   • Read and change files in ["${workspace}"] — Write a small file into your workspace folder
-  • Run programs on this Mac — Run echo to show how commands work
+  • Run programs on this computer — Run echo to show how commands work
   • Connect to ["127.0.0.1"] — Read Mini's own status page
   • Use your AI models — Ask your configured model a question
   • Run its own actions on a schedule while Mini is open — Run the counter on a timer

@@ -206,7 +206,7 @@ describe("Thread", () => {
   });
 
   it("names several capabilities in one plain sentence", () => {
-    expect(capsSentence(["storage.kv", "notify"])).toBe("keep its own data on this Mac and show progress and messages in Mini");
+    expect(capsSentence(["storage.kv", "notify"])).toBe("keep its own data on this computer and show progress and messages in Mini");
   });
 
   it("sends with Enter and clears the box", async () => {

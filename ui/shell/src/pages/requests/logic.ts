@@ -187,7 +187,7 @@ export interface ChainNode { icon: string; label: string; sub?: string }
 
 /** who -> agent -> resource, so delegation is visible (A3 note 4). */
 export function chain(r: ApprovalRequest, apps: AppNames, appNameOf?: (id: string) => string | undefined): ChainNode[] {
-  const nodes: ChainNode[] = [{ icon: "user", label: "You", sub: "This Mac" }];
+  const nodes: ChainNode[] = [{ icon: "user", label: "You", sub: "This computer" }];
   const a: Actor = r.actor;
   if (a.kind !== "user") nodes.push({ icon: actorIcon(a), label: actorLabel(a, apps), sub: actorSub(a, apps) });
   const d = (r.detail ?? {}) as Record<string, any>;
