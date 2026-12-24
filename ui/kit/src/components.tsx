@@ -998,9 +998,10 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const heard = () => document.removeEventListener("keydown", onFirstKey, true);
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) document.addEventListener("keydown", onFirstKey, true);
     // A body that is still being read (its grey lines show) is no place to start yet: a form would open on Cancel and stay there.
+    // One with nothing in it to press ("No polls yet") starts on the footer's main button, which may have come with it.
     const body = Array.isArray(o.first) && !document.activeElement?.closest(".db") ? (o.first as readonly string[]).filter((sel) => !sel.startsWith(".df")) : [];
     const read = el && o.trap && body.length
-      ? startOnceRead(el, () => !!el.querySelector(".db .mini-skel"), () => { body.some((sel) => focusFirst([...el.querySelectorAll<HTMLElement>(sel)].filter(isTabStop))); })
+      ? startOnceRead(el, () => !!el.querySelector(".db .mini-skel"), () => { [...body, ".df .btn.primary"].some((sel) => focusFirst([...el.querySelectorAll<HTMLElement>(sel)].filter(isTabStop))); })
       : undefined;
     const letGo = el && !o.menu && o.keep !== false && (o.trap || o.autofocus !== false) ? keepFocusIn(el, { wait: true }) : undefined;
     return () => { read?.(); letGo?.(); heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };

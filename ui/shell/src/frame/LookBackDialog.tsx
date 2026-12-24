@@ -57,7 +57,7 @@ const BOX = "box", WORDS = "textarea, input";
 function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
   const place = placeName(scope), word = placeWord(scope), may = mayWrite(scope), all = looksHere(scope);
   const [view, setView] = useState<View>(() => first(how, all, may, scope)), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [read, setRead] = useState("");
-  const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef(view.at === "start" || view.at === "write" ? WORDS : BOX), goIn = useRef(view);
+  const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef(view.at === "start" || view.at === "write" ? WORDS : view.at === "list" ? "" : BOX), goIn = useRef(view);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   // Not before the view it is meant for is drawn: what teammates write draws the one before once more.
   useEffect(() => { if (go.current && goIn.current === view && box.current) { const el = go.current === BOX ? box.current : box.current.querySelector<HTMLElement>(go.current); if (el && !el.matches(":disabled")) { go.current = ""; el.focus(); } } });
