@@ -188,5 +188,7 @@ export async function tableText(bytes: Uint8Array): Promise<string> {
 
 /** Reads a chosen file as a table. `maxBytes` is for text; a workbook is packed and may be larger. */
 export async function readTableText(file: Pick<File, "size" | "arrayBuffer" | "name">, maxBytes: number): Promise<string> {
-  return tableText(await readBytes(file, /\.xls[xm]?$/i.test(file.name) ? Math.max(maxBytes, FILE) : maxBytes));
+  const text = await tableText(await readBytes(file, /\.xls[xm]?$/i.test(file.name) ? Math.max(maxBytes, FILE) : maxBytes));
+  if (text.length > maxBytes) throw new FileRefusal("This spreadsheet holds more than can be brought in at once. Split it, or save the part you need as CSV.", "too-big");
+  return text;
 }

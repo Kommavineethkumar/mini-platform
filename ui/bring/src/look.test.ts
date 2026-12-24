@@ -75,6 +75,21 @@ describe("ZIP files", () => {
       "budget.xlsx: Spreadsheet -> files", "letter.docx: Word document -> files", "book.epub: Other files -> files",
     ]);
   });
+  it("goes by the table in a spreadsheet, and sends it only to an app that reads one", async () => {
+    const sheet = (name: string, rows: string[][]) => zip(name, {
+      "xl/workbook.xml": '<workbook xmlns:r="r"><sheets><sheet name="A" r:id="a"/></sheets></workbook>', "xl/_rels/workbook.xml.rels": '<R><Relationship Id="a" Target="worksheets/sheet1.xml"/></R>',
+      "xl/worksheets/sheet1.xml": `<worksheet><sheetData>${rows.map((r) => `<row>${r.map((c) => `<c t="str"><v>${c}</v></c>`).join("")}</row>`).join("")}</sheetData></worksheet>`,
+    });
+    const l = await lookAt([
+      await sheet("bank.xlsx", [["Date", "Description", "Amount"], ["2026-12-03", "Shop", "-1"]]), await sheet("plan.xlsx", [["Alpha", "Beta"], ["1", "2"]]),
+      await sheet("logins.xlsx", [["url", "username", "password"], ["a.example", "ann", "hunter2"]]), file("old.xls", "Date\tDescription\tAmount\n2026-12-03\tShop\t-1\n"), file("older.xls", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0])),
+    ]);
+    expect(says(l)).toEqual([
+      "bank.xlsx: Bank or card statement, 1 row -> spending/bills", "plan.xlsx: Spreadsheet, 1 row -> board/belongings/flashcards/files", "logins.xlsx: Saved passwords -> nobody", "old.xls: Bank or card statement, 1 row -> spending/bills", "older.xls: Spreadsheet -> files",
+    ]);
+    expect(JSON.stringify(l)).not.toContain("hunter2");
+    expect(await given(l.things[0])).toEqual(["bank.xlsx"]);
+  });
   it("names a damaged ZIP and goes on with the rest", async () => {
     const l = await lookAt([file("bad.zip", "PK not really"), file("a.md", "# A")]);
     expect(says(l)).toEqual(["a.md: Notes in Markdown -> notes/cookbook"]);
