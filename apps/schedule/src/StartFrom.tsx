@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { EventKind } from "./model";
-import { SETS_KEY, isKept, keepSet, linesNew, readSets, startsFor, writeSets, type PointSet } from "./pointSets";
+import { SETS_KEY, SETS_NOT_READ, isKept, keepSet, linesNew, readSets, startsFor, writeSets, type PointSet } from "./pointSets";
 import { cut } from "./talk";
 
 const MENU_WIDTH = 280;
-const read = async (): Promise<PointSet[]> => readSets((await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: SETS_KEY }))?.value);
-const write = (sets: readonly PointSet[]) => mini.cap("storage.kv", "set", { key: SETS_KEY, value: writeSets(sets) });
+const readStored = async (): Promise<unknown> => (await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: SETS_KEY }))?.value;
+const read = async (): Promise<PointSet[]> => readSets(await readStored());
+const write = async (sets: readonly PointSet[]) => mini.cap("storage.kv", "set", { key: SETS_KEY, value: writeSets(sets, await readStored()) });
 
 export interface PointSetsProps {
   kind: EventKind;
@@ -45,7 +46,7 @@ export function PointSets({ kind, people, title, points, typed, onUse, onSaid, o
       if (!live.current) return;
       setSets(next.sets);
       onSaid({ text: next.said, undo: async () => { const back = taken ? taken(await read()) : []; await write(back); if (live.current) setSets(back); } });
-    } catch { if (live.current) onProblem(why); }
+    } catch (e) { if (live.current) onProblem(e instanceof Error && e.message === SETS_NOT_READ ? SETS_NOT_READ : why); }
   };
   const keep = () => {
     let made: PointSet | null = null, was: PointSet | null = null, dropped: PointSet[] = [];
