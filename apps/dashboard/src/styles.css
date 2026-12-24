@@ -182,12 +182,15 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* ---- Write it down (ui/Capture.tsx): the greeting's composer and the tile are one box. While it is empty it looks as it always did; with words in
    it the four places they can go take the row under it, and the line beside them says what Enter does. */
 .cap-in { display: block; resize: none; overflow: hidden auto; max-height: calc(1.4em * 5); box-sizing: border-box; overflow-wrap: anywhere; }
-.cap-to { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.cap-to { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .cap-to .btn { gap: var(--sp-15); }
 .cap-enter { font-size: var(--fs-sm); opacity: .72; }
-.cap-said { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.cap-said { flex: 1 1 180px; margin-inline-start: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
 .cap-said.is-bad { color: var(--danger-ink); }
-.composer[data-blank] .cap-said:empty { flex: 0 0 auto; }
+/* Under an empty box a word about what is under way stands before the send mark, which keeps its corner. */
+.composer[data-blank] .cap-said { flex: 0 1 auto; }
+.composer[data-blank] .c-send { order: 1; margin-inline-start: 0; }
+.greet .c-bar { min-height: 28px; }
 .cap-tile { flex: 1; gap: var(--sp-1); padding: 0; background: transparent; box-shadow: none; }
 .dark .cap-tile, .cap-tile:focus-within, .dark .cap-tile:focus-within { box-shadow: none; }
 .cap-tile .cap-in { flex: 1; min-height: 28px; max-height: none; padding: var(--sp-15) var(--sp-2); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-body); }
@@ -627,7 +630,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .dp-hours { font-size: var(--fs-meta); color: var(--muted); }
 
 /* Team today (ui/TeamToday.tsx): one line from each person in a team workspace, above the grid. One row high until somebody has written. */
-.tt { position: relative; box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); animation: mini-fade var(--dur-enter) var(--ease) both; }
+section.tt { position: relative; box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); animation: mini-fade var(--dur-enter) var(--ease) both; }
 .tt-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .tt-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .tt-row > .mini-ib { margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
@@ -652,7 +655,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tt-all { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-15)); }
 .tt-next { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .tt-quiet { color: var(--muted); }
-:root[data-motion="reduced"] :is(.tt, .tt-line) { animation: none; }
-@media (max-width: 400px) { .tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
-@media (prefers-contrast: more) { .tt { box-shadow: 0 0 0 1px var(--hair3); } }
-@media (forced-colors: active) { .tt { border: 1px solid CanvasText; } }
+:root[data-motion="reduced"] :is(section.tt, .tt-line) { animation: none; }
+@media (max-width: 400px) { section.tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
+@media (prefers-contrast: more) { section.tt { box-shadow: 0 0 0 1px var(--hair3); } }
+@media (forced-colors: active) { section.tt { border: 1px solid CanvasText; } }

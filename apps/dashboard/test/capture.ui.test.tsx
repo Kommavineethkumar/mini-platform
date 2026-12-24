@@ -41,7 +41,7 @@ it("Enter makes the note the line promises, the box empties once it arrived, and
   await key(box(), "Enter");
   expect(m.calls).toEqual([["create.note", { text: "Paint the fence\nTwo coats" }]]);
   expect(box().value).toBe("");
-  expect(said()).toBe("Saved as a note in Notes.");
+  expect(said()).toBe(""); // Mini's own notice says where it went, with Open: not twice
   await type("Buy paint");
   await press("Task");
   expect(m.calls[1]).toEqual(["create.task", { title: "Buy paint" }]);
@@ -56,7 +56,7 @@ it("a date suggests an event and says which day; the Down key goes to the next p
   await act(async () => { m.store.minute.value = new Date(2026, 11, 24, 9).getTime(); });
   await type("Dentist tomorrow at 10");
   expect(places()).toContain("Event, what Enter does");
-  expect(said()).toMatch(/^Enter makes an event, .*25/);
+  expect(said()).toMatch(/^Enter makes an event on .*25/);
   await key(box(), "ArrowDown"); // past the last place, back to the first
   expect(places()).toContain("Ask, what Enter does");
   await key(box(), "ArrowDown"); await key(box(), "ArrowDown");
@@ -64,7 +64,7 @@ it("a date suggests an event and says which day; the Down key goes to the next p
   await key(box(), "ArrowDown");
   await key(box(), "Enter");
   expect(m.calls).toEqual([["create.event", { title: "Dentist tomorrow at 10", start: "2026-12-25T10:00" }]]);
-  expect(said()).toBe("Opened in the app. Finish it there.");
+  expect(box().value).toBe("");
   await type("What is due this week?");
   await key(box(), "Enter");
   expect(m.host.askAgent).toHaveBeenCalledWith("What is due this week?");
@@ -90,10 +90,10 @@ it("keeps the words and says what happened when they did not arrive", async () =
   answer = { ok: false, status: "none" };
   await press(/^Event/);
   expect(box().value).toBe("Lunch tomorrow");
-  expect(said()).toContain("No app here takes events yet.");
+  expect(said()).toMatch(/^Your words are still here\. Enter makes a task, due .*25/);
   // Nobody takes events here: a date does not lead Enter there again.
   await type("Lunch on Monday");
-  expect(places()).toContain("Note, what Enter does");
+  expect(places()).toContain("Task, what Enter does");
   answer = { ok: false, status: "error", message: "The title is too long." };
   await press(/^Note/);
   expect(said()).toBe("Couldn't send that: The title is too long. Your words are still here.");

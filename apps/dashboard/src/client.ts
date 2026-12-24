@@ -178,7 +178,11 @@ export function parseActivity(json: unknown): ActivityRow[] {
   return out;
 }
 
+/** What an app handed to another, in the words a person uses for it (crates/mini-host/src/intents.rs writes the intent's own name). */
+const HANDED: Record<string, string> = { "share.text": "text", "share.url": "a page", "create.note": "a note", "create.task": "a task", "create.event": "an event", "ask.agent": "a question", "open.url": "a link", "open.file": "a file" };
 /** Activity summaries often start with "<app id>: …"; show the part a person reads. */
-export function activityTitle(r: ActivityRow): string { return r.summary.replace(/^dev\.[\w.-]+:\s*/, ""); }
+export function activityTitle(r: Pick<ActivityRow, "summary">): string {
+  return r.summary.replace(/^dev\.[\w.-]+:\s*/, "").replace(/^(.+?) sent ([a-z]+\.[a-z.]+) to (.+?) \(.*\)$/, (_, from: string, what: string, to: string) => `${from} sent ${HANDED[what] ?? "something"} to ${to}`);
+}
 
 export const asView = (app: string, view?: string, params?: unknown): OpenArgs => ({ app, view: view ?? "main", ...(params !== undefined ? { params } : {}) });

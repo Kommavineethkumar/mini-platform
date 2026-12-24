@@ -18,7 +18,8 @@ describe("suggest", () => {
     expect(suggest("What: a list of things", now, "note").to).toBe("note");
   });
   it("never picks a place that no app here took", () => {
-    expect(suggest("Dentist tomorrow", now, "note", new Set(["event"])).to).toBe("note");
+    expect(suggest("Dentist tomorrow", now, "note", new Set(["event"])).to).toBe("task"); // a task can have the day
+    expect(suggest("Dentist tomorrow", now, "note", new Set(["event", "task"])).to).toBe("note");
     expect(suggest("Why?", now, "task", new Set(["ask"])).to).toBe("task");
     expect(suggest("Buy milk", now, "note", new Set(["note"])).to).toBe("task");
   });

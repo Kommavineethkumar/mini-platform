@@ -670,6 +670,8 @@ export class Store {
     if (inst && this.stoppedTile(inst)) { void this.lookAgain(id); return; }
     this.dedupeCache.clear(); this.forced.add(id); this.scheduler.refresh(id);
   }
+  /** Read an app's tiles again: something was just sent to it from here, and the tile that shows it should not wait its turn. */
+  refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if (i.ref.t === "app" && i.ref.app === app) this.refresh(i.id); }
   refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {

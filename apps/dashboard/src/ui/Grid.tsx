@@ -16,7 +16,7 @@ import { calmMarks, editing as editSignal, gridRef, modal, pure, useStore } from
 import { useLazy } from "./lazy";
 import { pinCount, pinHeading } from "./PinTiles";
 import { TILE_MENU_WIDTH, TileMenu, openTileMenu, sendable } from "./TileMenu";
-import { isPin } from "../core/pins";
+import { isPin, pinOf } from "../core/pins";
 import { GridCtl } from "./gridctl";
 import { AudienceView, audience, redact } from "./Redacted";
 import { DASH_SLOTS, kitActions, type Actions } from "./render";
@@ -73,7 +73,9 @@ const SIZE_WORD = { s: "small", m: "medium", l: "large", xl: "extra large" } as 
 
 /** The icon in a tile's header chip. */
 export function tileIcon(store: Store, inst: Instance): ComponentChildren {
-  if (inst.ref.t === "builtin") return <Icon name={builtinSpec(inst.ref.id)?.icon ?? "box"} size={13} />;
+  // What another app sent carries that app's icon, as the app's own widgets do.
+  const from = pinOf(inst)?.from, icon = inst.ref.t === "builtin" ? builtinSpec(inst.ref.id)?.icon ?? "box" : "box";
+  if (inst.ref.t === "builtin") return from ? <AppIcon src={store.host.appIconUrl(from)} size={16} fallback={icon} /> : <Icon name={icon} size={13} />;
   const decl = store.decl(inst);
   const custom = store.custom(inst);
   const url = decl?.icon ? (decl.icon.startsWith("http") ? decl.icon : store.host.appIconUrl(decl.appId)) : custom?.appId ? store.host.appIconUrl(custom.appId) : inst.ref.t === "action" || inst.ref.t === "app" ? store.host.appIconUrl(inst.ref.app) : undefined;

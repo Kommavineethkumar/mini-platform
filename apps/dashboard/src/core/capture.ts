@@ -3,15 +3,15 @@
 //
 // The rule is three lines long on purpose, reads the first line only, and is always shown beside the field:
 //   1. it ends with a question mark or starts with a question word: Ask
-//   2. it names a day or a time: Event
+//   2. it names a day or a time: Event (where no app takes events, a Task due that day)
 //   3. anything else: where the last one went from this field (at first: Ask in the greeting, Note in the tile)
 export type Dest = "ask" | "note" | "task" | "event";
 export const DESTS: readonly Dest[] = ["ask", "note", "task", "event"];
-export const DEST: Record<Dest, { label: string; icon: string; intent: string; /** "Enter …" */ enter: string; /** After it arrived. */ done: string; /** Nothing here takes it. */ none: string }> = {
-  ask: { label: "Ask", icon: "agent", intent: "ask.agent", enter: "asks the Agent", done: "Sent to the Agent.", none: "The Agent isn't installed. Install it from the Library to ask." },
-  note: { label: "Note", icon: "note", intent: "create.note", enter: "makes a note", done: "Saved as a note.", none: "No app here takes notes yet. Choose another place, or get one in the Library." },
-  task: { label: "Task", icon: "check", intent: "create.task", enter: "makes a task", done: "Added as a task.", none: "No app here takes tasks yet. Choose another place, or get one in the Library." },
-  event: { label: "Event", icon: "cal", intent: "create.event", enter: "makes an event", done: "Sent as an event.", none: "No app here takes events yet. Choose another place, or get one in the Library." },
+export const DEST: Record<Dest, { label: string; icon: string; intent: string; /** "Enter …" */ enter: string }> = {
+  ask: { label: "Ask", icon: "agent", intent: "ask.agent", enter: "asks the Agent" },
+  note: { label: "Note", icon: "note", intent: "create.note", enter: "makes a note" },
+  task: { label: "Task", icon: "check", intent: "create.task", enter: "makes a task" },
+  event: { label: "Event", icon: "cal", intent: "create.event", enter: "makes an event" },
 };
 export const isDest = (v: unknown): v is Dest => typeof v === "string" && (DESTS as readonly string[]).includes(v);
 
@@ -22,7 +22,7 @@ export const firstLine = (text: string): string => text.trim().split("\n")[0].tr
 export function suggest(text: string, now: number, last: Dest, out: ReadonlySet<Dest> = new Set()): { to: Dest } {
   const first = firstLine(text);
   if (!out.has("ask") && (/\?\s*$/.test(first) || QUESTION.test(first))) return { to: "ask" };
-  if (!out.has("event") && whenIn(first, now)) return { to: "event" };
+  if (whenIn(first, now)) { const to = (["event", "task"] as const).find((d) => !out.has(d)); if (to) return { to }; }
   return { to: out.has(last) ? DESTS.find((d) => !out.has(d) && d !== "ask") ?? "ask" : last };
 }
 
