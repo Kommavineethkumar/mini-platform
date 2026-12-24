@@ -224,7 +224,6 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-sched > small { font-size: var(--fs-meta); color: var(--muted); }
 .ag-sched-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
 .ag-sched-row > span { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
-@container ag-workspace (max-width: 520px) { .ag-sched-row > span { flex-basis: 100%; } .ag-sched-row > .btn:nth-child(2) { margin-inline-start: calc(var(--sp-2) * -1); } }
 .ag-sched-row > span > :is(svg, .icon):first-child { vertical-align: text-bottom; }
 .queue .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A long saved or queued message keeps a readable width: its buttons move under it instead of squeezing it. */
@@ -1396,6 +1395,9 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 @container ag-workspace (max-width: 520px) {
   /* .ag-head is a fixed 40px: the wrapped row hung below it over the thread, so the bar grows with its rows here. */
   .ag-topbar { flex-wrap: wrap; row-gap: var(--sp-05); padding-block: var(--sp-05); height: auto; min-height: 40px; }
+  /* A schedule's two buttons stay together, under its words. */
+  .ag-sched-row > span { flex-basis: 100%; }
+  .ag-sched-row > .btn:nth-child(2) { margin-inline-start: calc(var(--sp-2) * -1); }
 }
 @container ag-workspace (max-width: 900px) {
   .ag-inspector { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(340px, 100%); box-shadow: var(--pop-shadow); }
