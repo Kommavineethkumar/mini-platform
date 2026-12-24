@@ -6685,8 +6685,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.7.1",
-    "sha256": "c3b6ad498aeb2701bedfb12596d09c868e29d72e3b44b31c02baf0b02fcda9fb",
-    "size": 413904,
+    "sha256": "6699e8ff9422483c714415363e8ba470a52300d4fe11a9d5bd7dbb204a3902a7",
+    "size": 414041,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -65524,8 +65524,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.68.1",
-    "sha256": "96b2eb0bdb61446752805f66c04ce7522956dfaae62917d0cf35f9d4a5be2ec6",
-    "size": 1173500,
+    "sha256": "990ddd3da1079bc63ea65a27568280f4c6613e3b4bf6e84abd21bdff1e66283f",
+    "size": 1173637,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -82172,8 +82172,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.24.1",
-    "sha256": "13d30eeaf177d91e3a1bdc268f506d92dfe930f752334128748804b1ece97853",
-    "size": 1497061,
+    "sha256": "363412828807c2e082e9755210d5282262814f05e315f85864e89bcc2c0e7212",
+    "size": 1497809,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
