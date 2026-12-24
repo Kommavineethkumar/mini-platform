@@ -125,7 +125,7 @@ it("takes a whole list back with one press, but not a task somebody has changed 
 it("leaves a task that a teammate picks up while Undo takes the others back", async () => {
   const list = { title: "Offsite", text: "- [ ] Book the train\n- [ ] Collect diets\n- [ ] Send the agenda", back };
   await mount(TEAM); await arrive(list); await press(byText("Add 3 tasks", document));
-  gone = () => { tasks = tasks.map((t) => (t.title === "Collect diets" ? { ...t, assignee: "ben", updatedAt: 5 } : t)); };
+  gone = () => { tasks = tasks.map((t) => (t.title === "Collect diets" ? { ...t, assignee: "user:ben" as const, updatedAt: 5 } : t)); };
   await press(bar()?.querySelector("button"));
   await vi.waitFor(() => expect(h.toast).toHaveBeenCalledWith("2 tasks taken back; one was changed since and stays"));
   expect(tasks.map((t) => t.title)).toEqual(["Task one", "Collect diets"]);
