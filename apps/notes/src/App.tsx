@@ -8,6 +8,8 @@ import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, scopeName, type No
 import { useBesidePort } from "./beside/port";
 import { useBesideNote } from "./besideNote";
 import { usePageDrop } from "./sources/usePageDrop";
+import { useFileDrop } from "./files/useFileDrop";
+import { withoutFilePlaces } from "./files/model";
 import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, resolve, type Choice } from "./conflict";
@@ -1175,7 +1177,12 @@ export function App() {
   const { quoteCaret } = useSeamLandings(refs, { viewScope, onInput, announce, sources });
   const besideTeam = team && !personalCopy && scope ? scopeName(scope) : undefined;
   useBesidePort(refs, { ready: notes !== null, openId: sel.kind === "note" ? sel.id : null, openNote, onInput, home: { room: !!room || team, readOnly, ...(scope?.kind === "project" && scope.projectId ? { project: scope.projectId } : {}), ...(besideTeam ? { team: besideTeam } : {}) } });
-  pageDropRef.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => { listAgainRef.current.forget(); cardsRef.current.forget(); putAnswerRef.current.forget(); } });
+  const forgetOthers = () => { listAgainRef.current.forget(); cardsRef.current.forget(); putAnswerRef.current.forget(); };
+  const pageDrop = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, onAdd: () => { forgetOthers(); fileDrop.forget(); } });
+  /** Others read the open note on their own computers: where a file is on this one stays out of it (files/). */
+  const othersRead = () => (team && !personalCopy) || (!!roomRef.current && roomRef.current.scope.kind !== "personal");
+  const fileDrop = useFileDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO, shared: othersRead, onAdd: () => { forgetOthers(); pageDrop.forget(); } });
+  pageDropRef.current = { undo: () => pageDrop.undo() || fileDrop.undo(), forget: () => { pageDrop.forget(); fileDrop.forget(); } };
   putAnswerRef.current = usePutAnswer(refs, { onInput, announce, quoteCaret, undoLabel: UNDO, shared: () => !!roomRef.current, onAdd: () => { listAgainRef.current.forget(); pageDropRef.current.forget(); cardsRef.current.forget(); } });
   const baton = useBaton(batonS, refs, { sel, draft, team, readOnly, runSave, flush, onInput, upsert, setDraft, announce });
   useDuplicate(refs, { flush, upsert, removeFromList: (id) => setNotes((c) => (c ?? []).filter((n) => n.id !== id)), loadTrash, unlinkTrashed: surface.unlinkTrashed, stillOn: surface.stillOn });
@@ -1693,16 +1700,16 @@ export function App() {
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
           togglePin={togglePin} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} onCopyNote={() => void copyNote()} files={files}
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
-          onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: draft, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
+          onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: withoutFilePlaces(draft), org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}
-          onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
+          onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: withoutFilePlaces(draft) }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeTicked={(...change) => { cards.forget(); listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           dayStrip={<>{today.strip ?? teamToday.strip}{bringBack.strip}</>} onBringBack={bringBack.start} going={goThrough.way}
           sharedChanges={since.line && !conflict ? <SinceRead key={since.line.id} line={since.line} draft={draft} onClose={closeSince} /> : shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
-          toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={clickInWrite} openCited={openCited}
+          toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={clickInWrite} openCited={openCited} openFile={othersRead() ? undefined : fileDrop.openFile}
           backlinks={backlinks} openNote={openNote} refresh={() => void load()} upsert={upsert} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
           found={ask.mark && sel.kind === "note" && sel.id === ask.mark.id ? ask.mark : openedFrom && sel.kind === "note" && sel.id === openedFrom.id && query.trim() === openedFrom.query ? openedFrom : undefined} onFoundOver={() => { foundOver(); ask.unmark(); }}
           jump={jump} onJumped={onJumped} reads={reads}
