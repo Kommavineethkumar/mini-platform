@@ -2333,7 +2333,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pagecalls",
     name: "See what a page asks its server for",
-    sentence: "In the Browser, see the calls a page makes, with the ones that failed or were slow first in words. Press Watch what this does, do one thing on the page, and see only what that sent. Open a call in Tests, or copy it all for a bug report with keys covered. Mini knows how and where a call went, not its headers or what was sent. Nothing is kept, and agents get nothing new.",
+    sentence: "In the Browser, see the calls a page makes, the failed and slow ones first, in words. Press Watch what this does, do one thing, and see only what that sent. Open a call in Tests or copy it for a bug report, keys covered. It can't see headers or what was sent. Nothing is kept.",
     where: "Browser menu: \"Calls this page makes\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageCalls" },
   },
