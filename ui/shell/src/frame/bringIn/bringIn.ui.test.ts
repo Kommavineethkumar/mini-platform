@@ -97,7 +97,7 @@ describe("the sheet", () => {
     const go = vi.fn();
     carry.keepCopy.mockResolvedValue({ ok: true, note: "Kept as Budget.csv in your workspace folder.", open: { label: "Open in Files", go } });
     contexts.value = { local: [{ id: "local:ws_1", name: "Personal" }], accounts: [], active: { workspace: "local:ws_1" } } as never;
-    vi.spyOn(api, "status").mockResolvedValue({ profile: "/home/pat/.mini" } as never);
+    vi.spyOn(api, "seedPlace").mockResolvedValue({ folder: "/home/pat/.mini/workspaces/personal" });
     const seed = vi.spyOn(api, "seedWorkspace").mockRejectedValueOnce(new Error("The disk is full.")).mockResolvedValue({ id: "local:ws_1", name: "Personal", folder: "/x" });
     try {
       openBringIn({ files: [TABLE()] });

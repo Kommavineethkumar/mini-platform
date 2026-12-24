@@ -149,9 +149,8 @@ it("gives a workspace with no folder one, for a goal that works on files, and sa
   list.ids = ["dev.mini.editor", "dev.mini.terminal"];
   const has = (folder?: string) => ({ local: [{ id: "local:ws_1", name: "Personal", ...(folder ? { folder } : {}) }], accounts: [], active: { workspace: "local:ws_1" } }) as never;
   contexts.value = has();
-  const seed = vi.spyOn(api, "seedWorkspace").mockImplementation(async () => { expect(open()).toEqual([]); return { id: "local:ws_1", name: "Personal", folder: "/x" }; });
-  vi.spyOn(api, "contexts").mockResolvedValue(has("/x"));
-  vi.spyOn(api, "status").mockResolvedValue({ profile: "/home/pat/.mini" } as never);
+  const seed = vi.spyOn(api, "seedWorkspace").mockImplementation(async () => { expect(open()).toEqual([]); return { id: "local:ws_1", name: "Personal", folder: "/home/pat/.mini/workspaces/personal" }; });
+  vi.spyOn(api, "contexts").mockResolvedValue(has("/home/pat/.mini/workspaces/personal"));
   try {
     paletteOpen.value = true;
     act(() => render(h(Palette, {}), root));
