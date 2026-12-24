@@ -57,10 +57,10 @@ export function planMove(src: SbEntry, target: SbEntry, pos: Exclude<DropPos, "i
 
 /**
  * The lists (`data-sibs`) that draw their rows with no group headings: Thread's Tabs view and its folds, the Browser layout's
- * "Earlier today", Day, and a room. A drop there changes the place only. Where a group's rows sit under its heading, a drop
+ * "Earlier today", Day, a room, and a project. A drop there changes the place only. Where a group's rows sit under its heading, a drop
  * among them joins the group and a drop outside leaves it, as the person can see.
  */
-const FLAT_LISTS = /^(?:thread:(?:tabs|earlier|hour)$|earlier$|later$|day$|rooms?:)/;
+const FLAT_LISTS = /^(?:thread:(?:tabs|earlier|hour)$|earlier$|later$|day$|rooms?:|project:)/;
 const keepsGroup = (el: HTMLElement) => FLAT_LISTS.test(el.dataset.sibs ?? "");
 
 /** The words for a move that also changed the group (", into Trip"), or none. */

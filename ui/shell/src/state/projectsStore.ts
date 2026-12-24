@@ -1,0 +1,309 @@
+// Projects (labs.projects, docs/design/projects.md), the shell's side: the projects of the active workspace, the one this window is
+// in, and what the sidebar and the palette do with them. The pure model is state/projects.ts.
+//
+// Storage: `localStorage["mini.projects.v1." + workspace]`, on this device only and out of reach of every app and of the Agent (a
+// project is a list of what the person has open). An edit is written at once; the names and addresses that follow open things are
+// written 600 ms after the last change, by the window with the focus. Other windows follow with the `storage` event. The project a
+// window is in lives in `sessionStorage`, so two windows can be in different ones. Turning the lab off hides all of it and
+// changes nothing that is saved. A file from a newer Mini, or one that does not read, is never written over.
+import { batch, computed, effect, signal } from "@preact/signals";
+import { announce } from "./announce";
+import { audienceContext } from "./audience";
+import { glanceAudience } from "./glanceSafeStore";
+import { labProjects } from "./labSignals";
+import { openUrl } from "./openUrl";
+import {
+  addProject, addRows, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, MAX_PROJECTS, newProjectId, nextColor,
+  outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
+  type Project, type ProjectItem, type ProjectsState, type TeamProject,
+} from "./projects";
+import { appName, entries } from "./sidebar";
+import { keyOf, type SbEntry } from "./sidebarModel";
+import { activeContext, activeWorkspaceId, appById, contextFor, contexts, switchContext, toast } from "./store";
+
+export const PROJECTS_KEY = "mini.projects.v1";
+export const CURRENT_PROJECT_KEY = "mini.projects.cur";
+export const FOLLOW_DELAY = 600;
+export const UNDO_MS = 10_000;
+/** How long something made from inside a project (New tab, New note) is waited for, so it goes in once it is there. */
+export const MADE_MS = 10 * 60_000;
+
+const local = typeof localStorage === "undefined" ? undefined : localStorage;
+const session = typeof sessionStorage === "undefined" ? undefined : sessionStorage;
+export const projectsKey = (ws: string) => `${PROJECTS_KEY}.${ws || "default"}`;
+
+function read(ws: string) {
+  try { return parseProjects(local?.getItem(projectsKey(ws))); } catch { return { state: emptyProjects(), keep: false }; }
+}
+function readCurrent(ws: string): string | null {
+  try {
+    const v = JSON.parse(session?.getItem(CURRENT_PROJECT_KEY) ?? "null") as { ws?: unknown; id?: unknown } | null;
+    return v && v.ws === ws && typeof v.id === "string" ? v.id : null;
+  } catch { return null; }
+}
+
+// ---------------------------------------------------------------- signals
+
+let loadedWs = activeWorkspaceId.peek();
+const first = read(loadedWs);
+export const projectsState = signal<ProjectsState>(first.state);
+/** What is saved can't be read here (a newer Mini wrote it, or it is damaged): it is left as it is and nothing is changed. */
+export const projectsLocked = signal(first.keep);
+const currentId = signal<string | null>(readCurrent(loadedWs));
+
+/** The team's own projects in this workspace (Portal); none in a personal one. */
+export const teamProjects = computed<TeamProject[]>(() => {
+  const t = contexts.value, act = activeContext.value;
+  if (!t || !act?.account) return [];
+  const list = t.accounts.find((a) => a.id === act.account)?.orgs.flatMap((o) => o.workspaces).find((w) => w.id === act.workspace)?.projects;
+  return Array.isArray(list) ? list.map((p) => ({ id: p.id, name: p.name })) : [];
+});
+/** Every project of the workspace, the one opened last first. Empty with the lab off. */
+export const projects = computed<Project[]>(() => (labProjects.value ? listProjects(projectsState.value, teamProjects.value) : []));
+/** The project this window is in, or null. */
+export const currentProject = computed<Project | null>(() => projects.value.find((p) => p.id === currentId.value) ?? null);
+/** Nobody else may be looking: names of things that are not open can be shown, and the names of open ones noted. */
+export const onlyYou = computed(() => { const a = audienceContext.value; return !a.locked && !a.presenting && glanceAudience.value === "you"; });
+/** When this window came into the project, and what was listed then: anything opened after is offered to it. */
+const entered = signal<{ since: number; before: ReadonlySet<string> }>({ since: Date.now(), before: new Set() });
+/** Offered things the person said no to, for as long as this window stays in the project. */
+const passed = signal<ReadonlySet<string>>(new Set());
+/** What is in front or was opened since, and is not in the project yet. */
+export const offeredRows = computed<SbEntry[]>(() => {
+  const p = currentProject.value;
+  return p && !projectsLocked.value ? outside(p, entries.value, entered.value).filter((e) => !passed.value.has(keyOf(e))) : [];
+});
+
+/** The panel that adds rows to projects (frame/sidebar/ProjectPanels.tsx), and where it opens. */
+export const projectPick = signal<{ rows: readonly SbEntry[]; x: number; y: number } | null>(null);
+/** The project whose name is being typed. */
+export const renamingProject = signal<string | null>(null);
+
+// ---------------------------------------------------------------- persistence
+
+let followTimer: ReturnType<typeof setTimeout> | undefined;
+let saidFull = false;
+function write() {
+  clearTimeout(followTimer);
+  followTimer = undefined;
+  if (projectsLocked.peek()) return;
+  try { local?.setItem(projectsKey(loadedWs), serializeProjects(projectsState.peek())); saidFull = false; } catch {
+    if (!saidFull) toast("This change to your projects is not saved, because Mini's storage on this device is full.", { icon: "warn" });
+    saidFull = true;
+  }
+}
+export function flushProjects() { if (followTimer) write(); }
+
+/** An edit by the person: kept at once. False when nothing changed. */
+function commit(next: ProjectsState): boolean {
+  if (projectsLocked.peek()) { toast("These projects were saved by a newer Mini. Update Mini to change them.", { icon: "warn" }); return false; }
+  if (next === projectsState.peek()) return false;
+  projectsState.value = next;
+  write();
+  return true;
+}
+function setCurrent(id: string | null) {
+  currentId.value = id;
+  try { session?.setItem(CURRENT_PROJECT_KEY, JSON.stringify({ ws: loadedWs, id })); } catch { /* private mode */ }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key !== projectsKey(loadedWs)) return;
+    clearTimeout(followTimer);
+    followTimer = undefined;
+    const r = read(loadedWs);
+    batch(() => { projectsState.value = r.state; projectsLocked.value = r.keep; });
+  });
+  window.addEventListener("pagehide", flushProjects);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushProjects(); });
+}
+
+// A workspace switch loads that workspace's projects, and leaves the project this window was in.
+effect(() => {
+  const ws = activeWorkspaceId.value;
+  if (ws === loadedWs) return;
+  flushProjects();
+  // The first workspace known after a start is the one this window was in before it.
+  const starting = loadedWs === "";
+  loadedWs = ws;
+  const r = read(ws);
+  making = [];
+  batch(() => {
+    projectsState.value = r.state; projectsLocked.value = r.keep; projectPick.value = null; renamingProject.value = null;
+    if (starting) currentId.value = readCurrent(ws); else setCurrent(null);
+  });
+});
+
+// What is open is followed: names, addresses, and the new id of a page that was opened again.
+effect(() => {
+  if (!labProjects.value || projectsLocked.value) return;
+  const rows = entries.value;
+  if (!onlyYou.value) return;
+  const s = projectsState.peek();
+  if (!s.projects.some((p) => p.items.length)) return;
+  if (typeof document !== "undefined" && !document.hasFocus()) return;
+  const next = followLive(s, rows, true);
+  if (next === s) return;
+  projectsState.value = next;
+  if (!followTimer) followTimer = setTimeout(write, FOLLOW_DELAY);
+});
+
+// ---------------------------------------------------------------- things made from inside a project
+
+interface Making { project: string; appId: string; before: ReadonlySet<string>; until: number; row?: string }
+let making: Making[] = [];
+/** The next thing `appId` lists goes in the project: the person pressed New tab or New note inside it. Call it before the app is asked. */
+export function expectMade(project: string, appId: string) {
+  making = [...making.filter((m) => m.appId !== appId), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS }];
+}
+effect(() => {
+  const rows = entries.value;
+  if (!making.length || !labProjects.peek()) return;
+  const now = Date.now();
+  const left: Making[] = [];
+  for (const m of making) {
+    if (now > m.until) continue;
+    const row = rows.find((e) => e.appId === m.appId && (m.row ? keyOf(e) === m.row : !m.before.has(keyOf(e)) && e.kind !== "run"));
+    if (!row) { if (!m.row) left.push(m); continue; } // it went away again
+    if (row.private || row.redacted) continue;
+    // A new tab has no page yet: wait for the one the person goes to.
+    if (!canHold(row)) { left.push({ ...m, row: keyOf(row) }); continue; }
+    const s = projectsState.peek();
+    const r = addRows(s, m.project, [row], now);
+    if (r.added.length) commit(r.state);
+  }
+  making = left;
+});
+
+// ---------------------------------------------------------------- actions
+
+const find = (id: string) => projects.peek().find((p) => p.id === id);
+const things = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
+const named = (rows: readonly SbEntry[]) => (rows.length === 1 ? rows[0]?.title : things(rows.length));
+
+/** A team's project the person has put nothing in is not saved yet: this saves it and answers the id to use. */
+function own(id: string): string | null {
+  const p = find(id);
+  if (!p) return null;
+  if (!p.team || projectsState.peek().projects.some((x) => x.id === id)) return id;
+  if (projectsState.peek().projects.length >= MAX_PROJECTS) { full(); return null; }
+  const mine: Project = { ...p, id: newProjectId(), createdAt: Date.now() };
+  if (!commit(addProject(projectsState.peek(), mine))) return null;
+  if (currentId.peek() === id) setCurrent(mine.id);
+  return mine.id;
+}
+const full = () => toast(`A workspace holds up to ${MAX_PROJECTS} projects. Delete one to make room.`, { icon: "warn" });
+
+export function enterProject(id: string) {
+  const p = find(id);
+  if (!p) return;
+  if (currentId.peek() !== p.id) batch(() => {
+    entered.value = { since: Date.now(), before: new Set(entries.peek().map(keyOf)) };
+    passed.value = new Set();
+    setCurrent(p.id);
+  });
+  // Only noted for a project that is saved: looking at a team's project keeps nothing.
+  if (projectsState.peek().projects.some((x) => x.id === p.id) && !projectsLocked.peek()) commit(updateProject(projectsState.peek(), p.id, { openedAt: Date.now() }));
+  announce(`In ${p.name}`);
+}
+export function leaveProject() {
+  const p = currentProject.peek();
+  setCurrent(null);
+  if (p) announce(`Left ${p.name}`);
+}
+
+/** A new project, with `rows` in it. Answers its id. */
+export function newProject(rows: readonly SbEntry[] = [], o: { name?: string; enter?: boolean; rename?: boolean } = {}): string | null {
+  const s = projectsState.peek();
+  if (s.projects.length >= MAX_PROJECTS) { full(); return null; }
+  const now = Date.now();
+  const p: Project = { id: newProjectId(), name: cleanName(o.name ?? "") || freeName(projects.peek()), color: nextColor(s.projects), apps: [], items: [], openedAt: now, createdAt: now };
+  const r = addRows(addProject(s, p), p.id, rows, now);
+  if (!commit(r.state)) return null;
+  if (o.enter) enterProject(p.id);
+  if (o.rename) renamingProject.value = p.id;
+  announce(r.added.length ? `Made ${p.name} with ${things(r.added.length)}` : `Made ${p.name}`);
+  return p.id;
+}
+
+/** Put rows in a project, with an Undo. Says so when none could go in. */
+export function addToProject(id: string, rows: readonly SbEntry[], o: { quiet?: boolean } = {}): boolean {
+  const target = own(id);
+  if (!target) return false;
+  const p = find(target);
+  const r = addRows(projectsState.peek(), target, rows, Date.now());
+  if (r.full) toast(`${p?.name ?? "This project"} is full. ${things(r.full)} did not go in.`, { icon: "warn" });
+  if (!r.added.length) {
+    if (!r.full) toast(rows.some(canHold) ? `Already in ${p?.name}.` : rows.some((e) => e.private || e.redacted || (e.kind === "tab" && e.subtitle === "Private")) ? "Private tabs never go in a project." : "Open a page in this tab first, then add it.", { icon: "folder" });
+    return false;
+  }
+  commit(r.state);
+  const text = `Added ${r.added.length === 1 ? named(rows.filter((e) => canHold(e))) : things(r.added.length)} to ${p?.name}.`;
+  announce(text);
+  if (!o.quiet) toast(`Added to ${p?.name}.`, { icon: "folder", action: "Undo", undo: true, onAction: () => { commit(removeItems(projectsState.peek(), target, new Set(r.added.map(itemKey)))); } });
+  return true;
+}
+
+/** Take things out of a project. They stay open, and stay in their app. */
+export function removeFromProject(id: string, keys: ReadonlySet<string>) {
+  const p = find(id);
+  const was = p?.items.filter((i) => keys.has(itemKey(i))) ?? [];
+  if (!p || !was.length || !commit(removeItems(projectsState.peek(), id, keys))) return;
+  announce(`Taken out of ${p.name}`);
+  toast(`Taken out of ${p.name}. Nothing was closed.`, { icon: "folder", ttl: UNDO_MS, action: "Undo", undo: true, onAction: () => { commit(restoreItems(projectsState.peek(), id, was)); } });
+}
+export const removeRow = (id: string, e: SbEntry) => { const p = find(id); if (p) removeFromProject(id, keysFor(p, e)); };
+export const inProject = (p: Project, e: SbEntry): boolean => holds(p, e);
+
+export function passOver(e: SbEntry) { passed.value = new Set([...passed.peek(), keyOf(e)]); }
+
+export function editProject(id: string, patch: Parameters<typeof updateProject>[2]): boolean {
+  const target = own(id);
+  return !!target && commit(updateProject(projectsState.peek(), target, patch));
+}
+export function toggleProjectApp(id: string, appId: string) {
+  const target = own(id);
+  if (!target) return;
+  const had = find(target)?.apps.includes(appId);
+  if (commit(toggleApp(projectsState.peek(), target, appId))) announce(`${appName(appId)} ${had ? "taken out" : "added"}`);
+}
+
+/** Delete with no dialog and an Undo. Nothing in it is closed or deleted, and a team's project stays the team's. */
+export function deleteProjectWithUndo(id: string) {
+  const s = projectsState.peek();
+  const at = s.projects.findIndex((p) => p.id === id);
+  const was = s.projects[at];
+  if (!was) return;
+  const name = find(id)?.name ?? was.name;
+  const inside = currentId.peek() === id;
+  if (!commit(deleteProject(s, id))) return;
+  if (inside) setCurrent(null);
+  const text = was.team ? `Emptied ${name}. Its things are still open.` : `Deleted ${name}. Its things were not deleted.`;
+  announce(`${text} Undo available`);
+  toast(text, { icon: "trash", ttl: UNDO_MS, action: "Undo", undo: true, onAction: () => {
+    const now = projectsState.peek();
+    if (now.projects.some((p) => p.id === was.id)) return;
+    commit({ ...now, projects: [...now.projects.slice(0, at), was, ...now.projects.slice(at)] });
+    announce(`${name} is back`);
+  } });
+}
+
+/** The team's own space for a project (Portal): the whole window goes there, as from the workspace menu. */
+export function openTeamSpace(p: Project) {
+  const act = activeContext.peek();
+  if (p.team && act?.account) void switchContext(contextFor({ account: act.account, org: act.org, workspace: act.workspace, project: p.team }));
+}
+
+/**
+ * Open a thing that is not listed now: a page by its address, anything else by asking its app for it, as pressing its row would.
+ * When the app answers that it has no such thing any more, the person is told and can take it out.
+ */
+export async function openKept(id: string, i: ProjectItem, activate: (e: SbEntry) => Promise<unknown>): Promise<void> {
+  if (!appById.peek().get(i.appId)?.enabled) { toast(`${appName(i.appId)} is not in this workspace now.`, { icon: "warn" }); return; }
+  if (i.kind === "tab" && i.url) { openUrl(i.url, i.appId); return; }
+  const answer = await activate({ appId: i.appId, id: i.id, kind: i.kind, title: i.title } as SbEntry) as { opened?: unknown; shown?: unknown; found?: unknown } | null;
+  if (answer && typeof answer === "object" && (answer.opened === false || answer.shown === false || answer.found === false)) {
+    toast(`${appName(i.appId)} can't find this any more.`, { icon: "warn", action: "Take it out", onAction: () => removeFromProject(id, new Set([itemKey(i)])) });
+  }
+}
