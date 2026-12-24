@@ -203,7 +203,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, g
           {on && row.ends !== undefined && timeLeft(row.ends, now)
             ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
             : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
-          {unfinished && <span class="unfinished" title="What you were writing here is kept until you close Creative"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
+          {unfinished && <span class="unfinished" title="What you were writing here is kept on this device"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
         </span>
       </button>
       {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}

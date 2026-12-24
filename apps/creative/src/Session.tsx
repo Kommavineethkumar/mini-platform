@@ -39,6 +39,7 @@ import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
+import { unsentKey, type CardDraft } from "./unfinished";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
@@ -212,9 +213,6 @@ interface CardActions {
   kept(id: string): CardDraft | null;
   keep(id: string, draft: CardDraft | null): void;
 }
-
-/** A card's edit under way. `back`: it was left unfinished when the person went away from the session, and is open again. */
-export type CardDraft = { base: Card; text: string; back?: boolean };
 
 type LaneOption = { value: string; label: string };
 
@@ -1989,12 +1987,6 @@ interface SessionProps {
   /** The same for a card being edited: each edit whose words differ from the card's, by `unsentKey` with the card's id. */
   unsaved?: Map<string, CardDraft>;
 }
-
-/** Where a lane's unsent words, or a card's unsaved edit, are kept (SessionProps.unsent, unsaved). */
-export const unsentKey = (session: string, laneOrCard: string): string => `${session}\u0001${laneOrCard}`;
-/** The sessions these hold something for. */
-export const unfinishedIn = (...kept: readonly ReadonlyMap<string, unknown>[]): ReadonlySet<string> =>
-  new Set(kept.flatMap((m) => [...m.keys()].map((k) => k.slice(0, k.indexOf("\u0001")))));
 
 export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
