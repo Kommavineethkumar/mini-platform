@@ -205,7 +205,7 @@ describe("the Tasks page", () => {
     expect(rowWith("Keep card 5555 5555 5555 4444 on file")).toBeTruthy();
 
     // Trace opens the run by its id, and the shell's "Opened … in a pane" names it masked.
-    const trace = must([...mailRow.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Trace"));
+    const trace = must([...mailRow.querySelectorAll("button")].find((b) => b.textContent?.trim() === "See steps"));
     await act(async () => { trace.click(); });
     expect(views.at(-1)).toEqual({ view: "run", params: { runId: "r_mail" }, slot: "pane", undoName: "Pay card •••• 4242 for the ferry" });
 

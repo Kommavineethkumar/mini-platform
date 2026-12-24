@@ -172,7 +172,7 @@ export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef
   return (
     <label class={`mini-check${touched ? " touched" : ""}${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+      <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {checked && <Icon name="check" size={11} />}
       </span>
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
@@ -186,7 +186,7 @@ export function Radio({ checked, onChange, label, sub, name, disabled }: { check
   return (
     <label class={`mini-radio${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input type="radio" name={name} checked={checked} disabled={disabled} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1 }} />
+      <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none" }} />
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );
@@ -317,7 +317,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
             if (e.repeat) { e.preventDefault(); return; }
             props.onEnter();
           }}
-          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error || props.invalid ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--fs-sm)" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
@@ -485,15 +485,19 @@ export function SegBar({ parts, height = 8 }: { parts: [number, string][]; heigh
 }
 
 const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "rgba(219,102,15,.66)", "rgba(219,102,15,.92)"];
-/** Heat cells: columns are weeks (7 rows each), value 0..4 or raw counts (auto-bucketed). */
-export function HeatGrid({ days, cell = 11, gap = 3 }: { days: number[]; cell?: number; gap?: number }) {
+/**
+ * Heat cells: columns are weeks (7 rows each), value 0..4 or raw counts (auto-bucketed). `titles` says each cell in words (its
+ * date) when pointed at. Where there is no room for every week the oldest are left out, whole weeks at a time, so the newest
+ * always shows: the weeks run from the end and wrap, and only the first line of them has height.
+ */
+export function HeatGrid({ days, titles, cell = 11, gap = 3 }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number }) {
   const max = Math.max(1, ...days);
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
-  const cols: number[][] = [];
-  for (let i = 0; i < days.length; i += 7) cols.push(days.slice(i, i + 7));
+  const cols: number[] = [];
+  for (let i = 0; i < days.length; i += 7) cols.unshift(i);
   return (
-    <div style={{ display: "flex", gap }} role="img" aria-label="Activity per day">
-      {cols.map((c) => <div style={{ display: "flex", flexDirection: "column", gap }}>{c.map((v) => <span title={String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}
+    <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label="Activity per day">
+      {cols.map((at) => <div key={at} style={{ display: "flex", flexDirection: "column", gap, height: "100%" }}>{days.slice(at, at + 7).map((v, i) => <span title={titles ? titles[at + i] || undefined : String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}
     </div>
   );
 }
@@ -508,7 +512,7 @@ export function Bars({ values, width = 200, height = 60, highlight }: { values: 
 }
 
 /** A selected card wears the accent ring over its usual shadow (both card paths share it). */
-const SELECTED_CARD_SHADOW = "0 0 0 1.5px var(--sys-accent), var(--card-shadow)";
+const SELECTED_CARD_SHADOW = "0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow)";
 
 function ClickableCard({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick: () => void; selected?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -628,7 +632,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
               tabIndex={roving ? (it.value === stop ? 0 : -1) : undefined}>
               <span class="mini-subnav-ic"><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
-              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
+              {it.right !== undefined && <span class="num mini-subnav-n">{it.right}</span>}
             </button>
           ),
         )}
@@ -770,7 +774,7 @@ export const Skeleton = ({ width = "100%", height = 10, radius = 5 }: { width?: 
 export function ErrorNote({ error, id }: { error: { message?: string; code?: string } | string | null | undefined; id?: string }) {
   if (!error) return null;
   const msg = typeof error === "string" ? error : error.message ?? String(error.code);
-  return <div id={id} role="alert" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><Icon name="warn" size={14} />{msg}</div>;
+  return <div id={id} role="alert" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><span style={{ display: "flex", flex: "none", height: "1lh", alignItems: "center" }}><Icon name="warn" size={14} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{msg}</span></div>;
 }
 
 // ---------------------------------------------------------------- overlays

@@ -259,7 +259,7 @@ button { -webkit-tap-highlight-color: transparent; }
    sidebar, a frame's chrome and zoom all count) cannot give each stored column 280 px, Panes.tsx shows one pane at a time,
    the focused one, with a switcher strip (.pane-switch) above it, and no empty slots. The stored layout is not changed, so
    it returns when the stage is wide enough. App frames live in the frame layer, so switching never reloads an app. */
-.zone { z-index: 45; border-radius: var(--pane-r, var(--r-2xl)); display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--progress-ink); background: var(--progress-wash); box-shadow: inset 0 0 0 1.5px var(--progress); opacity: .5; animation: mini-fade var(--t-quick) var(--e-quick); }
+.zone { z-index: 45; border-radius: var(--pane-r, var(--r-2xl)); display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--progress-ink); background: var(--progress-wash); box-shadow: inset 0 0 0 var(--bw-md) var(--progress); opacity: .5; animation: mini-fade var(--t-quick) var(--e-quick); }
 .zone.hot { opacity: 1; background: color-mix(in srgb, var(--progress) 22%, transparent); }
 .slot-empty { border-radius: var(--slot-r, var(--r-xl)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); color: var(--muted); box-shadow: inset var(--slot-ring-w, 1.5px) 0 0 0 var(--slot-ring, var(--hair2)), inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); background: transparent; min-width: 0; }
 /* Two empty slots side by side share one line: each drops its ring on the shared side and its corners there, so the
@@ -395,12 +395,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .onb-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-2); }
 .onb-app { display: flex; gap: var(--sp-25); align-items: center; text-align: left; padding: var(--sp-25) var(--sp-3); min-height: 56px; border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .onb-app:hover { box-shadow: var(--hover-shadow); }
-.onb-app.on { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 5%, var(--raised)); }
+.onb-app.on { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 5%, var(--raised)); }
 .onb-app[aria-disabled="true"] { opacity: var(--op-disabled); }
 .onb-app .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .onb-app .nm { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .onb-app .ds { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .onb-app .ck { width: 18px; height: 18px; flex: none; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); color: var(--on-accent); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+@media (max-resolution: 1.99dppx) { .onb-app .ck { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%); } } /* style-ok: one whole pixel, as the kit check: at 1.5 it was uneven */
 .onb-app.on .ck { background: var(--sys-accent); box-shadow: none; }
 .onb-app[aria-disabled="true"] .ck { width: auto; box-shadow: none; }
 /* Also a <fieldset> where it names the starter apps (Done): no fieldset frame or min-content width there either. */
@@ -423,7 +424,7 @@ button { -webkit-tap-highlight-color: transparent; }
    The name's own ring is transparent: invisible here, drawn by forced colours, which override outline colours. */
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-3); }
 .lib-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-height: 124px; padding: var(--sp-35); cursor: default; }
-.lib-card.sel { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); }
+.lib-card.sel { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow); }
 /* A press anywhere on the card opens its details (the name's button is stretched over it): the card answers the pointer there,
    and not over Get or Update, which sit above and answer for themselves. */
 .lib-card:not(.sel):has(.lib-open:hover) { box-shadow: 0 0 0 var(--bw-md) var(--hair3), var(--card-shadow); }

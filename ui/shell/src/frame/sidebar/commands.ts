@@ -11,7 +11,7 @@ import { sameContext } from "../../state/contextSwitch";
 import { activeContext, appById, focusView, focused, hiddenFrames, layout, deliverParams, openView, toast } from "../../state/store";
 import { columns, type ViewItem } from "../../state/layout";
 import { discarding, mountedFrames, parked } from "../../state/frames";
-import { isNoHandler, orderFrames } from "../../state/uiFrames";
+import { isNoHandler, orderFrames, saysNoHandler } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { opensPlace as goesToPlace, placeOf } from "../../state/places";
@@ -108,6 +108,21 @@ export async function sidebarCreate(appId: string): Promise<void> {
   openAnother(appId, mainView, res.output);
 }
 
+/**
+ * An app says it is ready before it has registered what answers its rows (the Browser reads its tabs first), and until then it
+ * answers as one with no handler does. So a view that became ready less than this long ago is asked again.
+ */
+const STARTING_MS = 6000;
+const AGAIN_MS = 120;
+const starting = (c: FrameCtx): boolean => c.readyAt !== undefined && performance.now() - c.readyAt < STARTING_MS;
+
+// The rows pressed last, so a press that still waits for its app gives way to a later one. Rows opened together count as one press.
+let press = 0, pressing = false;
+function newPress(): number {
+  if (!pressing) { press++; pressing = true; queueMicrotask(() => { pressing = false; }); }
+  return press;
+}
+
 let hn = 0;
 /**
  * Send a sidebar command for `e`. Resolves with the app's answer, or null when nobody answered. `into` (activate only) names a
@@ -118,6 +133,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   const app = appById.value.get(e.appId);
   if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
   const mainView = app.manifest.views[0]?.id;
+  const mine = cmd === "activate" ? newPress() : 0;
   if (cmd === "close") hideOptimistically(e);
   if (cmd === "snooze" && typeof extra.until === "number") snoozeOptimistically(e, extra.until);
 
@@ -173,15 +189,28 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
 
   const args = { id: e.id, ...extra };
   const tried = new Set<string>();
+  const again = new Set<string>();
+  // A row pressed since, or another app in front by now: showing this one would take the person away from it.
+  const overtaken = () => mine !== 0 && (mine !== press || (!!focused.value && focused.value.appId !== e.appId));
   for (;;) {
     const frames = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? hiddenHome?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) });
     const untried = frames.filter((f) => !tried.has(f.ctx.itemId) && (!target || f.ctx.itemId === target.id));
     // Closing does not bring a hidden view to the front first, so the order would ask the one on screen.
     const next = untried.find((f) => f.ctx.itemId === hiddenHome?.id) ?? untried[0];
-    if (!next) break;
+    if (!next) {
+      if (!again.size) break;
+      await new Promise((r) => setTimeout(r, AGAIN_MS));
+      if (overtaken()) return null;
+      for (const id of again) tried.delete(id);
+      again.clear();
+      continue;
+    }
     tried.add(next.ctx.itemId);
+    const wasReady = next.ctx.ready;
     if (!(await waitReady(next.ctx, 8000))) continue;
+    if (!wasReady && overtaken()) return null;
     const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, 5000);
+    if (saysNoHandler(res.error) && starting(next.ctx)) again.add(next.ctx.itemId);
     if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
     if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return null; }
     if (cmd === "activate") openAnother(e.appId, mainView, res.output);
@@ -197,7 +226,11 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   try {
     const ctx = await frameFor(id, 8000);
     if (!ctx) return null;
-    const res = await callFrame(ctx, `sidebar.${cmd}`, args, 5000);
+    let res = await callFrame(ctx, `sidebar.${cmd}`, args, 5000);
+    while (saysNoHandler(res.error) && starting(ctx)) {
+      await new Promise((r) => setTimeout(r, AGAIN_MS));
+      res = await callFrame(ctx, `sidebar.${cmd}`, args, 5000);
+    }
     // The app's refusal is said here too: with the app not open, this is the only place its words can reach the person.
     if (res.error && !isNoHandler(res.error) && res.error.code !== "timeout") { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return null; }
     return res.output ?? null;

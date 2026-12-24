@@ -89,6 +89,7 @@ The sidebar follows the pane you are in, also with two panes of one app.
 * Every row on screen carries the mark of its pane, and the small pane map names what each pane shows.
 * Going back to one pane (or from three to two) keeps the pane you are in.
 * A Browser tab belongs to no pane for good. A tab that was opened in another pane, or in one closed since, comes to the pane you are in with its page as it was: not loaded again, and what you typed in it kept.
+* A row pressed while its app is still starting waits for it: an app is ready before it answers for its rows, so the shell asks again for a few seconds. A later press wins, and so does going to another app.
 * A tab in a window of its own carries the mark of a window, and a press brings that window forward, on that tab. The page stays there.
 
 Each view says which row it shows, because the views of one app publish one list between them (CONTRACT § 3.4, `sidebar.shows`).
