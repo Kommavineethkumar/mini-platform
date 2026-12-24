@@ -115,6 +115,35 @@ a project in the sidebar.
 
 Code: `sdk/types/projectPick.ts` (shape and what is refused, shared), `frame/projectPickFrames.ts`, and `@mini/kit` `projectPick.ts` for any app.
 
+## Finding
+
+A person often knows the project and not the thing: "that quote from the kitchen project". So in the palette the words that name a project
+are a place to look.
+
+* **In a project.** "kitchen quote" lists what matches "quote" in Kitchen under "In Kitchen": by name, and for a page also by its site. "kitchen"
+  alone offers the project first, then its latest four things. A project is named by a whole word of its name or a clear start of it (three
+  letters), whatever the accents, and one slip is forgiven when nothing else has the words. Of two that start alike, the one that takes in
+  more of the words wins, else the one named in full; when that does not settle it, both are shown, never more than two.
+* **It adds, and takes nothing away.** The group leads only where the words don't name the first row as well. An app or a command called like
+  the project stays first, and so does what a person pinned. A thing its app found is listed once, where it was.
+* **Which project a thing is in.** A found row that is in a project says so at the end of its muted line: a dot in the project's colour and its
+  name, "in Kitchen" to a screen reader. In several, it is the one the window is in, else the one opened last, with "+1". In a narrow
+  list the mark gives its room to the name.
+* **In another workspace.** When nothing here is any good and a project of another of the person's workspaces matches, one row says "Kitchen
+  is in Home, 2 things match". A press takes the window there and into the project. The things are not named, and only what is typed right
+  counts.
+* **Not named in front of a team.** With a team's workspace in front the row says only "In your workspace Home", unless the project is of
+  the same organisation. That is the window people share in meetings. The shell lists workspaces by name there already, but nowhere
+  says what is in a personal one, and a client's project must not show in another client's. The press is the person's own.
+* **What is read.** Names kept on this device, for the workspaces the person has now, and an organisation's only while its account answers. No
+  app and no agent is asked or told anything. Nothing of this is there while presenting, locked, with someone beside the person, or in the
+  floating launcher, which can't tell who is looking.
+* **What a key costs.** The names of the projects, and then the things only of those that were named; which project each thing is in is worked
+  out once for each change to the projects.
+
+Code: `state/projectFind.ts` (matching, pure), `state/projectsElsewhere.ts`, `frame/palette/inProjects.ts` (rows and their place) and
+`useInProjects.tsx`.
+
 ## Environments
 
 A project can say what it needs to be worked on. The idea is Claude Code's cloud environments, where Claude can propose the settings on a
