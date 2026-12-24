@@ -58,8 +58,8 @@ export function Coder(p: SurfaceProps) {
 
   const ok = file?.status === "ok" ? file : undefined;
 
-  if (!ws.available) return <div class="sf sf-center"><Empty icon="folder" title="No workspace folder yet" sub="Code shows the files in your workspace's folder. Choose one in Settings, then come back."
-    action={p.services.folder?.chooseFolder && <Button kind="primary" onClick={p.services.folder.chooseFolder}>Open Workspace settings</Button>} /></div>;
+  if (!ws.available) return <div class="sf sf-center"><Empty icon="folder" title="No workspace folder yet" sub="Code shows the files in your workspace's folder, and there isn't one yet."
+    action={p.services.folder?.chooseFolder && <Button kind="primary" onClick={p.services.folder.chooseFolder}>Set up a folder</Button>} /></div>;
 
   const inspectFile = () => {
     if (!ok) return;

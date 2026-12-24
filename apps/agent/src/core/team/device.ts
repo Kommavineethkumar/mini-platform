@@ -16,7 +16,7 @@ export interface Mine { chat: string; sent: string[]; kept: string[]; /** Teamma
 export interface Loose { at: number; drop?: true }
 /** What a question to the team was asked for: the chat, the agent's step that waits, and which part of it, when it asked several things. */
 export interface Asked { chat: string; step: string; part?: string }
-interface Shapes { mine: Mine; loose: Loose; seen: number; /** How far the person read in each. */ read: ReadTo; asks: Asked }
+interface Shapes { mine: Mine; loose: Loose; seen: number; /** The version of a chat that was put away on the page a new chat starts on. */ away: number; /** How far the person read in each. */ read: ReadTo; asks: Asked }
 type Kind = keyof Shapes;
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -25,6 +25,7 @@ const good: { [K in Kind]: (v: unknown) => boolean } = {
   mine: (v) => isMap(v) && typeof v.chat === "string" && isIds(v.sent) && isIds(v.kept) && (v.tells === undefined || v.tells === true),
   loose: (v) => isMap(v) && typeof v.at === "number",
   seen: (v) => typeof v === "number",
+  away: (v) => typeof v === "number",
   read: (v) => isMap(v) && typeof v.n === "number" && typeof v.last === "string",
   asks: (v) => isMap(v) && typeof v.chat === "string" && typeof v.step === "string" && (v.part === undefined || typeof v.part === "string"),
 };

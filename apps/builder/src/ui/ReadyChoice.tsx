@@ -3,6 +3,7 @@
 import { Button, Icon, IconButton, settle, SETTLE_SM } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ReadyApp, readyById } from "../core/ready";
+import { Glyph } from "./AppFace";
 import "./ReadyChoice.css";
 
 export const CHOICE_ID = "bd-ready-choice";
@@ -28,7 +29,7 @@ export function ReadyChoice({ ready, busy, onUse, onDescribe, onClose }: ReadyCh
     <section ref={root} id={CHOICE_ID} class="bd-ready" aria-labelledby="bd-ready-h"
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <div class="bd-ready-head">
-        <Icon name={ready.icon} size={16} />
+        <Glyph name={ready.icon} />
         <h3 id="bd-ready-h">{ready.name}</h3>
         <span class="muted small">Ready to use</span>
         <IconButton icon="x" size={14} label="Close" onClick={onClose} />

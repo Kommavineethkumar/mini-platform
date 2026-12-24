@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { movedBody, stuckBody, trackBody } from "@mini/briefs/handover";
 import { ASK_AGAIN_MS, givenNote, givenOrder, givenTitle, givenView, lookedAt, parseGiven, type GivenTask } from "./inboxGivenLogic";
 
 const NOW = new Date(2026, 11, 23, 10, 30).getTime(), H = 3_600_000, ME = "u1"; // a Wednesday
@@ -24,6 +25,16 @@ it("says whose turn it is, from the newest word between the two", () => {
   // Neither a bot of theirs, nor somebody else, nor a word to somebody else is an answer.
   expect(status([has, c("3", "u2", "Report", NOW - H, "bot:u2/b"), c("4", "u3", "Hm", NOW - H), c("5", ME, "@{u3} see this", NOW - H)])[0]).toBe("Ben Osei said they have this yesterday");
   expect(givenView(null, tasks(raw("t1", null))[0], ME, NOW).status).toBe("With Ben Osei");
+});
+it("says how it goes in the words they picked, until somebody writes again", () => {
+  const has = c("1", "u2", "I have this. @{u1}", NOW - 26 * H), how = (body: string, ...more: unknown[]) => status([has, c("2", "u2", body, NOW - 2 * H), ...more]);
+  expect(how(trackBody("user:u1", "Doing"))).toEqual(["Ben Osei said it is on track 2 h ago", false]);
+  expect(how(stuckBody("user:u1", "The ladder is broken, ask @{u1}", "Doing"))).toEqual(["Ben Osei said they are stuck 2 h ago: The ladder is broken, ask @you", false]);
+  expect(how(movedBody("user:u1", "2026-12-23", "2026-12-29", "Doing"))).toEqual(["Ben Osei gave it a new date 2 h ago", false]);
+  expect(status([c("2", "u2", trackBody("user:u1"), NOW - ASK_AGAIN_MS)])).toEqual(["Ben Osei said it is on track yesterday", true]); // a day later they can be asked again
+  expect(how(stuckBody("user:u1", "x".repeat(200), "Doing"))[0]).toBe(`Ben Osei said they are stuck 2 h ago: ${"x".repeat(119)}…`);
+  expect(how(trackBody("user:u1", "Doing"), c("3", ME, "@{user:u2} Great", NOW - H))).toEqual(["You wrote to Ben Osei 1 h ago", false]);
+  expect(how(trackBody("user:u1", "Doing"), c("3", "u2", "Sent the draft", NOW - H))[0]).toBe("Ben Osei wrote 1 h ago");
 });
 it("lets somebody be asked once a day, and again as soon as they answered", () => {
   const ask = (at: number) => c("9", ME, "@{user:u2} How is this going?", at);

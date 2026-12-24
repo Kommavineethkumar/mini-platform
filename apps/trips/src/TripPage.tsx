@@ -12,7 +12,7 @@ import { PackingTab, untickAll } from "./PackingTab";
 import { dots } from "./parts";
 import { PlanTab } from "./PlanTab";
 import { stillTheirs } from "./leaving";
-import { attempt, trips, under, type Desk, type Sharing, type Tab } from "./shared";
+import { attempt, goAfterAll, trips, under, type Desk, type Sharing, type Tab } from "./shared";
 import type { Made } from "./teamRooms";
 import { NotGoing, SharedLines, ShareTrip, StopSharing } from "./Together";
 import type { TripOut } from "./worker";
@@ -105,10 +105,10 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       desk.tell(`Duplicated: ${r.trip.name}`, r.undo, r.trip.dates ?? "Without dates");
     }} />}
     {open === "share" && sharing && <ShareTrip trip={trip} bookings={data.bookings} toDo={!!data.todo} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Shared with ${sharing.place}: ${trip.name}`); }} />}
-    {open === "leave" && sharing && <NotGoing trip={trip} theirs={theirs} sharing={sharing} onClose={() => setOpen(null)} onDone={(left, undo, failed) => {
+    {open === "leave" && sharing && <NotGoing trip={trip} theirs={theirs} sharing={sharing} onClose={() => setOpen(null)} onDone={(r, failed) => {
       setOpen(null);
       void desk.reload();
-      if (left) desk.tell(`Left to the others: ${plural(left, "thing")}`, undo, `They see that nobody does ${left === 1 ? "it" : "them"} yet.`);
+      if (r) desk.tell(`Left to the others: ${plural(r.left, "thing")}`, () => goAfterAll(trip.id, r.key), `They see that nobody does ${r.left === 1 ? "it" : "them"} yet.`);
       if (failed) desk.fail(failed);
     }} />}
     {open === "stop" && sharing && <StopSharing trip={trip} suggested={!!data.dates?.length} toDo={!!data.todo} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Yours alone again: ${trip.name}`); }} />}
