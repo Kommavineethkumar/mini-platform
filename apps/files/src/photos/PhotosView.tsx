@@ -1,6 +1,6 @@
 // Go through photos (Labs): the whole of Files' view becomes the photos of one folder. Look at them in rows, look at one closely, and
 // say of each whether to keep it. The choices stay on this device; the files are touched only by the last press (Finish.tsx).
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Chip, EmptyPanel, Icon, IconButton, Kbd, ProgressLine, RollingTally, useDelayed, useFocusScope } from "@mini/kit";
 import { MoreMenu } from "../MoreMenu";
@@ -9,7 +9,7 @@ import { Finish } from "./Finish";
 import { Gallery, leadOf, ROW_SIZES, type Place } from "./Gallery";
 import { Large } from "./Large";
 import { Moment } from "./Moment";
-import { dayLabel, hourLabel, unitsOf, type Unit } from "./moments";
+import { dayLabel, momentLabel, shortDay, unitsOf, type Unit } from "./moments";
 import type { Photo } from "./photo";
 import { called, placeOf, plural, type Final } from "./plan";
 import { Strip } from "./Strip";
@@ -34,6 +34,16 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
   const [picked, setPicked] = useState<{ id: string; paths: ReadonlySet<string> }>({ id: "", paths: new Set() }), [said, setSaid] = useState("");
   const place = useRef<Place>(), active = useRef<string>(), slow = useDelayed(!ready || !loaded, 250);
 
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const look = () => setNarrow(el.clientWidth < 620);
+    look();
+    const seen = new ResizeObserver(look);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
   // The choices come back, and every change is kept a moment later.
   useEffect(() => { let live = true; store.get().then((kept) => { if (live) { setState(bringBack(kept, folder)); setLoaded(true); } }, () => { if (live) setLoaded(true); }); store.size().then((size) => { if (live && typeof size === "number" && ROW_SIZES[size]) setRow(size); }, () => {}); return () => { live = false; }; }, []);
   const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; state: Choosing }>();
@@ -141,14 +151,14 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
   else if (large && unit && first && lead) body = <>
     <header class="ph-top">
       <IconButton icon="left" label="Back to all photos" onClick={toRows} />
-      <p class="ph-when"><strong>{dayLabel(first.at, year)}, {hourLabel(first.at)}</strong>{many ? <><span>{unit.shots.length} of the same moment</span><span class="ph-tip">{view.close ? "Drag one and all of them move" : "Point at a face and press Space to see it close in all of them"}</span></> : choosing && choices.get(unit.id) && <span class="ph-was" data-mark={choices.get(unit.id)}>{SAYS[choices.get(unit.id) as Choice]}</span>}</p>
+      <p class="ph-when"><strong>{momentLabel(first, narrow ? shortDay(first.at) : dayLabel(first.at, year))}</strong>{many ? <><span>{unit.shots.length} of the same moment</span><span class="ph-tip">{view.close ? "Drag one and all of them move" : "Point at a face and press Space to see it close in all of them"}</span></> : choosing && choices.get(unit.id) && <span class="ph-was" data-mark={choices.get(unit.id)}>{SAYS[choices.get(unit.id) as Choice]}</span>}{first.guess === "file" && !narrow && <span>The photo has no date, so this is the file's</span>}</p>
       <span class="toolbar-grow" />
-      {many && <Button size="sm" kind="ghost" onClick={oneByOne}>Show one by one</Button>}
-      {(many || lead.kind === "photo") && <Button size="sm" kind="ghost" pressed={view.close} title="Point at a place and press Space" onClick={() => setView({ ...view, close: !view.close })}>{view.close ? "Whole photo" : "Real size"}</Button>}
+      {many && <Button size="sm" kind="ghost" onClick={oneByOne}>{narrow ? "One by one" : "Show one by one"}</Button>}
+      {(many || lead.kind === "photo") && <Button size="sm" kind="ghost" pressed={view.close} title="Point at a place and press Space" onClick={() => setView({ ...view, close: !view.close })}>{many ? view.close ? "Whole photos" : "Look closer" : view.close ? "Whole photo" : "Real size"}</Button>}
     </header>
     <section class="ph-stage" tabIndex={-1} aria-label={many ? "Photos of the same moment" : "Photo"}>
       {many ? <Moment key={unit.id} unit={unit} pictures={pictures} facts={facts} view={view} onView={setView} onPoint={(to) => { pointed.current = to; }} picked={pickedHere} onPick={pick} />
-        : <Large photo={lead} pictures={pictures} facts={facts} view={view} onView={setView} onPoint={(to) => { pointed.current = to; }} name={`Photo taken ${dayLabel(first.at, year)}, ${hourLabel(first.at)}`} />}
+        : <Large photo={lead} pictures={pictures} facts={facts} view={view} onView={setView} onPoint={(to) => { pointed.current = to; }} name={`Photo of ${momentLabel(first, dayLabel(first.at, year))}`} />}
       {!many && at > 0 && <button type="button" class="ph-step prev" aria-label="Previous photo" onClick={() => goTo(at - 1)}><Icon name="left" size={18} /></button>}
       {!many && at < list.length - 1 && <button type="button" class="ph-step next" aria-label="Next photo" onClick={() => goTo(at + 1)}><Icon name="right" size={18} /></button>}
     </section>
@@ -168,16 +178,18 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
     </footer>
   </>;
   else {
-    const resume = counts.todo ? chosen ? `Go on, ${counts.todo.toLocaleString("en-US")} to go` : "Choose the good ones" : "See what you chose";
+    const resume = counts.todo ? chosen ? `Go on, ${counts.todo.toLocaleString("en-US")} to go` : narrow ? "Choose" : "Choose the good ones" : "See what you chose";
     body = <>
       <header class="ph-top">
         <IconButton icon="left" label={finishing ? "Back to all photos" : "Back to files"} onClick={back} />
         <p class="ph-when"><strong>{name}</strong><span>{called(photos)}{days > 1 ? ` over ${days} days` : ""}</span></p>
         <span class="toolbar-grow" />
         {!finishing && <>
-          <IconButton icon="minus" label="Smaller photos" shortcut="-" disabled={row === 0} onClick={() => resize(-1)} />
-          <IconButton icon="plus" label="Larger photos" shortcut="+" disabled={row === ROW_SIZES.length - 1} onClick={() => resize(1)} />
-          {chosen > 0 && <MoreMenu label="More" menuLabel="Choices" width={232} groups={[[
+          {!narrow && <><IconButton icon="minus" label="Smaller photos" shortcut="-" disabled={row === 0} onClick={() => resize(-1)} />
+            <IconButton icon="plus" label="Larger photos" shortcut="+" disabled={row === ROW_SIZES.length - 1} onClick={() => resize(1)} /></>}
+          {(narrow || chosen > 0) && <MoreMenu label="More" menuLabel="More for these photos" width={232} groups={[narrow ? [
+            { key: "smaller", label: "Smaller photos", icon: "minus", disabled: row === 0, onSelect: () => resize(-1) },
+            { key: "larger", label: "Larger photos", icon: "plus", disabled: row === ROW_SIZES.length - 1, onSelect: () => resize(1) }] : [], !chosen ? [] : [
             ...(counts.todo ? [{ key: "finish", label: "Finish with what I chose", icon: "check", onSelect: () => setFinishing(true) }] : []),
             { key: "again", label: "Start choosing again", icon: "refresh", onSelect: () => { change(startAgain(state)); setFilter("all"); mini.ui.toast("Your choices are cleared. Press Z to bring them back."); } },
           ]]} />}

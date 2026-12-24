@@ -90,7 +90,7 @@
 .ph-shot.on .ph-frame { outline: 3px solid var(--ok); }
 .ph-pick { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: 34px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: start; cursor: pointer; }
 .ph-pick > b { color: var(--ink); font-weight: var(--fw-semibold); }
-.ph-pick > em { font-style: normal; color: var(--ink2); }
+.ph-pick > em { font-style: normal; color: var(--ink2); white-space: nowrap; }
 .ph-pick > em[data-hint="Sharpest"] { color: var(--ok-ink); font-weight: var(--fw-medium); }
 .ph-pick > em:is([data-hint="Looks blurred"], [data-hint^="Very"]) { color: var(--warn-ink); }
 .ph-pick:hover { color: var(--ink); }
@@ -125,10 +125,11 @@
 @container photos (max-width: 860px) { .ph-when > .ph-tip { display: none; } }
 @container photos (max-width: 620px) {
   .ph-top { padding: 0 var(--sp-2); }
-  .ph-top .ph-when { flex-direction: column; gap: 0; }
+  .ph-top .ph-when { flex-direction: column; gap: 0; overflow: hidden; }
   .ph-when > strong { max-width: 100%; }
   .ph-filters { padding: 0 var(--sp-3) var(--sp-2); }
   .ph-scroll, .ph-pin { padding-inline: var(--sp-3); }
+  .ph-pin { right: var(--sp-2); padding-inline-end: 0; }
   .ph-stage > .ph-zoom:not(.close) { inset: 0; }
   .ph-bar { padding: var(--sp-2) var(--sp-3) var(--sp-3); }
   .ph-acts { grid-template-columns: 1fr auto; gap: var(--sp-2); }
@@ -136,6 +137,9 @@
   .ph-say > .btn { min-width: 0; padding: 0 var(--sp-2); }
   .ph-acts .kbd { display: none; }
   .ph-back > .btn { height: var(--hit); }
+  .ph-when > span { overflow: hidden; text-overflow: ellipsis; }
+  /* No room for both: what is wrong with a shot says more than its second. */
+  .ph-pick:has(em) > span { display: none; }
   .ph-do { flex-wrap: wrap; }
   .ph-do > .btn { flex: 1 1 auto; justify-content: center; }
 }

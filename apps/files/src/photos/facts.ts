@@ -71,11 +71,12 @@ export function factsOf(b: Uint8Array): Facts {
   return none;
 }
 
-/** When a photo was taken as well as can be told: by itself, by its name, or by when the file last changed. `sure` is false for that last one. */
-export function takenAt(photo: { name: string; mtime: number }, facts: Facts | undefined): { at: number; sure: boolean } {
-  if (facts?.at !== undefined) return { at: facts.at, sure: true };
+export interface Taking { at: number; guess?: "hour" | "file" }
+/** When a photo was taken as well as can be told: by itself, by its name, or by when the file last changed. `guess` says what is not known: only its hour, or all of it. */
+export function takenAt(photo: { name: string; mtime: number }, facts: Facts | undefined): Taking {
+  if (facts?.at !== undefined) return { at: facts.at };
   const local = new Date(photo.mtime), changed = Date.UTC(local.getFullYear(), local.getMonth(), local.getDate(), local.getHours(), local.getMinutes(), local.getSeconds());
   const named = dayInName(splitEnding(photo.name, "file")[0]);
-  if (!named) return { at: changed, sure: false };
-  return named.time ? { at: clock(named.day, named.time), sure: true } : { at: clock(named.day), sure: false };
+  if (!named) return { at: changed, guess: "file" };
+  return named.time ? { at: clock(named.day, named.time) } : { at: clock(named.day), guess: "hour" };
 }

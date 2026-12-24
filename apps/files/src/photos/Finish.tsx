@@ -10,9 +10,9 @@ const GROUPS: { choice: Choice; words: string; icon: string }[] = [{ choice: "ke
 
 /** The first few photos of a group, small. */
 function Few({ photos, pictures }: { photos: readonly Photo[]; pictures: Pictures }) {
-  const some = photos.filter((photo) => photo.kind === "photo").slice(0, 4), [, again] = useState(0), ids = some.map((photo) => photo.path).join("\n");
+  const [bad, setBad] = useState<ReadonlySet<string>>(new Set()), [, again] = useState(0), some = photos.filter((photo) => photo.kind === "photo" && !bad.has(photo.path)).slice(0, 4), ids = some.map((photo) => photo.path).join("\n");
   useEffect(() => {
-    const backs = some.map((photo) => pictures.small(photo, 200, () => again((n) => n + 1))), frees = some.map((photo) => pictures.hold(photo));
+    const backs = some.map((photo) => pictures.small(photo, 200, (shown) => { if ("url" in shown) again((n) => n + 1); else setBad((was) => new Set([...was, photo.path])); })), frees = some.map((photo) => pictures.hold(photo));
     return () => { for (const back of backs) back(); for (const free of frees) free(); };
   }, [ids]);
   return <span class="ph-few" aria-hidden="true">{some.map((photo) => { const url = pictures.ready(photo)?.url ?? pictures.quick(photo); return <i key={photo.path} class="ph-one">{url && <img class="ph-little" src={url} alt="" draggable={false} />}</i>; })}</span>;

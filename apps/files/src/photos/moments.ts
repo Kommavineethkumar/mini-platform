@@ -1,9 +1,10 @@
 // Go through photos (Labs): photos by the day they were taken, and shots of one moment put together. Two shots are one moment when they
 // were taken seconds apart and show much the same; the tiny drawings of "Clear out copies" say how alike they look. Pure.
 import type { Print } from "../copies/alike";
+import type { Taking } from "./facts";
 import type { Photo } from "./photo";
 
-export interface Shot { photo: Photo; at: number; /** The time is the photo's own, not the file's. */ sure: boolean }
+export interface Shot extends Taking { photo: Photo }
 /** One thing to look at: a photo, or several shots of the same moment. */
 export interface Unit { id: string; shots: Shot[] }
 export interface DayGroup { key: string; label: string; units: Unit[]; photos: number }
@@ -11,10 +12,15 @@ export interface DayGroup { key: string; label: string; units: Unit[]; photos: n
 export const inTime = (a: Shot, b: Shot): number => a.at - b.at || a.photo.name.localeCompare(b.photo.name, "en", { numeric: true });
 
 const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+const SHORT = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const HOUR = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 const plain = (words: string) => words.replace(",", "");
 export const dayLabel = (at: number, year: number): string => { const own = new Date(at).getUTCFullYear(); return own === year ? plain(DAY.format(at)) : `${plain(DAY.format(at))} ${own}`; };
+/** For a narrow view: "2 May". */
+export const shortDay = (at: number): string => SHORT.format(at);
 export const hourLabel = (at: number): string => HOUR.format(at);
+/** "Saturday 2 May, 10:15", without an hour nobody knows. */
+export const momentLabel = (shot: Shot, day: string): string => shot.guess === "hour" ? day : `${day}, ${hourLabel(shot.at)}`;
 /** With seconds, to tell shots of one moment apart. */
 export const secondLabel = (at: number): string => `${HOUR.format(at)}:${String(new Date(at).getUTCSeconds()).padStart(2, "0")}`;
 const dayKey = (at: number) => new Date(at).toISOString().slice(0, 10);
@@ -53,7 +59,7 @@ export function oneMoment(a: Shot, b: Shot, prints: ReadonlyMap<string, Print>):
   if (!couldBeOne(a, b)) return false;
   const pa = prints.get(a.photo.path), pb = prints.get(b.photo.path);
   if (!pa || !pb || (pa.w > pa.h) !== (pb.w > pb.h)) return false;
-  const { light, colour } = look(pa, pb), quick = a.sure && b.sure && Math.abs(b.at - a.at) <= MOMENT.quick;
+  const { light, colour } = look(pa, pb), quick = !a.guess && !b.guess && Math.abs(b.at - a.at) <= MOMENT.quick;
   return quick ? light >= MOMENT.quickLight && colour <= MOMENT.quickColour : light >= MOMENT.nearLight && colour <= MOMENT.nearColour;
 }
 

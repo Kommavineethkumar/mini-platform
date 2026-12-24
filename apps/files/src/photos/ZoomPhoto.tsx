@@ -13,6 +13,9 @@ const within = (at: number, full: number, box: number) => full <= box ? 0.5 : Ma
 /** The view after moving `dx`, `dy` pixels over a photo drawn at `w` by `h`. Kept inside the photo. */
 export const moved = (view: View, dx: number, dy: number, w: number, h: number, box: { w: number; h: number }): View => ({ ...view, x: within(within(view.x, w, box.w) - dx / w, w, box.w), y: within(within(view.y, h, box.h) - dy / h, h, box.h) });
 
+/** How large a photo is drawn when it is looked at closely: dot for dot. In a small place beside others that would be a cheek and no face, so there it stops earlier. */
+export const closeScale = (fit: number, dense: number, small = false): number => Math.max(fit * 2, small ? Math.min(1 / dense, fit * 4.5) : 1 / dense);
+
 export function ZoomPhoto({ photo, pictures, name, view, onView, onPoint, side, small, facts, press }: {
   photo: Photo; pictures: Pictures; name: string; view: View; onView: (view: View) => void; onPoint?: (at: { x: number; y: number }) => void;
   /** Draw it at no more than this when it is looked at closely; without it, the file itself. */ side?: number;
@@ -34,7 +37,7 @@ export function ZoomPhoto({ photo, pictures, name, view, onView, onPoint, side, 
   const known = facts(photo), pw = shown?.w || known?.w || 0, ph = shown?.h || known?.h || 0;
   if (failed && !shown) return <div ref={box} class="ph-zoom"><p class="ph-cant"><Icon name="image" size={20} /><strong>{photo.name}</strong><span>{failed.message}</span></p></div>;
   const dense = typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1;
-  const fit = pw && ph && size.w ? Math.min(size.w / pw, size.h / ph, 1 / dense) : 0, scale = view.close ? Math.max(1 / dense, fit * 2) : fit;
+  const fit = pw && ph && size.w ? Math.min(size.w / pw, size.h / ph, 1 / dense) : 0, scale = view.close ? closeScale(fit, dense, small) : fit;
   const w = pw * scale, h = ph * scale;
   const x = view.close ? size.w / 2 - within(view.x, w, size.w) * w : (size.w - w) / 2, y = view.close ? size.h / 2 - within(view.y, h, size.h) * h : (size.h - h) / 2;
   const at = (e: { clientX: number; clientY: number }) => {

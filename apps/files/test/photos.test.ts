@@ -8,7 +8,7 @@ import { bringBack, choiceOf, countUp, keep, nextToDo, NOTHING, say, since, star
 import { cutShort, factsOf, takenAt } from "../src/photos/facts";
 import { bandAt, besideRow, dayAt, gridFor, layOut, nearView, shapeOf, type Row } from "../src/photos/layout";
 import { crispness, greyOf, hintsFor, measure, type Measured } from "../src/photos/measure";
-import { dayLabel, groupDays, inTime, look, oneMoment, unitsOf, type Shot } from "../src/photos/moments";
+import { dayLabel, groupDays, inTime, look, momentLabel, oneMoment, unitsOf, type Shot } from "../src/photos/moments";
 import { photosHere, photosOf, type Photo } from "../src/photos/photo";
 import { besideWords, buttonWords, doneWords, folderFor, freeFolder, planFinal } from "../src/photos/plan";
 import { runFinal, undoFinal } from "../src/photos/run";
@@ -19,7 +19,7 @@ import { bytes, exifSeg, JFIF, jpeg, seg, tiff } from "./build-picture";
 const entry = (name: string, size = 1000, kind = "file") => ({ path: `Trip/${name}`, name, kind, size, mtime: 5 });
 const photo = (name: string, over: Partial<Photo> = {}): Photo => ({ path: `Trip/${name}`, name, size: 1000, mtime: 5, kind: "photo", with: [], ...over });
 const T = Date.UTC(2026, 4, 2, 10, 15, 30);
-const shot = (name: string, at: number, over: Partial<Shot> = {}): Shot => ({ photo: photo(name), at, sure: true, ...over });
+const shot = (name: string, at: number, over: Partial<Shot> = {}): Shot => ({ photo: photo(name), at, ...over });
 
 /** A made-up picture of 64 by 64: a bright shape on a slope of colour, `dx` to the side, with grain. */
 function drawing(dx = 0, { tone = 0, seed = 1, flat = false } = {}): Print {
@@ -75,10 +75,10 @@ describe("what a photo says of itself", () => {
     expect(factsOf(bytes([0, 0, 0, 24], "ftypheic", new Uint8Array(200), "Exif iinf", new Uint8Array(30), "Exif\0\0", tiff({ exif: when })))).toEqual({ turn: 1, at: T });
   });
   it("goes by the name, then by the file, and says when it is only a guess", () => {
-    expect(takenAt({ name: "PXL_20260502_101530.mp4", mtime: 1 }, undefined)).toEqual({ at: T, sure: true });
-    expect(takenAt({ name: "IMG-20260502-WA0003.jpg", mtime: 1 }, { turn: 1 })).toEqual({ at: Date.UTC(2026, 4, 2, 12), sure: false });
+    expect(takenAt({ name: "PXL_20260502_101530.mp4", mtime: 1 }, undefined)).toEqual({ at: T });
+    expect(takenAt({ name: "IMG-20260502-WA0003.jpg", mtime: 1 }, { turn: 1 })).toEqual({ at: Date.UTC(2026, 4, 2, 12), guess: "hour" });
     const local = new Date(2026, 4, 2, 10, 15, 30);
-    expect(takenAt({ name: "beach.jpg", mtime: local.getTime() }, { turn: 1 })).toEqual({ at: T, sure: false });
+    expect(takenAt({ name: "beach.jpg", mtime: local.getTime() }, { turn: 1 })).toEqual({ at: T, guess: "file" });
   });
 });
 
@@ -86,6 +86,7 @@ describe("days and moments", () => {
   it("groups by the day it was where the photo was taken", () => {
     const units = [shot("a", Date.UTC(2026, 4, 1, 23, 59)), shot("b", Date.UTC(2026, 4, 2, 0, 1)), shot("c", Date.UTC(2026, 4, 2, 9))].map((one) => ({ id: one.photo.path, shots: [one] }));
     expect(groupDays(units, 2026).map((day) => [day.label, day.photos])).toEqual([["Friday 1 May", 1], ["Saturday 2 May", 2]]);
+    expect([momentLabel(shot("a", T), "2 May"), momentLabel(shot("a", T, { guess: "hour" }), "2 May")]).toEqual(["2 May, 10:15", "2 May"]);
     expect(dayLabel(T, 2027)).toBe("Saturday 2 May 2026");
     expect(groupDays([], 2026)).toEqual([]);
   });
@@ -208,7 +209,7 @@ describe("sharp and dark", () => {
 
 describe("choosing", () => {
   const a = photo("a.jpg"), b = photo("b.jpg"), c = photo("c.jpg"), all = [a, b, c];
-  const unit = (id: string, ...photos: Photo[]) => ({ id, shots: photos.map((one) => ({ photo: one, at: 0, sure: true })) });
+  const unit = (id: string, ...photos: Photo[]) => ({ id, shots: photos.map((one) => ({ photo: one, at: 0 })) });
   it("counts, changes its mind and takes steps back one at a time", () => {
     let state = say(NOTHING, a.path, [[a, "keep"]]);
     state = say(state, b.path, [[b, "leave"], [c, "keep"]]);

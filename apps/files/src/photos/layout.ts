@@ -92,7 +92,9 @@ export function besideRow(layout: Layout, index: number, step: 1 | -1): number {
 }
 
 /** How `count` photos of one shape stand side by side as large as they can in a box; `label` is the room under each. */
-export function gridFor(count: number, shape: number, width: number, height: number, gap: number, label: number, least = 180): { columns: number; w: number; h: number } {
+export function gridFor(count: number, shape: number, width: number, height: number, gap: number, label: number, atLeast = 180): { columns: number; w: number; h: number } {
+  // In a narrow view two still stand beside each other, or there is nothing to compare.
+  const least = Math.min(atLeast, Math.max(60, Math.floor((width - gap) / 2)));
   let best = { columns: 1, w: 0, h: 0 };
   for (let columns = 1; columns <= count; columns++) {
     const rows = Math.ceil(count / columns), room = (width - gap * (columns - 1)) / columns, tall = (height - gap * (rows - 1)) / rows - label;

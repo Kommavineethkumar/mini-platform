@@ -8,9 +8,9 @@ import { hintsFor, type Measured } from "./measure";
 import { secondLabel, type Unit } from "./moments";
 import type { Photo } from "./photo";
 import type { Pictures } from "./pictures";
-import { ZoomPhoto, type View } from "./ZoomPhoto";
+import { closeScale, ZoomPhoto, type View } from "./ZoomPhoto";
 
-/** Photos looked at closely together hold up to this many dots; more than that and each is drawn a little smaller, all of them alike. */
+/** Photos looked at closely together hold up to this many dots. */
 const DOTS = 60_000_000;
 const LABEL = 34, GAP = 12;
 
@@ -50,15 +50,16 @@ export function Moment({ unit, pictures, facts, view, onView, onPoint, picked, o
 
   const photos = unit.shots.map((shot) => shot.photo), shapes = photos.map((photo) => shapeOf(facts(photo)?.w, facts(photo)?.h));
   const grid = gridFor(photos.length, shapes[0] ?? 4 / 3, size.w, size.h, GAP, LABEL);
-  const dots = photos.reduce((sum, photo) => sum + (facts(photo)?.w ?? 4000) * (facts(photo)?.h ?? 3000), 0), longest = Math.max(...photos.map((photo) => Math.max(facts(photo)?.w ?? 4000, facts(photo)?.h ?? 3000)));
-  const side = dots > DOTS ? Math.round(longest * Math.sqrt(DOTS / dots)) : longest;
+  // Looked at closely together, each is drawn as large as it shows and no larger, so even thirty of them stay light.
+  const dense = globalThis.devicePixelRatio || 1, longest = Math.max(...photos.map((photo) => Math.max(facts(photo)?.w ?? 4000, facts(photo)?.h ?? 3000)));
+  const side = Math.min(longest, Math.sqrt(DOTS / photos.length) * 1.15, Math.ceil((longest * closeScale(Math.max(grid.w, grid.h) / longest, dense, true) * dense) / 400) * 400);
   const hints = found.id === unit.id ? hintsFor(photos.map((photo) => found.all.get(photo.path))) : [];
   return <section ref={box} class="ph-moment" aria-label={`${photos.length} photos of the same moment`}>
     {open && <ul style={{ gridTemplateColumns: `repeat(${grid.columns}, ${grid.w}px)`, gap: `${GAP}px` }}>{unit.shots.map((shot, i) => {
       const on = picked.has(shot.photo.path), hint = hints[i];
       return <li key={shot.photo.path} class={`ph-shot${on ? " on" : ""}`} style={{ width: `${grid.w}px` }}>
         <div class="ph-frame" style={{ height: `${grid.h}px` }}>
-          <ZoomPhoto photo={shot.photo} pictures={pictures} facts={facts} view={view} onView={onView} onPoint={onPoint} side={view.close && dots > DOTS ? side : undefined} small name="" press={() => onPick(shot.photo.path)} />
+          <ZoomPhoto photo={shot.photo} pictures={pictures} facts={facts} view={view} onView={onView} onPoint={onPoint} side={view.close && side < longest * 0.9 ? Math.round(side) : undefined} small name="" press={() => onPick(shot.photo.path)} />
           <span class="ph-mark" data-mark={on ? "keep" : undefined} aria-hidden="true">{on && <Icon name="check" size={13} />}</span>
         </div>
         <button type="button" class="ph-pick" aria-pressed={on} aria-label={`Photo ${i + 1} of ${photos.length}${hint ? `, ${hint.toLowerCase()}` : ""}. Keep this one`} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined} title={shot.photo.name} onClick={() => onPick(shot.photo.path)}>
