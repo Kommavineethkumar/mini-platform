@@ -77,6 +77,9 @@ export class CommandLog {
   /** A prompt or command mark has arrived, so the shell does report. */
   heard = false;
 
+  /** `limit`: how many of the newest commands are kept. */
+  constructor(private readonly limit = LOG_LIMIT) {}
+
   get entries(): readonly CmdEntry[] { return this.list; }
   /** The running or last command. */
   get last(): CmdEntry | null { return this.list[this.list.length - 1] ?? null; }
@@ -121,7 +124,7 @@ export class CommandLog {
     this.promptMark = null;
     this.current = e;
     this.list.push(e);
-    while (this.list.length > LOG_LIMIT) { const old = this.list.shift(); if (old) drop(old); }
+    while (this.list.length > this.limit) { const old = this.list.shift(); if (old) drop(old); }
     return e;
   }
 
@@ -171,7 +174,7 @@ export class CommandLog {
     this.list = mergeReplay(this.before, this.list, this.carried);
     this.before = null;
     this.resume(); // nothing in the replay ended it, so it still runs
-    while (this.list.length > LOG_LIMIT) { const old = this.list.shift(); if (old) drop(old); }
+    while (this.list.length > this.limit) { const old = this.list.shift(); if (old) drop(old); }
   }
 
   /** Forget everything, and take the marks out of the terminal. */

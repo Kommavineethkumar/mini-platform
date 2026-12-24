@@ -26,6 +26,7 @@ import { useBarFill } from "./barFill";
 import { CoverItem, useCommandLabs, type CommandLabs } from "./commandLabs";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
+import { byPerson, lastActions } from "./lastActions";
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
@@ -411,6 +412,8 @@ export function App() {
     },
     onActivity: () => activityRefresh(),
     onLogChange: () => commandLabs.current?.changed(),
+    onRunAgain: (id) => { void runAgain(id); },
+    onAskLast: (id) => { last.ask(id); },
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
     onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },
@@ -421,7 +424,7 @@ export function App() {
         setCmdRuns(cmdRunsRef.current);
         // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
         const s = sessionsRef.current.find((x) => x.id === id);
-        const alert = s?.agent ? null : commandAlert(run, exitCode, now, lookingRef.current && activeRef.current === id, s?.title ?? "Terminal");
+        const alert = s?.agent ? null : commandAlert(run, exitCode, now, lookingRef.current && activeRef.current === id, s?.title ?? "Terminal", id);
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
       metaRefresh();
@@ -736,10 +739,25 @@ export function App() {
     const id = activeRef.current;
     const s = id ? live.current.get(id) : undefined;
     const text = s?.term.getSelection() ?? "";
-    if (!text.trim()) { mini.ui.toast("Select some terminal output first"); return; }
+    // Nothing selected: the question is about the last command.
+    if (!text.trim()) { if (!last.ask(id)) mini.ui.toast("Select some terminal output first"); return; }
     const view = sessionsRef.current.find((x) => x.id === id);
-    void mini.intents.send(explainIntent(text, view?.title ?? "terminal", view?.cwd, view?.lastExit)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
+    sendToAgent(explainIntent(text, view?.title ?? "terminal", view?.cwd, view?.lastExit));
   }, []);
+  function sendToAgent(intent: ReturnType<typeof explainIntent>) {
+    void mini.intents.send(intent).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
+  }
+
+  /** Run the last command again, and Ask the Agent about it (lastActions.ts). */
+  const last = useRef(lastActions({
+    activeId: () => activeRef.current,
+    session: (id) => live.current.get(id),
+    view: (id) => { const v = sessionsRef.current.find((x) => x.id === id); return v && { title: v.title, agent: !!v.agent, cwd: v.cwd }; },
+    held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); },
+    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); },
+    send: sendToAgent, toast: (text) => mini.ui.toast(text), toastError: (text) => mini.ui.toastError(text),
+  })).current;
+  const runAgain = async (id = activeRef.current) => { const why = await last.again(id); if (why && !ptyTaken()) mini.ui.toast(why); };
 
   const openLink = (uri: string) => {
     void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) })
@@ -1010,6 +1028,7 @@ export function App() {
       case "snippets": openSnippets(); break;
       case "leave": focusTab(activeTabRef.current); break;
       case "commands": commandLabs.current?.toggleCommands(); break;
+      case "runAgain": void runAgain(); break;
       default:
         if (sc.startsWith("tab")) { const k = tabsRef.current[Number(sc.slice(3)) - 1]; if (k) setTabs(tabsRef.current, k.key); }
         break;
@@ -1359,6 +1378,31 @@ export function App() {
       if (!id || !s) throw new Error(id ? `Session ${id} is not open in this view` : "No terminal session is open");
       return { sessionId: id, title: sessionsRef.current.find((x) => x.id === id)?.title ?? id, text: s.text(Math.min(2000, Math.max(1, input?.lines ?? 200))) };
     });
+    // The last command from Mini's bar. Only the person's own press: an agent has terminal.run.v1, which asks.
+    const own = (ctx: Parameters<typeof byPerson>[0]) => {
+      if (!byPerson(ctx)) throw new Error("Only the person using Mini can do this");
+      if (!lookingRef.current) throw new Error("Open Terminal first, so you can see the command");
+    };
+    const offAgain = mini.handle("terminal.last.run.v1", async (_input: unknown, ctx) => {
+      own(ctx);
+      const why = await last.again();
+      if (why) throw new Error(why);
+      return { ok: true };
+    });
+    const offAsk = mini.handle("terminal.last.ask.v1", async (_input: unknown, ctx) => {
+      own(ctx);
+      if (!last.ask()) throw new Error("Run a command first, then you can ask about it");
+      return { ok: true };
+    });
+    // "Show" on an alert about a command: back to its session, in this view or, when Terminal is not on screen, in the one the shell opens.
+    const offShow = mini.handle("terminal.show.v1", async (input: { sessionId?: string } | undefined, ctx) => {
+      const id = input?.sessionId ?? "";
+      const open = sessionsRef.current.some((x) => x.id === id);
+      if (open) select(id);
+      if (!open && initialized) throw new Error("That session has closed");
+      if (byPerson(ctx)) mini.ui.openView({ view: "main", params: { sessionId: id } });
+      return { sessionId: id };
+    });
     // Copy as call (callType.ts): the shell's "Type in Terminal" types one `mini call` line at the prompt of the session with
     // the keyboard, never followed by Enter. Only the person's own press in Mini sends it, and an agent's call is refused.
     const offType = mini.handle(CALL_TYPE_COMMAND, async (input: { line?: unknown } | undefined, ctx) => {
@@ -1378,11 +1422,13 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList);
+      // In a field (a snippet, a chat message, a tab's name) this chord is not about the terminal; held down, it is not another press.
+      if (sc === "runAgain" && (e.repeat || (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]")))) return;
       if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType();
+      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
@@ -1791,6 +1837,7 @@ export function App() {
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
             {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
+            {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
             {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
@@ -1826,6 +1873,7 @@ export function App() {
           ask={() => { setMenu(null); askAgent(); }}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
+          runAgain={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void runAgain(); } : undefined}
           clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
           history={() => { setMenu(null); openHistory(); }}
           snippets={() => { setMenu(null); openSnippets(); }}
@@ -1901,6 +1949,8 @@ function TerminalMenu(p: {
   copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
+  /** Run that command again; beside it, "Ask the Agent" is about it. */
+  runAgain?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
   leave: () => void;
@@ -1913,6 +1963,10 @@ function TerminalMenu(p: {
     <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
       {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
       {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
+      {!p.selected && p.runAgain && <>
+        <MenuItem icon="refresh" onClick={p.runAgain} shortcut={sk("runAgain")}>Run the last command again</MenuItem>
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent about the last command</MenuItem>
+      </>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.selected && <>

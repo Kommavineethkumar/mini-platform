@@ -15,8 +15,8 @@ const screen = async (sessions: unknown[], settings = {}) => {
 const session = (id: string, o: Record<string, unknown> = {}) => ({ id, shell: "/bin/zsh", cwd: `/home/v/${id}`, status: "running", startedAt: 1, ...o });
 
 describe("Terminal in the launcher", () => {
-  it("declares its sessions and a new one", () => {
-    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["sessions", "screen", "terminal.launcher.sessions.v1"], ["new", "run", "terminal.start.v1"]]);
+  it("declares its sessions, a new one and the last command", () => {
+    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["sessions", "screen", "terminal.launcher.sessions.v1"], ["new", "run", "terminal.start.v1"], ["again", "run", "terminal.last.run.v1"], ["ask", "run", "terminal.last.ask.v1"]]);
   });
 
   it("lists running sessions first, with their state in words", async () => {

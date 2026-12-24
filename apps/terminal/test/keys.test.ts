@@ -105,3 +105,14 @@ describe("the command list's shortcut", () => {
     expect(shortcutLabel("commands", "mac")).toBe("⌘⇧O");
   });
 });
+
+describe("run the last command again", () => {
+  it("is Cmd+Shift+Enter, or Ctrl+Shift+Enter, and leaves every other Enter to the shell", () => {
+    expect(shortcutFor(k("Enter", { metaKey: true, shiftKey: true }), "mac", false)).toBe("runAgain");
+    for (const os of ["win", "linux"] as const) expect(shortcutFor(k("Enter", { ctrlKey: true, shiftKey: true }), os, false)).toBe("runAgain");
+    for (const os of ["mac", "win", "linux"] as const) {
+      for (const mods of [{}, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) expect(shortcutFor(k("Enter", mods), os, false)).toBeNull();
+      expect(shortcutLabel("runAgain", os)).toBe(os === "mac" ? "⌘⇧↩" : "Ctrl+Shift+Enter");
+    }
+  });
+});
