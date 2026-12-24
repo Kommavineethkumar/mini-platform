@@ -721,6 +721,7 @@ const out = await ctx.invoke("habits.order.v1", { ids: [] });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `ids` | list of strings |  |
+| `undo` | object or null | How to take this change back: one of Habits' own actions and its input. Null when nothing changed. |
 
 ## Bring back a deleted habit
 

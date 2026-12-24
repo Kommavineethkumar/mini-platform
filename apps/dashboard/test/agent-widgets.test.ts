@@ -99,7 +99,8 @@ describe("taking any widget off", () => {
     for (const bad of [{ ids: [] }, { ids: "w_links" }, {}, { ids: ["../x"] }]) await expect(worker["dashboard.tile.remove.v1"](bad as never, p.ctx)).rejects.toThrow("ids");
     expect(p.queued()).toEqual([]);
     const added = await worker["dashboard.tile.add.v1"]({ kind: "widget", app: "dev.mini.notes", widget: "recent" }, p.ctx);
-    const out = await worker["dashboard.tile.remove.v1"]({ ids: [added.id ?? ""] }, p.ctx);
+    expect(added.undo).toEqual({ action: "dashboard.tile.remove.v1", input: { ids: [added.id] }, title: "Take the widget off the Dashboard again" });
+    const out = await worker["dashboard.tile.remove.v1"](added.undo?.input as { ids: string[] }, p.ctx);
     expect(out.undo).toBeUndefined(); // it was never on the Dashboard
     const s = await p.open();
     expect(ids(s)).toEqual(["w_links"]);

@@ -2285,6 +2285,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "cities": {
             "type": "array",
             "items": {
@@ -2338,6 +2353,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "cities": {
             "type": "array",
             "items": {

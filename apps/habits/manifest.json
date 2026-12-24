@@ -889,7 +889,7 @@
         "properties": {"ids": {"type": "array", "description": "Habit ids, first one first", "items": {"type": "string"}}},
         "required": ["ids"]
       },
-      "output": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}, "required": ["ids"]},
+      "output": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}, "undo": {"type": ["object", "null"], "description": "How to take this change back: one of Habits' own actions and its input. Null when nothing changed.", "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}}, "title": {"type": "string"}}}}, "required": ["ids"]},
       "sideEffect": "local",
       "handler": "worker"
     },

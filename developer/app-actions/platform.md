@@ -1758,6 +1758,7 @@ const out = await ctx.invoke("platform.clock.add.v1", { city: "…" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. Null when nothing changed. |
 | `cities` | list of objects |  |
 | `cities[].zone` | string |  |
 | `cities[].label` | string |  |
@@ -1785,6 +1786,7 @@ const out = await ctx.invoke("platform.clock.remove.v1", { zone: "…" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. Null when nothing changed. |
 | `cities` | list of objects |  |
 | `cities[].zone` | string |  |
 | `cities[].label` | string |  |

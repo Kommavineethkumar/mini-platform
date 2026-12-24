@@ -220,7 +220,10 @@ export async function putBack(p: UndoPlatform, made: MadeChange, ctx: RunContext
     if (res.status === "pending") return { ok: false, reason: "It waits for an answer in Requests." };
     if (res.status === "denied") return { ok: false, reason: oneLine(res.error?.message || "Not allowed.", MAX_REASON) };
     const not = saysNotDone(hint.action, hint.input, res.output);
-    return not ? { ok: false, reason: oneLine(not, MAX_REASON) } : { ok: true };
+    if (not) return { ok: false, reason: oneLine(not, MAX_REASON) };
+    // A tidy that found a file moved on: what came back is back, and the app says what stayed.
+    if (checkChange(hint.action, hint.input, res.output).check?.state === "partly") return { ok: false, reason: oneLine(isObj(res.output) && typeof res.output.text === "string" ? res.output.text : "Only part of it could be put back.", MAX_REASON) };
+    return { ok: true };
   } catch (e) {
     const o = e as { message?: unknown; error?: { message?: unknown } } | undefined;
     return { ok: false, reason: oneLine(String(o?.error?.message ?? o?.message ?? e), MAX_REASON) };

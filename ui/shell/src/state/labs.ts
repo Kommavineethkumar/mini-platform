@@ -4153,11 +4153,11 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: BROWSER_APP, key: "labsGuide" },
   },
   // Add from a page (docs/design/page-offers.md): the Browser's own setting (apps/browser offersOpen.ts, pageOffers.ts,
-  // core/pageOffers*.ts, ui/PageOffersDialog.tsx). Off, no menu row is offered and no page is read.
+  // core/pageOffers*.ts, ui/PageOffersDialog.tsx). Off, the same row takes only a page's dates and a booking.
   {
     id: "pageoffers",
     name: "Add from a page: events, people, recipes, bills",
-    sentence: "Mini lists the events, people, places, recipes and tables it recognises on a page. One button opens the app that keeps such a thing, already filled in, and you save it there. The page is read on this device, only when you open the list. In a private tab you can only copy, and an Agent's tab is never read.",
+    sentence: "\"Add from this page\" finds dates and bookings. With this on it also finds events, people, places, recipes, bills and tables. The app that keeps it opens filled in, and you save it there. The page is read on this device, only when you ask. In a private tab you can only copy, and an Agent's tab is never read.",
     where: "Browser menu, a page's right-click menu and the command bar: \"Add from this page…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageOffers" },
   },

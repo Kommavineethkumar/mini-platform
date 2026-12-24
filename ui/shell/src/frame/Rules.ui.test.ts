@@ -127,10 +127,25 @@ describe("setting a rule", () => {
   });
   it("starts from a rule many teams want", async () => {
     await open();
-    await click([...must(dialog()).querySelectorAll<HTMLElement>(".rules-ideas button")][1]);
+    await click([...must(dialog()).querySelectorAll<HTMLElement>(".rules-ideas button")][0]);
     expect(says()).toBe("When a task is moved to Review, write “This is ready for you to look at” on it.");
     await click(button("Back"));
     expect(list()).toEqual([]);
+  });
+  it("shows a few ideas first, and offers a team that has rules the ones it does not have", async () => {
+    const titles = () => [...must(dialog()).querySelectorAll<HTMLElement>(".rules-ideas button")].map((b) => b.textContent ?? "");
+    await open();
+    expect(titles()).toHaveLength(5);
+    await click([...must(dialog()).querySelectorAll<HTMLElement>("button")].find((b) => /^Show \d+ more$/.test(b.textContent ?? "")));
+    expect(titles().length).toBeGreaterThan(8);
+    expect(document.activeElement?.textContent).toBe(titles()[5]);
+    rule("a", { when: { on: "done" }, does: [{ do: "shelf" }] }); await act(async () => { rulesHeard.value++; }); await flush(400);
+    expect(titles()).toEqual([]);
+    await click(button("Ideas for more rules…"));
+    expect(document.activeElement?.textContent).toBe(titles()[0]);
+    expect(titles().some((t) => t.startsWith("Keep what is finished at hand"))).toBe(false);
+    await click(document.activeElement as HTMLElement);
+    expect(says()).toContain("When a task is moved to Review");
   });
   it("never offers to finish a task: that is a person's to say", async () => {
     await open(); await click(button("Add a rule"));
@@ -202,6 +217,15 @@ describe("setting a rule", () => {
     await click(button("Save rule"));
     expect(kept()[0]).toMatchObject({ when: { on: "still", column: { id: "review" }, days: 5 } });
     expect(toasts.value.at(-1)?.text).toBe("The rule is on, for tasks that stand still from now on");
+  });
+  it("sees to a task nobody takes, for which nobody can be whoever has it", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("For", "who"); await choose("What starts the rule", "free"); await choose("Which column", "todo"); await type("Name of the new task", "Find somebody");
+    expect(says()).toBe("When nobody takes a task in To do for 3 days, add a task “Find somebody”.");
+    expect(dialog()?.textContent).toContain("The first Mini of your team that is open then sees to it.");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ when: { on: "free", column: { id: "todo" }, days: 3 } });
+    expect(toasts.value.at(-1)?.text).toBe("The rule is on, for tasks nobody takes from now on");
   });
   it("does not add the same rule twice", async () => {
     await open(); rule("a");
@@ -299,6 +323,8 @@ describe("what they did", () => {
     expect(dialog()?.querySelector("[data-run=run-t3]")?.textContent).toContain("It was late, and Asha had it. The rule ran");
     run("t4", ASHA, "Stuck one", { day: "still", since: 5 }); await act(async () => { rulesHeard.value++; }); await flush(400);
     expect(dialog()?.querySelector("[data-run=run-t4]")?.textContent).toContain("Nothing happened to it, and Asha had it. The rule ran");
+    run("t5", ASHA, "Free one", { day: "free", since: 5 }); await act(async () => { rulesHeard.value++; }); await flush(400);
+    expect(dialog()?.querySelector("[data-run=run-t5]")?.textContent).toContain("Nobody had it. The rule ran in Asha’s Mini");
     expect(button("Take back what the rule did for “Launch page”")).toBeUndefined();
     await click(button("Take back what the rule did for “Beta”"));
     expect(portal.rooms.ruleruns?.["run-t2"]?.value).toMatchObject({ state: "undone" });

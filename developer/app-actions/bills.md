@@ -1361,6 +1361,7 @@ const out = await ctx.invoke("bills.currency.set.v1", { currency: "…" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. Null when nothing changed. |
 | `currency` | object |  |
 | `currency.code` | string | ISO 4217 code. |
 | `currency.name` | string |  |

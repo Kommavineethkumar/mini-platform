@@ -30,6 +30,8 @@ afterEach(() => { render(null, host); vi.useRealTimers(); vi.clearAllMocks(); })
 
 describe("Capital Today, decluttered", () => {
   it("folds Expected output, Category, Work mode and Date under More options, and opens it with one press", async () => {
+    // In the day's last hour the next free hour is tomorrow's, and the fold opens by itself to show that date.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 10, 30) });
     await act(() => render(view(), host));
     const plan = sections()[0];
     const disc = plan.querySelector<HTMLDetailsElement>("details.set-disc");

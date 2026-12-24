@@ -631,6 +631,7 @@ const out = await ctx.invoke("spending.currency.set.v1", { currency: "…" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. Null when nothing changed. |
 | `currency` | object |  |
 | `currency.code` | string |  |
 | `currency.name` | string |  |
@@ -661,6 +662,7 @@ const out = await ctx.invoke("spending.category.save.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. Null when nothing changed. |
 | `category` | object |  |
 | `category.id` | string |  |
 | `category.name` | string |  |

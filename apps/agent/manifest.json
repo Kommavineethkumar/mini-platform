@@ -5100,12 +5100,12 @@
     },
     {
       "id": "collab.messages",
-      "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you. Also tell a teammate in their inbox when you suggest a message for their shared chat, finish a part of its checklist, say an answer in it isn't right, answer their question, or change a shared chat that they follow: one short message to them in your team's messages, with a link and none of the words, only when you press the button. Their own notices are marked read once they deal with it"
+      "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you. Also tell a teammate in their inbox when you suggest a message for their shared chat, finish a step of it, ask them to take on a step of yours or say that you can't, say an answer in it isn't right, answer their question, or change a shared chat that they follow: one short message to them in your team's messages, with a link and none of the words, only when you press the button. Their own notices are marked read once they deal with it"
     },
     { "id": "schedule", "reason": "Run your bots' schedules on time with no Agent window open, catch up on runs missed while Mini was closed or paused, and keep the ones that wait for your Start on this device." },
     {
       "id": "portal.api",
-      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs."
+      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs, and the names of the people in your workspace or project when you pick whom to ask for a step of a shared chat."
     }
   ],
   "settings": [
