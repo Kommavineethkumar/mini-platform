@@ -3,13 +3,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
-let events: ((e: any) => void) | null = null;
+let events: ((e: unknown) => void) | null = null;
 let n = 0;
 
 const wv = {
-  create: vi.fn(async (_a: any) => ({ id: `wv${++n}` })),
+  create: vi.fn(async (_a: unknown) => ({ id: `wv${++n}` })),
   navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
   capture: vi.fn(), overlay: vi.fn(async () => ({})),
   setStorePolicy: vi.fn(async (_s: string, _p: string) => ({})),
   inspect: vi.fn(async (_id: string) => ({})),
@@ -45,7 +45,7 @@ const { closedIds } = await import("./core/closed");
 const { buildEntries } = await import("./core/sidebar");
 const { citedTabOf } = await import("./core/kinCited");
 
-const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
 let wid = "wv1";
 const emit = (e: Record<string, unknown>) => events!({ type: "webview.event", id: wid, ...e });
 const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId, tabId).toBeTruthy()); wid = P.pages.value[tabId].wvId!; return wid; };
@@ -146,7 +146,7 @@ describe("third-party cookie setting", () => {
 describe("Reopen closed tab", () => {
   it("brings back the last closed tab with its group and scroll position, and empties its place in the list", async () => {
     stop = P.startPageEffects();
-    await S.dispatch({ type: "createGroup", id: "g1", name: "Research", color: "#336699" } as any);
+    await S.dispatch({ type: "createGroup", id: "g1", name: "Research", color: "#336699" } as never);
     await open("a", "https://a.example/doc", { title: "Doc", group: "g1" });
     await open("b", "https://b.example/", { title: "B" });
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
@@ -250,7 +250,7 @@ describe("Reopen closed tab", () => {
 
   it("keeps only the newest entries, in storage the Browser can read back after a restart", async () => {
     for (let i = 0; i < 25; i++) { await open(`t${i}`, `https://s.example/${i}`); await T.closeTab(`t${i}`); }
-    await vi.waitFor(() => expect((store.get(KV.closed) as any[])?.length).toBe(20));
+    await vi.waitFor(() => expect((store.get(KV.closed) as unknown[])?.length).toBe(20));
     expect((store.get(KV.closed) as any[])[0].url).toBe("https://s.example/24");
     T.closedCount.value = 0;
     await T.loadClosed();

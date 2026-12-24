@@ -5,6 +5,7 @@ import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
+import type { TeamAnswer } from "./core/teamAnswer";
 import { keepMe } from "./teamCopy";
 import worker from "./worker";
 
@@ -24,7 +25,7 @@ function device() {
     if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(args.prefix as string)).map(([key, value]) => ({ key, value })) };
     throw new Error(op);
   });
-  return { kv, hold, cap, widget: (over: object = {}) => worker["browser.widget.team.v1"](undefined, { cap, context, ...over } as never), ask: (over: object = {}) => worker["browser.team.pages.v1"](undefined, { cap, context, ...over } as never) };
+  return { kv, hold, cap, widget: (over: object = {}) => worker["browser.widget.team.v1"](undefined, { cap, context, ...over } as never), ask: (over: object = {}) => worker["browser.team.pages.v1"](undefined, { cap, context, ...over } as never) as Promise<TeamAnswer> };
 }
 const page = (url: string, title: string, by: object, more: object = {}) => ({ v: 1, url, title, at, by, ...more });
 

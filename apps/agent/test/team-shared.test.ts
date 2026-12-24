@@ -1,6 +1,6 @@
 // Shared chats, the rules: which words of a chat may go, how they are carried, and what is refused when it comes out of a room.
 import { describe, expect, it } from "vitest";
-import { checkChat, checkPiece, chatRows, choicesOf, cleanLine, copyRoom, encodeCopy, filterChats, joinPieces, kindRefusal, MAX_COPY_BYTES, mayStop, messages, NAME_MAX, newToken, parseCopy, PIECE_CHARS, pieceId, piecesFor, sha256, type SharedChat, splitPieces } from "../src/core/team/shared";
+import { checkChat, checkPiece, chatRows, choicesOf, cleanLine, copyRoom, encodeCopy, filterChats, joinPieces, kindRefusal, MAX_COPY_BYTES, mayStop, messages, NAME_MAX, newToken, ownLines, parseCopy, PIECE_CHARS, pieceId, piecesFor, sha256, type SharedChat, splitPieces } from "../src/core/team/shared";
 import type { Conversation, ConvItem, Run, Step } from "../src/core/types";
 
 const AT = Date.UTC(2026, 4, 3, 12), WS = { workspaceId: "acc_1/ws_1" };
@@ -58,6 +58,33 @@ describe("what may go", () => {
     expect(got.ok && got.stands).toEqual({ hidden: 1, items: [{ state: "done", text: "Book the hall" }, { state: "now", text: "Call the caterer" }, { state: "stuck", text: "Pay with [redacted]", why: "Waits for the bank" }, { state: "left", text: "Send invites" }] });
     const over = pick(conv({ todo: [{ text: "Book the hall", status: "done" }] as never }));
     expect(over.ok && over.stands).toBeUndefined();
+  });
+  describe("with a plan and no checklist", () => {
+    const plan = (o = {}) => ({ id: "p1", title: "Move the list", summary: "why", status: "approved", createdAt: 1, steps: [
+      { id: "a", text: "Read the list", status: "done", files: ["secret/list.csv"] }, { id: "b", text: "Copy\nthe rows", status: "done", doubt: "Ben's file was refused." },
+      { id: "c", text: "Tell the team", status: "done", outcome: "partly", note: "Two have no address" }, { id: "d", text: "Delete the old list", status: "pending", note: "my own note" }], ...o }) as never;
+    const stands = (o: object) => { const got = pick(conv(o)); return got.ok ? got.stands : undefined; };
+    it("offers its steps, a step in doubt as not done, and nothing else of it", () => {
+      const got = stands({ activePlan: plan() });
+      expect(got?.items).toEqual([{ state: "done", text: "Read the list" }, { state: "left", text: "Copy the rows" }, { state: "stuck", text: "Tell the team", why: "Two have no address" }, { state: "left", text: "Delete the old list" }]);
+      expect(JSON.stringify(got)).not.toMatch(/secret|refused|my own note|Move the list/);
+    });
+    it("names the message that shows the plan", () => {
+      const p = plan(), got = choicesOf(conv({ activePlan: p }), new Map([["r1", run({ plan: p } as never)]]), new Map(), WS);
+      expect(got.ok && got.stands?.plan?.from).toBe("i1");
+    });
+    it("offers none of a plan that is over, dropped, replaced or a skill, and the checklist goes first", () => {
+      for (const o of [{ status: "dropped" }, { status: "revised" }, { skill: { name: "x" } }, { steps: [{ id: "a", text: "Read the list", status: "done" }] }]) expect(stands({ activePlan: plan(o) }), JSON.stringify(o)).toBeUndefined();
+      const todo = [{ id: "1", text: "Book the hall", status: "pending" }];
+      expect(stands({ activePlan: plan(), todo })).toEqual({ hidden: 0, items: [{ state: "left", text: "Book the hall" }] });
+      expect(stands({ activePlan: plan(), todo: [{ id: "1", text: "Book the hall", status: "done" }] })?.items).toHaveLength(4);
+    });
+    it("matches the lines a teammate can take with those that were offered", () => {
+      const p = plan(), open = [{ id: "1", text: "Book the hall", status: "pending" }] as never, over = [{ id: "1", text: "Book the hall", status: "done" }] as never;
+      expect(ownLines(open, p)).toBe(open);
+      expect(ownLines(over, p).map((l) => l.text)[0]).toBe("Read the list");
+      expect(ownLines(over, undefined)).toBe(over);
+    });
   });
   it("keeps a project's chat with that project", () => {
     const c = conv({ projectId: "prj_1", projectWorkspace: "acc_1/ws_1" } as never);

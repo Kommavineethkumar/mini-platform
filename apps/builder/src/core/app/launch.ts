@@ -45,7 +45,7 @@ export const launcherActionId = (ns: string): string => `${ns}.launcher.records.
 export const launcherUndoId = (ns: string): string => `${ns}.launcher.undo.v1`;
 
 /** Characters that draw nothing or turn the text around: Mini refuses a manifest whose titles hold one. */
-const HIDDEN = /[\u00ad\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u2069\u2800\u3164\ufeff\uffa0]/g;
+const HIDDEN = /[\u180b-\u180f\u00ad\u061c\u115f\u1160\u200b-\u200f\u2028-\u202e\u2060-\u2069\u2800\u3164\ufeff\uffa0]/g;
 /** One line for the manifest, without half a character at its end; "" when nothing of it can be seen. */
 const line = (v: string, max: number): string => {
   const s = v.replace(HIDDEN, "").replace(/[\s\p{Cc}]+/gu, " ").replace(/\p{Cs}/gu, "").trim();

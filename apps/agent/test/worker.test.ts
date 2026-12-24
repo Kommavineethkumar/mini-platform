@@ -11,7 +11,7 @@ import { ChildJobs } from "../src/core/child-jobs";
 import type { Conversation, DeadLetterEntry, Run, ContentBlock } from "../src/core/types";
 
 /** A ctx shaped like the host's QuickJS runtime: model streams arrive collected as one array. */
-function fakeCtx(script: unknown[][], invoke: (args: any) => unknown = () => ({ status: "ok", output: { id: "n_1" }, invocation: "i" })) {
+function fakeCtx(script: unknown[][], invoke: (args: unknown) => unknown = () => ({ status: "ok", output: { id: "n_1" }, invocation: "i" })) {
   const kv = new Map<string, unknown>();
   const calls: { cap: string; op: string; args: any }[] = [];
   let n = 0;
@@ -197,7 +197,7 @@ describe("sub-tasks, modes and questions in the worker", () => {
   const say = (t: string) => [{ type: "text", text: t }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }];
   const withCap = (base: ReturnType<typeof fakeCtx>, extra: (cap: string, op: string, args: any) => unknown | undefined) => {
     const inner = base.ctx.cap;
-    base.ctx.cap = (async (cap: string, op: string, args: any = {}) => {
+    base.ctx.cap = (async (cap: string, op: string, args: unknown = {}) => {
       const r = extra(cap, op, args);
       return r !== undefined ? r : inner(cap, op, args);
     }) as never;
@@ -280,7 +280,7 @@ describe("sub-tasks, modes and questions in the worker", () => {
       [{ type: "tool_use", id: "q1", name: "ask_user", input: { question: "Which colour?", choices: ["Red", "Blue"] } }, { type: "done", stopReason: "tool_use" }],
       say("Blue it is."),
     ]);
-    const seen: any[] = [];
+    const seen: unknown[] = [];
     withCap(base, (cap, op, args) => {
       if (cap === "actions.invoke" && op === "ask") {
         seen.push(args);

@@ -3,18 +3,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hush, said, saidText } from "./test-support/said";
 
 const store = new Map<string, unknown>();
-const handlers = new Map<string, (i: any) => Promise<any>>();
-let events: ((e: any) => void) | null = null;
+const handlers = new Map<string, (i: unknown) => Promise<any>>();
+let events: ((e: unknown) => void) | null = null;
 let n = 0;
-let policyNow: any = { org: null, policy: {} };
+let policyNow: unknown = { org: null, policy: {} };
 const wv = {
-  create: vi.fn(async (_a: any) => { const id = `wv${++n}`; setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return { id }; }),
+  create: vi.fn(async (_a: unknown) => { const id = `wv${++n}`; setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return { id }; }),
   navigate: vi.fn(async (id: string) => { setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return {}; }),
   setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})),
   stop: vi.fn(async () => ({})), cancelDownload: vi.fn(async (_id: string, _download: string) => ({})),
   answerDownload: vi.fn(async (_id: string, _download: string, _allow: boolean): Promise<object> => ({})),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
-  capture: vi.fn(async (_id: string): Promise<any> => { throw new Error("unsupported"); }),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
+  capture: vi.fn(async (_id: string): Promise<unknown> => { throw new Error("unsupported"); }),
   onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
 };
 
@@ -52,9 +52,9 @@ const live = await import("./live");
 const { statusLine } = await import("./core/downloads");
 
 const pol = (browser: Record<string, unknown> = {}, agent: Record<string, unknown> = {}) => ({ org: "org_1", policy: { browser, agent } });
-const call = (action: string, input: any = {}) => handlers.get(action)!(input);
-const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
-const set = (info: any) => { policyNow = info; return O.loadOrgPolicy(); };
+const call = (action: string, input: unknown = {}) => handlers.get(action)!(input);
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
+const set = (info: unknown) => { policyNow = info; return O.loadOrgPolicy(); };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 let stop: (() => void)[] = [];

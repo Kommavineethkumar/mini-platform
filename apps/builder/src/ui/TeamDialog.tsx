@@ -54,7 +54,7 @@ export interface TeamDialogProps {
   busy: boolean;
   /** `suggest`: for the app that this one is a copy of, not as an app of its own. `changed`: what is new in this version; `answered`: the comments that are done with it;
    *  `beside`: the turn of the version that stands beside it, for the team to choose. */
-  onShow: (question: string, suggest: boolean, changed: string, answered: string[], beside?: number) => Promise<string | void>;
+  onShow: (question: string, suggest: boolean, changed: string, answered: string[], beside?: number) => Promise<string | undefined>;
   /** Goes to the version that this turn made. */
   onGoTo?: (turn: number) => void;
   onTry: (a: TeamApp) => void;
