@@ -34,6 +34,7 @@ import { inWords, lastRunWords, startWords } from "../routineWords";
 import { canUndo } from "../runDid";
 import { RoutineOffers } from "./RoutineOffers";
 import { SkipRuns } from "./SkipRuns";
+import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
 import { withIntentThing } from "./intentThing";
 
 type Tab = "recipes" | "routines";
@@ -45,11 +46,12 @@ type Panel =
   | { kind: "pick"; thing: ForThing }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
   | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing }
-  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
+  /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
+  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number }
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { inputs?: Record<string, string>; recipeId?: string; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown };
+type Params = { inputs?: Record<string, string>; recipeId?: string; /** With `recipeId`: its new-routine sheet, filled in (../offer.ts). Nothing is saved until the person presses Save. */ routine?: unknown; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new"; /** "Run a recipe on this" (../forThing.ts): the thing on screen in another app. */ forThing?: unknown };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -67,7 +69,7 @@ export function App() {
   useSettle(tabPanel, tab, SETTLE_SM);
   const [q, setQ] = useState("");
   const [headMenu, setHeadMenu] = useState<{ x: number; y: number } | null>(null);
-  const [panel, setPanel] = useState<Panel>(() => params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : pickFor(params) ?? { kind: "none" });
+  const [panel, setPanel] = useState<Panel>(() => params.recipeId ? opened(params.recipeId, params) : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : pickFor(params) ?? { kind: "none" });
   const panelNow = useRef(panel);
   panelNow.current = panel;
   const [pendingBot, setPendingBot] = useState<BotPreset | null>(null);
@@ -154,7 +156,7 @@ export function App() {
       const a = withIntentThing(args.params ?? args);
       if (c?.name === "view.params" && a.draft) { void drafts.open(a.draft).then((there) => { if (!there) draftGone(); }).catch(draftGone); return; }
       const picking = c?.name === "view.params" && !a.recipeId ? pickFor(a) : null;
-      if (c?.name === "view.params" && held.current && (picking || a.edit === "new" || (a.recipeId && (a.inputs || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
+      if (c?.name === "view.params" && held.current && (picking || a.edit === "new" || (a.recipeId && (a.inputs || a.routine || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
       if (picking) { void refresh.current(); setAsking(false); setTab("recipes"); setPanel(picking); return; }
       if (c?.name === "view.params" && a.edit === "new") newRecipe();
       if (c?.name === "view.params" && a.conversationId) {
@@ -168,7 +170,7 @@ export function App() {
       if (c?.name === "view.params" && a.recipeId) {
         // "Open in Recipes" right after the Agent saved it: the list this view holds may not have it yet.
         void refresh.current();
-        setPanel({ kind: "detail", id: a.recipeId, inputs: a.inputs });
+        setPanel(opened(a.recipeId, a));
       } else if (c?.name === "view.params" && a.inputs) {
         setPanel((current) => current.kind === "detail" ? { ...current, inputs: a.inputs } : current);
       }
@@ -371,7 +373,7 @@ export function App() {
           onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "routine" && find(panel.recipeId) && (
-        <RoutineSheet key={panel.routineId ?? "new"} recipe={find(panel.recipeId)!} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
+        <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { deleted.current = { kind: "routine", id }; }} />
       )}
       {showDeleted && <RecentlyDeleted onClose={() => setShowDeleted(false)} onPutBack={() => void d.refresh()} />}
@@ -386,6 +388,12 @@ function pickFor(p: Params): Panel | null {
 }
 /** A recipe's sheet with the thing in the input that takes it. */
 const onThing = (r: Recipe, thing: ForThing): Panel => ({ kind: "detail", id: r.id, inputs: inputsWith(r, thing), names: { [thing.value]: thing.title } });
+
+/** What a link to a recipe opens: its new-routine sheet when it says when, else the recipe. Filled in with what fits, and no more than that. */
+function opened(recipeId: string, p: Params): Panel {
+  const inputs = readInputs(p.inputs), start = readRoutineStart(p.routine);
+  return start ? { kind: "routine", recipeId, inputs, start, at: Date.now() } : { kind: "detail", id: recipeId, inputs };
+}
 
 /** Is this recipe already open to run? */
 const showsRecipe = (panel: Panel, recipeId: string) => panel.kind === "detail" && panel.id === recipeId;

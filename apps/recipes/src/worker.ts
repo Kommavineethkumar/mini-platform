@@ -97,6 +97,8 @@ import {
   validateRecipe,
 } from "./core";
 import { inputsShape, type LastAnswers } from "./lastAnswers";
+import { findAnswer } from "./find";
+import { offerRecipe } from "./offer";
 import { recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
@@ -1164,6 +1166,17 @@ export default defineWorker<RecipesActions>({
     const q = (input?.q ?? "").trim().toLowerCase();
     if (q) list = list.filter((r) => `${r.title} ${r.description}`.toLowerCase().includes(q));
     return { recipes: list };
+  },
+
+  /** The ready-made recipes that do what is asked for (find.ts), and one of them filled in for the person to open (offer.ts). Both only read. */
+  async "recipes.find.v1"(input, ctx) {
+    return findAnswer(await allRecipes(ctx), input);
+  },
+  async "recipes.offer.v1"(input, ctx) {
+    const id = String(input?.recipeId ?? "").trim();
+    const recipe = id ? await findRecipe(ctx, id) : undefined;
+    if (!recipe) throw Object.assign(new Error(`There is no recipe “${id.slice(0, 80)}”. Take the id from recipes.find.v1.`), { code: "not_found" });
+    return offerRecipe(recipe, input);
   },
 
   async "recipes.save.v1"(input, ctx) {

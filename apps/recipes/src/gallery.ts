@@ -66,7 +66,7 @@ const SAME: readonly (readonly string[])[] = [
   ["todo", "to-do", "to do", "task", "checklist"],
   ["standup", "stand-up", "status", "progress"],
   ["bookmark", "favourite", "favorite", "read later"],
-  ["summarise", "summarize", "summary", "digest", "recap", "wrap up", "wrap-up"],
+  ["summarise", "summarize", "summary", "digest", "recap", "report", "wrap up", "wrap-up"],
   ["browser", "web", "website", "internet", "online"],
   ["code", "developer", "programming", "git", "commit"],
   ["daily", "every day", "day"],
@@ -76,19 +76,20 @@ const SAME: readonly (readonly string[])[] = [
   ["terminal", "command line", "shell", "console"],
   ["agent", "ai", "assistant"],
   ["team", "board", "colleague"],
+  ["big", "large", "huge"],
 ];
 const SMALL = new Set(["a", "an", "and", "for", "in", "into", "my", "of", "on", "the", "this", "to", "with"]);
 
-const plain = (s: string): string => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+export const plain = (s: string): string => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
 const hasWord = (hay: string, word: string): boolean => {
   for (let i = hay.indexOf(word); i >= 0; i = hay.indexOf(word, i + 1)) if (i === 0 || !/[\p{L}\p{N}]/u.test(hay.charAt(i - 1))) return true;
   return false;
 };
 
 /** One thing asked for: the letters typed, found anywhere (one or two letters only where a word starts), and other words for it, found where a word starts. */
-interface Term { typed: string; same: readonly string[] }
+export interface Term { typed: string; same: readonly string[] }
 
-function termsOf(q: string): Term[] {
+export function termsOf(q: string): Term[] {
   let left = ` ${plain(q)} `;
   const terms: Term[] = [];
   // Words that belong together first ("clean up"), so "up" is not looked for by itself.
@@ -100,23 +101,25 @@ function termsOf(q: string): Term[] {
   return terms;
 }
 
-const wordsOf = (r: Recipe): string => plain([
+export const wordsOf = (r: Recipe): string => plain([
   r.title, r.description, groupLabel(groupOf(r)), CATEGORIES.find((c) => c.value === r.category)?.label ?? "Other",
   ...r.apps.map(appName), usesAgent(r) ? "Agent" : "",
 ].join(" \n "));
+
+const says = (hay: string, t: Term): boolean => (t.typed.length < 3 ? hasWord(hay, t.typed) : hay.includes(t.typed));
+/** Does this text hold the word asked for, or another word for it? */
+export const holdsTerm = (hay: string, t: Term): boolean => says(hay, t) || t.same.some((s) => hasWord(hay, s));
 
 /** The recipes that hold every word of `q`, those named so first. An empty search finds everything, in its own order. */
 export function searchRecipes(recipes: readonly Recipe[], q: string): Recipe[] {
   const terms = termsOf(q);
   if (!terms.length) return [...recipes];
-  const says = (hay: string, t: Term) => (t.typed.length < 3 ? hasWord(hay, t.typed) : hay.includes(t.typed));
-  const holds = (hay: string, t: Term) => says(hay, t) || t.same.some((s) => hasWord(hay, s));
   const rank = (r: Recipe): number => {
     const title = plain(r.title);
     if (terms.every((t) => says(title, t))) return 0;
-    if (terms.every((t) => holds(title, t))) return 1;
+    if (terms.every((t) => holdsTerm(title, t))) return 1;
     const all = wordsOf(r);
-    return terms.every((t) => says(all, t)) ? 2 : terms.every((t) => holds(all, t)) ? 3 : 4;
+    return terms.every((t) => says(all, t)) ? 2 : terms.every((t) => holdsTerm(all, t)) ? 3 : 4;
   };
   return recipes.map((r, i) => ({ r, i, n: rank(r) })).filter((x) => x.n < 4).sort((a, b) => a.n - b.n || a.i - b.i).map((x) => x.r);
 }
