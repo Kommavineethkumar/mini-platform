@@ -163,3 +163,13 @@ it("asks before Escape loses the dishes ticked to share, in whatever order, and 
   await key("Escape");
   expect(closed).toHaveBeenCalledTimes(2);
 });
+
+it("comes back to the button that opened a new dish when Escape leaves it", async () => {
+  await add("Bread");
+  await open();
+  await press("Add dish");
+  expect(document.querySelector("h1")?.textContent).toBe("Add dish");
+  await key("Escape");
+  await settle();
+  expect(nameOf(document.activeElement as Element)).toBe("Add dish");
+});
