@@ -125,7 +125,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.18.0",
+    "version": "0.18.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -186,7 +186,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.26.0",
+    "version": "0.26.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -333,7 +333,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.41.0",
+    "version": "1.42.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -561,7 +561,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.20.0",
+    "version": "1.20.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
