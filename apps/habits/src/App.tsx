@@ -9,6 +9,7 @@ import { HabitForm } from "./HabitForm";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
 import type { OnTick } from "./Tick";
+import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { TodayPage } from "./TodayPage";
 import { explain, useHabits } from "./useHabits";
 
@@ -20,6 +21,7 @@ export function App() {
   const { lists, version, error, clearError, load, send, run, change } = useHabits();
   const [page, setPage] = useState<Page>({ at: "today" }), [form, setForm] = useState<"new" | HabitView | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]), [said, setSaid] = useState("");
+  const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [restOpen, setRestOpen] = useState(false), [starting, setStarting] = useState(false);
   const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0);
   useKeepFocus(root);
@@ -48,9 +50,9 @@ export function App() {
     setPage(to);
     root.current?.parentElement?.scrollTo?.({ top: 0 });
   }
-  function toast(text: string, undo: () => Promise<unknown>) {
+  function toast(text: string, undo?: () => Promise<unknown>) {
     const id = ++nextToast.current;
-    setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] }]);
+    setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, ...(undo ? { actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] } : {}) }]);
   }
 
   const onTick: OnTick = (h, input, amount) => {
@@ -124,12 +126,13 @@ export function App() {
                   ))}
                 </ul>
               </>
-            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })}
+            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} reminding={reminder.on} onRemind={() => setReminding(true)}
               onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
       {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} onClose={() => { clearError(); setForm(null); }} />}
+      {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); toast(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />}
       <ToastStack items={toasts} label="Habits" center pauseOnHover pauseWhenHidden onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />
     </>
   );
