@@ -205,6 +205,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-run[data-run="stopped"] { color: var(--warn-ink); }
 :root[data-motion="reduced"] .sb-run .mini-spin { border-top-color: var(--sb-label) !important; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-run .mini-spin { border-top-color: var(--sb-label) !important; } }
+@media (forced-colors: active) { .sb-run .mini-spin { border-color: GrayText; border-top-color: Highlight !important; } }
 /* On an app's icon the mark stands in the lower corner, on the sidebar's own colour, clear of the update badge above it. */
 .app-run { position: absolute; right: 0; bottom: 0; display: flex; border-radius: var(--r-round); background: var(--sb-ring, var(--bg)); pointer-events: none; }
 .sb-item.dim .sb-fw { opacity: .8; }
