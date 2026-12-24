@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.80.0",
+    "version": "1.81.0",
     "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
     "size": 2492159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.80.0",
+      "version": "1.81.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47398,14 +47398,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.26.0",
+    "version": "0.30.0",
     "sha256": "d26619f66a4471e5667f2cbff3488aa480884a7b31afd1e56c86de9ddd07f8a3",
     "size": 300998,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.26.0",
+      "version": "0.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -75660,14 +75660,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.70.1",
+    "version": "0.72.0",
     "sha256": "fef23c9176aea5c0e5da2c2a42b899218b2c661ea1d3a49097355739d2f8ab75",
     "size": 630591,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.70.1",
+      "version": "0.72.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
