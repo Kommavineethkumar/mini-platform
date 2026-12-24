@@ -269,6 +269,8 @@ export const newTaskParam = (p: unknown): boolean => !!p && typeof p === "object
 
 /** `{ requestForm: id }` (Mini's launcher): the form to open over the board. */
 export const formParam = (p: unknown): string | undefined => { const id = p && typeof p === "object" ? (p as { requestForm?: unknown }).requestForm : undefined; return typeof id === "string" ? formOfKey(id) : undefined; };
+/** `{ show: "room" }`: Who has room, asked for from the launcher or the Dashboard's team week. */
+export const roomParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { show?: unknown }).show === "room";
 
 const activeInspectionScope = (ctx: Ctx) => {
   const active = mini.context;
@@ -722,6 +724,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const queueNew = () => { wantNew.current = true; setWantTick((n) => n + 1); };
   const wantPlan = useRef(planParam(mini.view.params)); // Plan today (Labs): asked for by its widget
   useEffect(() => { if (data && wantPlan.current) { wantPlan.current = false; labs.show("plan"); } }, [data, wantTick]);
+  const wantRoom = useRef(roomParam(mini.view.params));
+  useEffect(() => {
+    if (!data || !wantRoom.current) return;
+    wantRoom.current = false;
+    if (personal) mini.ui.toast("Who has room is for a team's board. This one is only yours.");
+    else if (!labs.room) mini.ui.toast("Who has room is turned off in Board's settings.");
+    else labs.show("room");
+  }, [data, wantTick]);
   // "Add to a task…" in another app (linkedWork.ts). `pressed` is false for params the view opened with, which come back with a restored layout.
   const readWork = (params: unknown, pressed: boolean) => { const read = readAddWork(params, Date.now()); return read && { read, pressed }; };
   const [firstWork] = useState(() => readWork(mini.view.params, false));
@@ -736,6 +746,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   });
   useEffect(() => mini.on("command", (c) => {
     const args = (c as { args?: unknown }).args;
+    if (roomParam(args)) { wantRoom.current = true; setWantTick((n) => n + 1); return; }
     if (planParam(args)) { wantPlan.current = true; setWantTick((n) => n + 1); return; }
     const t = taskParam(args);
     const form = formParam(args);
