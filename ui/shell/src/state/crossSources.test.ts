@@ -114,12 +114,12 @@ describe("searching them", () => {
     await searchWorkspace("atlas", ACTIONS.map((a) => ({ ...a, sideEffect: "local" }) as ActionInfo), invoke, A);
     expect(invoke).not.toHaveBeenCalled();
   });
-  it("leaves out what an app marks private: busy blocks, Only me events and private rows", async () => {
+  it("leaves out busy blocks and what an app marks private, and marks the person's own Only me events so they stay here", async () => {
     const r = await searchWorkspace("atlas", ACTIONS, host({
       "schedule.events.list.v1": { private: true, events: [event("e1", "Atlas private", { onlyMe: true }), event("", "Atlas busy", { busy: true }), event("e2", "Atlas team")] },
       "reader.library.list.v1": { documents: [{ path: "atlas.pdf", title: "Atlas", private: true }] },
     }), A);
-    expect(r.hits.filter((h) => h.kind === "event" || h.kind === "document").map((h) => h.ref)).toEqual(["e2"]);
+    expect(r.hits.filter((h) => h.kind === "event" || h.kind === "document").map((h) => [h.ref, h.facts?.private])).toEqual([["e1", true], ["e2", undefined]]);
   });
   it("keeps at most three rows of a kind", async () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => i);

@@ -3,7 +3,8 @@
 // app's own read-only action, so an app that is not installed is simply absent. Each row carries the view params that open
 // that exact thing, and `stillThere` asks the same app again just before it opens.
 //
-// Left out on purpose: whatever an app marks private or gives as a busy block (`mayShow`), and what a terminal shows or was
+// Left out on purpose: whatever an app marks private or gives as a busy block (`mayShow`; the person's own Only me events are
+// theirs to find, and are marked `facts.private` so they are never kept or handed on), and what a terminal shows or was
 // asked to do: a session is known by its name and folder.
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "./crossSearch";
@@ -28,7 +29,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 /** What an app marks private, or gives without its words, is not for the launcher. */
-const mayShow = (r: Row): boolean => r.private !== true && r.onlyMe !== true && r.busy !== true && r.redacted !== true;
+const mayShow = (r: Row): boolean => r.private !== true && r.busy !== true && r.redacted !== true;
 const rows = (out: unknown, key: string): Row[] => {
   const list = (out as Row | null | undefined)?.[key];
   return Array.isArray(list) ? list.filter((x): x is Row => !!x && typeof x === "object" && mayShow(x as Row)) : [];
@@ -39,9 +40,9 @@ const says = (q: string, ...fields: unknown[]): boolean => {
   const hay = fields.map(str).join(" ").toLowerCase();
   return wordsOf(q).every((w) => hay.includes(w));
 };
-/** Those whose title says it best first, otherwise as they came, at most `MORE_PER_KIND`. */
-const best = (hits: CrossHit[], q: string): CrossHit[] =>
-  hits.map((h) => ({ h, n: titleMatch(q, h.title) })).sort((a, b) => b.n - a.n).slice(0, MORE_PER_KIND).map((x) => x.h);
+/** Those whose title says it best first, otherwise as they came, at most `max`. */
+const best = (hits: CrossHit[], q: string, max = MORE_PER_KIND): CrossHit[] =>
+  hits.map((h) => ({ h, n: titleMatch(q, h.title) })).sort((a, b) => b.n - a.n).slice(0, max).map((x) => x.h);
 const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
 // ---------------------------------------------------------------- when, in words
@@ -82,7 +83,7 @@ export function eventsOf(out: unknown): Row[] {
 }
 
 /** The soonest first, then those of the last days; a repeating event is one row, at its next time. */
-export function hitsFromEvents(events: readonly Row[], q: string, appId: string, now: number): CrossHit[] {
+export function hitsFromEvents(events: readonly Row[], q: string, appId: string, now: number, max = MORE_PER_KIND): CrossHit[] {
   const found = events.flatMap((e) => {
     const id = str(e.id), title = oneLine(e.title), start = Date.parse(str(e.start)), end = Date.parse(str(e.end));
     if (!id || !title || !Number.isFinite(start)) return [];
@@ -92,13 +93,13 @@ export function hitsFromEvents(events: readonly Row[], q: string, appId: string,
     const left = wordsOf(q).filter((w) => w !== day.toLowerCase()).join(" ");
     if (!says(left, title, people.join(" "))) return [];
     const over = (Number.isFinite(end) ? end : start) <= now;
-    return [{ id, title, start, end, day: str(e.day) || str(e.start).slice(0, 10), people, over, named: titleMatch(left, title) > 0 }];
+    return [{ id, title, start, end, day: str(e.day) || str(e.start).slice(0, 10), people, over, onlyMe: e.onlyMe === true, named: titleMatch(left, title) > 0 }];
   });
   found.sort((a, b) => Number(b.named) - Number(a.named) || Number(a.over) - Number(b.over) || (a.over ? b.start - a.start : a.start - b.start));
   const seen = new Set<string>();
-  return found.filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, MORE_PER_KIND).map((e) => {
+  return found.filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, max).map((e) => {
     const when = e.start <= now && !e.over ? `Now, until ${clock(e.end)}` : whenWords(e.start, now);
-    return { id: `event:${appId}:${e.id}`, kind: "event" as const, title: e.title, sub: when, appId, ref: e.id, params: { eventId: e.id, day: e.day }, hay: `${dayWords(e.start, now)} ${e.people.join(" ")}` };
+    return { id: `event:${appId}:${e.id}`, kind: "event" as const, title: e.title, sub: when, appId, ref: e.id, params: { eventId: e.id, day: e.day }, hay: `${dayWords(e.start, now)} ${e.people.join(" ")}`, ...(e.onlyMe ? { facts: { private: true as const } } : {}) };
   });
 }
 
@@ -107,7 +108,7 @@ export function hitsFromEvents(events: readonly Row[], q: string, appId: string,
 /** The most PDFs the Reader remembers (its MAX_RECENT). */
 const LIBRARY_MAX = 30;
 /** `reader.library.list.v1` → `{ documents: [{ path, title, page, pages }] }`: recent PDFs, newest first. */
-export function hitsFromDocuments(out: unknown, q: string, appId: string): CrossHit[] {
+export function hitsFromDocuments(out: unknown, q: string, appId: string, _now = 0, max = MORE_PER_KIND): CrossHit[] {
   return best(rows(out, "documents").filter((d) => str(d.path) && says(q, d.title, d.path)).map((d) => {
     const path = str(d.path), page = num(d.page), pages = num(d.pages);
     const at = page && pages ? `Page ${page} of ${pages}` : "";
@@ -115,12 +116,12 @@ export function hitsFromDocuments(out: unknown, q: string, appId: string): Cross
       id: `document:${appId}:${path}`, kind: "document" as const, title: oneLine(d.title) || path.slice(path.lastIndexOf("/") + 1),
       sub: [at, folderOf(path)].filter(Boolean).join(" · ") || "PDF", appId, ref: path, params: { path, ...(page ? { page } : {}) }, hay: path,
     };
-  }), q);
+  }), q, max);
 }
 
 /** `moldable.pages.list.v1` → `{ pages: [{ id, title }] }`, and `moldable.search.v1` → `{ results: [{ page: title, excerpt }] }`.
  *  The search names a page by its title only, so what it found inside a page counts only when one page has that title. */
-export function hitsFromNotebook(list: unknown, found: unknown, q: string, appId: string): CrossHit[] {
+export function hitsFromNotebook(list: unknown, found: unknown, q: string, appId: string, max = MORE_PER_KIND): CrossHit[] {
   const pages = rows(list, "pages").filter((p) => str(p.id));
   const inside = new Map(rows(found, "results").map((r) => [str(r.page), oneLine(r.excerpt)]));
   const alone = (title: string) => pages.filter((p) => str(p.title) === title).length === 1;
@@ -131,7 +132,7 @@ export function hitsFromNotebook(list: unknown, found: unknown, q: string, appId
       id: `notebook:${appId}:${str(p.id)}`, kind: "notebook" as const, title: oneLine(title) || "Untitled",
       sub: excerpt && excerpt !== oneLine(title) ? excerpt : "Page in Moldable", appId, ref: str(p.id), params: { page: str(p.id) }, hay: excerpt ?? "",
     }];
-  }), q);
+  }), q, max);
 }
 
 const QUEUE_WORDS: Record<string, string> = { inbox: "Inbox", queued: "Queued", running: "Running", needs_input: "Needs input", completed: "Completed", cancelled: "Cancelled" };
@@ -157,7 +158,7 @@ export function hitsFromQueue(out: unknown, q: string, appId: string): CrossHit[
 
 /** `terminal.sessions.v1` → `{ sessions: [{ id, title, cwd, status, agent? }] }`: the ones still running, by name and folder. While a
  *  coding agent runs, Terminal calls the session by the agent's latest prompt or summary; here it is called by the agent. */
-export function hitsFromSessions(out: unknown, q: string, appId: string): CrossHit[] {
+export function hitsFromSessions(out: unknown, q: string, appId: string, _now = 0, max = MORE_PER_KIND): CrossHit[] {
   return best(rows(out, "sessions").flatMap((s) => {
     if (!str(s.id) || s.status !== "running") return [];
     const cwd = oneLine(s.cwd, 300), agent = s.agent && typeof s.agent === "object" ? (s.agent as Row) : undefined;
@@ -166,16 +167,16 @@ export function hitsFromSessions(out: unknown, q: string, appId: string): CrossH
     if (!says(q, title, cwd)) return [];
     const state = agent?.status === "waiting" ? "Waiting for you" : agent?.status === "working" ? "Working" : "";
     return [{ id: `session:${appId}:${str(s.id)}`, kind: "session" as const, title, sub: [cwd, state].filter(Boolean).join(" · ") || "Running", appId, ref: str(s.id), params: { sessionId: str(s.id) } }];
-  }), q);
+  }), q, max);
 }
 
 /** `recipes.routines.list.v1` → `{ routines: [{ id, label, enabled, nextSlot?, host?: { nextAt } }] }`. */
-export function hitsFromRoutines(out: unknown, q: string, appId: string, now: number): CrossHit[] {
+export function hitsFromRoutines(out: unknown, q: string, appId: string, now: number, max = MORE_PER_KIND): CrossHit[] {
   return best(rows(out, "routines").filter((r) => str(r.id) && says(q, r.label)).map((r) => {
     const next = num((r.host as Row | undefined)?.nextAt) ?? num(r.nextSlot);
     const sub = r.enabled === false ? "Paused" : next !== undefined && next > now ? `Next run: ${whenWords(next, now)}` : "Routine";
     return { id: `routine:${appId}:${str(r.id)}`, kind: "routine" as const, title: oneLine(r.label) || "Routine", sub, appId, ref: str(r.id), params: { tab: "routines", routineId: str(r.id) } };
-  }), q);
+  }), q, max);
 }
 
 // ---------------------------------------------------------------- asking
@@ -187,25 +188,27 @@ export interface SourceAsk {
   read: (kind: MoreKind, id: string) => ActionInfo | undefined;
   /** What `map` makes of the answer; undefined when there is no such action or it did not answer in time (it is then named as failed). */
   ask: <T>(a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, appId: string) => T) => Promise<T | undefined>;
+  /** The most rows of each kind; more than usual when the search is limited to one place. */
+  max?: number;
 }
 
 /** One promise per app, so a slow or failing one holds up no other. */
-export function moreSources({ query: q, now, read, ask }: SourceAsk): Promise<CrossHit[]>[] {
-  const one = async (kind: MoreKind, id: string, map: (out: unknown, q: string, appId: string, now: number) => CrossHit[], input: Record<string, unknown> = {}) =>
-    (await ask(read(kind, id), input, (out, appId) => map(out, q, appId, now))) ?? [];
+export function moreSources({ query: q, now, read, ask, max = MORE_PER_KIND }: SourceAsk): Promise<CrossHit[]>[] {
+  const one = async (kind: MoreKind, id: string, map: (out: unknown, q: string, appId: string, now: number, max: number) => CrossHit[], input: Record<string, unknown> = {}) =>
+    (await ask(read(kind, id), input, (out, appId) => map(out, q, appId, now, max))) ?? [];
   const events = async () => {
     const a = read("event", EVENTS_LIST);
     if (!a) return [];
     const parts = await Promise.all(eventRanges(now).map((r) => ask(a, r, eventsOf)));
-    return hitsFromEvents(parts.flatMap((p) => p ?? []), q, a.appId, now);
+    return hitsFromEvents(parts.flatMap((p) => p ?? []), q, a.appId, now, max);
   };
   const notebook = async () => {
     const a = read("notebook", NOTEBOOK_LIST);
     if (!a) return [];
     const [list, found] = await Promise.all([ask(a, {}, (out) => out), ask(read("notebook", NOTEBOOK_SEARCH), { query: q }, (out) => out)]);
-    return hitsFromNotebook(list, found, q, a.appId);
+    return hitsFromNotebook(list, found, q, a.appId, max);
   };
-  const capital = async () => best((await Promise.all([one("capital", BACKLOG_LIST, hitsFromBacklog), one("capital", QUEUE_LIST, hitsFromQueue)])).flat(), q);
+  const capital = async () => best((await Promise.all([one("capital", BACKLOG_LIST, hitsFromBacklog), one("capital", QUEUE_LIST, hitsFromQueue)])).flat(), q, max);
   return [events(), one("document", DOCUMENTS_LIST, hitsFromDocuments, { limit: LIBRARY_MAX }), notebook(), capital(), one("session", SESSIONS_LIST, hitsFromSessions), one("routine", ROUTINES_LIST, hitsFromRoutines)];
 }
 

@@ -10,6 +10,7 @@ import { SELECTION_GROUP_KEY } from "./barRows";
 import { UNDO_GROUP_KEY } from "./barUndo";
 import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
+import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
 import { QUICK_GROUP_KEY } from "./quickAdd";
 
@@ -116,6 +117,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     case PINNED_GROUP_KEY:
       add(query ? "You pinned it, and every word you typed matches it well." : "You pinned it, so it leads the bar.");
       if (query) add(...queryReasons(query, item));
+      return out;
+    case PICK_UP_GROUP_KEY:
+      add("You opened it from here lately.", "The list is kept on this device only.");
       return out;
     case SELECTION_GROUP_KEY:
       add(`It works on the text you selected${app ? ` in ${app}` : ""}.`, "It shows only while that text rides along, and runs only when you press it.");

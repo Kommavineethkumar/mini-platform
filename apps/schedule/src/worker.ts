@@ -110,10 +110,12 @@ export default defineWorker<ScheduleActions>({
   },
 
   // Chat reads the schedule (agentEvents.ts). Events only the person can see are busy blocks unless they chose otherwise.
+  // Only the person themselves (Mini's launcher) sees their Only me events in full, marked `onlyMe`; anyone else as the setting says.
   async "schedule.events.list.v1"(input, ctx) {
+    const person = ctx.actor?.kind === "user" && !ctx.task;
     try {
       const { events, capped } = await readEvents(ctx);
-      return listEvents(events, input, Date.now(), { includePrivate: chatReadsPrivate(ctx.settings), incomplete: capped });
+      return listEvents(events, input, Date.now(), { includePrivate: person || chatReadsPrivate(ctx.settings), incomplete: capped });
     } catch (e) {
       // A locked Mini refuses the read (`sealed_locked`): say so, so the person unlocks instead of retrying. Nothing is shown from before the lock.
       const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
