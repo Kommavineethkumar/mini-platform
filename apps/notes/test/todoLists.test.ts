@@ -25,10 +25,10 @@ describe("notes.todos.open.v1", () => {
     const got = await worker["notes.todos.open.v1"](undefined, ctx);
     expect(got).toEqual({
       todos: [
-        { noteId: b, noteTitle: "Milk", text: "Milk", line: 1, updatedAt: START + DAY },
-        { noteId: b, noteTitle: "Milk", text: "Eggs", line: 2, updatedAt: START + DAY },
-        { noteId: a, noteTitle: "Launch", text: "Write notes", line: 3, updatedAt: START },
-        { noteId: a, noteTitle: "Launch", text: "Ship by 5 Jan", line: 8, due: "2027-01-05", updatedAt: START },
+        { noteId: b, noteTitle: "Milk", text: "Milk", said: "Milk", line: 1, updatedAt: START + DAY },
+        { noteId: b, noteTitle: "Milk", text: "Eggs", said: "Eggs", line: 2, updatedAt: START + DAY },
+        { noteId: a, noteTitle: "Launch", text: "Write notes", said: "Write notes", line: 3, updatedAt: START },
+        { noteId: a, noteTitle: "Launch", text: "Ship by 5 Jan", said: "Ship by 5 Jan", line: 8, due: "2027-01-05", updatedAt: START },
       ],
       count: 4, notes: 2, text: "### Milk\n\n- Milk\n- Eggs\n\n### Launch\n\n- Write notes\n- Ship by 5 Jan",
     });

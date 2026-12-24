@@ -34,13 +34,13 @@ export const teamJobs = computed<JobGroup[]>(() => {
   const groups: { title: string; jobs: (Job | false)[] }[] = [
     { title: "Work together", jobs: [
       front ? { id: "talk", title: `Talk about “${front.title}”`, sub: "Its comments open beside it. Type @ and a name to tell somebody", icon: "chat", open: () => openDiscussion(front) }
-        : { id: "talk", title: "Find what your team talks about", sub: "Every item with comments. Open one of them to answer", icon: "chat", open: openDiscussionList },
+        : { id: "talk", title: "Find what your team talks about", sub: "Every item with comments, open questions and decisions", icon: "chat", open: openDiscussionList },
       { id: "here", title: "See who is here now", sub: "Go to what a teammate has open, or follow along", icon: "users", open: openPeopleHere },
       { id: "keep", title: "Open what your team works from", sub: "The team shelf holds the things your team keeps for each other", icon: "bookmark", open: () => openShelf(scope) },
     ] },
     { title: "Keep up", jobs: [
       { id: "changed", title: "See what changed", sub: "What your teammates did here, in every app", icon: "history", open: () => openActivity(scope) },
-      self && { id: "goals", title: "See what you are working toward", sub: "The goals here, and how far each one is", icon: "flag", open: () => openGoals(scope) },
+      self && { id: "goals", title: "See what you are working toward", sub: "The goals here, how far each one is, and how the week went", icon: "flag", open: () => openGoals(scope) },
       canGoAway.value && { id: "away", title: "Say you are going away", sub: "Until when, and who covers for you", icon: "cal", open: openAway },
     ] },
     { title: "Know your team", jobs: [
