@@ -54,10 +54,10 @@ export function Groups() {
               </thead>
               <tbody>
                 {groups.flatMap((g) => [
-                  <tr key={g.group}><td colSpan={ORG_ROLES.length + 1} class="cap" style={{ background: "var(--wash)", height: 28 }}>{g.group}</td></tr>,
+                  <tr key={g.group}><td colSpan={ORG_ROLES.length + 1} class="cap" style={{ background: "var(--wash)", height: 28 }}><span>{g.group}</span></td></tr>,
                   ...g.items.map((p) => (
                     <tr key={p.id}>
-                      <th scope="row" style={{ fontWeight: "var(--fw-regular)", textTransform: "none", letterSpacing: 0, fontSize: "var(--pt-fs-sm)", color: "var(--ink)", whiteSpace: "normal", padding: "var(--sp-15) var(--sp-25)", height: 40, minWidth: 200 }}>
+                      <th scope="row" class="adm-role-perm" style={{ fontWeight: "var(--fw-regular)", textTransform: "none", letterSpacing: 0, fontSize: "var(--pt-fs-sm)", color: "var(--ink)", whiteSpace: "normal", padding: "var(--sp-15) var(--sp-25)", height: 40 }}>
                         {p.label}{p.note && <span class="muted" style={{ display: "block", fontSize: "var(--pt-fs-sm)" }}>{p.note}</span>}
                       </th>
                       {ORG_ROLES.map((r) => <td key={r} style={{ textAlign: "center" }}><CellView cell={p.who[r]} role={r} perm={p.label} /></td>)}

@@ -41,12 +41,12 @@ export function openGoal(g: StartGoal): boolean {
 const adding = new Map<string, Promise<string | null>>();
 
 /** Add one app that comes with Mini. Null when it is in, else why not, in plain words. Two asks at once are one install. */
-function addApp(id: string): Promise<string | null> {
+export function addApp(id: string): Promise<string | null> {
   const running = adding.get(id);
   if (running) return running;
   const run = (async () => {
     const e = bundledApps.peek().get(id);
-    if (!e) return "One of its apps does not come with this Mini.";
+    if (!e) return "One of the apps does not come with this Mini.";
     try {
       const r = await api.install({ kind: "catalog", from: "local", packageId: e.packageId, version: e.version }, { kind: "user", trustFirstParty: true });
       return r.status === "installed" ? null : `${e.name} needs your review first. Add it from the Library.`;

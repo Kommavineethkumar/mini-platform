@@ -1,8 +1,8 @@
 // The desktop's top bar, from Remote: live activities (progress, countdowns, buttons), status items, and the
 // system switches (Do Not Disturb, Presenting, Agent mode).
-import { Badge, EmptyPanel, Icon } from "@mini/kit";
+import { Badge, Icon } from "@mini/kit";
 import type { RemoteLiveActivity, RemoteSnapshot, RemoteStatusItem } from "../protocol";
-import { fmtCountdown } from "../model";
+import { activityClock, clockMoves } from "../model";
 import { FeedbackIcon, useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
@@ -14,10 +14,11 @@ export function alertCount(s: RemoteSnapshot): number {
 }
 
 export function ActivityRow({ ctl, a, compact }: { ctl: RemoteCtl; a: RemoteLiveActivity; compact?: boolean }) {
-  const now = useNow(ctl.visible && !!a.endsAt, 1000);
+  const now = useNow(ctl.visible && clockMoves(a), 1000);
   const fb = (k: string) => ctl.feedback[`actv:${a.key}:${k}`];
   const pct = typeof a.progress === "number" ? Math.max(0, Math.min(1, a.progress)) : null;
-  const left = a.endsAt ? a.endsAt - now : null;
+  // The compact row's title is the paused time already.
+  const clock = compact && a.compact?.text ? null : activityClock(a, now);
   const act = (op: "activity_action" | "activity_open" | "activity_dismiss", action?: string) => {
     ctl.haptic();
     const cmd = op === "activity_action" ? { op, key: a.key, action: action! } : { op, key: a.key };
@@ -31,8 +32,8 @@ export function ActivityRow({ ctl, a, compact }: { ctl: RemoteCtl; a: RemoteLive
           <span class="actv-title">{compact ? a.compact?.text || a.title : a.title}</span>
           {!compact && (a.subtitle || a.appName) && <span class="muted">{a.subtitle ?? a.appName}</span>}
         </span>
-        {pct !== null && !compact && left === null && <span class="num actv-pct" aria-hidden="true">{Math.round(pct * 100)}%</span>}
-        {left !== null && <span class="num actv-cd">{fmtCountdown(left)}</span>}
+        {pct !== null && !compact && clock === null && <span class="num actv-pct" aria-hidden="true">{Math.round(pct * 100)}%</span>}
+        {clock !== null && <span class="num actv-cd">{clock}</span>}
         {a.stale && <Badge>Out of date</Badge>}
         {a.proactive && <Badge kind="agent">Proactive</Badge>}
       </button>
@@ -86,10 +87,11 @@ export function SystemToggles({ ctl, compact }: { ctl: RemoteCtl; compact?: bool
       <button type="button" class={`tb-btn${shell.presenting ? " on" : ""}`} aria-pressed={shell.presenting} onClick={() => toggle("set_presenting", !shell.presenting)}>
         <FeedbackIcon state={ctl.feedback.set_presenting} icon="eyeoff" />Presenting
       </button>
-      <span class="seg" role="radiogroup" aria-label="Agent mode">
+      {!compact && <span class="muted sys-label" aria-hidden="true">What the agent may do</span>}
+      <span class="seg" role="radiogroup" aria-label="What the agent may do">
         {(["read", "ask", "full"] as const).map((m) => (
           <button type="button" role="radio" aria-checked={shell.agentMode === m} class={shell.agentMode === m ? "on" : ""} onClick={() => mode(m)}>
-            {m === "read" ? "Read" : m === "ask" ? "Ask" : "Full"}
+            {m === "read" ? "Look only" : m === "ask" ? "Ask first" : "Make changes"}
           </button>
         ))}
       </span>
@@ -105,7 +107,6 @@ export function TopbarList({ ctl, compact }: { ctl: RemoteCtl; compact?: boolean
       <SystemToggles ctl={ctl} compact={compact} />
       {show && activities.map((a) => <ActivityRow key={a.key} ctl={ctl} a={a} compact={compact} />)}
       {show && statusItems.map((it) => <StatusItemRow key={it.appId} ctl={ctl} it={it} />)}
-      {show && !activities.length && !statusItems.length && !compact && <EmptyPanel size="inline" icon={null} title="Nothing live in the top bar." />}
     </div>
   );
 }

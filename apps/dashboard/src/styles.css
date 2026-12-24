@@ -710,6 +710,9 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 /* Wrap up the day (Labs, ui/WrapUpCard.tsx): one card above the grid in the late afternoon, and what it leaves for the next day.
    The light in its corner is low sun: it is there while something is left to settle and goes down when nothing is. */
 .wu { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); max-width: 1400px; margin: 0 auto var(--sp-3); }
+/* While both this and Team today are folded to a button, the two share one line. */
+.wu:has(> .btn:only-child):has(+ .setup-wrap), .wu:has(> .btn:only-child) + .setup-wrap { display: inline-flex; margin-inline: 0 var(--sp-1); }
+.wu:has(> .btn:only-child):has(+ .setup-wrap) { margin-inline-start: max(0px, calc((100% - 1400px) / 2)); }
 .wu:empty { display: none; }
 .wu-card { position: relative; overflow: clip; box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5) var(--sp-5); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: mini-fade var(--dur-enter) var(--ease) both; }
 .wu-card::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(75% 130% at 100% 0, color-mix(in srgb, var(--warn) 13%, transparent), transparent 72%); transition: opacity var(--dur-slow) var(--ease); }
@@ -774,6 +777,40 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .wu-carried-t { min-width: 0; margin-inline: var(--sp-1); }
 @media (max-width: 560px) { .wu-card { padding: var(--sp-35) var(--sp-3) var(--sp-4); } .wu-tomorrow { grid-template-columns: minmax(0, 1fr); } .wu-tomorrow > .wu-end { margin-top: 0; } }
 @media (forced-colors: active) { .wu-card, .wu-morning { border: 1px solid CanvasText; } .wu-card::before { display: none; } .wu-check { border: 1px solid CanvasText; } }
+/* The week ahead (Labs, ui/WeekAheadCard.tsx): one sentence, then a row for each working day. The bar only repeats the words beside
+   it, so a narrow window leaves it out and the rows read as a list. */
+.wk-card { box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: mini-fade var(--dur-enter) var(--ease) both; }
+.wk-says { margin: 0; font-size: var(--fs-lead); line-height: var(--lh); overflow-wrap: anywhere; }
+.wk-days { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wk-day { display: grid; grid-template-columns: minmax(0, 28rem) minmax(0, 1fr); align-items: start; gap: 0 var(--sp-5); padding-block: var(--sp-1); }
+.wk-day + .wk-day { border-top: 1px solid var(--hair-0); }
+.wk-open { box-sizing: border-box; min-width: 0; min-height: var(--hit); display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: baseline; gap: 0 var(--sp-3); margin-inline-start: calc(-1 * var(--sp-15)); padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); text-align: start; }
+.wk-name { font-weight: var(--fw-medium); }
+.wk-date { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); white-space: nowrap; }
+.wk-fill { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.wk-words { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.wk-bar { display: flex; block-size: 4px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); }
+.wk-bar > i { display: block; block-size: 100%; background: var(--accent); }
+.wk-bar > i[data-part="planned"] { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.wk-due { min-width: 0; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; font-size: var(--fs-body); line-height: var(--lh); }
+.wk-tasks { min-width: 0; display: flex; flex-wrap: wrap; gap: 0 var(--sp-1); }
+.wk-n { padding-block: var(--sp-1); color: var(--muted); font-variant-numeric: tabular-nums; }
+.wk-task { min-width: 0; max-width: 100%; min-height: var(--hit); display: inline-flex; align-items: center; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.wk-task-t { min-width: 0; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-more { color: var(--muted); }
+button.wk-open:hover, .wk-task:hover { background: var(--c-row-hov-c, var(--hover)); }
+button.wk-open:active, .wk-task:active { background: var(--press); }
+.wk-tight { grid-column: 2; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15) var(--sp-1); font-size: var(--fs-sm); color: var(--warn-ink); }
+.wk-tight > svg { flex: none; }
+.wk-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+@media (max-width: 760px) {
+  .wk-card { padding: var(--sp-35) var(--sp-3); }
+  .wk-day { grid-template-columns: minmax(0, 1fr); }
+  .wk-open { grid-template-columns: 8.5rem minmax(0, 1fr); }
+  .wk-due { grid-template-columns: 8.5rem minmax(0, 1fr); column-gap: var(--sp-15); }
+  .wk-bar { display: none; }
+}
+@media (forced-colors: active) { .wk-card { border: 1px solid CanvasText; } .wk-bar { border: 1px solid CanvasText; } .wk-bar > i { background: Highlight; forced-color-adjust: none; } }
 
 /* Look closer (Labs, ui/LookDialog.tsx): a tile, large. Text that a tile cuts short wraps here, and the dialog does the scrolling. */
 .lc { flex: 1; min-width: 0; box-sizing: border-box; padding: var(--sp-3) var(--sp-4) var(--sp-4); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink); --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }
@@ -813,12 +850,22 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .dp-line { max-width: 1400px; margin: var(--sp-3) auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .dp-line[data-empty] { flex-direction: column; justify-content: center; margin-top: var(--sp-8); text-align: center; }
 .dp-none { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
-.dp-word { position: absolute; left: 10px; bottom: 10px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); pointer-events: none; }
+.dp-word { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - var(--sp-10)); box-sizing: border-box; overflow-wrap: anywhere; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); pointer-events: none; }
 .dp-word[data-part="always"] { color: var(--muted); font-weight: var(--fw-medium); }
 .dp-pick { overflow-x: auto; }
 .dp-pick .mini-seg { display: flex; }
 .dp-pick .mini-seg > [role="tab"] { flex: 1 1 auto; justify-content: center; padding-inline: var(--sp-15); }
 .dp-hours { font-size: var(--fs-meta); color: var(--muted); }
+
+/* A project's own widgets (ui/ProjectTiles.tsx): one line over them, and a thin one under them, before the rest. */
+.pj-head { max-width: 1400px; margin: 0 auto var(--sp-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.pj-head h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.pj-tile { flex: none; width: 14px; height: 14px; border-radius: var(--r-xs); background: var(--muted); }
+.grid[data-band]::before { content: ""; position: absolute; left: 0; right: 0; top: var(--band-y); height: 1px; background: var(--hair); }
+.pj-none { margin: var(--sp-8) auto 0; text-align: center; font-size: var(--fs-body); color: var(--muted); }
+.toast-keep { display: flex; justify-content: center; margin-top: var(--sp-15); }
+.toast-keep .btn { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; box-shadow: var(--pill-shadow); }
+@media (forced-colors: active) { .pj-tile { border: 1px solid CanvasText; } .grid[data-band]::before { background: CanvasText; } }
 
 /* Since you last looked (ui/Since.tsx): one quiet line, and a short list once it is asked for. */
 .sl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); }

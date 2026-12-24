@@ -5,6 +5,7 @@ import { jobsBlock, keepJob, keepJobSpec, readBotJobs } from "./bot-jobs";
 import { looksOf } from "./bot-looks";
 import { bringUpdateSpec, broughtBlock, readBotUpdates } from "./bot-updates";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
+import { deepCopy } from "./copy";
 import { noteEasy, pickEasyModel, type EasyModel } from "./easy-steps";
 import { costPlatform, CostLimit, addCost, offCostLimit, onCostLimit, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
@@ -48,6 +49,8 @@ import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { askedByPerson, sayAttended } from "./asked";
+import { aboutSearch, askedApps, canSearchApps, searchApps, searchSources, searchSummary, searchTitle, thingsText, type Answer, type Search } from "./search-apps";
+import { searchCallStopped, wallSearchOutput } from "./customs-search";
 import { forOneQuestion, markOneQuestion, withoutMarks, withoutOneQuestion } from "./one-question";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
@@ -75,13 +78,14 @@ import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, un
 import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
 import { addSources, attachmentSources, extractSources } from "./sources";
+import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speaksOfTable, tablePath, tableQuestion, tableSeen, UNANSWERED } from "./tableAsks";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { FailedCalls, changedNothing, failureForModel, inputHint, mayHaveLanded, readFailure, saidItFailed } from "./step-failure";
 import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
-import { promptSkills, skillsBlock } from "./skills";
+import { promptSkills, skillsBlock, usable } from "./skills";
 import { SharedWork } from "./shared-work";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
@@ -146,6 +150,7 @@ import {
   SUBMIT_TASK_GRAPH,
   TASK_ASSIGN_TOOL,
   TEAM_CHATS,
+  SEARCH_APPS,
   TODO_TOOL,
   VIRTUAL_TOOLS,
   TODO_UPDATE_TOOL,
@@ -363,6 +368,10 @@ const MAX_OPEN_REMINDERS = 5;
 const TOOL_LIST_WAITS_MS = [300, 1_200];
 /** The wait before a read that failed for a passing reason is tried once more. */
 const READ_RETRY_MS = 500;
+/** How long one app has to answer a search over many (core/search-apps.ts): a slow one is named, and the others are not held up. */
+const SEARCH_ANSWER_MS = 6000;
+/** What the host says of a read that this run or the person's settings do not allow. */
+const CLOSED_ERRORS: ReadonlySet<string> = new Set(["forbidden", "denied_by_rule", "request_denied", "capability_not_granted", "capability_not_declared", "unauthenticated"]);
 /** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
 const STAMP_BUDGET_MS = 2_000;
 /** The most `runTurn` waits to learn who may call `report_issue`: a read budget, not a rule threshold. */
@@ -392,6 +401,8 @@ function partitionToolWaves(uses: readonly ToolUse[], tools: ToolMap): { paralle
     const action = resolveTool(tools, u.name);
     if (action?.sideEffect !== "none") return false;
     if (action.id === "agent.memory.remember.v1" || action.id === "agent.memory.forget.v1") return false;
+    // One table at a time: each may ask the person first, and a long one fills the worker's memory.
+    if (isTableRead(action)) return false;
     const isBrowser = action.appId === BROWSER_APP || action.id.startsWith("browser.");
     return !(isBrowser && browserUses > 1);
   };
@@ -1140,6 +1151,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     grantsUsed: [],
     sources: [],
     origin: opts.origin ?? "ui",
+    ...(opts.asked && !isSub ? { asked: true as const } : {}),
     ...(opts.handoffTrust && opts.handoffTrust.results !== "free" ? { resultsHeld: true as const } : {}),
     context: opts.context,
     ...(parent ? { parentRunId: parent.runId, parentStepId: parent.stepId } : {}),
@@ -1440,12 +1452,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff && (await memoryEnabled(p.store, { project: reviewScope.project }));
   const allowedActions = intersectActions(actions, scopeAllowed(conv, opts), opts.allowedActions);
   // Earlier chats are the person's own: an unattended bot or mail chat does not get to read them, and neither does a run with memory off.
-  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions };
+  // What is in a table is told only to a run of the person's own message ("Yes, when I ask", core/tableAsks.ts).
+  const tablesAsked = personAsked(opts, run, conv, !!input.resume);
+  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions, tables: tablesAsked };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
   const activatedNamespaces = new Set<string>();
   const { tools, activeActionIds } = initialActiveTools(offered, allTools, conv.history, progressive);
+  if (progressive && tablesAsked && speaksOfTable(run.prompt)) activateToolNamespaces(offered, allTools, tools, activeActionIds, activatedNamespaces, new Set(["tables"]));
+  /** Tables the person let this run look in, or not, by path. */
+  const tablesAnswered = new Map<string, boolean>();
   // A bot's working memory (`bot-mem:<id>`): the real store, or an in-memory copy for a dry run or a sandbox. A Test
   // Bench overlay is merged into that copy and kept up to date in place, so the caller sees what the run would save.
   const overlay = conv.bot ? opts.botStateOverlay : undefined;
@@ -1551,13 +1568,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Prompt 35: a reviewed run collects its context the same way the preview did and keeps only what the person approved.
   // Anything changed, missing or denied blocks the run (or, if the review says so, is left out); nothing unreviewed is
   // added; secrets are redacted. The record is kept on the run either way.
+  // One the person turned off is left out, and said. One they have not read stops the run: going on without its guidance, or
+  // with someone else's unread words, would both be wrong.
+  for (const name of botLoad.off) run.segments.push({ type: "notice", kind: "info", text: `The skill ${name} is turned off, so this ran without it.` });
   let contextBlocked = !review && botLoad.unverified.length
     ? "Mini could not verify a team skill configured for this bot. Check its current skills and start a new run."
-    : undefined;
+    : !review && botLoad.waiting.length
+      ? `This works with a skill you have not read yet: ${botLoad.waiting.join(", ")}. Open Skills, read it and choose Use this skill, then start again.`
+      : undefined;
   let projectInfo = loadedProjectInfo;
   let pinnedSent = pinnedSource;
   if (review) {
-    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: botLoad.unverified };
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: [...botLoad.unverified, ...botLoad.waiting] };
     const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
     const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
     run.consumedContext = gate.consumed;
@@ -1690,7 +1712,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, projects: !!lookNames, teamChats: !!teamChats, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, projects: !!lookNames, teamChats: !!teamChats, searchApps: !workRun && !dryRun && canSearchApps(offered), report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2106,9 +2128,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     await dropLeft();
     await editRunGoal((goal) => forgetGoalRun(goal, runId)).catch(() => undefined);
     // A finished task (one that used tools) is kept in memory for 30 days so the agent can recall it later. A dry run
-    // or a sandbox changed nothing, so it leaves memory as it was too.
+    // or a sandbox changed nothing, so it leaves memory as it was too. A chat that answered from a table keeps that to itself:
+    // memory is read in other chats, by bots and by scheduled runs, and the person's yes was to this one.
     if (memoryActive && !dryRun && !ephemeral) {
-      if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0 && !planGate?.shown) {
+      if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0 && !planGate?.shown && !tableSeen(conv?.history ?? [])) {
         const web = webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : [])));
         // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
         if (carry && !parent) carry.noteEpisode(text);
@@ -2713,6 +2736,69 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await saveRun();
       return res(content, failed);
     }
+    if (tu.name === SEARCH_APPS) {
+      if (!virtualBase.searchApps) return res("There is nothing to search across apps in this run. Use an app's own search.", true);
+      const asked = askedApps(tu.input);
+      if (!asked) return res("question is required: a few words about what to find.", true);
+      const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(SEARCH_APPS), toolUseId: tu.id, risk: "read", title: searchTitle(asked), input: storable(tu.input, 4000), status: "running", startedAt: now() };
+      run.steps.push(step);
+      run.segments.push({ type: "step", stepId: step.id });
+      textSeg = undefined;
+      thinkSeg = undefined;
+      await saveRun();
+      /** The searches that answer with other people's words (a page's title, a teammate, an invite) or an earlier chat's, and whose. */
+      const whose = new Map<string, string>();
+      let kept = 0;
+      const answers: Search = await searchApps(asked, {
+        offered, installed: actions, now: now(),
+        ask: async (a, input) => {
+          const r = await askQuietly(a, input);
+          if (r.is !== "ok") return r;
+          const web = inspectResult(a.id, r.output);
+          if (web.web) whose.set(a.id, a.id.startsWith("browser.") ? "a saved web page" : web.source);
+          if (!filesHere) return r;
+          const wall = await wallSearchOutput(p.store, a, r.output, filesHere);
+          kept += wall.kept;
+          return { is: "ok", output: wall.output };
+        },
+      });
+      if (signal?.aborted) {
+        step.status = "stopped";
+        step.endedAt = now();
+        return res("Stopped by the person before this finished.", true);
+      }
+      const said = thingsText(answers, (id) => allTools.nameOf.get(id));
+      const told = guidesFor([...activeActionIds]);
+      // The tools that read the best results in full, so opening one takes one step and not a look for its tool first.
+      const readers = progressive ? [...new Set(answers.things.slice(0, 3).flatMap((t) => t.readWith ?? []))].flatMap((id) => offered.find((a) => a.id === id) ?? []) : [];
+      const loaded = activateActions(readers, allTools, tools, activeActionIds);
+      if (loaded.length) {
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+      }
+      const src = searchSources(answers);
+      if (src.length) {
+        step.sources = src;
+        addSources(run.sources, src);
+      }
+      const { things, ...rest } = answers;
+      step.output = storable({ ...rest, things: things.map(({ source: _s, score: _n, ...t }) => t) }, 16_000);
+      step.summary = searchSummary(answers);
+      step.status = "ok";
+      step.endedAt = now();
+      let content = said;
+      if (said) {
+        // Other people's words are held to a web page's rules; the person's own are data too, and a warning when they hold orders.
+        const found = scanText(said);
+        const from = [...new Set(answers.things.flatMap((t) => whose.get(t.action) ?? []))].join(", ");
+        carry?.markIn(said);
+        if (from) guard.recordStain(from, said);
+        if (from || found.flagged) content = wrapUntrusted(SEARCH_APPS, { web: true, source: from || "the person's apps", ...found, notice: "", envelope: false }, said);
+        if (found.flagged) content += flagOrders({ source: from || "the person's apps", reasons: found.reasons });
+      }
+      await saveRun();
+      return loadedWith([content, aboutSearch(answers), kept ? `Left out: ${kept} kept in another room.` : ""].filter(Boolean).join("\n\n"), loaded, told);
+    }
     if (tu.name === SUBMIT_PLAN) {
       if (!virtualBase.plan && !(planGate && !executingPlan)) return res("submit_plan is only available in plan mode.", true);
       const parsed = parsePlan(tu.input, { now: now(), newId, short: !!planGate });
@@ -3034,7 +3120,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (inp.skill) {
       const name = inp.skill.replace(/^\/+/, "");
       const listed = await runSkillCatalog();
-      const available = listed.find(s => s.id === name) ?? listed.find(s => !s.shadowed && s.name === name);
+      const available = usable(listed).find(s => s.id === name || s.name === name);
       const body = available ? await p.readSkill?.(available.id, runContext).catch(() => undefined) : undefined;
       if (!body) return err(`No readable skill named ${name} is available.`);
       if (!matchesRunSkillRead({ name: available?.id }, body, listed)) {
@@ -3460,6 +3546,36 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    * `retried`: the person chose Retry for this call after an interruption left its outcome unknown.
    */
   // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
+  /**
+   * One read of an app for a search over many (core/search-apps.ts), held to what a call by the model is: the run's rules, hooks and
+   * Rooms, the host's own word, and what the app tells an agent. It never asks the person: a read that would is left out instead.
+   */
+  const askQuietly = async (action: ActionInfo, input: Record<string, unknown>): Promise<Answer> => {
+    try {
+      const gated = await prepareToolCall({ action: action.id, info: action, schema: action.input, input, mode: guard.mode, rules: permissionRules, host: guard.current, hooks: opts.hooks, run, signal });
+      if (gated.kind === "denied" || gated.call.requiresApproval || action.sideEffect !== "none" || action.asks) return { is: "closed" };
+      if (filesHere && await searchCallStopped(p.store, action, gated.call.input, filesHere)) return { is: "closed" };
+      let scoped = guard.scope(action, gated.call.input, runId, run.title, chatKinOfRun(run));
+      if (takes(action, "unattended") && isPlain(scoped)) scoped = sayAttended(scoped, run, askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }));
+      const late = new AbortController();
+      const timer = setTimeout(() => late.abort(), SEARCH_ANSWER_MS);
+      const both = anySignal(signal, late.signal);
+      try {
+        const r = await untilStopped(p.invoke(action.id, scoped, runId, gated.call.mode, runContext, undefined, both.signal), both.signal);
+        if (r.status === "ok") return { is: "ok", output: r.output };
+        // Nobody is asked for a look around: the question the host put up is taken back.
+        if (r.status === "pending") await p.cancelRequest?.(r.request).catch(() => undefined);
+        return { is: "closed" };
+      } finally {
+        clearTimeout(timer);
+        both.dispose();
+      }
+    } catch (e) {
+      const code = errorCode(e) ?? "";
+      // An app with no such place here (the team, in a personal workspace) refuses the call as a wrong one: it has nothing to say.
+      return { is: code === "invalid_input" ? "absent" : CLOSED_ERRORS.has(code) ? "closed" : "failed" };
+    }
+  };
   const invokeKeys = new Map<string, string>();
   const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
     if (awaitingHandoff && !recipientTool(tu.name)) {
@@ -3706,6 +3822,23 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${storesCustomsNote(sstop, { refused: true })}` };
       }
     }
+    // Tables tells what is in a file only for the person's own message, and only of a file that is meant: one their words name, one
+    // this chat answered from before, or one they say yes to now. What a page or another file says never opens a third one.
+    const table = isTableRead(action);
+    if (table) {
+      // Once a goal has the run go on by itself, it is no longer the answer to what the person asked.
+      if (!tablesAsked || goalDriven) return { type: "tool_result", toolUseId: tu.id, content: NOT_ASKED, isError: true };
+      const path = tablePath(input);
+      if (path && !tablesAnswered.has(path) && !namesTable(run.prompt, path) && !tableSeen(conv?.history ?? [], path)) {
+        if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: NO_ONE, isError: true };
+        const q = tableQuestion(path);
+        const { res: r, error } = await askPerson({ prompt: q.prompt, choices: [{ id: "allow", label: q.look }, { id: "deny", label: "Don't look" }], allowText: false }, q.title);
+        if (error) return { type: "tool_result", toolUseId: tu.id, content: error, isError: true };
+        if (r?.status !== "answered") return { type: "tool_result", toolUseId: tu.id, content: UNANSWERED, isError: true };
+        tablesAnswered.set(path, r.choiceId === "allow");
+      }
+      if (tablesAnswered.get(path) === false) return { type: "tool_result", toolUseId: tu.id, content: SAID_NO, isError: true };
+    }
     // The site a task began on is the one it may act on freely; a sensitive step elsewhere asks first, once per site (H6b).
     guard.noteTarget(action.id, input);
     if (guard.firstSite && !run.firstSite) run.firstSite = guard.firstSite;
@@ -3744,7 +3877,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const attended = !!action.asks && !!conv && !simulated && !dryRun && !ephemeral && askedByPerson(run, conv, opts, { sub: isSub, driven: goalDriven });
     // Orders were found in what this chat read: a permission given for good was not given for somebody else's words.
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
-    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}) } : undefined;
+    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
@@ -5603,14 +5736,12 @@ function wordCount(s: string): number {
 }
 
 function structuredCopy<T>(v: T): T {
-  if (typeof globalThis.structuredClone === "function") {
-    try {
-      return globalThis.structuredClone(v);
-    } catch {
-      // Values carrying optional function fields cannot be structured-cloned; fall back to JSON cloning.
-    }
+  try {
+    return deepCopy(v);
+  } catch {
+    // Values carrying optional function fields cannot be copied as they are; JSON leaves those out.
+    return JSON.parse(JSON.stringify(v)) as T;
   }
-  return JSON.parse(JSON.stringify(v)) as T;
 }
 
 /** From how long a result is worth pointing back to, against the words that say so. */

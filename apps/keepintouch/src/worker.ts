@@ -19,7 +19,7 @@ export interface Contact { phone?: string; email?: string; address?: string }
 export interface PersonOut extends PersonRow { dates: OtherDate[]; notes: Note[]; gifts: Gift[]; talks: Talk[]; talksInAll: number; has: ("phone" | "email" | "address")[]; contact?: Contact }
 export interface Changed { person: PersonRow; undo?: Undo }
 export interface Home { today: string; summary: string; coming: Coming[]; /** Birthdays of the last week with no talk since. */ passed: Passed[]; people: PersonRow[]; circles: { name: string; count: number }[]; deleted: number }
-export interface Found extends PersonRow { /** The note or gift idea the words were found in. */ found?: string }
+export interface Found extends PersonRow { /** The note or gift idea the words were found in. */ found?: string; /** The asked address that is theirs. */ is?: string }
 interface Which { id?: string; name?: string }
 interface Many { ids?: string[] }
 interface Named { id: string; name: string }
@@ -28,9 +28,9 @@ export type Whole = Omit<Person, "id" | "since" | "later">;
 export type Actions = {
   "keepintouch.home.v1": { input: Record<string, never>; output: Home };
   "keepintouch.coming.v1": { input: { days?: number }; output: { today: string; days: number; coming: Coming[]; hello: PersonRow[] } };
-  "keepintouch.people.search.v1": { input: { query?: string; circle?: string; limit?: number }; output: { people: Found[]; total: number } };
+  "keepintouch.people.search.v1": { input: { query?: string; circle?: string; limit?: number; emails?: string[] }; output: { people: Found[]; total: number } };
   "keepintouch.person.get.v1": { input: Which & { contact?: boolean; talks?: number }; output: { person: PersonOut } };
-  "keepintouch.talked.v1": { input: Which & { date?: string; note?: string; talked?: boolean }; output: Changed & { date: string; already: boolean } };
+  "keepintouch.talked.v1": { input: Which & { date?: string; note?: string; talked?: boolean }; output: Omit<Changed, "undo"> & { /** Null: it was noted already. */ undo: Undo | null; date: string; already: boolean } };
   "keepintouch.person.add.v1": { input: NewPerson & { sameName?: boolean }; output: Changed };
   "keepintouch.person.update.v1": { input: PersonFields & { id: string }; output: Changed };
   "keepintouch.notnow.v1": { input: Which & { for?: NotNow; clear?: boolean }; output: Changed };
@@ -110,6 +110,16 @@ async function search(ctx: WorkerCtx, query: string, circle = ""): Promise<Found
   return [...hits, ...inside];
 }
 
+const EMAILS_MAX = 20;
+/** Says whose address one of `emails` is. Whoever asks has the address already, so nothing they do not know is in the answer. */
+async function withAsked(ctx: WorkerCtx, people: Found[], emails: unknown): Promise<Found[]> {
+  const key = (e: unknown) => (typeof e === "string" && e.includes("@") ? e.trim().toLowerCase() : "");
+  const asked = new Set(Array.isArray(emails) ? emails.slice(0, EMAILS_MAX).map(key).filter(Boolean) : []);
+  if (!asked.size || !people.length) return people;
+  const pages = await readPages(ctx, people.map((p) => p.id));
+  return people.map((p) => { const mine = key(pages.get(p.id)?.email); return asked.has(mine) ? { ...p, is: mine } : p; });
+}
+
 export default defineWorker<Actions>({
   async "keepintouch.home.v1"(_input, ctx) {
     const day = today(), [cards, deleted] = await Promise.all([readCards(ctx), countDeleted(ctx, day)]);
@@ -124,7 +134,7 @@ export default defineWorker<Actions>({
 
   async "keepintouch.people.search.v1"(input, ctx) {
     const limit = wholeNumber(input?.limit, 50, SEARCH_MAX, "How many people to give"), all = await search(ctx, String(input?.query ?? ""), String(input?.circle ?? ""));
-    return { people: all.slice(0, limit), total: all.length };
+    return { people: await withAsked(ctx, all.slice(0, limit), input?.emails), total: all.length };
   },
 
   async "keepintouch.person.get.v1"(input, ctx) {
@@ -136,9 +146,9 @@ export default defineWorker<Actions>({
     const day = today(), date = input?.date ? parsePast(input.date, day) : day, note = parseSaid(input?.note), id = await idOf(ctx, input);
     let already = false;
     // The way back from one press on a widget, which cannot know the entry's id.
-    if (input?.talked === false) return { ...(await change(ctx, id, (p) => withoutTalk(p, date), (p) => `Note again that you talked to ${p.name}`)), date, already };
+    if (input?.talked === false) { const r = await change(ctx, id, (p) => withoutTalk(p, date), (p) => `Note again that you talked to ${p.name}`); return { ...r, undo: r.undo ?? null, date, already }; }
     const r = await change(ctx, id, (p) => { const t = addTalk(p, newId(), date, note); already = t.already; return t.person; }, (p) => `Take back that you talked to ${p.name} ${date === day ? "today" : `on ${dateText(date, day)}`}`);
-    return { ...r, date, already };
+    return { ...r, undo: r.undo ?? null, date, already };
   },
 
   async "keepintouch.person.add.v1"(input, ctx) {

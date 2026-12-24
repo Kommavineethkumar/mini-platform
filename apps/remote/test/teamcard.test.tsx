@@ -27,6 +27,16 @@ describe("the wire", () => {
     expect(parseTeamWire({ ...w, text: "x".repeat(TEAM_REPLY_MAX + 5) })?.text).toHaveLength(TEAM_REPLY_MAX);
     for (const text of [undefined, "", " \n ", 4]) expect(parseTeamWire({ ...w, text })).toBeNull();
   });
+  it("carries which answers were picked, by their place, and nothing that is not one", () => {
+    const w: TeamWire = { team: 1, item: "t-3", press: "pick", picks: [0, 2], cmd: "c1" };
+    expect(parseTeamWire({ ...w, text: "words" })).toEqual(w);
+    for (const picks of [undefined, [], [5], [-1], [1.5], ["0"], [1, 1], [0, 1, 2, 3, 4, 0]]) expect(parseTeamWire({ ...w, picks })).toBeNull();
+  });
+  it("keeps a question's answers in their places, or none of them", () => {
+    const pick = { answers: ["Blue", "Green"], sees: "Design" };
+    expect(parseTeamDigest(digest([{ ...ask, pick }]))?.items[0].pick).toEqual(pick);
+    for (const bad of [{ ...pick, answers: ["Blue", "\u202e"] }, { ...pick, answers: ["Blue"] }, { ...pick, answers: ["1", "2", "3", "4", "5", "6"] }, { answers: pick.answers }]) expect(parseTeamDigest(digest([{ ...ask, pick: bad as TeamEntry["pick"] }]))?.items).toEqual([ask]);
+  });
   it("is taken out of the status items, so the top bar never shows it", () => {
     const other = { appId: "dev.mini.mail", appName: "Mail", text: "3" };
     const snap = normalizeSnapshot({ shell: { statusItems: [other, teamItem(digest())] } });
@@ -128,5 +138,40 @@ describe("the cards", () => {
     expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["I have this", "Reply"]);
     await act(async () => { button("Reply").click(); });
     expect([root.textContent?.includes("This conversation is closed."), root.querySelector("textarea")?.disabled]).toEqual([true, true]);
+  });
+  const question: TeamEntry = { ...ask, did: "asked you about", title: "Launch plan", words: "Blue or green?", pick: { answers: ["Blue", "Green"], sees: "Design" } };
+  it("offers a question's answers, says who sees a pick, and sends the one pressed", async () => {
+    await show(digest([question]));
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Blue", "Green", "Reply", "Mark read"]);
+    expect(root.textContent).toContain("Everyone in Design sees who picked what.");
+    await act(async () => { button("Green").click(); });
+    expect(sent).toEqual([{ team: 1, item: "t-3", press: "pick", picks: [1], cmd: "c1" }]);
+    expect(button("Blue").disabled).toBe(true);
+    await show(digest([], { last: { cmd: "c1", ok: true, say: "Ben sees your answer." } }));
+    expect(said()).toBe("Ben sees your answer.");
+  });
+  it("lets several be chosen first and sends them together", async () => {
+    await show(digest([{ ...question, pick: { answers: ["Mon", "Tue", "Wed"], several: true, sees: "Design" } }]));
+    expect(button("Send answer").disabled).toBe(true);
+    for (const a of ["Wed", "Tue", "Mon", "Tue"]) await act(async () => { button(a).click(); });
+    expect(["Mon", "Tue", "Wed"].map((a) => button(a).getAttribute("aria-pressed"))).toEqual(["true", "false", "true"]);
+    expect(sent).toEqual([]);
+    await act(async () => { button("Send answer").click(); });
+    expect(sent).toEqual([{ team: 1, item: "t-3", press: "pick", picks: [0, 2], cmd: "c1" }]);
+  });
+  it("says what came of a question that closed, with nothing to pick", async () => {
+    await show(digest([{ ...question, pick: undefined, over: "Closed. Most picked Blue." } as TeamEntry]));
+    expect(root.textContent).toContain("Closed. Most picked Blue.");
+    expect(button("Blue")).toBeUndefined();
+  });
+  it("offers what the inbox does for a look, a task somebody wants back and words that ask nothing", async () => {
+    const look = { ...ask, good: true as const }, back = { ...ask, id: "t-4", take: true as const, back: true as const, read: undefined }, told = { ...ask, id: "t-5", nod: "Got it" as const };
+    expect(parseTeamDigest(digest([look, told]))).toEqual(digest([look, told]));
+    expect(parseTeamDigest(digest([{ ...told, nod: "Buy now" } as unknown as TeamEntry]))?.items[0]).not.toHaveProperty("nod");
+    await show(digest([look, back, told] as TeamEntry[]));
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Looks good", "Reply", "Mark read", "Give back", "I still have this", "Reply", "Got it", "Reply", "Mark read"]);
+    for (const name of ["Looks good", "Give back", "Got it"]) await act(async () => { button(name).click(); });
+    expect(sent.map((w) => [w.item, w.press])).toEqual([["t-3", "good"], ["t-4", "back"], ["t-5", "nod"]]);
+    expect(sent.map((w) => parseTeamWire(w)?.press)).toEqual(["good", "back", "nod"]);
   });
 });

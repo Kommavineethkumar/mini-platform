@@ -97,7 +97,8 @@ export class DashWriter {
   proposals(shelf?: ReadonlySet<string>): Proposal[] {
     if (!this.on.value) return [];
     this.shelf = shelf;
-    return propose(this.input(this.ledger.value, shelf));
+    // A widget kept for a project is off screen most days by the person's own choice.
+    return propose(this.input(this.ledger.value, shelf)).filter((p) => p.kind === "add" || !Object.hasOwn(this.store.projectTiles.record.value ?? {}, p.inst));
   }
 
   /** How many proposals the switched-off lines set aside right now. */

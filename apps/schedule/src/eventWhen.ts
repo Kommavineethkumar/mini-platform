@@ -1,11 +1,10 @@
-// When one event is (schedule.event.when.v1): for the Dashboard, which was sent an event and keeps showing it as a tile. It asks by
-// the id it was handed; there is no way to ask what else is on the schedule. Pure.
+// When one event is (schedule.event.when.v1): for the Dashboard, which was sent an event and keeps showing it as a tile, and for Mini's own
+// sidebar, for an event the person put in a project (projectEvents.ts). They ask by the id they were handed; there is no way to ask
+// what else is on the schedule. Pure.
 //
 // An Only me event answers with its times and no words, as in schedule.events.list.v1: the app keeps the title it was sent.
-import { addDays, dayFromKey, expandEvents, startOfDay, type Stored } from "./model";
-
-/** How far ahead the next time of a repeating event is looked for: a yearly one is within it. */
-export const NEXT_DAYS = 400;
+import { addDays, dayFromKey, expandEvents, type Stored } from "./model";
+import { eventOf, nextOrLast } from "./projectEvents";
 
 export interface EventWhen {
   found: boolean;
@@ -19,22 +18,22 @@ export interface EventWhen {
 
 /**
  * The event as it is now. A repeating one answers with the time on `day` while that is on or still to come, else with its next
- * time, else with that day's own.
+ * time, else with that day's own, or with no day asked for its last.
  */
-export function eventWhen(events: Stored[], input: unknown, now: number, o: { includePrivate: boolean; incomplete?: boolean }): EventWhen {
+export function eventWhen(events: Stored[], input: unknown, now: number, o: { includePrivate: boolean; incomplete?: boolean; onlyMe?: ReadonlySet<Stored> }): EventWhen {
   const i = (typeof input === "object" && input !== null ? input : {}) as { id?: unknown; day?: unknown };
   if (typeof i.id !== "string" || !i.id) throw Object.assign(new Error('"id" must be the event\'s id.'), { code: "invalid_input" });
   const day = i.day === undefined ? null : typeof i.day === "string" ? dayFromKey(i.day) : Number.NaN;
   if (Number.isNaN(day) || (i.day !== undefined && day === null)) throw Object.assign(new Error('"day" must be a day, like 2026-12-31.'), { code: "invalid_input" });
-  const e = events.find((s) => s.id === i.id);
+  const e = eventOf(events, i.id, (s) => (o.onlyMe ? o.onlyMe.has(s) : s.private));
   if (!e) return { found: false, ...(o.incomplete ? { incomplete: true as const } : {}) };
   const repeats = (e.value.repeat ?? "none") !== "none";
-  const on = (from: number, days: number) => expandEvents([e], { start: from, end: addDays(from, days) });
   let at: { start: number; end: number } = e.value;
   if (repeats) {
-    const asked = day === null ? undefined : on(day, 1).find((x) => x.day === i.day)?.value;
-    const next = asked && asked.end > now ? asked : on(startOfDay(now), NEXT_DAYS).find((x) => x.value.end > now)?.value;
-    const only = next ?? asked;
+    const asked = day === null ? undefined : expandEvents([e], { start: day, end: addDays(day, 1) }).find((x) => x.day === i.day)?.value;
+    const near = nextOrLast(e, now)?.value;
+    // A day that is over stands until there is a next one: the last time is only for who named no day.
+    const only = asked && (asked.end > now || !near || near.end <= now) ? asked : near && (near.end > now || day === null) ? near : undefined;
     if (!only) return { found: false };
     at = only;
   }

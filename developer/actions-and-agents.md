@@ -180,7 +180,7 @@ mini.handle<{ title: string }, { title: string }>("captour.title.v1", ({ title }
 
 ## Calling other apps' actions
 
-Declare `actions.invoke` and call the action by id. The target's rules apply, with **your app** as the actor, so a rule can make the call ask or deny, and without one it simply runs. See [`actions.invoke`](capabilities.md#actionsinvoke) for the worker example. If the other app is not installed you get `not_found`: catch it and offer a fallback, and never assume a particular app exists.
+What Mini's own apps offer, with every field and a line to copy, is in [What Mini's apps offer](actions-list.md). Declare `actions.invoke` and call the action by id. The target's rules apply, with **your app** as the actor, so a rule can make the call ask or deny, and without one it simply runs. See [`actions.invoke`](capabilities.md#actionsinvoke) for the worker example. If the other app is not installed you get `not_found`: catch it and offer a fallback, and never assume a particular app exists.
 
 ## What an external agent sees
 

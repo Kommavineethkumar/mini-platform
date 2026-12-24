@@ -15,6 +15,8 @@ pub const CHOICES_MAX: usize = 100;
 pub const CHOICE_VALUE_MAX: usize = 200;
 pub const CHOICE_LABEL_MAX: usize = 80;
 pub const OPTION_LABEL_MAX: usize = 40;
+/// The key under which `from` gets what was typed to find a choice. No option may have it as its id.
+pub const FIND_KEY: &str = "find";
 
 fn words(v: Option<&Value>, max: usize) -> bool {
     v.and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= max)
@@ -80,9 +82,13 @@ pub fn check_options(options: &Value, is_none: &dyn Fn(&str) -> Option<bool>) ->
         _ => return Err(format!("options must be a list of at most {OPTIONS_MAX}")),
     };
     let mut seen: HashSet<&str> = HashSet::new();
+    let mut titled = false;
     for v in list {
         let o = v.as_object().ok_or("each option must be an object")?;
         let id = o.get("id").and_then(Value::as_str).filter(|i| good_id(i)).ok_or("an option's id must be 1-40 letters, digits or _, starting with a letter")?;
+        if id == FIND_KEY {
+            return Err(format!("an option's id cannot be {FIND_KEY}: from gets the typed words there"));
+        }
         if !seen.insert(id) {
             return Err(format!("option {id} is listed twice"));
         }
@@ -96,6 +102,18 @@ pub fn check_options(options: &Value, is_none: &dyn Fn(&str) -> Option<bool>) ->
         if kind != "number" && (o.contains_key("min") || o.contains_key("max")) {
             return Err(format!("option {id}: min and max only go with a number"));
         }
+        if o.get("title").is_some_and(|t| !t.is_boolean()) {
+            return Err(format!("option {id}: title must be true or false"));
+        }
+        if o.get("title").and_then(Value::as_bool) == Some(true) {
+            if kind != "choice" {
+                return Err(format!("option {id}: title only goes with a choice"));
+            }
+            if titled {
+                return Err(format!("option {id}: only one option can be the title"));
+            }
+            titled = true;
+        }
         match kind {
             "choice" => check_choice(id, o, is_none)?,
             "number" => check_number(id, o)?,
@@ -106,9 +124,12 @@ pub fn check_options(options: &Value, is_none: &dyn Fn(&str) -> Option<bool>) ->
     Ok(())
 }
 
-/// Whether `action` is what one of `widgets[].options` asks for its choices (`from`).
-pub fn asks_for_choices(options: &Value, action: &str) -> bool {
-    options.as_array().is_some_and(|list| list.iter().any(|o| o["from"].as_str() == Some(action)))
+/// Whether a call of `action` with `input` is what Mini's sheet asks to list the choices of a widget: the action is the `from` of one of
+/// `options`, and the input holds nothing but settings of the widget (its options, and what its own `input` schema names, `settings`).
+pub fn asks_for_choices(options: &Value, settings: Option<&Value>, action: &str, input: &Value) -> bool {
+    let Some(list) = options.as_array() else { return false };
+    let known = |k: &str| list.iter().any(|o| o["id"].as_str() == Some(k)) || settings.is_some_and(|s| s["properties"].get(k).is_some());
+    list.iter().any(|o| o["from"].as_str() == Some(action)) && (input.is_null() || input.as_object().is_some_and(|i| i.keys().all(|k| known(k))))
 }
 
 #[cfg(test)]
@@ -119,8 +140,12 @@ mod tests {
     #[test]
     fn the_action_that_lists_the_choices_is_known() {
         let options = json!([{"id": "days", "kind": "number"}, {"id": "note", "kind": "choice", "from": "notes.widget.todoNotes.v1"}]);
-        assert!(asks_for_choices(&options, "notes.widget.todoNotes.v1"));
-        assert!(!asks_for_choices(&options, "notes.list.v1") && !asks_for_choices(&json!([]), "a.v1") && !asks_for_choices(&Value::Null, "a.v1"));
+        let from = "notes.widget.todoNotes.v1";
+        let asks = |action: &str, input: Value| asks_for_choices(&options, Some(&json!({"type": "object", "properties": {"limit": {"type": "integer"}}})), action, &input);
+        assert!(asks(from, json!({})) && asks(from, Value::Null) && asks(from, json!({"days": 3, "note": "n_1", "limit": 5})));
+        assert!(!asks(from, json!({"export": "all"})) && !asks(from, json!("n_1")), "a call with anything else is more than a look at the choices");
+        assert!(!asks("notes.list.v1", json!({})));
+        assert!(!asks_for_choices(&json!([]), None, "a.v1", &json!({})) && !asks_for_choices(&Value::Null, None, "a.v1", &json!({})));
     }
 
     /// The same cases as `sdk/js/test/widgetOptions.test.ts`.

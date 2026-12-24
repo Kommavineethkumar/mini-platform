@@ -115,10 +115,12 @@ function saidDay(words: string, today: string, last: string | undefined): string
   const y = Number(today.slice(0, 4)), next = [inYear(y), inYear(y + 1)].find((d) => d && d >= today);
   return next && last && next > last ? undefined : next;
 }
+/** "Drop by Mon 3 May" is a visit, not a last day. */
+const VISIT = /(^|\s)(drop|stop|come|pop|swing|call|go|pass|run)$/i;
 /** One typed line as something to do: "Get a visa by 3 May" is due on 3 May, "before Friday" on the Thursday. What is not clearly a day that is
  *  still to come stays in the words. `last`: the trip's last day. */
 export function parseTodoLine(typed: string, today: string, last?: string): { text: string; day?: string } {
-  const s = typed.trim(), m = s.length > LINE_MAX ? null : /^(.*[^\s,;:–—-])[\s,;:–—-]*\s(by|before)\s+(\S.*?)\.?$/i.exec(s), said = m?.[3] ? saidDay(m[3], today, last) : undefined;
+  const s = typed.trim(), m = s.length > LINE_MAX ? null : /^(.*[^\s,;:–—-])[\s,;:–—-]*\s(by|before)\s+(\S.*?)\.?$/i.exec(s), said = m?.[3] && !VISIT.test(m[1] ?? "") ? saidDay(m[3], today, last) : undefined;
   if (!m?.[1] || !said) return { text: s };
   const day = m[2]?.toLowerCase() === "before" ? addDays(said, -1) : said;
   return day < today ? { text: s } : { text: m[1], day };

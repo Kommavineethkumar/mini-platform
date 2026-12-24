@@ -4,6 +4,7 @@ import type { Context, MiniEvent } from "@mini/types";
 import { parseAppMessage, rejectedId, type AppMessage, type FrameCommandReply, type RawEvent } from "../state/bridgeMsg";
 import { setRemoteEventInterest, type EventTopics, type EventTopicsSource } from "../state/events";
 import { setLiveFrames } from "../state/liveFrames";
+import { SIDE_PIECES_ITEM } from "../state/pieces";
 
 export interface FrameCtx {
   itemId: string;
@@ -145,6 +146,7 @@ const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
   ["intent.send", (re) => ({ type: "intent.result", re, ok: false, handler: null, error: { code: "invalid_input", message: REFUSED } })],
   ["contextMenu", (re) => ({ type: "commandResult", re, error: { code: "invalid_input", message: REFUSED } })],
   ["ui/engineAction", (re) => ({ type: "ui/engineAction.result", re, ok: false, error: REFUSED })],
+  ["shared.pick", (re) => ({ type: "shared.picked", re, item: null })],
   ["links.of", (re) => ({ type: "links.result", re, links: [] })],
   ["addons.menu", (re) => ({ type: "addons.menu.result", re, items: [] })],
   ["addons.run", (re) => ({ type: "addons.run.result", re, ok: false, error: { code: "invalid_input", message: "That is too much to hand to an add-on." } })],
@@ -375,7 +377,8 @@ export function broadcastEventsStatus(connected: boolean) {
 
 /** Every registered frame of this window. */
 export const allFrames = (): FrameCtx[] => [...frames.values()];
-export const framesOf = (appId: string) => [...frames.values()].filter((c) => c.appId === appId);
+/** The frame of the sidebar's live pieces is not one of these: it shows no view of the app, so it has nothing to answer or open. */
+export const framesOf = (appId: string) => [...frames.values()].filter((c) => c.appId === appId && c.itemId !== SIDE_PIECES_ITEM);
 export const frameById = (itemId: string) => byItemId.get(itemId);
 
 /** Send a `command` and wait for the app's `commandResult` (matched by `re`). */

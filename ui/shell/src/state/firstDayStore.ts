@@ -89,8 +89,8 @@ export function helpedElsewhere(ev: MiniEvent): void {
 
 // ------------------------------------------------------------------ the dialog
 
-export const helpSheet = signal<{ scope: CollabScope; to?: string } | null>(null);
-export function openHelp(to?: string, scope = activeTeamScope.peek()): void { if (scope?.self && scope.capabilities.canWrite) helpSheet.value = { scope, ...(to ? { to } : {}) }; }
+export const helpSheet = signal<{ scope: CollabScope; to?: string; /** They have started already: it is about what comes next. */ next?: boolean } | null>(null);
+export function openHelp(to?: string, scope = activeTeamScope.peek(), next = false): void { if (scope?.self && scope.capabilities.canWrite) helpSheet.value = { scope, ...(to ? { to } : {}), ...(next ? { next } : {}) }; }
 export const closeHelp = (): void => { helpSheet.value = null; };
 
 export interface FirstDay { members: Member[]; board: OnBoard; hellos: Hello[]; /** Tasks a teammate keeps for somebody who is not here yet, and for whom. */ kept: Map<string, string>; events: CoreEntry[]; busy: CoreEntry[] }

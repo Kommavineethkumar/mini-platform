@@ -6,12 +6,14 @@
 // opens "Open" and "Remove from top bar". A chip that is not fresh says so in words (its name and tooltip), and an error also
 // trades its icon for the warning glyph, so dimming never carries the state alone.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { countedDown, Icon, MenuItem, Popover, ticksOf, useTicks } from "@mini/kit";
+import { AppIcon, countedDown, Icon, MenuItem, Popover, ticksOf, useTicks } from "@mini/kit";
+import { api } from "../api/client";
 import { openCore } from "../state/store";
 import { lockedNow } from "../state/audience";
 import { audienceFilter } from "../state/widgetAudience";
 import { appById, openWidgetTarget, removeFromTopbar, topbarWidgets, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, oldWords, topbarChip, type SidebarWidget } from "../state/widgetsModel";
+import { homeWidgetMenu } from "../state/homeWidgetsStore";
 import { isKept, keepOffered, keepToggle } from "../state/keptWidgets";
 import { canChoose, openChoices } from "../state/widgetOptions";
 import { takenChipNote, widgetTakenBy } from "../state/widgetsTaken";
@@ -59,6 +61,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
   const gone = !chips.length || !!(peek && !peeked);
   useEffect(() => { if (gone) { setPeek(null); setMenu(null); } }, [gone]);
   if (!chips.length) return null;
+  const home = menu && homeWidgetMenu(menu.w);
   const at = Math.max(0, chips.findIndex(({ w }) => w.id === cur));
 
   const openMenu = (el: HTMLElement, w: SidebarWidget, title: string) => { const r = el.getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 220), y: r.bottom + 6, w, title }); };
@@ -87,7 +90,8 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPeek({ x: Math.max(8, r.right - PEEK_WIDTH), y: r.bottom + 6, id: w.id }); }}
             onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget as HTMLElement, w, def.title); }}
             onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, w, def.title); } }}>
-            {state === "error" ? <Icon name="warn" size={BAND_ICON} /> : chip.icon && <Icon name={chip.icon} size={BAND_ICON} />}
+            {/* With nothing to glance at now (an empty list) and no icon of its own, the app's icon stands for it: the chip was a blank pill. */}
+            {state === "error" ? <Icon name="warn" size={BAND_ICON} /> : chip.icon ? <Icon name={chip.icon} size={BAND_ICON} /> : <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />}
             {chip.text && <span class="tb-st-t">{chip.text}</span>}
           </button>
         );
@@ -97,6 +101,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
         <Popover x={menu.x} y={menu.y} width={220} label={`${menu.title} options`} onClose={() => setMenu(null)}>
           <MenuItem icon="grid" onClick={() => { const m = menu; setMenu(null); openWidgetTarget({ app: m.w.app }); }}>Open {appById.value.get(menu.w.app)?.manifest.name ?? "app"}</MenuItem>
           {canChoose(menu.w) && <MenuItem icon="sliders" onClick={() => { const m = menu; setMenu(null); openChoices("topbar", m.w.id); }}>Choose what it shows…</MenuItem>}
+          {home && <MenuItem icon="star" disabled={!!home.why} sub={home.why} onClick={() => { setMenu(null); home.run(); }}>{home.words}</MenuItem>}
           {keepOffered.value && <MenuItem icon="pin" check={isKept(menu.w)} onClick={() => { const m = menu; setMenu(null); keepToggle(m.w); }}>Keep on screen</MenuItem>}
           <MenuItem icon="layers" onClick={() => { setMenu(null); openCore("widgets"); }}>Widget gallery</MenuItem>
           <MenuItem icon="trash" onClick={() => { const m = menu; setMenu(null); removeFromTopbar(m.w.id); }}>Remove from top bar</MenuItem>
