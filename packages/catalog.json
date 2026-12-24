@@ -34257,14 +34257,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.17.0",
-    "sha256": "b23b1897dfb3197c499c707b2334d6c5ecca4580ab13f81a872971f8a17067da",
-    "size": 480007,
+    "version": "1.18.0",
+    "sha256": "1885cbc05c83e9c74db1f5dd96e12e632f24503de47740ad12b705f14440705b",
+    "size": 517566,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -36018,10 +36018,24 @@
           "default": false
         },
         {
+          "key": "labsConnections",
+          "type": "boolean",
+          "title": "Labs: How your notes connect",
+          "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Worked out on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsNoteTables",
           "type": "boolean",
           "title": "Labs: Tables that are easy to fill in",
           "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTemplates",
+          "type": "boolean",
+          "title": "Labs: Your own templates",
+          "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
