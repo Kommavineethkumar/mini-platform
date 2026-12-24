@@ -9,13 +9,14 @@ export const Words = ({ children, lines, class: extra }: { children: string; lin
 /** Facts with a dot between them. The dot is only drawn: a screen reader hears a comma. */
 export const Dots = ({ facts }: { facts: readonly ComponentChildren[] }) => <>{facts.map((f, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"> · </span><span class="sr-only">, </span></>}{f}</Fragment>)}</>;
 
-export interface MoreItem { label: string; icon?: IconName; shortcut?: string; onSelect: () => void; danger?: boolean }
+export interface MoreItem { label: string; icon?: IconName; shortcut?: string; onSelect: () => void; danger?: boolean; /** Begins a group of its own. */ apart?: boolean }
 const MENU_WIDTH = 230;
 
 /** The ⋯ button: what is not the main thing to do here. A row closes the menu, then runs. */
 export function More({ label, items }: { label: string; items: MoreItem[] }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const row = (i: MoreItem) => <MenuItem key={i.label} icon={i.icon} shortcut={i.shortcut} danger={i.danger} onClick={() => { setAt(null); i.onSelect(); }}>{i.label}</MenuItem>;
+  const plainRow = (i: MoreItem, n: number) => (i.apart && n > 0 ? [<MenuSep key={`over ${i.label}`} />, row(i)] : row(i));
   const plain = items.filter((i) => !i.danger), danger = items.filter((i) => i.danger);
   return (
     <>
@@ -25,7 +26,7 @@ export function More({ label, items }: { label: string; items: MoreItem[] }) {
       }} />
       {at && (
         <Popover x={at.x} y={at.y} width={MENU_WIDTH} label={label} onClose={() => setAt(null)}>
-          {plain.map(row)}
+          {plain.map(plainRow)}
           {plain.length > 0 && danger.length > 0 && <MenuSep />}
           {danger.map(row)}
         </Popover>

@@ -6,6 +6,10 @@
 //
 // A round is for fun and is no review: no card comes back sooner or later for it. Everyone sees how many had a card, never who.
 // Below THREE answers even that would tell, so nothing is said.
+//
+// The other kind is for people who are not there at once: a round in one's own time (OwnRound.tsx). Its room `own-<deck>` holds the
+// same three kinds of entries, but nobody goes on for the others: each answers when it suits them, until a day that `o:<deck>` in
+// the room `decks` has. A first answer stands, since the right one is shown after it.
 import type { Pair } from "./decks";
 import { shortWho, TAG } from "./team";
 
@@ -23,6 +27,11 @@ const FRONT_MAX = 600, BACK_MAX = 160;
 export const roundKey = (deck: string): string => `round-${deck}`;
 export const deckOfRound = (key: string): string | undefined => (key.startsWith("round-") ? key.slice(6) : undefined);
 export const roundRoom = (deck: string): string => `round-${deck}`;
+export const ownKey = (deck: string): string => `own-${deck}`;
+export const deckOfOwn = (key: string): string | undefined => (key.startsWith("own-") ? key.slice(4) : undefined);
+export const ownRoom = (deck: string): string => `own-${deck}`;
+/** How long how a round went can still be seen after its last day. */
+export const AFTER_DAYS = 7;
 export const ROUND = "round";
 export const questionEntry = (n: number): string => `q:${n}`;
 export const answerEntry = (n: number, person: string): string => `a:${n}:${person}`;
@@ -103,6 +112,14 @@ export function hadIt(t: Table, n: number): string {
   if (picks.length < THREE) return "";
   return had === picks.length ? "Everyone had it." : had === 0 ? "Nobody had it." : `${had} of ${picks.length} had it.`;
 }
+
+/** The first card somebody has not answered, or how many there are when they have answered them all. */
+export function nextFor(t: Table, me: string): number {
+  const n = t.picks.findIndex((p) => !p.has(me));
+  return n < 0 ? t.questions.length : n;
+}
+/** How many people answered a card or more. */
+export const answered = (t: Table): number => new Set(t.picks.flatMap((p) => [...p.keys()])).size;
 
 /** A card to look at after a round. */
 export interface Seen extends Pair { card?: string }

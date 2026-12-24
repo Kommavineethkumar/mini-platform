@@ -246,6 +246,40 @@ describe("a handoff someone shared", () => {
     expect(said()).not.toMatch(/Handoffs in|no longer shared|Friday/); expect(net.open).toBe(open - 1);
   });
 
+  it("an answer half written when the handoff goes is still there to copy", async () => {
+    const kim = await teammate(); await kim.share("k1", CONTENT);
+    await show(scopeOf("Sam")); await press("Friday notes"); await press("Answer “Who owns the rota?”");
+    await write(must(root.querySelector<HTMLTextAreaElement>(".ho-form textarea")), "I do, until May");
+    await act(async () => { await kim.stop(kim.list()[0].key); }); await settled();
+    expect(said()).toContain("This handoff is no longer shared."); expect(said()).toContain("I do, until May");
+  });
+
+  it("a handoff that could not go keeps waiting to be a draft while the person looks at another workspace", async () => {
+    const c = await show(scopeOf("Sam")); await act(() => net.connect(false)); await settled();
+    await write(must(root.querySelector("textarea")), "The first one is done."); await press("Make a draft"); await press("Preview what will be shared"); await press("Share with the workspace");
+    // Another draft is being written when the first is refused, so it has to wait.
+    await write(must(root.querySelector("textarea")), "The second one is not."); await press("Make a draft");
+    net.refuse = "too_large"; await act(() => net.connect(true)); await settled(); net.refuse = "";
+    await act(() => { c.setScope(PERSONAL); }); await settled(); await act(() => { c.setScope(scopeOf("Sam")); }); await settled();
+    await press("Discard draft");
+    expect(said()).toContain("could not be shared, so it is a draft again."); expect(must(root.querySelector<HTMLTextAreaElement>(".deb-draft .line-grow textarea")).value).toBe("The first one is done.");
+  });
+
+  it("does not say that something is shared or done for everyone while it waits for a connection", async () => {
+    const kim = await teammate(); await kim.share("k1", CONTENT);
+    await show(scopeOf("Sam")); await press("Friday notes"); await act(() => net.connect(false)); await settled();
+    await press("Take “Write the runbook”"); await press("Done: “Write the runbook”");
+    expect(said()).not.toContain("Everyone here can see it."); expect(said()).toContain("It goes out when you are back online.");
+  });
+
+  it("a handoff pressed the moment the list appears stays open", async () => {
+    const kim = await teammate(); await kim.share("k1", CONTENT);
+    await show(scopeOf("Sam"), false);
+    // Not in act(): the press comes before what the page does after it is drawn.
+    render(<App />, root); must(button("Friday notes")).click(); await settled();
+    expect(said()).toContain("All handoffs");
+  });
+
   it("says which handoff goes when this one is more than a person can share", async () => {
     const sam = await teammate("Sam");
     for (let i = 0; i < 20; i++) await sam.share(`s${i}`, { ...CONTENT, title: `Day ${i}` });

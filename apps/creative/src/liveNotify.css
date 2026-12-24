@@ -1,0 +1,61 @@
+/* Tell me when it's live (Labs): the bell on a session and the small "is live" note. */
+
+.creative-app .follow-bell { display: inline-flex; align-items: center; position: relative; }
+.creative-app .follow-bell-btn {
+  display: inline-grid; place-items: center; width: var(--sp-6); height: var(--sp-6); padding: 0; border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--muted, currentColor); cursor: pointer;
+  opacity: 0; transition: opacity var(--dur-base) var(--ease), color var(--dur-base) var(--ease), background var(--dur-base) var(--ease);
+}
+.creative-app .follow-bell-btn:hover { background: var(--hover, color-mix(in srgb, currentColor 8%, transparent)); color: var(--text, currentColor); }
+.creative-app .follow-bell-btn:focus-visible { opacity: 1; outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
+/* Quiet until wanted: the bell shows on a row being looked at, and stays once it is rung. */
+.creative-app .session-row:hover .follow-bell-btn, .creative-app .session-row:focus-within .follow-bell-btn, .creative-app .follow-bell.on .follow-bell-btn { opacity: 1; }
+@media (hover: none) { .creative-app .follow-bell-btn { opacity: 1; } }
+.creative-app .follow-bell.on .follow-bell-btn { color: var(--accent-text, currentColor); }
+.creative-app .follow-bell.on .follow-bell-btn svg path:last-child { fill: currentColor; fill-opacity: 0.22; }
+.creative-app .follow-bell-btn svg { transform-origin: 50% 12%; }
+
+/* A press swings the bell once, a little wider when it is rung than when it is quieted. */
+.creative-app .follow-bell[data-swing="1"] .follow-bell-btn svg { animation: follow-swing-a calc(var(--dur-slow) * 2) var(--ease-pop); }
+.creative-app .follow-bell[data-swing="0"].on .follow-bell-btn svg { animation: follow-swing-b calc(var(--dur-slow) * 2) var(--ease-pop); }
+@keyframes follow-swing-a { 0% { transform: rotate(0); } 25% { transform: rotate(16deg); } 55% { transform: rotate(-11deg); } 80% { transform: rotate(5deg); } 100% { transform: rotate(0); } }
+@keyframes follow-swing-b { 0% { transform: rotate(0); } 25% { transform: rotate(16deg); } 55% { transform: rotate(-11deg); } 80% { transform: rotate(5deg); } 100% { transform: rotate(0); } }
+
+/* Its session just went live while the person is looking: the bell rings and a soft ring spreads from it. */
+.creative-app .follow-bell.ringing .follow-bell-btn { opacity: 1; color: var(--danger); }
+.creative-app .follow-bell.ringing .follow-bell-btn svg { animation: follow-ring var(--dur-loop-fast) var(--ease-in-out) 2; }
+.creative-app .follow-bell.ringing::after {
+  content: ""; position: absolute; inset: 0; border-radius: var(--r-pill); pointer-events: none;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent); /* style-ok: the start of a ring that spreads from the bell, not an elevation */
+  animation: follow-ripple var(--dur-loop) var(--ease) 1;
+}
+@keyframes follow-ring { 0%, 100% { transform: rotate(0); } 10% { transform: rotate(14deg); } 20% { transform: rotate(-12deg); } 30% { transform: rotate(10deg); } 40% { transform: rotate(-8deg); } 50% { transform: rotate(5deg); } 60% { transform: rotate(-3deg); } 70% { transform: rotate(0); } }
+@keyframes follow-ripple { to { box-shadow: 0 0 0 var(--sp-35) color-mix(in srgb, var(--danger) 0%, transparent); } } /* style-ok: the ring fading out as it spreads, not an elevation */
+
+/* The note: one calm line at the foot of Creative, never over the board's middle. */
+.creative-app .live-note {
+  position: fixed; left: var(--sp-4); bottom: var(--sp-4); z-index: var(--z-dialog-scrim); max-width: min(440px, calc(100vw - 2 * var(--sp-4)));
+  display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-2xl);
+  background: var(--raised); color: var(--text, CanvasText);
+  border: 1px solid var(--line);
+  box-shadow: var(--pop-shadow);
+  animation: live-note-in calc(var(--dur-enter) * 2) var(--ease-pop) both;
+}
+.creative-app .live-note-text { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-body); line-height: var(--lh-tight); }
+.creative-app .live-note-text .live-dot { flex: none; }
+.creative-app .live-note-bell { display: inline-grid; place-items: center; color: var(--danger); }
+.creative-app .live-note-bell svg { transform-origin: 50% 12%; animation: follow-ring var(--dur-loop-fast) var(--ease-in-out) var(--dur-enter) 1; }
+.creative-app .live-note-hop {
+  flex: none; border: 0; border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); font: inherit; font-size: var(--fs-body); font-weight: 600; cursor: pointer;
+  background: var(--accent-fill); color: var(--on-accent);
+  transition: transform var(--dur-base) var(--ease);
+}
+.creative-app .live-note-hop:hover { transform: translateY(-1px); }
+.creative-app .live-note-hop:active { transform: translateY(0) scale(0.97); }
+.creative-app .live-note-hop:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+@keyframes live-note-in { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .follow-bell-btn, .creative-app .live-note-hop { transition: none; }
+  .creative-app .follow-bell .follow-bell-btn svg, .creative-app .follow-bell.ringing::after, .creative-app .live-note, .creative-app .live-note-bell svg { animation: none; }
+}

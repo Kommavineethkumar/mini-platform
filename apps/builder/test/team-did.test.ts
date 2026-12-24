@@ -51,6 +51,10 @@ describe("what the team is told", () => {
     await asha.offerHand(key, "I am on leave"); await ben.takeHand(key, "b2");
     expect(heard()).toEqual(["Asha, ua: asked who can carry on with it", "Ben, ua: carries on with it"]);
     await asha.keepHand(key); expect(heard()).toEqual(["Asha, ua: carries on with it after all"]);
+    await asha.say(asha.list().find((x) => x.key === key) as never, "Sort by floor"); heard();
+    const todo = ben.comments(key).at(-1) as never;
+    await ben.takeWork(todo); expect(heard()).toEqual(["Ben, ua: is doing what a comment asks for"]);
+    await ben.leaveWork((todo as { id: string }).id); expect(heard()).toEqual([]);
   });
   it("says nothing of what did not reach the team", async () => {
     const { ben, show } = await two(), told: string[] = [];

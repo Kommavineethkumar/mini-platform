@@ -301,7 +301,7 @@ export function WhatGoes({ opened, came, onReady }: { opened: OpenedRecipe; came
   return (
     <section class="rf rt-goes" aria-label="What teammates see">
       <h3 class="rt-goes-t">What teammates see</h3>
-      {opened.recipe.description && <div class="rv-text">{opened.recipe.description}</div>}
+      {opened.recipe.description && <div class="rv-text" dir="auto">{opened.recipe.description}</div>}
       <ReviewBody opened={opened} reviewing={reviewing} came={came} />
     </section>
   );

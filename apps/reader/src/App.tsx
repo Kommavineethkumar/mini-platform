@@ -4,7 +4,7 @@ import { mini, sourceView } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { kinSourceOf } from "@mini/types";
 import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./readingProgress";
-import { Button, Dialog, EmptyState, Icon, inProjectFirst, inProjectLabel, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere } from "@mini/kit";
+import { Button, Dialog, EmptyState, Icon, inProjectFirst, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere, ADD_TO_PROJECT, addToProject, useCanAddToProject } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -15,6 +15,7 @@ import { basename, isPdfPath, openTarget, placeTarget, requirePdfPath } from "./
 import { citeWithWeb, documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
+import { ProjectShelf } from "./shelf/Shelf";
 import { markCurrent, Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { CopySourceError, ReaderSession, type DocState } from "./session";
@@ -28,7 +29,7 @@ import { arrivalQuote, useArrival } from "./useArrival";
 import { dropLeftRow, useOpenPdfs } from "./useOpenPdfs";
 import { bookmarkWords } from "./bookmarks";
 import { BookmarkList, useBookmarks } from "./useBookmarks";
-import { occupied, openRowId } from "./openPdfs";
+import { openRowId, shownPath, occupied } from "./openPdfs";
 import { asksForSample, SAMPLE_NAME, SAMPLE_PATH } from "./sample/start";
 import { useFolderPdfs } from "./sample/useFolderPdfs";
 import { gravityLab } from "./placeLight";
@@ -53,7 +54,7 @@ import { chapterTimes } from "./labs/chapterTime";
 import { FieldLight } from "./labs/FieldLight";
 import { useReaderLabs } from "./labs/useReaderLabs";
 import { readable, useFill } from "./fill/useFill";
-import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
+import { answerSelection, SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { passageRequest } from "./sendTo";
 import { useStudy, useStudyLab } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
@@ -1393,13 +1394,20 @@ export function App() {
   const [notesHasSelection, setNotesHasSelection] = useState(false);
   // "Send to…" (sendTo.ts): what is selected on the pages while the More menu is open.
   const [passage, setPassage] = useState<SelectedPages | null>(null);
+  const passageNow = (at: SelectedPages | null) => {
+    if (!model || !at) return null;
+    const words = (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text;
+    return passageRequest({ title: s.title, path: s.path }, { text: words, from: at.from }, citation(s.title, model, at.from, undefined, at.to).label);
+  };
   const sendPassage = () => {
-    if (!model || !passage || !currentMenuPage()) return;
-    const words = (paragraphsOn() && selectedParagraphs(scroller.current, model)) || passage.text;
+    if (!currentMenuPage()) return;
+    const req = passageNow(passage);
     setPopover("");
-    const req = passageRequest({ title: s.title, path: s.path }, { text: words, from: passage.from }, citation(s.title, model, passage.from, undefined, passage.to).label);
     if (req) void sendTo(mini, req);
   };
+  // The same, for "Send to…" on the shell's card beside the selection.
+  const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;
+  useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current))), []);
   useLayoutEffect(() => {
     if (popover !== "more") return;
     const doc = scroller.current?.ownerDocument;
@@ -1437,6 +1445,13 @@ export function App() {
         if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
       }
     }
+  };
+  // "Add to project…" (labs: Projects): the workspace PDF shown here, by the id of its row in the sidebar. Mini asks which project.
+  const canAddToProject = useCanAddToProject(), projectPath = canAddToProject ? shownPath(s, session.inThisWorkspace()) : "";
+  const askProject = () => {
+    const problem = addToProject([{ id: places.pinned ? projectPath : openRowId(projectPath), title: s.title.trim() || projectPath.slice(projectPath.lastIndexOf("/") + 1) }]);
+    setPopover("");
+    if (problem) setNotice(problem);
   };
   // "Save PDF to Notes" and "Notes about this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
   const openInNotes = (target: { app: string; view: string; slot: "pane" | "sidebar-panel"; params: Record<string, unknown> } | null) => {
@@ -1770,6 +1785,7 @@ export function App() {
           {passage && model && <button type="button" role="menuitem" onClick={sendPassage}><Icon name="send" size={14} />{SEND_TO}</button>}
           {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {projectPath && <button type="button" role="menuitem" onClick={askProject}><Icon name="folder" size={14} />{ADD_TO_PROJECT}</button>}
           {fill.row(() => setPopover(""))}
           {aloud.on && !recall.round && <AloudRow s={s} selection={notesHasSelection} onStart={() => { setPopover(""); aloud.start(notesHasSelection); }} onProblem={(t) => { setPopover(""); setNotice(t); }} />}
           {study.lab && <button type="button" role="menuitem" onClick={() => {
@@ -1996,9 +2012,9 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
   const moreOpen = useRef(false);
   if (path || notice || focusInitialPath) moreOpen.current = true;
   const shell = inShell();
-  // In a project (labs): its PDFs first. A PDF's row in the sidebar goes by its path when it is pinned, else by `openRowId`.
+  // In a project (labs): all its PDFs first, on a shelf (shelf/). A PDF's row in the sidebar goes by its path when it is pinned, else by `openRowId`.
   const project = useProjectHere();
-  const { inside, rest } = inProjectFirst(recent, project, (d) => (project?.ids.has(d.path) ? d.path : openRowId(d.path)));
+  const { rest } = inProjectFirst(recent, project, (d) => (project?.ids.has(d.path) ? d.path : openRowId(d.path)));
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
       {shell && <h1 class="sr">Open a PDF</h1>}
@@ -2020,12 +2036,11 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           }}>Retry recent PDFs</Button>
         </>}
       </section>}
-      {[{ label: project && inProjectLabel(project), docs: inside }, { label: "Continue reading", docs: rest }].map(({ label, docs }) => label && docs.length > 0 && (
-        <section key={label} aria-label={label}>
-          <h2>{docs === inside && <><i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" /> </>}{label}</h2>
-          <RecentList docs={docs} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
-        </section>
-      ))}
+      {project && !recentLoading && <ProjectShelf key={project.name} project={project} recent={recent} onOpen={onOpenRecent ?? onOpen} />}
+      {rest.length > 0 && <section aria-label="Continue reading">
+        <h2>Continue reading</h2>
+        <RecentList docs={rest} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
+      </section>}
       {!recent.length && inFolder.length > 0 && (
         <section aria-label="In your workspace folder">
           <h2>In your workspace folder</h2>

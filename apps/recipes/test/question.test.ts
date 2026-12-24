@@ -39,7 +39,7 @@ const recipe = (steps: unknown[], o: object = {}): Recipe => validateRecipe(raw(
 const ask = (input: object, o: object = {}) => ({ action: QUESTION, input, ...o });
 
 function world(r: Recipe, o: Partial<FakeOpts> & { answer?: (a: string, input: Record<string, unknown>) => unknown } = {}) {
-  const f = fakeCtx({ actor: OWN_VIEW, actions: ACTIONS as never, invoke: (a, input) => (o.answer ?? ((x: string) => (x === "notes.books.v1" ? books : { id: "n1", ok: true })))(a, input), ...o });
+  const f = fakeCtx({ cas: true, actor: OWN_VIEW, actions: ACTIONS as never, invoke: (a, input) => (o.answer ?? ((x: string) => (x === "notes.books.v1" ? books : { id: "n1", ok: true })))(a, input), ...o });
   f.store.set(KEY.recipe + r.id, r);
   const run = (input: object = {}) => worker["recipes.run.v1"]({ id: r.id, ...input }, f.ctx) as Promise<RunOutput>;
   const answer = (input: object) => worker["recipes.run.answer.v1"](input as never, f.ctx) as Promise<RunOutput>;
