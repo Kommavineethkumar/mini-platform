@@ -1,12 +1,12 @@
 // A habit kept with others in a team workspace or project (together.ts): the part on its own page, the list of the ones to keep too,
 // and the dialog that says what others will see before anything is shared. Who has not done it is never said.
-import { Button, BusyButton, Dialog, ErrorNote, NumberField, ProgressLine, useBump, useFlip } from "@mini/kit";
+import { Button, BusyButton, Dialog, ErrorNote, Field, NumberField, ProgressLine, useBump, useFlip } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { shortWeekday, weekdayName, weekdayOf } from "./days";
 import { Counted } from "./motion";
-import { cheersFor, type DayCount, GOAL_MAX, goalWords, type Group, lastDays, mostInWeek, names, newsOf, oftenOf, others, type Person, timesIn, weekDays } from "./together";
+import { cheersFor, cleanWords, type DayCount, GOAL_MAX, goalWords, type Group, lastDays, mostInWeek, names, newsOf, oftenOf, others, type Person, timesIn, weekDays, wordsOf, WORDS_MAX } from "./together";
 import type { Together } from "./useTogether";
 import { explain } from "./useHabits";
 
@@ -51,17 +51,20 @@ function Days({ group, today, onGoal }: { group: Group; today: number; onGoal?: 
 }
 
 function CheerRow({ group, person, today, mayCheer, onCheer }: { group: Group; person: Person; today: number; mayCheer: boolean; onCheer: (p: Person) => void }) {
-  const news = newsOf(person, today), mark = useRef<HTMLSpanElement>(null);
+  const news = newsOf(person, today), words = wordsOf(group, person, today), mark = useRef<HTMLSpanElement>(null);
   const cheers = cheersFor(group, person, today), mine = cheers.some((c) => group.people.some((p) => p.me && p.id === c.from));
   useBump(mark, mine);
   if (!news) return null;
   return (
     <li>
-      <span class="with-who"><bdi>{person.name}</bdi> did it {news.when}{cheers.length > (mine ? 1 : 0) && <span class="muted"> · {cheers.length === 1 ? "1 cheer" : `${cheers.length} cheers`}</span>}</span>
+      <span class="with-who"><bdi>{person.name}</bdi> did it {news.when}{cheers.length > (mine ? 1 : 0) && <span class="muted"> · {cheers.length === 1 ? "1 cheer" : `${cheers.length} cheers`}</span>}{words && <Said text={words} />}</span>
       {mayCheer && <Button size="sm" pressed={mine} label={`Cheer ${person.name} on`} onClick={() => onCheer(person)}><span ref={mark}>{mine ? "Cheered" : "Cheer"}</span></Button>}
     </li>
   );
 }
+
+/** What somebody wrote about a day, under who wrote it. */
+const Said = ({ text }: { text: string }) => <span class="with-said"><bdi>{text}</bdi></span>;
 
 /** While nobody else keeps it: opens Mini's discussion of the habit, where naming a teammate sends them the way to it. */
 function AskSomeone() {
@@ -72,10 +75,10 @@ function AskSomeone() {
 }
 
 /** On the page of a habit kept together. */
-export function TogetherPart({ together, group, today, onCheer, onGoal }: { together: Together; group: Group; today: number; onCheer: (g: Group, p: Person) => void; onGoal: (g: Group) => void }) {
+export function TogetherPart({ together, group, today, onCheer, onGoal, onSay }: { together: Together; group: Group; today: number; onCheer: (g: Group, p: Person) => void; onGoal: (g: Group) => void; onSay: (g: Group) => void }) {
   const id = useId(), list = useRef<HTMLUListElement>(null);
   const me = group.people.find((p) => p.me), rest = others(group), news = group.people.filter((p) => !p.me && newsOf(p, today));
-  const cheered = me ? cheersFor(group, me, today) : [], mine = me && newsOf(me, today);
+  const cheered = me ? cheersFor(group, me, today) : [], mine = me && newsOf(me, today), said = me ? wordsOf(group, me, today) : "";
   useFlip(news.map((p) => p.id), list);
   return (
     <section class="with card" aria-labelledby={id}>
@@ -88,6 +91,12 @@ export function TogetherPart({ together, group, today, onCheer, onGoal }: { toge
       {news.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
         <ul ref={list} role="list" class="with-news">{news.map((p) => <CheerRow key={p.id} group={group} person={p} today={today} mayCheer={together.mayKeep} onCheer={(who) => onCheer(group, who)} />)}</ul>
+      )}
+      {mine && rest.length > 0 && (said || together.mayKeep) && (
+        <div class="with-mine">
+          {said && <span class="with-who">You wrote about {mine.when}<Said text={said} /></span>}
+          {together.mayKeep && <Button size="sm" label={said ? "Change what you wrote" : undefined} onClick={() => onSay(group)}>{said ? "Change" : "Say how it went"}</Button>}
+        </div>
       )}
       <Days group={group} today={today} onGoal={together.mayKeep && (rest.length || group.goal) ? () => onGoal(group) : undefined} />
       <Behind together={together} />
@@ -140,6 +149,30 @@ export function KeepDialog({ place, habit, group, onKeep, onClose }: { place: st
         {group && !habit && <p>It is added to your habits, {oftenOf(group.habit).replace(/^Every/, "every")}.</p>}
         <p>People in {place} will see {group ? "that you keep it" : "its name, how often it is, and that you keep it"}, and the days you do it from today on.</p>
         <p class="muted">They do not see your earlier days, the days you skip, or your other habits.</p>
+        <ErrorNote error={error} />
+      </div>
+    </Dialog>
+  );
+}
+
+/** A line about the newest day the person did it, for the others who keep it. `onSave` answers false when it could not be sent. */
+export function SayDialog({ group, place, today, onSave, onClose }: { group: Group; place: string; today: number; onSave: (text: string) => Promise<boolean>; onClose: () => void }) {
+  const me = group.people.find((p) => p.me), was = me ? wordsOf(group, me, today) : "", when = me ? newsOf(me, today)?.when : undefined;
+  const [first] = useState(was), [text, setText] = useState(was), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const words = cleanWords(text), removes = !!first && !words;
+  async function save() {
+    if (busy) return;
+    if (!words && !first) { setError("Write a line first."); return; }
+    if (words === first) { onClose(); return; }
+    setBusy(true); setError("");
+    if (!(await onSave(words))) { setBusy(false); setError("Your line was not saved. Try again."); }
+  }
+  return (
+    <Dialog title={`How did ${group.habit.name} go ${when ?? "today"}?`} width={420} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{removes ? "Remove" : "Save"}</BusyButton></>}>
+      <div class="form">
+        <Field label="In a line" value={text} placeholder="Two chapters, the good part" onInput={(v) => setText([...v].slice(0, WORDS_MAX).join(""))} onEnter={() => void save()} autoFocus />
+        <p class="muted">People in {place} see it beside your name until the day after.</p>
         <ErrorNote error={error} />
       </div>
     </Dialog>

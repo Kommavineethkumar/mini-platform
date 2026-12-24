@@ -25,6 +25,11 @@ export interface IntentRequest<K extends string = string> {
   data: K extends StandardIntent ? IntentDataMap[K] : unknown;
   /** Show the chooser even when the person picked "Always use this" for this intent. */
   choose?: boolean;
+  /**
+   * The app this answers: the `from` of an intent this view was given. Only that app gets it, with no chooser when it opens a view
+   * for the intent. An app that has handed this one nothing since Mini's window opened is not found (`status: "none"`).
+   */
+  replyTo?: string;
 }
 
 /** What a view handler receives. */
@@ -90,7 +95,7 @@ export function makeIntents(request: Requester, initialParams: () => unknown, pl
       }
       if (!isRecord(req.data)) throw new MiniApiError("invalid_input", "data must be an object");
       const place = placeOf(placeNow);
-      const m = await request("intent.send", { intent: req.intent, data: req.data, ...(req.choose ? { choose: true } : {}), ...(place ? { place } : {}) }, INTENT_TIMEOUT_MS);
+      const m = await request("intent.send", { intent: req.intent, data: req.data, ...(req.choose ? { choose: true } : {}), ...(req.replyTo ? { replyTo: req.replyTo } : {}), ...(place ? { place } : {}) }, INTENT_TIMEOUT_MS);
       const error = isRecord(m.error) ? (m.error as unknown as MiniError) : undefined;
       return {
         ok: m.ok === true,

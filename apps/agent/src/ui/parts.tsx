@@ -669,7 +669,7 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
       {hallway
-        ? <span class="muted">{background ? BACKGROUND_WALL : "The hallway reads only what belongs to no room."}</span>
+        ? <span class="muted">{background ? BACKGROUND_WALL : "A run outside your rooms reads only what belongs to no room."}</span>
         : notes
         ? null
         : st?.state === "brought" || (results && admitted)
@@ -982,7 +982,8 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
   const tally = fan ? fanHeadTally(fan.children ?? []) : "";
   const failed = fan ? 0 : steps.filter((s) => s.status === "error").length;
   // Folded while the run works, the head is the live line: the step at work, with the one spinner in the chevron's place.
-  const running = live && !open ? [...steps].reverse().find((s) => s.status === "running") : undefined;
+  // Not in a run that stopped part-way: a step it left at work spun on under "Interrupted".
+  const running = live && !open && !ended ? [...steps].reverse().find((s) => s.status === "running") : undefined;
   // Round two hundred and thirty-six: the thread's steps show a card or routing number masked, as the Inspector and the run
   // inspector do (`NumbersMasked`): the head's live line, every row's title, line and error, its input, output and diff,
   // and the full output viewer it opens. The steps, what they send and what is stored are unchanged.
