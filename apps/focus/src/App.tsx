@@ -13,6 +13,7 @@ import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
 import { extendProblem, MORE_MIN } from "./moreTime";
 import { quietTitle, stepped } from "./quietDial";
+import { KeptPages, SitesRow, useSitesWait } from "./SitesWait";
 import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
 import { useLabs } from "./useLab";
 import { useParked } from "./useParked";
@@ -440,6 +441,7 @@ export function App() {
   const intentionInput = useRef<HTMLInputElement>(null);
   const plan = useBlockPlan(planLab, draftWorkspace, state?.session);
   const timerFace = useTimerFace(quietLab, draftWorkspace);
+  const sites = useSitesWait(draftWorkspace, state?.session, deadline);
   const [addingBlock, setAddingBlock] = useState(false);
   useEffect(() => { setAddingBlock(false); }, [state?.session?.startedAt, plan.planning]);
   /** The intention, changed by the person: typed, "Again", a task or a next step. */
@@ -606,6 +608,7 @@ export function App() {
     {nextLab && completed && <NextStepField key={`${draftWorkspace} ${state?.session?.startedAt}`} lab={nextStep} />}
     {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     {taskLink.finished && <OpenTaskButton link={taskLink.finished} disabled={starting} />}
+    {state && <KeptPages key={draftWorkspace} lab={sites} onSay={setAnnouncement} />}
   </>;
 
   // Motion (docs/design/design-system/motion.md): the stage settles when the person starts, finishes or cancels a block. A block
@@ -655,6 +658,7 @@ export function App() {
         <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={13} />Cancel</button>
       </div>
       {parkLab && <ParkField key={draftWorkspace} parked={parked} />}
+      <SitesRow key={draftWorkspace} lab={sites} state={paused ? "paused" : "active"} />
       {plan.ready && plan.rest.length > 0 && (paused || deadline !== undefined) && <BlockPlanAhead rest={plan.rest} endsAt={paused ? undefined : deadline} leftMs={(state?.remainingSeconds ?? 0) * 1000} breakMin={BREAK_MIN} timeOf={timeOfDay} />}
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section ref={(el) => { card.current = el; stage.current = el; }} onFocusIn={e => { had.current = e.target as HTMLElement; }} class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
@@ -681,6 +685,7 @@ export function App() {
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>
         : <button type="button" class="btn primary cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
+      {state && <SitesRow key={draftWorkspace} lab={sites} state="setup" disabled={starting} />}
       {plan.ready && state && !planning && <BlockPlanStart lab={plan} disabled={starting} onOpen={() => { plan.open(); toIntention(); setAnnouncement("Planning a few blocks. Add each one with its length."); }} onUndo={toIntention} />}
       {planning && <>
         {afterBlock}

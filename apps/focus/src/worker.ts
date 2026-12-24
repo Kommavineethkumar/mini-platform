@@ -2,10 +2,12 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { restoreProblem, stateBefore, undoCancel, undoExtend, undoPause, undoRestore, undoResume, undoStart } from "./undo";
 import { focusScreen } from "./launcherScreen";
 import { extendProblem, MORE_MIN } from "./moreTime";
+import { changeKey, readKey } from "./store";
+import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -226,6 +228,40 @@ async function replaceSession(c: WorkerCtx, i: Input, expected: Session | undefi
   }
 }
 
+/** Sites that wait (Labs) are between the person, Focus and the Browser: which sites someone keeps away from, and what they reached
+ *  for, is nobody else's. An agent, an app acting for one, another app or an outside assistant is refused. */
+function onlyBrowser(c: WorkerCtx, person: boolean) {
+ const a = c.actor as { kind: string; appId?: string };
+ if (!c.task && ((a.kind === "app" && a.appId === BROWSER_APP) || (person && a.kind === "user"))) return;
+ throw Object.assign(new Error("Only the Browser may ask Focus about the sites that wait."), { code: "forbidden" });
+}
+/** Asked by the Browser only while the switch is on (it hears that from Mini), so nothing here is read with it off. */
+async function sitesNow(i: Input, c: WorkerCtx) {
+ onlyBrowser(c, true); guard(i,c);
+ const ws = c.context.workspace, [stored, s] = await Promise.all([readKey(c, SITES_KEY, ws), get<Session>(c,"focus.session")]);
+ const w = parseSites(stored), now = Date.now(), tied = tieOpen(w, s, now);
+ if (tied !== w) await changeKey(c, SITES_KEY, ws, (v) => packSites(tieOpen(parseSites(v), s, now))).catch(() => {});
+ // The Browser asks at every start of a block and of itself, so a kept page whose day is over goes even if Focus is never opened.
+ await changeKey(c, KEPT_KEY, ws, (v) => pruneKept(v, now)).catch(() => {});
+ const waits = waitsNow(tied, s, now);
+ return waits ? { waits } : {};
+}
+/** A page the person reached for during a block, or (`opened`) one they have opened after all. Only while a block is on. */
+async function sitesKeep(i: Input, c: WorkerCtx) {
+ onlyBrowser(c, false); guard(i,c);
+ const ws = c.context.workspace, now = Date.now();
+ if (i.opened === true) {
+  if (typeof i.id === "string") { const id = i.id; await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withoutKept(l, id); return n === l ? v : packKept(n); }); }
+  return { kept: false };
+ }
+ const page = keptFrom(i, now);
+ if (!page) throw Object.assign(new Error("That is not a page Focus can keep."), { code: "invalid_input" });
+ const s = await get<Session>(c,"focus.session");
+ if (s?.status !== "active") return { kept: false };
+ await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withKept(l, page); return n === l ? v : packKept(n); });
+ return { kept: true };
+}
+
 export default defineWorker<Actions>({
  async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<15 || minutes>180) throw new Error("Minutes must be between 15 and 180"); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session, undo: undoStart(session, c.context.workspace)}; },
  async "focus.session.status.v1"(_i,c) { return status(c); },
@@ -274,4 +310,6 @@ export default defineWorker<Actions>({
  },
  // What the block is about is private: only the person reads it here, as in the widget.
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },
+ async "focus.sites.now.v1"(i,c) { return sitesNow(i,c); },
+ async "focus.sites.keep.v1"(i,c) { return sitesKeep(i,c); },
 });
