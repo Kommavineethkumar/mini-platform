@@ -60,7 +60,7 @@
     }
   },
   "dev.mini.belongings": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -256,7 +256,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -542,7 +542,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.18.0",
+    "version": "1.19.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -627,7 +627,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.11.0",
+    "version": "2.12.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},

@@ -9,6 +9,7 @@ import {
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
 import { capital, counted, dateText } from "./days";
+import { addPart, cardsIn, imports, PART_MAX, takeBackImport } from "./importRun";
 import { findScreen } from "./glances";
 import { keptList } from "./kept";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
@@ -17,7 +18,7 @@ import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store
 import { bringTogether, freeName, isDay, link, looked, newsOf, type Outgoing, touched } from "./team";
 
 const APP = "dev.mini.flashcards";
-const ADD_MAX = 200;
+const ADD_MAX = PART_MAX;
 const FIND_MAX = 100;
 const IDS_MAX = 2 * ADD_MAX;
 
@@ -43,6 +44,9 @@ export type Actions = {
   "flashcards.review.answer.v1": { input: { deck: string; card: string; answer: Answer; reps: number }; output: { card: Card } };
   "flashcards.review.undo.v1": { input: { deck: string; card: string; before: Plan; after: Plan }; output: { card: Card } };
   "flashcards.review.more.v1": { input: { deck: string }; output: { deck: DeckRow } };
+  "flashcards.import.v1": { input: { import?: string; name?: string; deck: string; cards: (Pair & { paused?: boolean; plan?: Plan })[] }; output: { import?: string; deck: DeckName & { created: boolean }; added: number; alreadyHere: number; undo?: Undo } };
+  "flashcards.import.last.v1": { input: Record<string, never>; output: { last: { id: string; name: string; at: number; cards: number } | null } };
+  "flashcards.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
   "flashcards.kept.list.v1": { input: KeptListInput; output: KeptList };
   "flashcards.team.link.v1": { input: { deck?: string; name: string; place: string; where: string; id: string; again?: boolean }; output: { deck: DeckName } };
   "flashcards.team.unlink.v1": { input: { deck: string }; output: { deck: DeckName } };
@@ -292,6 +296,26 @@ export default defineWorker<Actions>({
       learnMore(deck, t, limit);
       return { deck: deckRow(deck, t, limit) };
     });
+  },
+
+  async "flashcards.import.v1"(input, ctx) {
+    const pairs = pairsOf(Array.isArray(input.cards) ? input : { cards: [] });
+    const cards = pairs.map((p, i) => { const given = input.cards[i], plan = cleanPlan(given?.plan); return { ...p, ...(given?.paused === true ? { paused: true as const } : {}), ...(plan.k === "new" ? {} : { plan }) }; });
+    // What a person has learned is theirs to bring: an agent may add cards, and they begin as new ones.
+    if (cards.some((c) => c.plan)) onlyThePerson(ctx);
+    if (!text(input.deck)) throw new Refusal("Say which deck, by its name or its id.");
+    const { deck, create } = await deckToFill(ctx, text(input.deck)), name = tidyName(input.name).slice(0, 120) || "a file";
+    const { id, added, known } = await addPart(ctx, { ...(input.import === undefined ? {} : { import: text(input.import) }), name, deck, create, cards });
+    return { deck: { ...named(deck), created: create }, added, alreadyHere: known, ...(id ? { import: id, undo: { action: "flashcards.import.undo.v1", input: { import: id }, title: `Take back the cards from ${name}`.slice(0, 80) } } : {}) };
+  },
+
+  async "flashcards.import.last.v1"(_input, ctx) {
+    const [last] = await imports(ctx);
+    return { last: last ? { id: last.id, name: last.name, at: last.at, cards: cardsIn(last) } : null };
+  },
+
+  async "flashcards.import.undo.v1"(input, ctx) {
+    return takeBackImport(ctx, input.import);
   },
 
   async "flashcards.team.link.v1"(input, ctx) {
