@@ -188,7 +188,7 @@ function eventProposals(i: MiseInput): MiseProposal[] {
     const mins = Math.max(0, Math.round((e.start - i.now) / 60_000));
     out.push({
       key: `event:${e.id}:${e.start}`, rule: `event:${norm(e.title)}`,
-      name: e.title, title: `Set the desk for ${e.title}`, because: eventBecause(e, i.now, i.time),
+      name: e.title, title: `Get panes ready for ${e.title}`, because: eventBecause(e, i.now, i.time),
       layout, ...(room ? { roomId: room.id } : {}),
       source: { kind: "event", eventId: e.id, start: e.start },
       score: 1000 - mins, until: e.start + EVENT_SNOOZE_AFTER_MS,
@@ -208,7 +208,7 @@ function habitProposals(i: MiseInput): MiseProposal[] {
     const at = i.time(atMinute(i.now, h.usual));
     out.push({
       key: `habit:${r.id}:${dayKey(i.now)}`, rule: `room:${r.id}`,
-      name: r.name, title: `Set the desk for ${r.name}`,
+      name: r.name, title: `Get panes ready for ${r.name}`,
       because: weekday ? `Because you usually open ${r.name} on ${wd}s around ${at}.` : `Because you open ${r.name} most days around ${at}.`,
       layout: r.layout, roomId: r.id, source: { kind: "habit", roomId: r.id, weekday },
       score: 500 + h.weekdayDays * 20 + h.anyDays * 5,

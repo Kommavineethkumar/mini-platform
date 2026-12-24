@@ -133,6 +133,9 @@ export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
 /** The permission a message box starts with; the button names a permission only when it is another one. */
 const DEFAULT_PERMISSION: Mode = "ask";
 
+/** The Mode menu's row for carrying the request out, among the single choices: "Work" there is the preset above it. */
+const ACT_ROW = "Do it";
+
 const RESEARCH_SUB = "Read more sources, cite them, allow more steps";
 
 /** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
@@ -152,7 +155,7 @@ export function modeWords(imode: InteractionMode, mode: Mode): { label: string; 
 
 /**
  * The one Mode menu. Chat, Work and Vibe come first (core/chat-mode.ts): each sets what the next message does and how much
- * it asks, together. "More ways to work" opens in place to the two settings on their own (Act, Plan or Review; Ask first,
+ * it asks, together. "More ways to work" opens in place to the two settings on their own (Do it, Plan or Review; Ask first,
  * Make changes in Mini or Look only) and is open from the start when what is set is none of the three. Outside the hero,
  * Research and Double-check follow. The button names the preset, or the mode and any permission that is not the usual one.
  */
@@ -199,7 +202,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           )}
           {moreOpen && <>
           <div class="menu-head" ref={moreHead}>What it does</div>
-          {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
+          {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
           <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
@@ -374,6 +377,14 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   const usual = effortFor(readSettings(c.mini?.settings).thinking);
   const fullName = cur ? modelFullName(cur) : picked;
   const options = modelOptions(s.models, s.modelProviders);
+  // With no model there is nothing to pick and no effort to set: the button is the way to connect one.
+  if (s.modelsLoaded && !s.models.length && !s.modelsError && !picked) return (
+    <span class="pick-model">
+      <button type="button" class="pick" onClick={() => connectModel(c)}>
+        <span class="pick-model-ic" aria-hidden="true"><Icon name="plus" size={12} /></span><span class="pick-label">Connect a model</span>
+      </button>
+    </span>
+  );
   return (
     <span class="pick-model" style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${label === "Model" ? "none chosen" : label}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
