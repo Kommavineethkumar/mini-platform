@@ -773,9 +773,12 @@ button.bot-working-open:hover { background: var(--wash); }
 .sources-label, .sources-more { align-self: center; font-size: var(--fs-meta); }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
-.run-failed { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.run-failed > :first-child { flex: 1; min-width: 0; }
-.run-stopped { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
+.run-failed { display: flex; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); flex-wrap: wrap; }
+/* The reason keeps a readable width: in a narrow pane Retry moves under it instead of squeezing it to a few letters a line. */
+.run-failed > :first-child { flex: 1 1 260px; min-width: 0; }
+.run-failed > .btn { margin-block: var(--sp-1); }
+.run-failed > p { flex: 1 1 100%; margin: 0; padding-inline: var(--sp-3); font-size: var(--fs-sm); }
+.run-stopped { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
 /* AGT-09 · The card under a stopped or paused run (HaltedCard.tsx): a head line, the one warning when a step may still go
    through, one next step, and the rest (what finished, what was left) behind "More" or "Details". It is calm unless a step is
    unsure, which tints it; the warning line says so in words too. */
