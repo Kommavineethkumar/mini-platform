@@ -38,7 +38,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
+      "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
     },
     {
       "id": "shell.views",
@@ -57,7 +57,7 @@
       "key": "labsPlanDayHours",
       "type": "boolean",
       "title": "Labs: Plan the day in one go",
-      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each and never over what is on your schedule. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
+      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours of your working day, one hour each and never over what is on your schedule: 8 AM to 6 PM, or the working hours you set in Schedule. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

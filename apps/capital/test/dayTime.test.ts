@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Row } from "../src/core";
-import { dayHours, freeGaps, freeWords, hourAt, rangeWords, takenStarts, timeline, toMinutes, toTime } from "../src/dayTime";
+import { clockAt, dayHours, freeGaps, freeWords, hourAt, rangeWords, takenStarts, timeline, toMinutes, toTime } from "../src/dayTime";
 
 const day = "2026-12-24";
 const hour = (id: string, startTime: string, extra: Partial<Row> = {}): Row => ({ id, date: day, startTime, intention: `Hour ${id}`, status: "planned", ...extra });
@@ -55,6 +55,11 @@ describe("timeline", () => {
   });
   it("marks the hour running now instead of drawing a line, and starts free time where it ends", () => {
     expect(words([hour("a", "10:30"), hour("b", "14:00")], "11:05")).toEqual(["a*", "11:30 AM – 2:00 PM", "b", "3:00 PM – 6:00 PM"]);
+  });
+  it("counts free time in the working hours it is given, without the break", () => {
+    const work = [{ start: m("10:00"), end: m("13:00") }, { start: m("14:00"), end: m("20:00") }];
+    expect(timeline([hour("a", "11:00")], day, m("08:10"), [], false, work).flatMap(r => (r.kind === "gap" ? [rangeWords(r.gap).replace(/\u00a0/g, " ")] : []))).toEqual(["10:00 AM – 11:00 AM", "12:00 PM – 1:00 PM", "2:00 PM – 8:00 PM"]);
+    expect(clockAt(24 * 60)).toBe("midnight");
   });
   it("draws the line when the hour of now is already closed", () => {
     expect(words([hour("a", "10:00", { status: "completed" })], "10:40")).toEqual(["a", "now", "11:00 AM – 6:00 PM"]);

@@ -19,7 +19,7 @@ import { placeAll, placedWords, takeBackAll } from "./planPlaces";
 import type { PlacedTask } from "./planPlaces";
 import { ADD_EVENT, BOARD_APP, OPEN_TIME, PLANNED, UNDO_EVENT, addInput, canPlan, openDay, plannedAt, readTimes } from "./taskTime";
 import type { PlannedSlot } from "./taskTime";
-import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, dropPicks, fitWords, freeMinutes, goneTodos, isMine, leftOver, leftOverWords, lengthWords, markTodo, movedWords, picksOn, placePick, planGroups, plannedNext, quickDays, setLength, settleDay, spansOn, todayTasks, whenDue } from "./todayPicks";
+import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, dropPicks, fitWords, freeMinutes, goneTodos, isMine, leftOver, leftOverWords, lengthWords, markTodo, movedWords, picksOn, placePick, planGroups, plannedNext, quickDays, readWorkday, setLength, settleDay, spansOn, todayTasks, whenDue } from "./todayPicks";
 import type { Free, Kept, Planned, Span, TodayTask } from "./todayPicks";
 import type { Changed } from "./severalTasks";
 import { isBlocked, openBlockers } from "./triage";
@@ -27,7 +27,7 @@ import type { NoteTodos } from "./useNoteTodos";
 import type { TodayState } from "./useToday";
 import { waitingColumns } from "./waiting";
 
-const EVENTS = "schedule.events.list.v1", FOCUS = "focus.session.start.v1";
+const EVENTS = "schedule.events.list.v1", HOURS = "schedule.hours.read.v1", FOCUS = "focus.session.start.v1";
 /** Rows shown in a group before "Show n more". */
 const GROUP_CAP = 10;
 const TICK_MS = 30_000;
@@ -59,6 +59,7 @@ function useAround(day: string, picked: string) {
   const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState<Span[] | "unread" | null>(null);
   const [planned, setPlanned] = useState<ReadonlyMap<string, PlannedSlot>>(() => new Map());
+  const [workday, setWorkday] = useState(() => readWorkday(null, day));
   const [able, setAble] = useState(false);
   const again = useRef<() => Promise<void>>(async () => {});
   const [now, setNow] = useState(() => new Date());
@@ -74,12 +75,14 @@ function useAround(day: string, picked: string) {
       const can = canPlan(answer), tasks = picked ? picked.split("\n") : [];
       setIds(have); setNow(new Date());
       if (!have.has(EVENTS)) { setBusy(null); setPlanned(new Map()); setAble(false); return; }
-      const [events, times] = await Promise.all([
+      const [events, times, hours] = await Promise.all([
         mini.call<unknown>(EVENTS, { from: day, to: day, limit: 100 }).catch(() => null),
         can && tasks.length ? ask(PLANNED, { app: BOARD_APP, tasks }) : null,
+        have.has(HOURS) ? mini.call<unknown>(HOURS, { from: day, to: day }).catch(() => null) : null,
       ]);
       if (!current()) return;
       setBusy(busyOn(events, day) ?? "unread");
+      setWorkday(readWorkday(hours, day));
       setPlanned(plannedNext(times, tasks, Date.now()));
       // One that does not say what is planned already is not asked to plan it again.
       setAble(can && (times !== null || !tasks.length));
@@ -91,7 +94,7 @@ function useAround(day: string, picked: string) {
     window.addEventListener("focus", onFocus);
     return () => { live = false; offShown(); window.removeEventListener("focus", onFocus); };
   }, [day, picked]);
-  return { schedule: ids.has(EVENTS), able, focus: ids.has(FOCUS), busy, planned, read: () => again.current(), minute: now.getHours() * 60 + now.getMinutes() };
+  return { schedule: ids.has(EVENTS), able, focus: ids.has(FOCUS), busy, workday, planned, read: () => again.current(), minute: now.getHours() * 60 + now.getMinutes() };
 }
 
 /** A date moved from here: the row keeps its place and says so until this view closes. */
@@ -302,9 +305,9 @@ export function PlanToday(p: PlanTodayProps) {
   // ---- the other apps
   const inPlan = spansOn(open.flatMap((x) => around.planned.get(x.task.id) ?? []), day);
   const elsewhere = new Set(open.flatMap((x) => { const at = around.planned.get(x.task.id); return at && at.day !== day ? [x.task.id] : []; }));
-  // Schedule's working days are Monday to Friday: at the weekend there are no working hours to count.
-  const weekend = [0, 6].includes(new Date(`${day}T12:00`).getDay());
-  const free: Free = !around.schedule || around.busy === null || weekend ? { kind: "none" } : around.busy === "unread" ? { kind: "unread" } : { kind: "free", minutes: freeMinutes(around.busy, around.minute, inPlan), now: around.minute };
+  // The working hours set in Schedule: on a day off there are none to count.
+  const { off, hours } = around.workday;
+  const free: Free = !around.schedule || around.busy === null || off ? { kind: "none" } : around.busy === "unread" ? { kind: "unread" } : { kind: "free", minutes: freeMinutes(around.busy, around.minute, inPlan, hours), now: around.minute, end: hours[hours.length - 1]?.to ?? 0 };
   const toPlace = around.able ? open.filter((x) => !x.todo && !around.planned.has(x.task.id)) : [];
   const inHand = useRef(false);
   /** One press at a time, and nothing is shown of it once this view has gone. */

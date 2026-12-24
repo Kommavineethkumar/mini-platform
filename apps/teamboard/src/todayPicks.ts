@@ -20,7 +20,7 @@ export const DEFAULT_LENGTH = 30;
 export const KEEP_DAYS = 7;
 /** More than this in one day is not a plan. */
 export const MAX_PICKS = 30;
-/** The working day, in minutes after midnight: the hours Schedule's own Labs count by. */
+/** The working day, in minutes after midnight, where Schedule does not say what this person's is (`readWorkday`). */
 export const DAY_STARTS = 8 * 60, DAY_ENDS = 18 * 60;
 
 /** `todo`: not a task of the board but a to-do in a note (noteTodos.ts). A Board from before it keeps the id and shows nothing for it. */
@@ -269,6 +269,18 @@ export function busyOn(answer: unknown, day: string): Span[] | null {
     return from === null || to === null || to <= from || to - from >= DAY ? [] : [{ from, to }];
   });
 }
+/** The person's working hours on a day, the break left out, and whether they work on it at all. */
+export interface Workday { off: boolean; hours: Span[] }
+/** What Schedule says of them (`schedule.hours.read.v1`); Monday to Friday, 8 AM to 6 PM, when it does not. */
+export function readWorkday(answer: unknown, day: string): Workday {
+  const days = record(answer)?.days, said = Array.isArray(days) ? record(days.find((d) => record(d)?.day === day)) : null;
+  const hours = (Array.isArray(said?.hours) ? said.hours : []).flatMap((h): Span[] => {
+    const from = minuteOf(record(h)?.start, day), to = minuteOf(record(h)?.end, day);
+    return from === null || to === null || to <= from ? [] : [{ from, to }];
+  });
+  if (hours.length && typeof said?.off === "boolean") return { off: said.off, hours };
+  return { off: [0, 6].includes(new Date(`${day}T12:00`).getDay()), hours: [{ from: DAY_STARTS, to: DAY_ENDS }] };
+}
 /** The planned times that fall on `day`, as minutes of it. */
 export const spansOn = (slots: readonly Slot[], day: string): Span[] => slots.flatMap((s) => {
   const from = s.day === day ? minuteOf(s.stamp, day) : null, long = Math.round((s.end - s.start) / 60_000);
@@ -280,15 +292,19 @@ export const plannedNext = (answer: unknown, ids: readonly string[], now: number
 
 /** A gap shorter than the shortest task is no time to plan with. */
 const GAP = LENGTHS[0];
-/** Minutes nobody has taken yet, from now to the end of the working day, down to a whole 5. `mine`: blocks for tasks in the plan, whose time is theirs to use. */
-export function freeMinutes(busy: readonly Span[], now: number, mine: readonly Span[] = []): number {
+/** Minutes nobody has taken yet, from now to the end of the working `hours`, down to a whole 5. `mine`: blocks for tasks in the plan, whose time is theirs to use. */
+export function freeMinutes(busy: readonly Span[], now: number, mine: readonly Span[] = [], hours: readonly Span[] = [{ from: DAY_STARTS, to: DAY_ENDS }]): number {
   const taken = [...busy];
   for (const m of mine) { const i = taken.findIndex((b) => b.from === m.from && b.to === m.to); if (i >= 0) taken.splice(i, 1); }
-  let at = Math.max(now, DAY_STARTS), free = 0;
-  for (const b of [...taken.sort((x, y) => x.from - y.from), { from: DAY_ENDS, to: DAY_ENDS }]) {
-    const gap = Math.min(b.from, DAY_ENDS) - at;
-    if (gap >= GAP) free += gap;
-    at = Math.max(at, b.to);
+  taken.sort((x, y) => x.from - y.from);
+  let free = 0;
+  for (const part of hours) {
+    let at = Math.max(now, part.from);
+    for (const b of [...taken, { from: part.to, to: part.to }]) {
+      const gap = Math.min(b.from, part.to) - at;
+      if (gap >= GAP) free += gap;
+      at = Math.max(at, b.to);
+    }
   }
   return free - (free % 5);
 }
@@ -305,19 +321,19 @@ export function clockWords(minute: number, locale?: string): string {
   return d.toLocaleTimeString(locale, twelve && minute % 60 === 0 ? { hour: "numeric" } : { hour: "numeric", minute: "2-digit" }).replace(/[\u202f\u00a0]/g, " ");
 }
 
-/** What is known of the day: no Schedule here, one that could not be read, or the free minutes left. */
-export type Free = { kind: "none" } | { kind: "unread" } | { kind: "free"; minutes: number; now: number };
+/** What is known of the day: no Schedule here, one that could not be read, or the free minutes left before `end`, when the working day closes. */
+export type Free = { kind: "none" } | { kind: "unread" } | { kind: "free"; minutes: number; now: number; end?: number };
 /** A sentence or two: how much is picked, and whether it fits. `elsewhere`: tasks with a time on another day, which need none today. */
 export function fitWords(list: readonly TodayTask[], free: Free, locale?: string, elsewhere: ReadonlySet<string> = new Set()): string {
   const open = list.filter((x) => !x.done), total = open.reduce((n, x) => n + x.minutes, 0), away = open.filter((x) => elsewhere.has(x.task.id));
-  const need = total - away.reduce((n, x) => n + x.minutes, 0), end = clockWords(DAY_ENDS, locale);
+  const need = total - away.reduce((n, x) => n + x.minutes, 0), closes = (free.kind === "free" && free.end) || DAY_ENDS, end = closes === DAY ? "midnight" : clockWords(closes, locale);
   if (!list.length) return free.kind === "free" && free.minutes > 0 ? `You have ${lengthWords(free.minutes)} free before ${end}.` : "";
   if (!open.length) return list.length === 1 ? "The task you picked is done." : `All ${list.length} tasks you picked are done.`;
   const sum = `${open.length} ${open.length === 1 ? "task" : "tasks"}${open.length < list.length ? " left" : ""}, ${lengthWords(total)}.${away.length ? ` ${away.length === open.length ? (away.length === 1 ? "It is" : "All are") : away.length === 1 ? "1 is" : `${away.length} are`} planned for another day.` : ""}`;
   if (!need) return sum;
   if (free.kind === "none") return sum;
   if (free.kind === "unread") return `${sum} Your schedule could not be read, so free time is not counted.`;
-  if (free.now >= DAY_ENDS) return `${sum} It is past ${end}, so no working time is left today.`;
+  if (free.now >= closes) return `${sum} It is past ${end}, so no working time is left today.`;
   if (free.minutes === 0) return `${sum} You have no free time left before ${end}.`;
   return `${sum} You have ${lengthWords(free.minutes)} free before ${end}${need > free.minutes ? `, so ${lengthWords(need - free.minutes)} of it does not fit` : ""}.`;
 }

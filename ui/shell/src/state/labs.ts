@@ -2123,7 +2123,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "plandayhours",
     name: "Plan the day in one go",
-    sentence: "Pick from your Board tasks, your backlog, yesterday or the same day last week. Capital gives each one an hour between 8 AM and 6 PM. Shift the hours, then plan them all with one press and one Undo.",
+    sentence: "Pick from your Board tasks, your backlog, yesterday or the same day last week. Capital gives each one an hour of your working day. Shift the hours, then plan them all with one press and one Undo.",
     where: "Capital, Today: Plan the day",
     switch: { kind: "app", app: CAPITAL_APP, key: "labsPlanDayHours" },
   },
