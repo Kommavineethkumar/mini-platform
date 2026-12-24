@@ -85,13 +85,13 @@ describe("scheduled page watch", () => {
       ],
       invoke: (action) => action === "browser.navigate.v1" ? { tabId: "tab1" } : { baseline: check === 0, changed: check++ === 2 },
     });
-    const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "watch-page", inputs: { url: "https://example.com", watchId: "news" }, every: "1h" }, c.ctx);
-    expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx)).summary).toBe("Page baseline saved.");
+    const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "watch-page", inputs: { url: "https://example.com" }, every: "1h" }, c.ctx);
+    expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx)).summary).toBe("Page saved. The next check compares with it.");
     expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx)).summary).toBe("Page unchanged.");
     expect(c.caps.filter((x) => x.capability === "notify")).toHaveLength(0);
     expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx)).summary).toBe("Page changed.");
     expect(c.caps.filter((x) => x.capability === "notify")).toHaveLength(1);
-    expect(c.invoked[1]).toEqual({ action: "browser.page.compare.v1", input: { watchId: "news", tabId: "tab1" } });
+    expect(c.invoked[1]).toEqual({ action: "browser.page.compare.v1", input: { url: "https://example.com", tabId: "tab1" } });
   });
 });
 

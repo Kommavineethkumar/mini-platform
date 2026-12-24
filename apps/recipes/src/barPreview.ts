@@ -48,7 +48,7 @@ export interface RecipesDryContext {
 export type RecipesDryAction = "run" | "routineRun" | "pause" | "resume";
 
 /** What happens to one step: it runs, or why it would not. */
-export type StepFate = "runs" | "unknown" | "notAllowed" | "missing" | "mode" | "asks" | "after";
+export type StepFate = "runs" | "unknown" | "notAllowed" | "missing" | "without" | "mode" | "asks" | "after";
 export interface DryStep { name: string; fate: StepFate; why: string }
 
 /** The agent part of a run, when the recipe has a prompt. */
@@ -129,6 +129,7 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
     const side = OWN_SIDE[step.action] ?? sides.get(step.action);
     if (!side) {
       if (!inventoryKnown) { out.push({ name, fate: "unknown", why: "Recipes hasn't listed the installed apps yet, so it can't tell" }); continue; }
+      if (step.onFail === "carry") { out.push({ name, fate: "without", why: "left out: its app is not installed" }); continue; }
       out.push({ name, fate: "missing", why: "no installed app provides it, so the run would stop here" });
       stopped = true;
       continue;
@@ -144,7 +145,7 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
 
 const stopsEarly = (steps: readonly DryStep[]) => steps.some((s) => s.fate === "missing");
 const countRuns = (steps: readonly DryStep[]) => steps.filter((s) => s.fate === "runs").length;
-const countSkipped = (steps: readonly DryStep[]) => steps.filter((s) => s.fate === "notAllowed" || s.fate === "mode" || s.fate === "asks").length;
+const countSkipped = (steps: readonly DryStep[]) => steps.filter((s) => s.fate === "notAllowed" || s.fate === "without" || s.fate === "mode" || s.fate === "asks").length;
 
 function recipeRun(ask: DryAsk, ctx: RecipesDryContext) {
   const recipes = ctx.recipes;

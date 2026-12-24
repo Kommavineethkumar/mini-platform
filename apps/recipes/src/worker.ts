@@ -73,7 +73,10 @@ import {
   fillInput,
   renderDeep,
   templateVars,
+  TEXT_JOIN,
+  TEXT_LINES,
   TEXT_LIST,
+  takesGaps,
   resolveInputs,
   runFailed,
   runsFrom,
@@ -92,12 +95,15 @@ import { inputsShape, type LastAnswers } from "./lastAnswers";
 import { recipesScreen, routinesScreen } from "./launcherScreen";
 import { labOn } from "./labs";
 import type { ListedAction } from "./practice";
-import { RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
+import { NOT_HERE, RETRY_WAITS, RUN_LIMIT_MS, failNote, failRule, goesOn, missingNotes, refused, roomFor, worthRetry } from "./stepFail";
 import { nextRunOf } from "./skip";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { type EachOutput, runEach } from "./runEach";
 import { textList } from "./textList";
+import { watchAsSaved, watchSaid } from "./watchPage";
+import { textJoin, textLines } from "./textParts";
+import { fitInput } from "./fitInput";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
@@ -529,7 +535,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     selfPaused = !!hb.paused;
   } else {
     const found = routine.note ? await noteRecipeFor(ctx, routine) : await findRecipe(ctx, routine.recipeId);
-    const recipe = typeof found === "string" ? undefined : found;
+    const recipe = typeof found === "string" || !found ? undefined : watchAsSaved(found, routine.inputs ?? {}, routine.allow ?? []);
     if (!recipe) {
       const why = typeof found === "string" ? found : `The recipe "${routine.recipeId}" was deleted.`;
       await pauseWithReason(ctx, routine, why);
@@ -553,15 +559,13 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     out = await routineBot(ctx, routine, { ...out, via: manual ? "manual" : "schedule" }, mode, { ...templateVars(values, started, tz), routine: routine.label }, manual ? undefined : slot);
   }
   if (manual) out = { ...out, via: "manual" };
-  const comparison = routine.recipeId === "watch-page" && out.status === "ok"
-    ? out.steps.find((step) => step.action === "browser.page.compare.v1")?.output as { baseline?: boolean; changed?: boolean } | undefined
-    : undefined;
-  if (comparison) out = { ...out, summary: comparison.baseline ? "Page baseline saved." : comparison.changed ? "Page changed." : "Page unchanged." };
+  const watch = watchSaid(out);
+  if (watch) out = { ...out, summary: watch.summary };
   await remember(ctx, KEY.history + id, out);
   // A note routine's runs show in the note's Recent runs too, beside the ones the person ran from the note.
   if (routine.note) await remember(ctx, KEY.noteRuns + routine.note.noteId, out).catch((e: unknown) => ctx.log("note run not kept", errText(e)));
   if (!isHeartbeat(routine)) await publishSidebar(ctx);
-  if (!held && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
+  if (!held && (!watch || (watch.changed && !watch.told))) await notify(ctx, routine.notify, out, routine.label);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
   if (!manual && !selfPaused && !held && out.status !== "skipped" && runFailed(out)) {
     throw Object.assign(new Error(out.summary), { code: "upstream_error", detail: { runId: out.id, routine: id } });
@@ -759,6 +763,8 @@ async function tzFor(ctx: WorkerCtx, given: unknown) {
 const OWN: Record<string, { side: SideEffect; run: (input: any, ctx: WorkerCtx, tz: number) => Promise<unknown> }> = {
   "recipes.activity.v1": { side: "none", run: activityDigest },
   [TEXT_LIST]: { side: "none", run: async (input, _ctx, tz) => textList(input, { tz, now: Date.now() }) },
+  [TEXT_LINES]: { side: "none", run: async (input) => textLines(input) },
+  [TEXT_JOIN]: { side: "none", run: async (input, _ctx, tz) => textJoin(input, { tz, now: Date.now() }) },
 };
 
 interface ExecOpts {
@@ -862,7 +868,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   let host: Awaited<ReturnType<typeof hostActions>> = [];
   let sides: Map<string, SideEffect> | null = null;
   let stopped = false;
-  // Labs, "When a step fails" (stepFail.ts): with it off, `rule` is always "stop" and `passed` stays empty.
+  // Labs, "When a step fails" (stepFail.ts): with it off, no step is tried again.
   const failLab = labOn(ctx.settings, "labsStepRetry");
   const deadline = ctx.deadlineAt ?? started + RUN_LIMIT_MS;
   const passed = new Set<number>(); // the steps with no result to use, because they were passed over or needed one that was
@@ -901,7 +907,16 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     }
     const side = own ? own.side : sides!.get(step.action);
     if (!own && !side) {
-      steps.push({ ...base, status: "error", error: `No installed app provides ${step.action}.`, ms: 0 });
+      if (step.onFail === "carry" && recipe.builtin) {
+        steps.push({ ...base, status: "skipped", quiet: true, error: NOT_HERE, ms: 0 });
+        quiet.add(index);
+        reasons.set(index, NOT_HERE);
+        done.push({ error: "skipped" });
+        continue;
+      }
+      const r: StepResult = { ...base, status: "error", error: `No installed app provides ${step.action}.`, ms: 0 };
+      if (step.onFail === "carry") { passOver(index, r); continue; }
+      steps.push(r);
       break;
     }
     if (!mayRun(recipe.mode, side)) {
@@ -939,7 +954,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       done.push({ error: "skipped" });
       continue;
     }
-    const needs = needOf([step.each, step.when?.value, step.input], passed);
+    const needs = needOf([step.each, step.when?.value, takesGaps(step.action) ? undefined : step.input], passed);
     if (needs !== undefined) {
       steps.push({ ...base, status: "skipped", error: needsFailed(needs), ms: 0 });
       passed.add(index);
@@ -947,8 +962,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       continue;
     }
     const rule = failRule(step, own ? { side: own.side, app: "dev.mini.recipes" } : host, failLab);
+    const takes = own ? undefined : host.find((a) => a.id === step.action)?.input;
     const doOnce = (vars: Record<string, unknown>) => {
-      const input = fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>;
+      const input = fitInput(fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>, takes);
       return tryStep(() => (own ? own.run(input, ctx, o.tz) : ctx.invoke(step.action, input)), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
     };
     if (step.each) {
@@ -968,7 +984,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       if (e.stopped) stopped = true;
       if (e.stopped && !e.done && e.error === undefined) steps.push({ ...base, status: "skipped", error: STOPPED, ms: r.ms });
       else if (e.error !== undefined) {
-        const over = rule === "carry" && !e.done && !refused(errCode(e.error), errDetail(e.error));
+        const over = rule === "carry" && !e.done && goesOn(side, errCode(e.error), errDetail(e.error));
         if (over) { passOver(index, { ...base, status: "error", error: errText(e.error), ms: r.ms }); continue; }
         steps.push({ ...r, status: isNo(errCode(e.error)) ? "denied" : "error", error: errText(e.error) });
         break;
@@ -1004,7 +1020,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const code = errCode(t.error);
     const denied = isNo(code);
     const r: StepResult = { ...base, status: denied ? "denied" : "error", error: errText(t.error), ms: Date.now() - t0 };
-    if (rule === "carry" && !refused(code, errDetail(t.error))) { passOver(index, r); continue; }
+    if (rule === "carry" && goesOn(side, code, errDetail(t.error))) { passOver(index, r); continue; }
     if (t.stopped) stopped = true;
     const note = failNote({ tries: t.tries, noTime: t.noTime });
     steps.push({ ...r, ...(note ? { note } : {}), ...again });
@@ -1046,6 +1062,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   out.summary = out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe);
   // Every step that would have changed something had nothing to do, and that is all there is to say.
   if (status === "ok" && idle !== undefined && !changed && !recipe.prompt.trim()) out.summary = `${NOTHING_TO_DO}: ${idle}`;
+  out.summary = watchSaid(out)?.summary ?? out.summary;
   if (stopped) out.summary = `Stopped. ${out.summary}`;
   return out;
 }
@@ -1574,6 +1591,14 @@ export default defineWorker<RecipesActions>({
   /** Any list as plain text, one line for each thing (textList.ts). Reads nothing but what it is given. */
   async "recipes.text.list.v1"(input, ctx) {
     return textList(input, { tz: typeof input?.tzOffsetMinutes === "number" ? 0 : (await tzFor(ctx, undefined)).tz, now: Date.now() });
+  },
+
+  /** A text's lines, and several texts as one (textParts.ts). They read nothing but what they are given either. */
+  async "recipes.text.lines.v1"(input) {
+    return textLines(input);
+  },
+  async "recipes.text.join.v1"(input, ctx) {
+    return textJoin(input, { tz: (await tzFor(ctx, undefined)).tz, now: Date.now() });
   },
 });
 

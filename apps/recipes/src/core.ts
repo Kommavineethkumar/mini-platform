@@ -12,6 +12,7 @@ import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 import type { TextListInput, TextListOutput } from "./textList";
+import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } from "./textParts";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
 
 /** `note` holds a note's id and `folder` a folder's path inside the workspace ("." is the workspace itself): both plain text in a run. */
@@ -28,6 +29,8 @@ export interface RecipeInput {
   default?: string;
   options?: string[];
   placeholder?: string;
+  /** A text of several lines, such as a list of addresses. */
+  multiline?: true;
 }
 
 export interface RecipeStep {
@@ -40,8 +43,8 @@ export interface RecipeStep {
    */
   ask?: boolean;
   /**
-   * What a run does when this step fails: try again, or go on without it. Absent: the run stops there. Used only with the lab
-   * "When a step fails" on (stepFail.ts), and kept whether it is on or not.
+   * What a run does when this step fails: go on without it, or try again (only with the lab "When a step fails" on, stepFail.ts).
+   * Absent: the run stops there.
    */
   onFail?: OnFail;
   /** Runs once for each thing in a list a step before it found: one whole template, "{{steps.0.output.files}}" (stepEach.ts). */
@@ -221,10 +224,16 @@ export const APP_ID = "dev.mini.recipes";
 export const AGENT_APP = "dev.mini.agent";
 export const FIRE_ACTION = "recipes.routine.fire.v1";
 export const TEXT_LIST = "recipes.text.list.v1";
+export const TEXT_LINES = "recipes.text.lines.v1";
+export const TEXT_JOIN = "recipes.text.join.v1";
+/** Does this action do without a result it was to use? One that puts parts together leaves the missing ones out. */
+export const takesGaps = (action: string): boolean => action === TEXT_JOIN;
 /** This app's own step actions, which a run does itself (worker.ts `OWN`), and what the editor calls them. */
 export const OWN_ACTIONS: readonly { id: string; appId: string; title: string; sideEffect: SideEffect; output: unknown }[] = [
   { id: "recipes.activity.v1", appId: APP_ID, title: "Summarise a day of activity", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" } } } },
   { id: TEXT_LIST, appId: APP_ID, title: "Turn a list into text", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" }, shown: { type: "integer" } } } },
+  { id: TEXT_LINES, appId: APP_ID, title: "Split text into lines", sideEffect: "none", output: { type: "object", properties: { items: { type: "array", items: { type: "string" } }, count: { type: "integer" }, note: { type: "string" } } } },
+  { id: TEXT_JOIN, appId: APP_ID, title: "Put texts together under headings", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" } } } },
 ];
 const isOwn = (action: string): boolean => OWN_ACTIONS.some((a) => a.id === action);
 export const BOT_TRIGGER = "agent.bot.trigger.v1";
@@ -257,6 +266,9 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.agent": { name: "Agent", icon: "agent" },
   "dev.mini.teamboard": { name: "Board", icon: "kanban" },
   "dev.mini.recipes": { name: "Recipes", icon: "wand" },
+  "dev.mini.schedule": { name: "Schedule", icon: "cal" },
+  "dev.mini.focus": { name: "Focus", icon: "clock" },
+  "dev.mini.platform": { name: "Mini", icon: "box" },
 };
 export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
@@ -272,20 +284,20 @@ export const BUILTIN: Recipe[] = [
   {
     id: "watch-page",
     title: "Watch a web page",
-    description: "Compare a page's visible text on a schedule. Requires an open Browser view; the first check saves a baseline.",
+    description: "Tells you when a page's text changes. The first check only remembers the page. Keep Browser open for it.",
     icon: "globe",
     category: "browser",
     inputs: [
       { name: "url", label: "Page address", type: "url", required: true },
-      { name: "watchId", label: "Unique watch ID", type: "text", required: true, placeholder: "Letters, numbers, underscores or hyphens" },
     ],
     prompt: "",
     steps: [
       { label: "Open page", action: "browser.navigate.v1", input: { url: "{{url}}" } },
-      { label: "Compare page", action: "browser.page.compare.v1", input: { watchId: "{{watchId}}", tabId: "{{steps.0.output.tabId}}" } },
+      { label: "Compare with last time", action: "browser.page.compare.v1", input: { url: "{{url}}", tabId: "{{steps.0.output.tabId}}" } },
+      { label: "Tell you it changed", action: "platform.notify.v1", input: { text: "{{steps.1.output.said}}" }, when: { value: "{{steps.1.output.changed}}", is: "some" }, onFail: "carry" },
     ],
     apps: ["dev.mini.browser"],
-    actions: ["browser.navigate.v1", "browser.page.compare.v1"],
+    actions: ["browser.navigate.v1", "browser.page.compare.v1", "platform.notify.v1"],
     mode: "full",
     builtin: true,
     suggested: { kind: "daily", at: "09:00" },
@@ -503,6 +515,7 @@ export function validateRecipe(raw: unknown, side?: (action: string) => SideEffe
       ...(typeof i.default === "string" && i.default ? { default: i.default.slice(0, 2000) } : {}),
       ...(options ? { options } : {}),
       ...(typeof i.placeholder === "string" && i.placeholder ? { placeholder: i.placeholder.slice(0, 120) } : {}),
+      ...(type === "text" && i.multiline === true ? { multiline: true as const } : {}),
     });
   }
   if (inputs.length > 8) throw new Error("A recipe can have at most 8 inputs.");
@@ -575,7 +588,7 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
       if (folder === null) throw new Error(`${i.label} must be a folder inside the workspace, like docs/plans.`);
       v = folder;
     }
-    out[i.name] = v.slice(0, 4000);
+    out[i.name] = v.slice(0, i.multiline ? 20_000 : 4000);
   }
   return out;
 }
@@ -597,7 +610,7 @@ export function dateVars(now: number, tz: number): Record<string, string> {
   const p = localParts(now, tz);
   const [dayStart, dayEnd] = dayRange("today", now, tz);
   return {
-    today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]!, nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
+    today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]!, time: `${pad(p.h)}:${pad(p.min)}`, nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
     tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
     // The day and the week (Monday to Sunday) as they are where the person is; each ends where the next one starts.
     dayStartMs: String(dayStart), dayEndMs: String(dayEnd), weekEndMs: String(dayEnd + ((7 - p.wd) % 7) * DAY_MS),
@@ -642,10 +655,10 @@ const ITEM_TEXT_MAX = 2_000_000;
  *   a time ({{weekAgoMs}}) arrives as a number, as other apps take one
  *   {{item.content}} of a step that goes through a list arrives whole
  *   Recipes' own actions get the value itself, a list as a list
- * and the words of `recipes.text.list.v1` keep their {{item…}}, which that action fills in for each line.
+ * and the words of a line (`recipes.text.list.v1`, a part of `recipes.text.join.v1`) keep their {{item…}}, which that action fills in for each line.
  */
 export function fillText(text: string, vars: Record<string, unknown>, action: string, key = ""): unknown {
-  if (action === TEXT_LIST && key === "line") {
+  if ((action === TEXT_LIST || action === TEXT_JOIN) && key === "line") {
     return text.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (all, path: string) => (/^item(?:\.|$)|^itemNumber$/.test(path) ? all : asText(lookup(vars, path)).replace(/\s+/g, " ").replace(/\{\{/g, "{").trim()));
   }
   const path = wholePath(text);
@@ -1203,6 +1216,8 @@ export type RecipesActions = {
   "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.text.list.v1": { input: TextListInput; output: TextListOutput };
+  "recipes.text.lines.v1": { input: TextLinesInput; output: TextLinesOutput };
+  "recipes.text.join.v1": { input: TextJoinInput; output: TextJoinOutput };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
   "recipes.launcher.recipes.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
