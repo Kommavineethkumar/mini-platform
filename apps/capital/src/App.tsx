@@ -20,7 +20,7 @@ const inShell = () => typeof window !== "undefined" && window.parent !== window;
 export const APP_NAME = "Capital";
 export const TABS = ["Today", "7-day patterns", "Backlog", "Agent queue", "History & backup"] as const;
 /** The most hours the view reads (`hour.list`'s limit); the dry run knows an hour past it may still be kept. */
-const HOUR_LIMIT = 1000;
+const HOUR_LIMIT = 5000;
 const WORKSPACE_CHANGED = "The workspace changed. Capital is loading it again.";
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -74,14 +74,23 @@ export function App() {
   const [fill, setFill] = useState(() => { try { return fillOn(mini.settings); } catch { return false; } });
   const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(hours, today())) : null), [words, weekly, hours]);
   const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
-  async function refresh() {
-    const started = generation.current;
+  /** Read the lists again: all three, or only the one a change was made in (`only`: actions such as "backlog.complete"). */
+  async function refresh(only: string[] = []) {
+    const started = generation.current, reads = (list: string) => !loaded || !only.length || only.some(a => !/^(hour|backlog|task)\./.test(a) || a.startsWith(`${list}.`));
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
-      const [h, b, t] = await Promise.all([call<{ hours: Row[] }>("hour.list", { limit: HOUR_LIMIT }), call<{ backlog: Row[] }>("backlog.list"), call<{ tasks: Row[] }>("task.list")]);
+      const [h, b, t] = await Promise.all([
+        reads("hour") ? call<{ hours: Row[] }>("hour.list", { limit: HOUR_LIMIT }) : null,
+        reads("backlog") ? call<{ backlog: Row[] }>("backlog.list") : null,
+        reads("task") ? call<{ tasks: Row[] }>("task.list") : null,
+      ]);
       if (started !== generation.current) return;
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
-      setHours(h.hours); setBacklog(b.backlog); setTasks(t.tasks); setLoaded(true); setError("");
+      if (h) setHours(h.hours);
+      if (b) setBacklog(b.backlog);
+      if (t) setTasks(t.tasks);
+      if (h && b && t) setLoaded(true);
+      setError("");
     } catch (e) { if (started === generation.current) setError(explain(e)); }
   }
   // The last change with a way back: said with Undo for a few seconds, or until the next change. Several made with one press share one.
@@ -97,7 +106,7 @@ export function App() {
         if (done?.deleted !== false && done?.restored !== false) back++;
       } catch (e) { failed = e; }
     }
-    if (back > 0) await refresh();
+    if (back > 0) await refresh(undos.map(u => u.action.replace(/^capital\./, "")));
     if (back === undos.length) setSaid("Put back as it was.");
     else if (back > 0) setError(`${back} of ${undos.length} were put back. The others changed since, so they were left as they are.`);
     else setError(failed ? explain(failed) : "That was already gone, so nothing was put back.");
@@ -115,7 +124,7 @@ export function App() {
       }
     } catch (e) { failed = e ?? new Error(); }
     if (saved > 0) {
-      await refresh();
+      await refresh(steps.map(s => s.action));
       const { note, said } = words(saved);
       if (note) setUndoable({ at: Date.now(), text: note, undos });
       else setSaid(said ?? "");

@@ -10,7 +10,7 @@ import { riverLab } from "./river";
 import { byRecipes, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
 import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
-import { listBlocks, mayReadBlocks, type BlockList } from "./blocksList";
+import { listBlocks, mayReadBlocks, mayReadTodos, type BlockList } from "./blocksList";
 import type { Occurrence, Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
@@ -358,7 +358,7 @@ export default defineWorker<ScheduleActions>({
     const now = Date.now();
     listBlocks([], input, now); // a day that is not one is refused before anything is read
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
-    return listBlocks(events, input, now, capped);
+    return listBlocks(events, input, now, { incomplete: capped, todos: mayReadTodos(ctx.actor) });
   },
 
   // Board tasks whose time today is over and not planned again, for the Dashboard's wrap-up of the day: ids and times only.

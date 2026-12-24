@@ -1647,7 +1647,7 @@
   "widgets": [
     {
       "id": "month",
-      "title": "This month's spending",
+      "title": "Spent this month",
       "description": "The month's total, what is left of your limit and the largest categories",
       "action": "spending.widget.month.v1",
       "sizes": [
