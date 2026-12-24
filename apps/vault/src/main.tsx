@@ -8,6 +8,7 @@ import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
 import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
+import { besideParams, loginFromParams } from "./beside";
 import { ChangePassword, KeptNote, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
 import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
@@ -373,6 +374,11 @@ export function App() {
   const changeStays = () => changeOpen.current && !!changeNow.current?.hold();
   const changeOpen = useRef(false);
   const changeWanted = useRef<string | null>(null);
+  const besideWanted = useRef<string | null>(null);
+  /** The login on screen was handed over on the way to its site: its details say how to go on there. */
+  const [signingIn, setSigningIn] = useState("");
+  /** The login something was copied from in the main area, where the copy goes as soon as another app is opened. */
+  const [copiedFrom, setCopiedFrom] = useState("");
   /** How a change ended while nobody could see it. Names the login, never the password. */
   const [changeNote, setChangeNote] = useState("");
   /** Beside "Your vault is locked": the login whose new password has its copy in there. */
@@ -380,10 +386,14 @@ export function App() {
   /** The kept copies whose line above the list was sent away, until Vault opens again. */
   const [quietCopies, setQuietCopies] = useState<ReadonlySet<string>>(new Set());
   const onScreen = useRef(true);
+  /** The id that `signingIn` and `copiedFrom` are about. */
+  const lastOpen = useRef<string>();
   const setDetail = (item: Item | null) => {
     selectedDetail.current = item;
     if (changeNow.current && changeNow.current.login.id !== item?.id) { changeNow.current.end(); setChanging(null); }
     setDeleteId("");
+    if (item?.id !== lastOpen.current) { setSigningIn(""); setCopiedFrom(""); }
+    lastOpen.current = item?.id;
     paintDetail(item);
   };
   const [hideSignal, setHideSignal] = useState(0);
@@ -506,9 +516,21 @@ export function App() {
   // A change handed over from the main area: it opens once the list is here to find the login in.
   const [, wantTick] = useState(0);
   function wantChange(params: unknown) {
-    const id = changeFromParams(params);
-    if (id) { changeWanted.current = id; wantTick(n => n + 1); }
+    const id = changeFromParams(params), login = loginFromParams(params);
+    if (id) changeWanted.current = id;
+    if (login) besideWanted.current = login;
+    if (id || login) wantTick(n => n + 1);
   }
+  // A login handed over from the main area on the way to its site. What is being typed or changed here stays.
+  useEffect(() => {
+    const id = besideWanted.current;
+    if (!id || vault.status !== "unlocked") return;
+    besideWanted.current = null;
+    const item = vault.items.find(i => i.id === id && i.kind === "login");
+    if (!item || changeStays() || (formOpen && holdsTyped(currentForm.current))) return;
+    closeForm(); setPanel(null); setDetail(item); setSigningIn(id);
+    setSaid(`Showing details of ${item.name}.`);
+  });
   useEffect(() => {
     const id = changeWanted.current;
     if (!id || vault.status !== "unlocked") return;
@@ -621,6 +643,17 @@ export function App() {
   async function openSite(url: string) {
     const result = await Promise.resolve().then(() => mini.intents.send({ intent: "open.url", data: { url } })).catch(() => null);
     if (!result || (!result.ok && result.status === "error")) setMessage("Could not open the site from here. Copy its address into your browser.");
+  }
+
+  /** To the site of a login, or only to the side: from the main area Vault opens beside it first, on this login. */
+  function openBeside(item: Item, url: string | null) {
+    if (item.kind === "login" && inMainArea()) mini.ui.openView({ view: "main", slot: "sidebar-panel", params: { ...besideParams(item.id) } });
+    if (url) void openSite(url);
+  }
+  async function copyFromLogin(item: Item, text: string): Promise<boolean> {
+    const ok = await copyAndReport(text);
+    if (ok && inMainArea() && selectedDetail.current?.id === item.id) setCopiedFrom(item.id);
+    return ok;
   }
 
   async function saveItem(e: Event) {
@@ -988,10 +1021,10 @@ export function App() {
             {isKept(detail) && <p class="changed-note">The new password from a password change that was not finished. To read it, open Settings, Vault, find this note under Notes and press Show. Delete it once the login has it, or if you never used it on the site.</p>}
             <dl class="fields">
               {detail.site && <div><dt>{detail.kind === "api_key" ? "Provider" : "Site"}</dt><dd class="mono copyable"><span class="field-text" title={detail.site}>{siteLabel(detail.site)}</span>
-                {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title="Open site" onClick={() => void openSite(detailUrl)} />}
+                {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title={detail.kind === "login" && inMainArea() ? "Open site, with Vault beside it" : "Open site"} onClick={() => openBeside(detail, detailUrl)} />}
               </dd></div>}
               {detail.username && <div><dt>Username</dt><dd class="mono copyable"><span class="field-text">{detail.username}</span>
-                <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyAndReport(detail.username ?? "")} />
+                <IconSwapButton key={detail.id} icon="copy" activeIcon="check" size={13} label="Copy username" activeLabel="Username copied" kind="ghost" onClick={() => copyFromLogin(detail, detail.username ?? "")} />
               </dd></div>}
               <div>
                 <dt>{detail.kind === "api_key" ? "Key" : detail.kind === "note" ? "Note" : ownedByMini(detail) ? "Sign-in" : "Password"}</dt>
@@ -1002,6 +1035,7 @@ export function App() {
                 </dd>
               </div>
             </dl>
+            {signingIn === detail.id && <p class="beside-note">To sign in with Mini’s Browser, press the username box on the page, then “Use saved login” beside the address. You can also copy the username here.</p>}
             {detail.updatedAt !== undefined && <p class="changed-note" title={new Date(detail.updatedAt).toLocaleDateString(undefined, { dateStyle: "long" })}>Last changed {changedAgo(detail.updatedAt)}
               {isOldLogin(detail) && <small>Any change counts, such as a new name, so the password can be older.</small>}</p>}
             {reused.has(detail.id) && <p class="reuse-note">
@@ -1013,7 +1047,8 @@ export function App() {
               <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are shown and edited" onClick={openVaultSettings}>{detail.kind === "note" ? "Read or edit in Settings" : "Show or edit in Settings"}</Button>
             </div>}
             </>}
-            {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
+            {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={text => copyFromLogin(detail, text)} onMessage={setMessage} />}
+            {copiedFrom === detail.id && <p class="beside-note" role="status">Copied for as long as Vault is in view. To paste it in Mini, move Vault to the side and copy it there. <button type="button" class="change-link" onClick={() => openBeside(detail, null)}>Move Vault to the side</button></p>}
             {!isChanging && !ownedByMini(detail) && <div class="delete-area">
               {deleteReview?.id === detail.id
                 ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => removeItem(deleteReview)}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
