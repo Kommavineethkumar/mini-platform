@@ -4,7 +4,7 @@ import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
@@ -710,7 +710,7 @@ export function App() {
     const missing = ready && missingField(ready, typed.fields);
     if (ready && missing) { savePending.current = false; setFormError(`Fill in “${missing.label}” first.`); focusOn(`#vault-note-${ready.id}-${missing.id}`); return; }
     const payload = newKind === "login"
-      ? { kind: "login" as const, name: typed.name, site, username: typed.username, password: typed.password, ...(typed.totpSecret ? { totpSecret: typed.totpSecret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
+      ? { kind: "login" as const, name: typed.name.trim() || loginName(site, typed.username, vault.items), site, username: typed.username, password: typed.password, ...(typed.totpSecret ? { totpSecret: typed.totpSecret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
       : newKind === "api_key"
         ? { kind: "api_key" as const, name: typed.name, provider: typed.provider, key: typed.key }
         : ready ? { kind: "note" as const, name: typed.name.trim() || suggestedName(ready, typed.fields, vault.items), text: noteText(ready, typed.fields, typed.text) }
@@ -1035,7 +1035,7 @@ export function App() {
             ))}
           </div>
           <form onSubmit={e => void saveItem(e)}>
-            {newKind !== "note" && <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>}
+            {newKind === "api_key" && <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>}
             {newKind === "login" && <>
               <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
               {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
@@ -1044,7 +1044,8 @@ export function App() {
                 onLeave={() => setPasswordTyped(!!currentForm.current.password)} onInput={password => setForm(current => ({ ...current, password }))}
                 suggest={<UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />} />
               <p id="vault-easy" class="easy-note" role="status">{easy && `Easy to guess: ${easy}. Suggest password makes a strong one.`}</p>
-              <Disclosure id="vault-more-details" title="More details" sub="2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
+              <Disclosure id="vault-more-details" title="More details" sub="Name, 2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
+                <label class="field">Name<input maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder={loginName(typedSite(form.site) ?? "", form.username, vault.items) || "Taken from the site"} /></label>
                 <label class="field">2FA setup key<input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Setup key (Base32) or otpauth:// link" /><small>The key or link from the site's 2FA setup page.</small></label>
                 <label class="field">Notes<textarea value={form.notes} onInput={e => setForm(current => ({ ...current, notes: e.currentTarget.value }))} rows={3} /></label>
               </Disclosure>
@@ -1082,8 +1083,8 @@ export function App() {
             </li>)}
             {rows.hasMore && <li aria-hidden="true"><AutoChunkSentinel onReach={rows.loadMore} /></li>}
           </ul> : (own.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={own.length ? "search" : "lock"}
-            title={own.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Your vault is ready for its first item"}
-            body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Bring in the passwords your browser keeps, or save one by hand. They are sealed on this computer."}
+            title={own.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Keep your passwords here"}
+            body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Bring in the ones your browser keeps, or save one by hand. They are sealed on this computer."}
             action={own.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: query.trim() ? "x" : "list", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "Bring in passwords from a browser", icon: "upload", onClick: () => openPanel("import") }}
             secondary={own.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }} />)}
 

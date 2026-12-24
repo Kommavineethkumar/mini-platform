@@ -10,7 +10,7 @@ import { Interpreter } from "./lang/interp";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
 import { variableFor } from "./dataFile";
-import type { Together } from "./together";
+import { RUN_MS, RUN_STEPS, type Running, type Together } from "./together";
 import { applyChanges, cleanChanges, type Change } from "./molds";
 import { asSpec, bars, code, graph, line, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef, type ViewSpec } from "./views";
 
@@ -48,11 +48,17 @@ function viewArgs(spec: unknown): ViewArgs {
   return { title: s.title, priority, when: s.when as ViewArgs["when"], build: s.build as ViewArgs["build"] };
 }
 
+/** How long a view or an example may keep the window waiting. */
+const ASK_MS = 10_000;
+const TWO_WAYS = "defineView: a script is used together or draws values, not both";
+
 export class Session {
   readonly views = new Views();
   readonly examples = new Examples();
   private readonly play: Interpreter;
   private readonly tools = new Map<string, Tool>();
+  /** What runs of the tools that are on. */
+  private readonly on = new Map<string, Interpreter>();
   private readonly plain = new WeakMap<ViewSpec, ViewSpec>();
   private readonly listeners = new Set<() => void>();
   private out = { printed: [] as string[], inspected: [] as unknown[] };
@@ -69,7 +75,7 @@ export class Session {
       defineView: (spec: unknown) => this.saveFromPlay(spec),
       inspect: (x: unknown) => { this.out.inspected.push(x); return x; },
       example: (name: unknown, fn: (...d: unknown[]) => unknown, opts?: { after?: unknown }) =>
-        this.examples.register({ name: safeString(name), fn, after: [opts?.after ?? []].flat().map(safeString), origin: this.origin }),
+        this.examples.register({ name: safeString(name), fn: (...d) => this.play.within(this.play.limits.maxSteps, ASK_MS, () => fn(...d)), after: [opts?.after ?? []].flat().map(safeString), origin: this.origin }),
       assert, assertEq,
     });
   }
@@ -110,6 +116,7 @@ export class Session {
   /** Replaces all tools (at start-up) and registers the views of the enabled ones. */
   async loadTools(tools: Tool[]): Promise<void> {
     this.views.removeWhere((d) => d.origin === "tool");
+    for (const id of [...this.on.keys()]) this.stop(id);
     this.tools.clear();
     for (const t of tools) this.tools.set(t.id, withChanges({ ...t, error: t.enabled ? undefined : t.error }));
     await Promise.all(tools.filter((t) => t.enabled).map((t) => this.activate(t.id)));
@@ -118,7 +125,7 @@ export class Session {
 
   /** Adds or updates a tool from its source and runs it. A tool that fails is kept, switched off, with the reason. */
   async saveTool(tool: Tool): Promise<Tool> {
-    this.views.remove(`tool:${tool.id}`);
+    this.stop(tool.id);
     this.tools.set(tool.id, withChanges({ ...tool, error: undefined }));
     if (tool.enabled) await this.activate(tool.id);
     this.emit();
@@ -131,7 +138,10 @@ export class Session {
     if (t) { this.tools.set(id, { ...t, shareId }); this.emit(); }
   }
 
-  removeTool(id: string): void { this.tools.delete(id); this.views.remove(`tool:${id}`); this.emit(); }
+  removeTool(id: string): void { this.tools.delete(id); this.stop(id); this.emit(); }
+
+  /** The view is gone, and nothing its script left waiting goes on. */
+  private stop(id: string): void { this.views.remove(`tool:${id}`); this.on.get(id)?.end(); this.on.delete(id); }
 
   async setToolEnabled(id: string, enabled: boolean): Promise<void> {
     const t = this.tools.get(id);
@@ -142,13 +152,32 @@ export class Session {
   reportViewError(viewId: string, message: string): void {
     const t = this.tools.get(viewId.replace(/^tool:/, ""));
     if (!t) return;
-    this.views.remove(viewId);
+    this.stop(t.id);
     this.tools.set(t.id, { ...t, enabled: false, error: message });
     this.emit();
   }
 
-  /** The part of a view that people use together, while the view is on. Another one after each time its script is run. */
-  togetherOf(id: string | undefined): Together | undefined { return this.views.list().find((d) => d.id === `tool:${id}`)?.together; }
+  /** Starts the part of a view that people use together, while the view is on. Another one after each time its script is run. */
+  togetherOf(id: string | undefined): (() => Running) | undefined { return this.views.list().find((d) => d.id === `tool:${id}`)?.together; }
+
+  /**
+   * One run of a script that is used together, for one place: a team's room, or its owner's own try. A script can keep what it was
+   * given, so the run that saw one place never draws another: it could say there what was only meant for the first.
+   */
+  private begin(source: string): Running {
+    let made: Together | undefined;
+    const sandbox = new Interpreter({ ...stdlib(), ...builders, defineView: (spec: unknown) => {
+      const { together } = viewArgs(spec);
+      if (!together) throw new TypeError(TWO_WAYS);
+      made = together;
+    } });
+    const within = <T>(f: () => T): T => sandbox.within(RUN_STEPS, RUN_MS, f);
+    sandbox.onlyWithin();
+    within(() => sandbox.runNow(source));
+    const together = made;
+    if (!together) throw new TypeError("This view has no part to use together");
+    return { together, within, end: () => sandbox.end() };
+  }
 
   private async activate(id: string): Promise<void> {
     const t = this.tools.get(id)!;
@@ -157,14 +186,17 @@ export class Session {
     let shared: boolean | undefined;
     const defineView = (spec: unknown) => {
       const args = viewArgs(spec), now = args.together !== undefined;
-      if (shared !== undefined && shared !== now) throw new TypeError("defineView: a script is used together or draws values, not both");
+      if (shared !== undefined && shared !== now) throw new TypeError(TWO_WAYS);
       shared = now;
-      this.registerView(id, args);
+      this.registerView(id, args, sandbox, t.source);
     };
     const sandbox = new Interpreter({ ...stdlib(), ...builders, defineView });
+    this.on.set(id, sandbox);
     const r = await sandbox.run(t.source);
+    // Turned off, or saved again, while it ran.
+    if (this.on.get(id) !== sandbox) return;
     if (!r.ok) {
-      this.views.remove(`tool:${id}`);
+      this.stop(id);
       this.tools.set(id, { ...t, enabled: false, error: `${r.error.message} (line ${r.error.line})` });
     }
   }
@@ -172,10 +204,12 @@ export class Session {
   /** The view `spec` was built as, before the changes accepted by talking; itself when it had none. */
   plainOf(spec: ViewSpec): ViewSpec { return this.plain.get(spec) ?? spec; }
 
-  private registerView(toolId: string, { title, priority, when, build, together }: ViewArgs): void {
+  private registerView(toolId: string, { title, priority, when, build, together }: ViewArgs, sandbox: Interpreter, source: string): void {
+    // A budget for each time the app asks, with what is read of the answer.
+    const ask = <T>(f: () => T): T => sandbox.within(sandbox.limits.maxSteps, ASK_MS, f);
     const def: ViewDef = {
-      id: `tool:${toolId}`, title, priority, origin: "tool", ...(together && { together }),
-      when: (v) => (when ? !!when(v) : true),
+      id: `tool:${toolId}`, title, priority, origin: "tool", ...(together && { together: () => this.begin(source) }),
+      when: (v) => (when ? ask(() => !!when(v)) : true),
       // The changes are read when the view builds, so accepting or undoing one shows at the next build.
       build: (v) => {
         const shape = (x: unknown) => {
@@ -183,9 +217,11 @@ export class Session {
           this.plain.set(spec, plain);
           return spec;
         };
-        const r = build(v);
-        // `await`, not `then`: a script can put a `then` of its own on the promise and answer for `shape`.
-        return r instanceof Promise ? (async () => shape(await r))() : shape(r);
+        return ask(() => {
+          const r = build(v);
+          // `await`, not `then`: a script can put a `then` of its own on the promise and answer for `shape`.
+          return r instanceof Promise ? (async () => { const x = await r; return ask(() => shape(x)); })() : shape(r);
+        });
       },
     };
     this.views.add(def);

@@ -40,7 +40,7 @@ describe("what is offered", () => {
   });
   it("nothing private, nothing that cannot be read, nothing twice, and nothing that is in the question", () => {
     expect(names("bud", [hit("event", "Budget talk", { facts: { private: true } } as Partial<CrossHit>)])).toEqual([]);
-    expect(names("bud", [hit("bot", "Budget bot"), hit("chat", "Budget chat"), hit("bookmark", "Budget page")])).toEqual([]);
+    expect(names("bud", [hit("bot", "Budget bot"), hit("chat", "Budget chat"), hit("history", "Budget page")])).toEqual([]);
     expect(names("bud", [hit("recent", "budget.md", { ref: "a/budget.md" }), hit("file", "budget.md", { ref: "a/budget.md" })])).toEqual(["budget.md"]);
     expect(names("bud", [hit("note", "Budget")], [m("Budget")])).toEqual([]);
   });
