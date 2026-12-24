@@ -1075,7 +1075,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // per-kind cap below still leaves room for everyone else's.
     let own: PaletteItem[] | undefined;
     if (ownLead && !query) {
-      own = ownCommands(pool, ownLead, suggested.length ? FIRST_WEEK_OWN : undefined);
+      own = ownCommands(pool, ownLead, suggested.length ? Math.min(FIRST_WEEK_OWN, CALM_EACH) : CALM_EACH);
       const ids = new Set(own.map((i) => i.id));
       pool = pool.filter((i) => !ids.has(i.id));
     }
