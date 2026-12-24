@@ -147,7 +147,7 @@ pub fn is_too_large(e: &MiniError) -> bool {
     e.detail.as_ref().and_then(|d| d["code"].as_str()) == Some(TOO_LARGE)
 }
 
-fn not_a_member(what: impl Into<String>) -> MiniError {
+pub(super) fn not_a_member(what: impl Into<String>) -> MiniError {
     coded(MiniError::forbidden(what), "not_a_member", json!({}))
 }
 
@@ -194,14 +194,14 @@ pub fn can_read_seq(tx: &mut Tx<'_>, user: &User, conversation_id: &str, seq: Op
     Ok(answers_for(user, &members) && seq.is_none_or(|s| s > floor(user, &members)) && sees_scope(tx, user, &c.org_id, &c.scope)?)
 }
 
-struct Open {
-    conv: ConversationRow,
-    members: Vec<ConversationMember>,
+pub(super) struct Open {
+    pub(super) conv: ConversationRow,
+    pub(super) members: Vec<ConversationMember>,
 }
 
 /// The conversation, when the caller may read it: `404` when they cannot see it at all, `403 not_a_member` when they can
 /// see its scope but answer for none of its members.
-fn open(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Open> {
+pub(super) fn open(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Open> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let conv = tx.conversation_by_id(id)?.filter(|c| c.org_id == org.id).ok_or_else(not_found)?;
@@ -216,7 +216,7 @@ fn open(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Ope
 }
 
 /// Guests, and viewers of a workspace or project, read the conversations they are in but do not start or write in them.
-fn require_write(tx: &mut Tx<'_>, user: &User, org_id: &str, s: &ConversationScope) -> MiniResult<()> {
+pub(super) fn require_write(tx: &mut Tx<'_>, user: &User, org_id: &str, s: &ConversationScope) -> MiniResult<()> {
     let (_, target) = scope_target(org_id, s);
     if perm::can(tx, user, Perm::WriteMessages, &target)? {
         return Ok(());
@@ -906,12 +906,17 @@ pub(crate) fn draft(conv: &ConversationRow, actor_id: &str, message: Value) -> M
     if exceeds_inline_bytes(&data, INLINE_EVENT_BYTES) {
         data = json!({"conversation": conv.id, "seq": seq, "kind": conv.kind});
     }
+    let seq = seq.as_i64().unwrap_or(0);
+    draft_of(conv, actor_id, seq, data)
+}
+
+/// An event about message `seq` of `conv`, for whoever may read that message.
+pub(super) fn draft_of(conv: &ConversationRow, actor_id: &str, seq: i64, data: Value) -> MessageDraft {
     let (workspace_id, project_id) = match &conv.scope {
         ConversationScope::Org => (None, None),
         ConversationScope::Workspace(w) => (Some(w.clone()), None),
         ConversationScope::Project { workspace, project } => (Some(workspace.clone()), Some(project.clone())),
     };
-    let seq = seq.as_i64().unwrap_or(0);
     MessageDraft { org_id: conv.org_id.clone(), actor_id: actor_id.to_string(), conversation_id: conv.id.clone(), seq, workspace_id, project_id, data }
 }
 
