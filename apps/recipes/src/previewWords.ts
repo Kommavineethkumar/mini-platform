@@ -75,13 +75,24 @@ function workOf(steps: readonly PreviewStep[], sideOf: (action: string) => SideE
   return andList([...kinds.values()].map(({ does: [before, one, many, after], n }) => `${before} ${n === null ? many : `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`}${after ? ` ${after}` : ""}`));
 }
 
+/** The steps with those of a recipe that one runs in its place. One that would run for several things counts its steps as often. */
+export function throughAll(steps: readonly PreviewStep[]): PreviewStep[] {
+  return steps.flatMap((s) => {
+    if (!s.inside) return [s];
+    const times = countOf(s), inner = throughAll(s.inside);
+    // What it is for each thing is not known when the list is not.
+    return [...inner.map((x) => (times === 1 || x.fate !== "held" ? x : times === null ? { ...x, why: "do this once for each" } : { ...x, times: (countOf(x) ?? 1) * times })), ...(s.insideAgent ? [{ ...s, fate: "todo" as const, inside: undefined }] : [])];
+  });
+}
+
 /** The whole preview in a line or two of plain words. */
-export function previewLine(steps: readonly PreviewStep[], agent: PracticeAgent | null, stopped: boolean, actions: readonly ListedAction[] = []): string {
+export function previewLine(given: readonly PreviewStep[], agent: PracticeAgent | null, stopped: boolean, actions: readonly ListedAction[] = []): string {
   const list = listedOf(actions);
   const sideOf = (a: string) => list.get(a)?.side ?? "unknown";
+  const steps = throughAll(given);
   const by = (...f: PreviewStep["fate"][]) => steps.filter((s) => f.includes(s.fate));
   const work = workOf(by("held"), sideOf, steps), asked = workOf(by("asks"), sideOf, steps);
-  const agentToo = !!agent?.reached;
+  const agentToo = !!agent?.reached || steps.some((s) => s.insideAgent);
   const out: string[] = [];
   if (work) out.push(`Would ${work}${agentToo ? ", then ask Mini’s agent to do the rest" : ""}.`);
   if (asked) out.push(`${work ? "It would also" : "Would"} ${asked}, once you say yes.`);
@@ -89,7 +100,7 @@ export function previewLine(steps: readonly PreviewStep[], agent: PracticeAgent 
   const later = by("waits", "screen").length, skipped = by("skipped").filter((s) => !s.quiet).length;
   // A step with nothing to do is only worth a word when it is all there is.
   if (!out.length && !agentToo && by("skipped").some((s) => s.quiet)) out.push("There is nothing to do now.");
-  const stops = steps.findIndex((s) => (s.fate === "missing" || s.fate === "failed") && !s.carried);
+  const stops = given.findIndex((s) => throughAll([s]).some((x) => (x.fate === "missing" || x.fate === "failed") && !x.carried));
   if (!out.length && !later && !skipped && stops < 0 && !stopped) out.push("Would only read.");
   const questions = by("question").length;
   if (questions) out.push(`It would stop to ask you ${questions === 1 ? "a question" : `${questions} questions`} on the way.`);

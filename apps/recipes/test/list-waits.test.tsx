@@ -45,12 +45,13 @@ describe("a recipe that runs one that stops for the person", () => {
     expect(f.invoked.map((i) => i.action)).toEqual(["notes.create.v1"]);
     expect(f.store.get(KEY.waitingRuns)).toBeUndefined();
   });
-  it("tells the person of its question when it runs by itself, as nothing shows it on screen", async () => {
+  it("tells the person of its question once, as the one they ran, unless the sheet that ran it asks", async () => {
     const f = rig();
-    await worker["recipes.run.v1"]({ id: "outer", inputs: { what: "a" } }, f.ctx);
+    await worker["recipes.run.v1"]({ id: "outer", inputs: { what: "a" } }, { ...f.ctx, actor: { kind: "user" } as never });
     const told = f.caps.filter((c) => c.capability === "notify" && c.op === "toast").map((c) => c.args.text);
-    expect(told).toEqual(["Asks is waiting for your answer: Keep it?"]);
+    expect(told).toEqual([`${all[1]?.title} is waiting for your answer: Keep it?`]);
     f.caps.length = 0;
+    await worker["recipes.run.v1"]({ id: "outer", inputs: { what: "a" } }, f.ctx);
     await worker["recipes.run.v1"]({ id: "inner", inputs: { what: "a" } }, f.ctx); // the sheet that ran it asks
     expect(f.caps.some((c) => c.capability === "notify")).toBe(false);
     expect((f.store.get(KEY.recent) as RunRecord[])[0]?.status).toBe("waiting");

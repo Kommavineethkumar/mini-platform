@@ -8,6 +8,7 @@ import { previewLine } from "../previewWords";
 import type { ListItem } from "../runList";
 import { afterError } from "../stepFail";
 import { type ActionInfo, api, explain } from "./api";
+import { findOther } from "./useInnerRuns";
 import { useLab } from "./useLab";
 
 const NOTHING_YET = / ?Nothing has changed yet\.$/;
@@ -35,14 +36,14 @@ export function useListPreview(recipe: Recipe): ListPreview {
 
   const go = async (items: ListItem[], c: AbortController) => {
     const mine = () => going.current === c, lines = new Map<string, string>(), would: PracticeStep[] = [];
-    const actions: ActionInfo[] = await api.actions();
+    const actions: ActionInfo[] = await api.actions(), other = findOther();
     let stops = 0;
     for (const [i, item] of items.entries()) {
       if (!mine() || c.signal.aborted) break;
       setState({ lines: new Map(lines), line: `Looking at ${i + 1} of ${items.length}…`, error: null });
       const got = await practise(recipe, item.inputs, {
         now: Date.now(), tz: deviceTzOffset(), signal: c.signal, explain, failRules: (onFail, e) => afterError(onFail, e, failRules),
-        list: async () => actions, call: (action, input, signal) => mini.call(action, input, { signal }),
+        list: async () => actions, call: (action, input, signal) => mini.call(action, input, { signal }), recipe: other,
       });
       if (got.stopped) break;
       lines.set(item.value, previewLine(got.steps, got.agent, false, actions).replace(NOTHING_YET, ""));

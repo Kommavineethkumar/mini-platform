@@ -9,6 +9,9 @@
 //   once       what is kept is taken away before the run goes on, so a step that is done is never done again, whatever happens
 //              to the call. An answer names the question it is for, so a second press can't answer the next one.
 //   the same   it goes on only while the recipe is as it was when the run began.
+//   inside     a recipe whose step runs another one waits with it (innerRuns.ts): both are kept, the outer one's line says which run
+//              it waits `on`. They are one thing: one answer, given to either, goes on with the inner run and then with every one
+//              around it, a Stop ends them all, and when one of them can't go on, none does.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { definitionDigest } from "@mini/sdk/runs";
 import { type Mode, type Recipe, type Routine, type RunOutput, type RunRecord, type StepResult, APP_ID, KEY, slimOutput, stepName } from "./core";
@@ -16,6 +19,7 @@ import { type Answer, type Asked, answerOf, answeredStep } from "./asking";
 import type { Then } from "./chainStart";
 import type { EventAnswers, Happened } from "./whenFire";
 import { WAIT_MS, answerParams } from "./question";
+import { endedInside } from "./innerRuns";
 import { pathsIn } from "./stepWords";
 import { stepOfPath } from "./stepEach";
 
@@ -33,7 +37,7 @@ const LOCK = "answering-run:";
 const LOCK_MS = 60_000;
 
 /** How a run was started, as far as going on needs it. */
-export interface KeptOpts { headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string; slot?: number; untrusted?: boolean; /** The person started it (privateReads.ts). */ mine?: boolean; /** The names of the inputs that hold what teammates answered (teamAsks.ts). */ fromTeam?: string[]; confirmed?: number[]; /** Set when what waits for this recipe starts once it is done (chainStart.ts). */ then?: Then; /** What started it (whenFire.ts), for the steps and the agent part after the question. */ event?: Happened & { answers: EventAnswers } }
+export interface KeptOpts { headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string; slot?: number; untrusted?: boolean; /** The person started it (privateReads.ts). */ mine?: boolean; /** The names of the inputs that hold what teammates answered (teamAsks.ts). */ fromTeam?: string[]; confirmed?: number[]; /** Set when what waits for this recipe starts once it is done (chainStart.ts). */ then?: Then; /** What started it (whenFire.ts), for the steps and the agent part after the question. */ event?: Happened & { answers: EventAnswers }; /** The recipes around it, when a step of another one asked for it (innerRuns.ts). */ above?: string[]; inside?: { title: string } }
 /** Where a run is between two steps: everything `runSteps` (worker.ts) holds. */
 export interface RunState {
   runId: string;
@@ -49,10 +53,12 @@ export interface RunState {
   reasons: [number, string][];
   idle?: string;
   changed: boolean;
+  /** Only while it goes on, never kept: how the run that the step it stopped at asked for ended, or that it asks again. */
+  inner?: RunOutput;
 }
 export interface WaitingRun extends RunState { v: 1; recipe: Recipe; digest: string; values: Record<string, string>; opts: KeptOpts; asked: Asked }
 /** The line about a run that waits, small enough to read before every run. */
-export interface WaitingLine { runId: string; recipeId: string; routineId?: string; question: string; digest: string; at: number }
+export interface WaitingLine { runId: string; recipeId: string; routineId?: string; question: string; digest: string; at: number; /** The run inside it whose question it is. */ on?: string }
 
 export interface WaitDeps {
   get<T>(key: string): Promise<T | null>;
@@ -84,6 +90,7 @@ const ENDED = {
   late: "Nobody answered within a day, so it stopped at the question",
   many: "Too many runs were waiting for an answer, so this one stopped at the question",
   changed: "The recipe changed while this run waited, so it did not go on",
+  with: "The run it waited with ended, so it did not go on",
   cut: "It was cut off after your answer",
 } as const;
 
@@ -91,14 +98,17 @@ const ENDED = {
 export function endedRecord(r: RunRecord, why: string, of?: number): RunRecord {
   const { waiting: _w, ...rest } = r;
   const ok = r.steps.filter((s) => s.status === "ok").length;
-  return { ...rest, status: ok ? "partial" : "skipped", stopped: true, summary: `${why}. ${ok}${of ? ` of ${of}` : ""} ${(of ?? ok) === 1 ? "step" : "steps"} done.` };
+  return { ...rest, steps: [...r.steps, ...endedInside(r.waiting)], status: ok ? "partial" : "skipped", stopped: true, summary: `${why}. ${ok}${of ? ` of ${of}` : ""} ${(of ?? ok) === 1 ? "step" : "steps"} done.` };
 }
 
 async function endRecord(d: WaitDeps, key: string, runId: string, why: string): Promise<void> {
   const list = await d.get<RunRecord[]>(key);
   if (!Array.isArray(list) || !list.some((r) => r?.id === runId && r.status === "waiting")) return;
   await d.set(key, list.map((r) => (r.id === runId && r.status === "waiting" ? endedRecord(r, why) : r)));
+  await keepInner(d, list.flatMap((r) => (r?.id === runId ? [endedRecord(r, why)] : [])));
 }
+/** One that a recipe's step asked for is kept for as long as that recipe's run can be undone (innerRuns.ts). */
+const keepInner = async (d: WaitDeps, [r]: RunRecord[]): Promise<void> => { if (r?.inside) await d.set(KEY.innerRun + r.id, [r]); };
 
 /** End runs that waited too long, or whose line `also` picks. Returns the ones that still wait. Never fails what called it. */
 export async function sweepWaiting(d: WaitDeps, now: number, also?: (l: WaitingLine) => boolean): Promise<WaitingLine[]> {
@@ -108,6 +118,16 @@ export async function sweepWaiting(d: WaitDeps, now: number, also?: (l: WaitingL
     for (const l of all) if (now - l.at >= WAIT_MS) over.set(l.runId, ENDED.late); else if (also?.(l)) over.set(l.runId, ENDED.changed);
     const rest = all.filter((l) => !over.has(l.runId)).sort((a, b) => a.at - b.at);
     for (const l of rest.slice(0, Math.max(0, rest.length - MAX_WAITING))) over.set(l.runId, ENDED.many);
+    // Runs inside one another end together, and one whose inner run waits no more has nobody left to ask.
+    for (let more = true; more;) {
+      more = false;
+      for (const l of all) {
+        if (l.on === undefined) continue;
+        const inner = all.some((x) => x.runId === l.on);
+        if (!over.has(l.runId) && (!inner || over.has(l.on))) { over.set(l.runId, over.get(l.on) === ENDED.late ? ENDED.late : ENDED.with); more = true; }
+        else if (over.has(l.runId) && inner && !over.has(l.on)) { over.set(l.on, over.get(l.runId) === ENDED.late ? ENDED.late : ENDED.with); more = true; }
+      }
+    }
     if (!over.size) return rest;
     const keep = rest.filter((l) => !over.has(l.runId));
     await d.set(KEY.waitingRuns, keep);
@@ -145,9 +165,18 @@ export async function keepWaiting(d: WaitDeps, w: WaitingRun): Promise<string | 
     if (sizeOf(kept) > MAX_STATE) return "The steps before this question found more than a run can keep while it waits. Ask earlier, or have them find less.";
   }
   await d.set(KEY.waitingRun + w.runId, kept);
-  const line: WaitingLine = { runId: w.runId, recipeId: w.recipe.id, ...(w.opts.routineId ? { routineId: w.opts.routineId } : {}), question: w.asked.question.slice(0, 160), digest: w.digest, at: w.asked.at };
+  const line: WaitingLine = { runId: w.runId, recipeId: w.recipe.id, ...(w.opts.routineId ? { routineId: w.opts.routineId } : {}), question: w.asked.question.slice(0, 160), digest: w.digest, at: w.asked.at, ...(w.asked.inside ? { on: w.asked.inside.runId } : {}) };
   await d.set(KEY.waitingRuns, [...(await waitingLines(d)).filter((l) => l.runId !== w.runId), line]);
   return undefined;
+}
+
+/** The run `runId` waits, but the one around it can't be kept: it ends too, for nobody would go on after it. */
+export async function endWaiting(d: WaitDeps, runId: string): Promise<void> {
+  const l = (await waitingLines(d)).find((x) => x.runId === runId);
+  if (!l) return;
+  if (l.on !== undefined) await endWaiting(d, l.on);
+  await letGo(d, runId);
+  await endRecord(d, keyOf(l), runId, ENDED.with);
 }
 
 /** The run as it is given back and kept in the history while it waits. */
@@ -166,6 +195,8 @@ export interface RunAnswerInput extends Answer {
   step: number;
   /** End the run here instead. */
   stop?: boolean;
+  /** When the question was asked (`waiting.at`). Needed for one that a recipe inside the run asks: that step may ask more than once. */
+  at?: number;
 }
 
 export interface AnswerDeps extends WaitDeps {
@@ -174,6 +205,8 @@ export interface AnswerDeps extends WaitDeps {
   claim(key: string, now: number, forMs: number): Promise<boolean>;
   /** Go on after the question. */
   goOn(w: WaitingRun): Promise<RunOutput>;
+  /** Keep the run as it went on, with all that a run's end does, and give it back as it is kept. */
+  keep(out: RunOutput, was: WaitingRun): Promise<RunOutput>;
 }
 
 function readWaiting(raw: unknown): WaitingRun | null {
@@ -184,46 +217,96 @@ function readWaiting(raw: unknown): WaitingRun | null {
 /** What the steps after `w` can use, as `runSteps` holds it. */
 export const resultsOf = (w: Pick<RunState, "steps" | "gave">): { output?: unknown; error?: string }[] => w.steps.map((s, i) => w.gave[i] ?? (s.status === "ok" ? { output: s.output } : { error: s.passedOver ? "failed" : "skipped" }));
 
-/** The person's answer, or their Stop. `out`: the run as it is now; `went`: it went on (and has to be kept and told as a run is); `was`: what was kept of it. */
-export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: Partial<RunAnswerInput> | undefined, d: AnswerDeps): Promise<{ out: RunOutput; went: boolean; was: WaitingRun }> {
+const CHANGED = " changed since the run stopped to ask, so it did not go on. The steps already done stay done. Run it again to use the recipe as it is now.";
+const DELETED = " was deleted while the run waited, so it did not go on. The steps already done stay done.";
+
+/**
+ * The runs that wait together with this one, the one whose question it is first and the outermost last. Most often it is alone.
+ * A run inside it that waits no more: nobody can answer, so what waited for it ends.
+ */
+async function togetherWith(d: WaitDeps, runId: string): Promise<WaitingRun[]> {
+  const read = async (id: string) => readWaiting(await d.get(KEY.waitingRun + id));
+  const mine = await read(runId);
+  if (!mine) throw fail("not_found", NOT_WAITING);
+  const all = [mine];
+  for (let { inside } = mine.asked; inside && all.length <= MAX_WAITING;) {
+    const inner = await read(inside.runId);
+    if (!inner) { await endWaiting(d, runId); throw fail("not_found", NOT_WAITING); }
+    all.unshift(inner);
+    ({ inside } = inner.asked);
+  }
+  const lines = await waitingLines(d);
+  for (let last = runId; all.length <= MAX_WAITING;) {
+    const line = lines.find((l) => l.on === last), outer = line && await read(line.runId);
+    if (!outer) break;
+    all.push(outer);
+    last = outer.runId;
+  }
+  return all;
+}
+
+/**
+ * The person's answer, or their Stop. `out`: the run as it is now; `went`: it went on. A run that waits with others, inside one
+ * another, goes on with them: from the question outward, each one after the one inside it is done, or all wait at the next question.
+ */
+export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: Partial<RunAnswerInput> | undefined, d: AnswerDeps): Promise<{ out: RunOutput; went: boolean }> {
   checkAnswerCaller(ctx.actor, ctx.task);
   const runId = typeof input?.runId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(input.runId) ? input.runId : "";
   if (!runId) throw fail("invalid_input", '"runId" is required.');
   const now = Date.now();
   await sweepWaiting(d, now);
-  const read = async () => { const w = readWaiting(await d.get(KEY.waitingRun + runId)); if (!w) throw fail("not_found", NOT_WAITING); return w; };
-  const check = (w: WaitingRun) => { if (input?.step !== w.asked.step) throw fail("conflict", "That question was answered already."); };
-  let w = await read();
-  let from: Pick<RunRecord, "event" | "after" | "why"> = {}; // what started it, which only its record says
-  check(w);
-  const stepAt = w.recipe.steps[w.asked.step] as Recipe["steps"][number];
+  const check = (all: readonly WaitingRun[]) => {
+    const asked = all.find((w) => w.runId === runId)?.asked;
+    if (input?.step !== asked?.step || ((asked?.inside || input?.at !== undefined) && input?.at !== asked?.at)) throw fail("conflict", "That question was answered already.");
+  };
+  let all = await togetherWith(d, runId);
+  check(all);
+  const asks = all[0] as WaitingRun; // whose own step is the question
+  const stepAt = asks.recipe.steps[asks.asked.step] as Recipe["steps"][number];
   const t0 = Date.now();
-  const answer = input?.stop === true ? null : answerOf(stepAt, w.asked, input as Answer, { steps: resultsOf(w) });
+  const answer = input?.stop === true ? null : answerOf(stepAt, asks.asked, input as Answer, { steps: resultsOf(asks) });
   if (typeof answer === "string") throw fail("invalid_input", answer);
 
-  if (!(await d.claim(LOCK + runId, now, LOCK_MS))) throw fail("conflict", "That question was answered already.");
+  if (!(await d.claim(LOCK + asks.runId, now, LOCK_MS))) throw fail("conflict", "That question was answered already.");
+  /** What started each of them, which only its record says. */
+  const from = new Map<string, Pick<RunRecord, "event" | "after" | "why" | "inside">>();
+  const place = (w: WaitingRun) => keyOf({ recipeId: w.recipe.id, ...w.opts });
   try {
-    w = await read(); // once more, now that nobody else can be answering it
-    check(w);
-    const key = keyOf({ recipeId: w.recipe.id, ...w.opts });
-    const record = (await d.get<RunRecord[]>(key))?.find((r) => r.id === runId) ?? waitingOutput(w, w.recipe.id);
-    from = { ...(record.event ? { event: record.event } : {}), ...(record.after ? { after: record.after } : {}), ...(record.why ? { why: record.why } : {}) };
+    all = await togetherWith(d, runId); // once more, now that nobody else can be answering it
+    check(all);
+    const records = new Map<string, RunRecord>();
+    for (const w of all) {
+      const r = (await d.get<RunRecord[]>(place(w)))?.find((x) => x.id === w.runId) ?? waitingOutput(w, w.recipe.id);
+      records.set(w.runId, r);
+      from.set(w.runId, { ...(r.event ? { event: r.event } : {}), ...(r.after ? { after: r.after } : {}), ...(r.why ? { why: r.why } : {}), ...(r.inside ? { inside: r.inside } : {}) });
+    }
     if (answer === null) {
-      await letGo(d, runId);
-      await d.set(key, replaceRun(await d.get<RunRecord[]>(key), endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length)));
-      return { out: endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length), went: false, was: w };
+      let out: RunOutput | undefined;
+      for (const w of all) {
+        const over = endedRecord(records.get(w.runId) as RunRecord, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length);
+        await letGo(d, w.runId);
+        await d.set(place(w), replaceRun(await d.get<RunRecord[]>(place(w)), over));
+        await keepInner(d, [over]);
+        if (w.runId === runId) out = over;
+      }
+      return { out: out as RunOutput, went: false };
     }
-    const today = await d.recipe(w.recipe.id);
-    if (!today || runDigest(today) !== w.digest) {
-      await letGo(d, runId);
-      await endRecord(d, key, runId, ENDED.changed);
-      throw fail("conflict", today ? "This recipe changed since the run stopped to ask, so it did not go on. The steps already done stay done. Run it again to use the recipe as it is now." : "This recipe was deleted while the run waited, so it did not go on. The steps already done stay done.");
+    for (const w of all) {
+      const today = await d.recipe(w.recipe.id);
+      if (today && runDigest(today) === w.digest) continue;
+      for (const x of all) { await letGo(d, x.runId); await endRecord(d, place(x), x.runId, x === w ? ENDED.changed : ENDED.with); }
+      throw fail("conflict", `${w.runId === runId ? "This recipe" : `“${w.recipe.title}”`}${today ? CHANGED : DELETED}`);
     }
-    await letGo(d, runId);
-    await endRecord(d, key, runId, ENDED.cut); // what the history says if this call never comes back
-  } finally { await d.del(LOCK + runId).catch(() => undefined); }
-  const out = await d.goOn({ ...w, steps: [...w.steps, answeredStep(w.asked, answer, Math.max(0, Date.now() - t0))] });
-  return { out: { ...out, ...from }, went: true, was: w };
+    // All of them are let go before the first goes on: what is done is never done again, whatever happens to this call.
+    for (const w of all) { await letGo(d, w.runId); await endRecord(d, place(w), w.runId, ENDED.cut); }
+  } finally { await d.del(LOCK + asks.runId).catch(() => undefined); }
+  let inner: RunOutput | undefined, mine: RunOutput | undefined;
+  for (const w of all) {
+    const next: WaitingRun = w === all[0] ? { ...w, steps: [...w.steps, answeredStep(w.asked, answer, Math.max(0, Date.now() - t0))] } : { ...w, ...(inner ? { inner } : {}) };
+    inner = await d.keep({ ...(await d.goOn(next)), ...from.get(w.runId) }, w);
+    if (w.runId === runId) mine = inner;
+  }
+  return { out: mine as RunOutput, went: true };
 }
 
 /** A list of runs with this one in the place it had, or first. */

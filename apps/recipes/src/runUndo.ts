@@ -7,14 +7,17 @@
 //   asks   a way back the host lists as deleting something runs only when `confirmed` names its step; else it is left, and says so.
 //   lists  a step that went through a list has one way back for each thing it did: they go newest first too, each marked at
 //          once, and one that is refused is left while the others go on.
+//   inner  a step that ran another recipe is taken back by undoing that run, in the same way and with the same yes, at that step's
+//          turn. What was taken back is marked in that run's own record, whichever run the undo began from, so nothing is undone twice.
 //   safe   the app decides whether the thing is still as the run left it. One that refuses is reported and the others go on.
 import { within } from "./clock";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type RunRecord, APP_ID } from "./core";
 import { changeKv } from "./kvChange";
 import type { ListedAction } from "./practice";
+import { DEEP, innerRunsOf, keysOf, ranBy } from "./innerRuns";
 import { type LeftStep, type StepUndo, plainLine, tooOldToUndo, undoDeletes, undoProblem, waysBack } from "./runHints";
-import { undoneText, withUndone, withWays } from "./runDid";
+import { canUndo, didOf, undoneText, withUndone, withWays } from "./runDid";
 import { refused } from "./stepFail";
 import { lockUndo } from "./undoLock";
 
@@ -112,7 +115,8 @@ export async function claim(ctx: Pick<WorkerCtx, "cap">, d: { get<T>(key: string
 const find = (list: readonly RunRecord[] | null, t: { runId: string; recipeId?: string }): RunRecord | undefined =>
   list?.find((r) => r.id === t.runId && (t.recipeId === undefined || r.recipeId === t.recipeId));
 
-export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDeps): Promise<RunUndoOutput> {
+/** `deep`: how many runs it is inside. */
+export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDeps, deep = 0): Promise<RunUndoOutput> {
   checkUndoCaller(ctx.actor, ctx.task);
   const target = undoTarget(input);
   const only = indexes(input.steps, "steps");
@@ -182,17 +186,55 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
       ];
       return { step, why: taken ? says.join(" ") : says.slice(1).join(" "), ...(taken ? { partly: true as const } : {}), ...(keep.length ? {} : { final: true as const }) };
     };
-    const todo = run.steps.flatMap((s, step): { step: number; action: string; undo?: StepUndo; ways?: readonly StepUndo[] }[] => {
+    /** What each inner run did, as it is kept now. */
+    const insides = await innerRunsOf([run], (key) => d.get(key));
+    /** Take back the runs of other recipes that a step asked for, the last one first. Undefined when all that can be was. */
+    const backInner = async (step: number, actions: readonly ListedAction[]): Promise<{ said: string; did: boolean; left?: LeftStep }> => {
+      const says: string[] = [], why: string[] = [];
+      let did = false, asks = false, again = false, before = false;
+      for (const ref of [...ranBy(run?.steps[step] as RunRecord["steps"][number])].reverse()) {
+        const inner = insides.get(ref.runId), can = inner && didOf(inner, actions, Date.now(), insides);
+        if (!inner || !can) { why.push("The run of the other recipe is no longer kept."); continue; }
+        const back = canUndo(can);
+        if (!back.length) {
+          if (can.changed.some((c) => !c.undone)) why.push("What it changed has no way back.");
+          else if (can.changed.length) before = true;
+          continue;
+        }
+        if (back.some((c) => c.deletes) && !yes.has(step)) { asks = true; continue; }
+        if (outOfTime()) { why.push("There was no time left for it. Try again."); again = true; continue; }
+        try {
+          const o = await undoRun({ runId: ref.runId, ...(ref.routineId ? { routineId: ref.routineId } : { recipeId: ref.recipeId }), ...(yes.has(step) ? { confirmed: back.map((c) => c.step) } : {}) }, ctx, { ...d, keys: keysOf(ref) }, deep + 1);
+          did ||= o.undone.length > 0 || o.left.some((l) => l.partly);
+          says.push(o.text);
+          if (o.left.length) { why.push(...o.left.map((l) => l.why)); again ||= o.left.some((l) => !l.final); }
+        } catch (e) { const no = whyLeft(e); why.push(no.why); again ||= !no.final; }
+      }
+      const reason = [...new Set(why)].join(" ");
+      if (asks) return { said: says.join(" "), did, left: { step, why: NEEDS_YES, ...(did ? { partly: true as const } : {}) } };
+      if (before && !did && !reason) await mark([step], []).catch(unmarked); // it was undone from its own history
+      return { said: says.join(" "), did, ...(reason ? { left: { step, why: reason, ...(did ? { partly: true as const } : {}), ...(again ? {} : { final: true as const }) } } : {}) };
+    };
+    const todo = run.steps.flatMap((s, step): { step: number; action: string; undo?: StepUndo; ways?: readonly StepUndo[]; inner?: true }[] => {
       if (run?.undone?.steps.includes(step) || (only && !only.has(step))) return [];
+      if (deep < DEEP && ranBy(s).length) return !only && run?.undone?.left?.some((l) => l.step === step && l.final) ? [] : [{ step, action: s.action, inner: true }];
       if (!only && (!waysBack(s).length || run?.undone?.left?.some((l) => l.step === step && l.final))) return [];
       return [{ step, action: s.action, ...(s.undo ? { undo: s.undo } : {}), ...(s.undos?.length ? { ways: s.undos } : {}) }];
     }).reverse();
-    const actions = todo.some((t) => t.undo || t.ways) ? await d.actions() : [];
+    const actions = todo.some((t) => t.undo || t.ways || t.inner) ? await d.actions() : [];
     const undone: number[] = [];
     const left: LeftStep[] = [];
     /** What the record says was left. A step that only waits for a yes is not: the person is asked in the view. */
     const told: LeftStep[] = [];
-    for (const { step, action, undo, ways } of todo) {
+    const inside: string[] = [];
+    for (const { step, action, undo, ways, inner } of todo) {
+      if (inner) {
+        if (!(await lock.mine())) throw fail("conflict", TAKEN_OVER);
+        const r = await backInner(step, actions);
+        if (r.said) inside.push(r.said);
+        if (r.left) { left.push(r.left); if (r.left.why !== NEEDS_YES) told.push(r.left); } else if (r.did) { undone.push(step); await mark([step], []).catch(unmarked); }
+        continue;
+      }
       if (ways) {
         if (ways.some((u) => undoDeletes(u, actions)) && !yes.has(step)) { left.push({ step, why: NEEDS_YES }); continue; }
         const l = await backEach(step, action, ways, actions);
@@ -212,7 +254,7 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
       await mark([step], []).catch(unmarked);
     }
     if (told.length || undone.length) await mark(undone, told);
-    return { undone, left, text: undoneText(run, undone, left) };
+    return { undone, left, text: undoneText(run, undone, left, inside) };
   } finally {
     await lock.release();
   }

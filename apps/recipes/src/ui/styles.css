@@ -538,6 +538,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .pr-step:is([data-fate="missing"], [data-fate="failed"]) :is(.pr-head > :first-child, .pr-fate) { color: var(--danger-ink); }
 .pr-step[data-fate="agent"] .pr-head > :first-child { color: var(--agent-ink); }
 .pr-body { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.pr-inside { margin-inline-start: var(--sp-2); padding-inline-start: var(--sp-3); border-inline-start: var(--bw) solid var(--hair-0); }
+.pr-inside > .pr-step:first-child { border-top: 0; padding-top: 0; }
 .pr-cap { font-weight: var(--fw-medium); color: var(--ink2); }
 .pr-stale { color: var(--warn-ink); }
 .pr-line { flex: 1; min-width: 0; padding: var(--sp-1) 0; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }

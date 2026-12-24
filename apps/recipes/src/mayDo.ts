@@ -5,6 +5,7 @@
 import { BOT_TRIGGER, OWN_ACTIONS, type Recipe, type RecipeStep, type SideEffect, allowed, appInfo, mayRun, stepAllowed, stepName } from "./core";
 import { usesAgent } from "./gallery";
 import type { Listed } from "./needs";
+import { DEEP, RUNS_RECIPE } from "./innerRuns";
 import { isQuestion } from "./question";
 
 export interface MayDo {
@@ -20,6 +21,8 @@ export interface MayDo {
   unknown: string[];
   /** It deletes, runs a program or sends something out: said in sight, without opening anything. */
   risk: string;
+  /** The same one by one, its own or that of a recipe it runs. */
+  risks: string[];
 }
 
 export interface MayDoOf {
@@ -27,6 +30,10 @@ export interface MayDoOf {
   routine?: { allow: readonly string[] };
   /** The answers there are now, for the folder or the address a step works on. */
   values?: Readonly<Record<string, string>>;
+  /** Look up a recipe that a step runs, to say what that one does too. */
+  recipe?: (id: string) => Recipe | undefined;
+  /** Set for a recipe that a step of another one runs: the ids of the ones around it. */
+  above?: readonly string[];
 }
 
 // ---------------------------------------------------------------- an action's title as something it does
@@ -107,13 +114,23 @@ const ONLINE: ReadonlySet<string> = new Set(["platform.command.online.v1", "plat
 
 const joined = (l: readonly string[]): string => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
 
+const PROGRAMS = "runs programs", DELETES = "can delete", ONLINE_TOO = "uses the internet";
+const TO_MODEL = "Gives its text to the AI model you chose";
+const headless = (step: RecipeStep): boolean => step.input?.headless === true;
+/** The answers the recipe that `step` runs gets from it, as far as they are known before a run. */
+function givenTo(step: RecipeStep, inner: Recipe, recipe: Pick<Recipe, "inputs">, values: Readonly<Record<string, string>>): Record<string, string> {
+  const given = (step.input?.inputs ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(inner.inputs.map((i) => [i.name, filled(given[i.name], recipe, values) || (text(given[i.name]) ? "{{later}}" : i.default ?? "")]));
+}
+
 /** What a run may do. Null while the host's list is not known: then nothing is claimed. */
-export function mayDo(recipe: Pick<Recipe, "steps" | "prompt" | "actions" | "mode" | "inputs">, listed: readonly Listed[], o: MayDoOf = {}): MayDo | null {
+export function mayDo(recipe: Pick<Recipe, "steps" | "prompt" | "actions" | "mode" | "inputs"> & { id?: string }, listed: readonly Listed[], o: MayDoOf = {}): MayDo | null {
   if (!listed.length) return null;
   const all = new Map<string, Listed>([...listed, ...OWN_ACTIONS].map((a) => [a.id, a]));
   const values = o.values ?? {};
   const lists = { reads: new Set<string>(), changes: new Set<string>(), sends: new Set<string>(), asks: new Set<string>(), leftOut: new Set<string>(), unknown: new Set<string>() };
   let deletes = false, programs = false;
+  const risks = new Set<string>(); // of the recipes it runs
   const danger = (a: Listed) => { if (a.sideEffect === "destructive") { if (a.id.startsWith("platform.command.")) programs = true; else deletes = true; } };
 
   for (const step of recipe.steps) {
@@ -124,8 +141,19 @@ export function mayDo(recipe: Pick<Recipe, "steps" | "prompt" | "actions" | "mod
     if (!a?.sideEffect) { lists.unknown.add(name); continue; }
     const side: SideEffect = a.sideEffect;
     if (!mayRun(recipe.mode, side)) { lists.leftOut.add(`${name}: ${recipe.mode === "read" ? "this recipe only reads" : "this recipe may not send out or delete"}`); continue; }
-    if (step.ask && o.routine) { lists.leftOut.add(`${name}: it asks you first`); continue; }
+    if (step.ask && (o.routine || o.above)) { lists.leftOut.add(`${name}: it asks you first`); continue; }
     if (step.ask) lists.asks.add(name);
+    if (step.action === RUNS_RECIPE && o.recipe) {
+      const id = filled(step.input?.id, recipe, values), inner = id ? o.recipe(id) : undefined, above = [...(o.above ?? []), recipe.id ?? ""];
+      if (!inner) { lists.unknown.add(id ? `${name}: the recipe it runs is not here` : `${name}: which recipe it runs is known only in a run`); continue; }
+      if (above.includes(inner.id)) { lists.leftOut.add(`${name}: “${inner.title}” would run itself again and never end`); continue; }
+      const its = above.length < DEEP ? mayDo(headless(step) ? inner : { ...inner, prompt: "" }, listed, { values: givenTo(step, inner, recipe, values), recipe: o.recipe, above }) : null;
+      if (!its) { lists.unknown.add(`${name}: too many recipes run inside one another to tell`); continue; }
+      if (usesAgent(inner) && !headless(step)) lists.leftOut.add(`${name}: the part for Mini’s agent in “${inner.title}”`);
+      for (const k of ["reads", "changes", "sends", "asks", "leftOut", "unknown"] as const) for (const line of its[k]) lists[k].add(line);
+      for (const r of its.risks) risks.add(r);
+      continue;
+    }
     danger(a);
     const address = addressOf(step, recipe, values);
     if (address) lists.sends.add(address);
@@ -140,17 +168,18 @@ export function mayDo(recipe: Pick<Recipe, "steps" | "prompt" | "actions" | "mod
     // What the agent is given is a list of patterns; a line for each app says enough, and what goes out or deletes waits for a yes.
     const may = [...listed].filter((a) => a.id !== BOT_TRIGGER && !a.id.startsWith("recipes.") && allowed(recipe.actions, a.id));
     const apps = (...sides: SideEffect[]) => [...new Set(may.filter((a) => sides.includes(a.sideEffect as SideEffect)).map(nameOf))].sort();
-    const [looks, edits, out] = [apps("none"), apps("local"), apps("external", "destructive")];
+    const [looks, edits, sent] = [apps("none"), apps("local"), apps("external", "destructive")];
     if (looks.length) lists.reads.add(`Mini’s agent may look in ${joined(looks)}`);
     if (edits.length && recipe.mode !== "read") lists.changes.add(`Mini’s agent may change things in ${joined(edits)}`);
-    if (out.length && recipe.mode !== "read") {
-      lists.sends.add(`Mini’s agent may send or delete with ${joined(out)}`);
+    if (sent.length && recipe.mode !== "read") {
+      lists.sends.add(`Mini’s agent may send or delete with ${joined(sent)}`);
       if (recipe.mode === "ask") lists.asks.add("What Mini’s agent sends out or deletes");
     }
     if (!recipe.actions.length) lists.changes.add("Mini’s agent may use what you allow it in the Agent");
   }
-  const goesOut = lists.sends.size > 0;
-  if (usesAgent(recipe)) lists.sends.add("Gives its text to the AI model you chose");
-  const risk = [programs ? "runs programs" : "", deletes ? "can delete" : "", goesOut ? "uses the internet" : ""].filter(Boolean);
-  return { reads: [...lists.reads], changes: [...lists.changes], sends: [...lists.sends], asks: [...lists.asks], leftOut: [...lists.leftOut], unknown: [...lists.unknown], risk: joined(risk) };
+  const goesOut = [...lists.sends].some((l) => l !== TO_MODEL);
+  if (usesAgent(recipe)) lists.sends.add(TO_MODEL);
+  for (const [is, words] of [[programs, PROGRAMS], [deletes, DELETES], [goesOut, ONLINE_TOO]] as const) if (is) risks.add(words);
+  const risk = [PROGRAMS, DELETES, ONLINE_TOO].filter((r) => risks.has(r));
+  return { reads: [...lists.reads], changes: [...lists.changes], sends: [...lists.sends], asks: [...lists.asks], leftOut: [...lists.leftOut], unknown: [...lists.unknown], risk: joined(risk), risks: risk };
 }

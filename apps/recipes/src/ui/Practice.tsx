@@ -13,6 +13,7 @@ import { type Answering, type Happened, eventAnswers } from "../whenFire";
 import { type ActionInfo, api, explain } from "./api";
 import { bringIntoView, focusFell } from "./focus";
 import { ReadableValue } from "./Readable";
+import { findOther } from "./useInnerRuns";
 import { useLab } from "./useLab";
 
 interface Practice {
@@ -97,6 +98,7 @@ export function usePractice(recipe: Recipe, values: Record<string, string>, read
       list: async () => { as.actions = await api.actions(); return as.actions; },
       // As this app, through the host's own checks: the same call the worker makes for this step in a real run.
       call: (action, input, signal) => mini.call(action, input, { signal }),
+      recipe: findOther(),
       onSteps: (steps) => { if (mine()) setPractice((p) => (p ? { ...p, steps } : p)); },
     }).then(
       (result) => { if (mine()) setPractice({ ...as, steps: result.steps, result, error: null }); },
@@ -183,7 +185,8 @@ function StepRow({ s, n, names, fold }: { s: PracticeStep; n: number; fold: bool
         <span class="pr-name"><span class="rc-sub">{n}.</span> <span title={s.action}>{s.name}</span></span>
         <span class="pr-fate">{s.carried ? "Would carry on" : fate.word}</span>
       </div>
-      {!quiet && why ? <div class="rc-sub">{why}</div> : s.fate === "held" && howOften(why) ? <div class="rc-sub">{howOften(why)}</div> : null}
+      {(!quiet || s.inside) && why ? <div class="rc-sub">{why}</div> : s.fate === "held" && howOften(why) ? <div class="rc-sub">{howOften(why)}</div> : null}
+      {s.inside && s.inside.length > 0 && <ol class="pr-steps pr-inside" aria-label={`What “${s.name}” would do`}>{s.inside.map((x, i) => <StepRow key={i} s={x} n={i + 1} names={names} fold />)}</ol>}
       {SENDS.has(s.fate) && !isEmpty(s.input) && <div class="pr-body"><Would input={s.input} names={names} /></div>}
       {s.fate === "read" && !fold && <div class="pr-body"><Found output={s.output} asked={s.input} /></div>}
       {details && (

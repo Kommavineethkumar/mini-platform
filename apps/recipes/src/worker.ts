@@ -125,7 +125,7 @@ import { activityOfRun, showRun } from "./runActivity";
 import { type EachOutput, runEach } from "./runEach";
 import { type Asked, askNow, keptAnswer } from "./asking";
 import { QUESTION } from "./question";
-import { type RunState, latestRuns, withSkipped, ONLY_YOU_ANSWER, RUN_ANSWER, answerRun, dueToEnd, isSkippedWaiting, keepWaiting, replaceRun, resultsOf, routineWaits, runDigest, skippedWaiting, sweepWaiting, tellWaiting, waitingOutput } from "./waitingRuns";
+import { type RunState, type WaitingRun, latestRuns, withSkipped, ONLY_YOU_ANSWER, RUN_ANSWER, answerRun, dueToEnd, endWaiting, isSkippedWaiting, keepWaiting, replaceRun, resultsOf, routineWaits, runDigest, skippedWaiting, sweepWaiting, tellWaiting, waitingOutput } from "./waitingRuns";
 import { fitInput, schemaOf } from "./fitInput";
 import { maskSecrets } from "./readable";
 import { textList } from "./textList";
@@ -152,7 +152,9 @@ import { setRest } from "@mini/sdk/openItems";
 import { HELD_NOTE, PAUSE_KEY, addHeld, heldOf, holds, isPaused, onceHeldWords, type PauseAll, pausedAs, pausedWidget, readPause, undoPauseAll, undoTurnOn, untilProblem, waitsToo, withHeld } from "./pauseAll";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
-import { notInList, stopsInside } from "./runsAnother";
+import { NEVER_ENDS, circleBelow, notInList, stopsInside } from "./runsAnother";
+import { DEEP, RUNS_RECIPE, RUNS_ROUTINE, askedInside, endedInside, innerOf, innerToDrop, innerWent, refOf } from "./innerRuns";
+import type { InnerRun } from "./innerRuns";
 import { LIST_RAN, begins, ended, mayRunAgain, nothingLeft } from "./listRest";
 import type { SidebarEntry, WidgetData } from "@mini/types";
 
@@ -847,7 +849,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
         if (itself ?? command) throw new Error(itself ?? command ?? "");
         const answers = event && eventAnswers(recipe, routine, event);
         used = answers?.values ?? resolveInputs(recipe, routine.inputs);
-        const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, mine: personsRoutine(by, !!f.alone || !!runNow?.alone, !!routine.note), ...(f.again ? { again: true } : {}), ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(routine.notify === "island" || routine.notify === WHEN_NEEDED ? { saysDone: true } : {}), digest: runDigest(found as Recipe), ...(then ? { then } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
+        const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, mine: personsRoutine(by, !!f.alone || !!runNow?.alone, !!routine.note), ...(f.again ? { again: true } : {}), ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(routine.notify === "island" || routine.notify === WHEN_NEEDED ? { saysDone: true } : {}), digest: runDigest(found as Recipe), ...(routine.note ? { noQuestions: true } : {}), ...(then ? { then } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
         rec = r;
       } catch (e) {
         rec = { ...skip(errText(e)), status: "error", error: errText(e) };
@@ -1195,6 +1197,11 @@ interface ExecOpts {
   from?: RunState;
   /** A routine's own message in the island says when it is done, so its run's entry there leaves without a word. */
   saysDone?: boolean;
+  /** A step of another recipe asked for it: the recipes around it, the outermost first, and the nearest one's name (innerRuns.ts). */
+  above?: string[];
+  inside?: { title: string };
+  /** Nobody could answer a question here (a note's recipe): a step does not run a recipe that asks one. */
+  noQuestions?: boolean;
   /** Told of each step as it begins; the agent part counts as the one after the last (runActivity.ts). */
   onStep?: (index: number) => void;
 }
@@ -1260,7 +1267,7 @@ const STOPPED = "you stopped the run";
  * Neither the mark nor the sidebar can fail the run.
  */
 async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
-  const mark: RunningMark = { runId: newId("run"), recipeId: recipe.id, at: Date.now(), via: o.via, ...(o.routineId ? { routineId: o.routineId } : {}), ...(o.again ? { again: true } : {}), ...(ctx.deadlineAt ? { until: ctx.deadlineAt } : {}) };
+  const mark: RunningMark = { runId: newId("run"), recipeId: recipe.id, at: Date.now(), via: o.via, ...(o.routineId ? { routineId: o.routineId } : {}), ...(o.again ? { again: true } : {}), ...(o.above?.length ? { above: o.above } : {}), ...(ctx.deadlineAt ? { until: ctx.deadlineAt } : {}) };
   let marked = false;
   try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
   if (marked) await Promise.all([publishSidebar(ctx), tellCard(ctx, recipe, mark)]);
@@ -1457,14 +1464,27 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       const given = fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>, filled = closed ? saidWho(given, mine === true) : given;
       const input = own ? filled : fitInput(filled, schemaOf(step.action, host), { raw: step.input, vars });
       // a run that a step asks for starts nothing that waits for it: this recipe could be one of those (chain.ts)
-      if (RUNS_ONE.has(step.action)) {
-        const its = input as Record<string, unknown>, id = String(its.id ?? "");
-        its.alone = true;
-        const why = o.inList ? await stopsInside(step.action === "recipes.run.v1" ? id : (await kv.get<Routine>(ctx, KEY.routine + id))?.recipeId ?? "", (r) => findRecipe(ctx, r)) : undefined;
-        if (why) return { ok: false as const, error: new Error(notInList(why)), tries: 1 };
-      }
-      return tryStep(() => (own ? own.run(input, ctx, o.tz) : ctx.invoke(step.action, input)), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
+      if (!RUNS_ONE.has(step.action)) return tryStep(() => (own ? own.run(input, ctx, o.tz) : ctx.invoke(step.action, input)), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
+      const its = input as Record<string, unknown>, id = String(its.id ?? ""), find = (r: string) => findRecipe(ctx, r);
+      its.alone = true;
+      // What only the person can say is never a recipe's to say: a yes to a step that asks first, a run to go on from, a list it is one of.
+      for (const k of ["confirmed", "next", "list"]) delete its[k];
+      if (step.action === RUNS_RECIPE) { if (o.stopKey) its.inside = o.stopKey; else delete its.inside; }
+      const routine = step.action === RUNS_RECIPE ? null : await kv.get<Routine>(ctx, KEY.routine + id), recipeId = routine?.recipeId ?? id;
+      const why = o.inList ? await stopsInside(recipeId, find) : step.each || o.noQuestions ? await stopsInside(recipeId, find, "question") : undefined;
+      if (why) return { ok: false as const, error: new Error(o.inList || step.each ? notInList(why) : `${why.charAt(0).toUpperCase()}${why.slice(1)}, and a recipe note can’t stop to ask yet.`), tries: 1 };
+      const t: Tried = from?.inner && index === from.steps.length ? { ok: true, output: from.inner, tries: 1 } : await tryStep(() => ctx.invoke(step.action, input), false, deadline, () => stopAsked(ctx, o.stopKey));
+      const inner = t.ok ? innerOf(step.action, t.output) : undefined;
+      if (!inner) return t;
+      if (!ran.some((r) => r.runId === inner.id)) ran.push(refOf(inner));
+      const title = routine?.label ?? (await find(recipeId))?.title ?? stepName(step);
+      asks = askedInside(inner, title, index, stepName(step));
+      went = innerWent(inner, title);
+      return went.error && !asks ? { ok: false as const, error: new Error(went.error), tries: 1 } : t;
     };
+    /** The runs of other recipes that this step asked for (innerRuns.ts): the question the last one stopped at, and how it went. */
+    const ran: InnerRun[] = [];
+    let asks: Asked | undefined, went: ReturnType<typeof innerWent> = {};
     if (step.each) {
       if (!Array.isArray(gate.list)) {
         const r: StepResult = { ...base, status: "error", error: "There was no list to go through. Look at “Do this for each” in this step.", ms: 0 };
@@ -1486,12 +1506,13 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
         refused: (x) => refused(errCode(x), errDetail(x)), explain: errText,
       });
       if (e.done && side !== "none") changed = true;
-      const r = { ...base, ...e.result, output: keeps(e.result.output), ms: Date.now() - t0 };
+      const r = { ...base, ...e.result, output: keeps(e.result.output), ...(ran.length ? { ran } : {}), ms: Date.now() - t0 };
+      if (ran.length) changed = true;
       if (e.stopped) stopped = true;
-      if (e.stopped && !e.done && e.error === undefined) steps.push({ ...base, status: "skipped", error: STOPPED, ms: r.ms });
+      if (e.stopped && !e.done && e.error === undefined && !ran.length) steps.push({ ...base, status: "skipped", error: STOPPED, ms: r.ms });
       else if (e.error !== undefined) {
         const over = rule === "carry" && !e.done && goesOn(side, errCode(e.error), errDetail(e.error));
-        if (over) { passOver(index, { ...base, status: "error", error: errText(e.error), ms: r.ms }); continue; }
+        if (over) { passOver(index, { ...base, status: "error", error: errText(e.error), ...(ran.length ? { ran } : {}), ms: r.ms }); continue; }
         steps.push({ ...r, status: isNo(errCode(e.error)) ? "denied" : "error", error: errText(e.error) });
         break;
       } else if (e.noTime) {
@@ -1515,18 +1536,21 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       break;
     }
     const t = await doOnce(vars);
+    // The recipe it runs waits for the person's answer, so this one waits with it (waitingRuns.ts).
+    if (asks) { waiting = asks; break; }
+    if (ran.length) changed = true;
     const again = t.tries > 1 ? { tries: t.tries } : {};
     if (t.ok) {
-      const short = side !== "none" ? missedOf(t.output) : undefined;
+      const short = side === "none" ? undefined : ran.length ? went.note ? { note: went.note, missed: went.missed } : undefined : missedOf(t.output);
       const note = [short?.note, failNote({ tries: t.tries, worked: true })].filter(Boolean).join(" ");
-      steps.push({ ...base, status: "ok", output: keeps(t.output), ...(note ? { note } : {}), ...(short ? { missed: short.missed } : {}), ...again, ms: Date.now() - t0 });
+      steps.push({ ...base, status: "ok", output: keeps(t.output), ...(note ? { note } : {}), ...(short?.missed ? { missed: short.missed } : {}), ...(ran.length ? { ran } : {}), ...again, ms: Date.now() - t0 });
       done.push({ output: t.output });
       if (side !== "none") changed = true;
       continue;
     }
     const code = errCode(t.error);
     const denied = isNo(code);
-    const r: StepResult = { ...base, status: denied ? "denied" : "error", error: errText(t.error), ms: Date.now() - t0 };
+    const r: StepResult = { ...base, status: denied ? "denied" : "error", error: errText(t.error), ...(ran.length ? { ran } : {}), ms: Date.now() - t0 };
     if (rule === "carry" && goesOn(side, code, errDetail(t.error))) { passOver(index, r); continue; }
     if (t.stopped) stopped = true;
     const note = failNote({ tries: t.tries, noTime: t.noTime });
@@ -1544,7 +1568,9 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     };
     const why = await keepWaiting(store(ctx), w);
     if (why === undefined) return waitingOutput(w, recipe.id);
-    steps.push({ action: QUESTION, label: stepName(recipe.steps[waiting.step] as RecipeStep), status: "error", error: why, ms: 0 });
+    if (waiting.inside) await endWaiting(store(ctx), waiting.inside.runId);
+    const [stop] = endedInside(waiting);
+    steps.push({ ...(stop ?? { action: QUESTION, label: stepName(recipe.steps[waiting.step] as RecipeStep), ms: 0 }), status: "error", error: why });
   }
 
   const failed = steps.some((s) => (s.status === "error" || s.status === "denied") && !s.passedOver)
@@ -1606,6 +1632,27 @@ async function remember(ctx: WorkerCtx, key: string, rec: RunRecord, outputMax?:
   });
 }
 
+/** A run that went on after an answer, kept with all that a run's end does: a routine's Bot, what waits for the recipe, its place in the history. */
+async function keepAnswered(ctx: WorkerCtx, out: RunOutput, was: WaitingRun): Promise<RunOutput> {
+  const { routineId } = out;
+  let run: RunOutput = routineId ? { ...out, summary: plainWhy(out.summary) } : out;
+  const routine = routineId ? await kv.get<Routine>(ctx, KEY.routine + routineId) : null;
+  if (routine?.botTrigger && run.status !== "error" && run.status !== "waiting" && !run.stopped) {
+    const vars = { ...templateVars(was.values, run.at, offsetFor(routine.schedule, routine.tzOffsetMinutes, run.at)), routine: routine.label };
+    run = { ...run, ...(await routineBot(ctx, routine, run, (await findRecipe(ctx, routine.recipeId))?.mode ?? "ask", vars, undefined)) };
+  }
+  // What waits for this recipe starts now that it is done, unless its routine is gone.
+  if (was.opts.then && (!routineId || routine)) {
+    const started = await startNext(nextDeps(ctx), run, was.recipe, was.values, { ...(routineId ? { routineId } : {}), ...was.opts.then });
+    if (started.length) run = { ...run, started };
+  }
+  // A routine deleted while its run waited has no history to go to.
+  const event = was.opts.event, again = event && !event.chain && (routine?.when || labOn(ctx.settings, "labsWhen")) ? keepAgain(run, event) : undefined;
+  if (!routineId || routine) await remember(ctx, routineId ? KEY.history + routineId : KEY.recent, again ? { ...run, again } : run);
+  if (run.inside && run.status !== "waiting") await keepInner(ctx, run);
+  return run;
+}
+
 /** A thing of a list begins its run: it is no longer among the rest (listRest.ts). One that began already does not run again, unless it failed or the person said so. */
 async function beginsInList(ctx: WorkerCtx, recipeId: string, part: { id: string; n: number }, again: boolean) {
   let ran = false;
@@ -1617,6 +1664,23 @@ async function endedInList(ctx: WorkerCtx, recipeId: string, part: { id: string;
   let done = false;
   await changeKv<unknown>(ctx, KEY.listRest + recipeId, (now) => { const rest = ended(now, part.id, part.n); done = nothingLeft(rest ?? now); return rest; });
   if (done) await kv.del(ctx, KEY.listRest + recipeId);
+}
+
+/** Keep the run of a recipe that another one's step asked for by itself, and let go of the ones too old to undo (innerRuns.ts). Never fails the run. */
+async function keepInner(ctx: WorkerCtx, run: RunRecord) {
+  try {
+    await remember(ctx, KEY.innerRun + run.id, run, LIST_OUTPUT_MAX);
+    for (const key of innerToDrop(await kv.keys(ctx, KEY.innerRun), Date.now())) await kv.del(ctx, key);
+  } catch (e) { ctx.log("inner run not kept", errText(e)); }
+}
+/** The run whose step asks for this one, by the mark it is running under, or undefined. A recipe that would run itself again is refused. */
+async function runAround(ctx: WorkerCtx, recipe: Recipe, input: { alone?: boolean; inside?: string } | undefined): Promise<{ above: string[]; inside: { title: string } } | undefined> {
+  const mark = input?.alone === true && typeof input.inside === "string" && /^[\w-]{1,64}$/.test(input.inside) ? await kv.get<RunningMark>(ctx, KEY.running + input.inside) : null;
+  if (!mark) return undefined;
+  const above = [...(mark.above ?? []), mark.recipeId];
+  if (above.includes(recipe.id)) throw Object.assign(new Error(`“${recipe.title}” is running already and would run itself again. It would never end, so it was not run.`), { code: "conflict" });
+  if (above.length > DEEP) throw Object.assign(new Error(`“${recipe.title}” was not run: only ${DEEP} recipes can run inside one another.`), { code: "conflict" });
+  return { above, inside: { title: (await findRecipe(ctx, mark.recipeId))?.title ?? "Another recipe" } };
 }
 
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string, news = false) {
@@ -1641,6 +1705,8 @@ async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, la
 /** A recipe to save, checked. The host's list is read only for one with a step that goes through a list without asking. */
 async function checked(ctx: WorkerCtx, raw: unknown): Promise<Recipe> {
   const r = validateRecipe(raw);
+  const circle = await circleBelow(r, (id) => findRecipe(ctx, id));
+  if (circle) throw Object.assign(new Error(`${circle}. ${NEVER_ENDS}`), { code: "invalid_input" });
   if (!r.steps.some((s) => s.each && !s.ask)) return r;
   const host = new Map((await hostActions(ctx).catch(() => [])).map((a) => [a.id, a.sideEffect]));
   return validateRecipe(raw, (id) => OWN[id]?.side ?? host.get(id));
@@ -1775,17 +1841,22 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (command) throw new Error(`“${command.label}” goes into a command, so teammates’ answers can’t go in it. Write it yourself instead.`);
     const then: Then | undefined = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? { by: "you" } : undefined;
     const part = mayConfirm ? readListPart(input?.list) : undefined;
+    const outer = await runAround(ctx, recipe, input);
     if (part) await beginsInList(ctx, recipe.id, part, input?.list?.again === true);
     try {
-      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), ...(part ? { inList: true } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", mine: personStarted(ctx, input?.alone), ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
+      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), ...(part ? { inList: true } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", mine: personStarted(ctx, input?.alone), ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}), ...outer });
       const started = then ? await startNext(nextDeps(ctx), out, recipe, values, then) : [];
       if (started.length) out.started = started;
       if (part) out.list = part;
+      if (outer) out.inside = outer.inside;
       await remember(ctx, KEY.recent, out);
+      // One that a step of another recipe asked for: kept for as long as that one can be undone.
+      if (input?.alone === true && out.status !== "waiting") await keepInner(ctx, out);
       // Up to a hundred of them under one key: what each step gave is kept short. The run itself is over, so this never fails it.
       if (part) await remember(ctx, KEY.listRuns + recipe.id, out, LIST_OUTPUT_MAX).then(() => endedInList(ctx, recipe.id, part)).catch((e) => ctx.log("list run not kept", errText(e)));
       // Asked in Recipes itself, the question is on screen. From anywhere else, a step of another recipe too, the person is told, and only they can answer.
-      if (out.status === "waiting" && !(input?.alone !== true && ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID)) await tellWaiting(ctx, "toast", out, recipe.title);
+      // Inside a run that waits with it, the question is that one's to tell.
+      if (out.status === "waiting" && !outer && !(input?.alone !== true && ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID)) await tellWaiting(ctx, "toast", out, recipe.title);
       if (out.status === "waiting" && agentic) return { ...out, note: "Only the person can answer this, in Recipes. The run goes on from there once they do. Don’t answer for them or run it again." };
       return out;
     } finally {
@@ -1799,31 +1870,16 @@ export default withWholeText(defineWorker<RecipesActions>({
    * the recipe and the inputs it began with. Only for the person, from Mini or Recipes' own view.
    */
   async "recipes.run.answer.v1"(input, ctx) {
-    const { out, went, was } = await answerRun(ctx, input, {
-      ...store(ctx), claim: (key, now, forMs) => claim(ctx, store(ctx), key, now, forMs), recipe: (id) => findRecipe(ctx, id),
-      goOn: async (w) => {
-        const { confirmed, fromTeam, ...o } = w.opts;
-        return execute(ctx, w.recipe, w.values, { ...o, digest: w.digest, from: w, ...(confirmed ? { confirmed: new Set(confirmed) } : {}), ...(fromTeam ? { fromTeam: fromTeamIn(w.recipe, fromTeam, w.values) } : {}) });
-      },
-    });
-    if (!went) { await publishSidebar(ctx); return out; }
-    const { routineId } = out;
-    let run: RunOutput = routineId ? { ...out, summary: plainWhy(out.summary) } : out;
     try {
-      const routine = routineId ? await kv.get<Routine>(ctx, KEY.routine + routineId) : null;
-      if (routine?.botTrigger && run.status !== "error" && run.status !== "waiting" && !run.stopped) {
-        const vars = { ...templateVars(was.values, run.at, offsetFor(routine.schedule, routine.tzOffsetMinutes, run.at)), routine: routine.label };
-        run = { ...run, ...(await routineBot(ctx, routine, run, (await findRecipe(ctx, routine.recipeId))?.mode ?? "ask", vars, undefined)) };
-      }
-      // What waits for this recipe starts now that it is done, unless its routine is gone.
-      if (was.opts.then && (!routineId || routine)) {
-        const started = await startNext(nextDeps(ctx), run, was.recipe, was.values, { ...(routineId ? { routineId } : {}), ...was.opts.then });
-        if (started.length) run = { ...run, started };
-      }
-      // A routine deleted while its run waited has no history to go to.
-      const event = was.opts.event, again = event && !event.chain && (routine?.when || labOn(ctx.settings, "labsWhen")) ? keepAgain(run, event) : undefined;
-      if (!routineId || routine) await remember(ctx, routineId ? KEY.history + routineId : KEY.recent, again ? { ...run, again } : run);
-      return run;
+      const { out } = await answerRun(ctx, input, {
+        ...store(ctx), claim: (key, now, forMs) => claim(ctx, store(ctx), key, now, forMs), recipe: (id) => findRecipe(ctx, id),
+        goOn: async (w) => {
+          const { confirmed, fromTeam, ...o } = w.opts;
+          return execute(ctx, w.recipe, w.values, { ...o, digest: w.digest, from: w, ...(confirmed ? { confirmed: new Set(confirmed) } : {}), ...(fromTeam ? { fromTeam: fromTeamIn(w.recipe, fromTeam, w.values) } : {}) });
+        },
+        keep: (out, was) => keepAnswered(ctx, out, was),
+      });
+      return out;
     } finally { await publishSidebar(ctx); }
   },
 
@@ -1834,7 +1890,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     // A note routine's run is kept under its note too, so it is marked in both places.
     const note = routineId ? (await kv.get<Routine>(ctx, KEY.routine + routineId))?.note : undefined;
     return undoRun(input, ctx, {
-      keys: [routineId ? KEY.history + routineId : KEY.recent, ...(note ? [KEY.noteRuns + note.noteId] : []), ...(recipeId ? [KEY.listRuns + recipeId] : [])],
+      keys: [routineId ? KEY.history + routineId : KEY.recent, ...(note ? [KEY.noteRuns + note.noteId] : []), ...(recipeId ? [KEY.listRuns + recipeId, KEY.innerRun + String(input.runId)] : [])],
       get: (key) => kv.get(ctx, key), set: (key, value) => kv.set(ctx, key, value), del: (key) => kv.del(ctx, key),
       actions: () => hostActions(ctx),
     });
@@ -1854,7 +1910,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const confirmed = Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
     if (runKey) await kv.set(ctx, KEY.noteRunning + runKey, Date.now()).catch(() => undefined);
     try {
-      const how: ExecOpts = { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) };
+      const how: ExecOpts = { headless: input?.headless === true, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: "manual", noQuestions: true, ...(confirmed ? { confirmed } : {}), ...(runKey ? { stopKey: runKey } : {}) };
       const out = await withHints(await shown(ctx, recipe, how, (x) => runSteps(ctx, recipe, values, x)), () => hostActions(ctx));
       await remember(ctx, KEY.noteRuns + noteId, out);
       return out;

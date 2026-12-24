@@ -29,6 +29,8 @@ export interface Asked {
   from?: number;
   /** When it was asked. */
   at: number;
+  /** A recipe that this step runs asks it (innerRuns.ts): that run, what it is called and the question's step in it. */
+  inside?: { runId: string; recipeId: string; routineId?: string; title: string; step: number; /** What the step that runs it is called. */ name: string };
 }
 
 const inputOf = (step: Pick<RecipeStep, "input">): QuestionInput => step.input as unknown as QuestionInput;

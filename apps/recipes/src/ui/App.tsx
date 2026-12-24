@@ -39,6 +39,7 @@ import { useSidebarRows } from "./sidebarRows";
 import { hasDetail } from "../runDiff";
 import { RunRow } from "./RunDetail";
 import { RunDid, RunDidFold, changedOf } from "./RunDid";
+import { useInnerRuns } from "./useInnerRuns";
 import { showHere } from "./showHere";
 import { useLab } from "./useLab";
 import type { IdeaNote } from "../ideas";
@@ -697,6 +698,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     if (fix) return { label: fix.label, icon: FIX_ICON[fix.kind], press: doFix };
     return waits ? null : { label: going ? "Running…" : "Run again", icon: "refresh", busy: going, press: () => void runNow(r, on) };
   };
+  const menuLast = menu ? lastRan(rows.find((r) => r.id === menu.id)?.history) : undefined, menuInner = useInnerRuns(menuLast ? [menuLast] : []);
   const told = new Set(away.news?.rows.flatMap((x) => (x.failed ? [x.routine.id] : [])));
 
   const otherBusy = busy;
@@ -726,7 +728,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
         const why = failed && plainWhy(failed.reason);
         const again = failed || on;
         const runLabel = again ? "Run again" : "Run now";
-        const did = menu?.id === r.id && last ? changedOf(last, actions) : null;
+        const did = menu?.id === r.id && last ? changedOf(last, actions, menuInner) : null;
         return (
           <Card key={r.id} style={{ padding: 0 }}>
             <div class={`rc-row${dry === r.id ? " dry-mark" : ""}${runningRows.has(r.id) ? " busy" : ""}${menu?.id === r.id ? " menu-open" : ""}${expanded ? " open" : ""}`}>

@@ -19,6 +19,7 @@ import { type OnFail, type Recipe, type RecipeStep, type SideEffect, ASK_SKIPPED
 import { askNow, shownQuestion } from "./asking";
 import { type EachOutput, nameOfItem, namesOfItems } from "./runEach";
 import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenWords } from "./stepEach";
+import { DEEP, RUNS_RECIPE } from "./innerRuns";
 import { isQuestion } from "./question";
 import { gateStep } from "./stepGate";
 import { fitInput, schemaOf } from "./fitInput";
@@ -56,6 +57,9 @@ export interface PracticeStep {
   quiet?: true;
   /** It failed, and a real run would carry on without it. */
   carried?: boolean;
+  /** It runs another recipe: what each step of that one would do, and whether Mini's agent would do a part of it. */
+  inside?: PracticeStep[];
+  insideAgent?: true;
 }
 
 export interface PracticeAgent {
@@ -73,6 +77,8 @@ export interface PracticeResult {
   stopped: boolean;
   /** One line for the whole practice. */
   line: string;
+  /** Where its steps may change something: what is read there afterwards could be something else. */
+  changes: string[];
 }
 
 export interface ListedAction { id: string; appId?: unknown; sideEffect?: unknown; /** Its JSON schema. */ input?: unknown }
@@ -96,6 +102,10 @@ export interface PracticeDeps {
   routine?: { allow: string[]; event: Happened; answers: EventAnswers };
   /** The steps so far, after each change. */
   onSteps?: (steps: PracticeStep[]) => void;
+  /** Look up a recipe that a step runs, to go through that one's steps too. Without it, or when it is not found, such a step only says that it runs one. */
+  recipe?: (id: string) => Promise<Recipe | undefined>;
+  /** Set for a recipe that a step of another one runs (`goInside`): the ids of the ones around it, the places those may have changed first, and whether its inputs hold what only a run knows. */
+  within?: { above: readonly string[]; changed: readonly string[]; guess: boolean };
 }
 
 const SIDES: readonly SideEffect[] = ["none", "local", "external", "destructive"];
@@ -255,6 +265,26 @@ function without(v: unknown, secrets: readonly string[]): unknown {
   return v;
 }
 
+// ---------------------------------------------------------------- a recipe that a step runs
+
+/** Go through the recipe a step runs, as that step would run it: no step of it that asks first, and nothing read that an earlier step may change. Undefined: which one it is can't be told. */
+async function goInside(recipe: Recipe, given: unknown, d: PracticeDeps, listed: readonly ListedAction[], changed: readonly string[], needs: boolean): Promise<{ title: string; result: PracticeResult } | { stops: string } | undefined> {
+  const input = given as { id?: unknown; inputs?: unknown; headless?: unknown };
+  if (!d.recipe || typeof input.id !== "string" || !input.id.trim()) return undefined;
+  const above = [...(d.within?.above ?? []), recipe.id];
+  const inner = await d.recipe(input.id.trim()).catch(() => undefined);
+  if (!inner) return undefined;
+  if (above.includes(inner.id)) return { stops: `“${inner.title}” would run itself again and never end, so a real run would stop here.` };
+  if (above.length >= DEEP) return undefined;
+  const values: Record<string, string> = {}, typed = (typeof input.inputs === "object" && input.inputs !== null ? input.inputs : {}) as Record<string, unknown>;
+  for (const i of inner.inputs) { const v = typed[i.name]; values[i.name] = v instanceof Mixed ? "…" : v === undefined || v === null || v === "" ? i.default ?? "" : String(v); }
+  const missing = needs ? undefined : inner.inputs.find((i) => i.required && !values[i.name]?.trim());
+  if (missing) return { stops: `“${inner.title}” needs “${missing.label}”, which this step leaves empty, so a real run would stop here.` };
+  const { routine: _r, onSteps: _s, ...rest } = d;
+  const result = await practise({ ...inner, prompt: input.headless === true ? inner.prompt : "" }, values, { ...rest, list: async () => listed, within: { above, changed, guess: needs || !!d.within?.guess } });
+  return { title: inner.title, result };
+}
+
 // ---------------------------------------------------------------- the practice
 
 const aborted = Symbol("stopped");
@@ -329,7 +359,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       continue;
     }
     if (eachAsks(step, side)) { skip(EACH_ASKS); continue; }
-    if (ev && step.ask) { skip(ASK_SKIPPED); continue; }
+    if ((ev || d.within) && step.ask) { skip(ASK_SKIPPED); continue; }
     const lost = needOf([step.each, step.when?.value, takesGaps(step.action) ? undefined : step.input], passed);
     if (lost !== undefined) { passed.add(i); skip(needsFailed(lost)); lostNotes.push(noResult(named(step), false)); continue; }
     // For a step that goes through a list: how many times it would run and for what, and its input for the first of them.
@@ -356,10 +386,26 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     const leaveHere: typeof leave = (fate, why, input, mayChange) => leave(fate, [why, ...extra].join(" "), input, mayChange);
     const right = practiceRight(step.action, known);
     if (step.ask) { leaveHere("asks", "It asks you first each time, so it waits for a real run.", value, right !== "read" && right !== "screen"); continue; }
+    if (step.action === RUNS_RECIPE && right === "held") {
+      const went = await orStop(goInside(recipe, value, d, listed === aborted ? [] : listed, [...new Set([...(d.within?.changed ?? []), ...changed.keys()])], inputNeeds !== undefined || (!!step.each && !list) || (list?.length ?? 0) > 1), d.signal);
+      if (went === aborted) { put(i, { fate: "stopped", why: "You stopped the practice." }); continue; }
+      if (went && "stops" in went) { ends = true; put(i, { fate: "failed", why: went.stops, input: without(value, secrets) }); continue; }
+      if (went) {
+        const { result } = went, stops = result.steps.some((s) => (s.fate === "failed" || s.fate === "missing") && !s.carried);
+        const would = result.changes.length > 0 || !!result.agent?.reached || result.steps.some((s) => s.fate === "held" || s.fate === "question" || s.inside?.length);
+        leave(would ? "held" : "waits", [`It runs “${went.title}”${would ? "" : ", which only reads"}.`, ...extra].join(" "), value, false);
+        for (const place of result.changes) { changedFirst ??= i + 1; if (!changed.has(place)) changed.set(place, i + 1); }
+        put(i, { inside: result.steps.map((s) => ({ ...s, input: without(s.input, secrets), output: without(s.output, secrets) })), ...(result.agent?.reached ? { insideAgent: true } : {}) });
+        if (stops) ends = true;
+        continue;
+      }
+    }
     if (right === "held") { leaveHere("held", heldWhy(step.action, side), value); continue; }
     if (right === "screen") { leaveHere("screen", "It only moves what is on screen, so it was left alone.", value); continue; }
     if (right === "unchecked") { leaveHere("waits", "Its app says it only reads. Mini hasn't checked that, so it waits for a real run.", value, true); continue; }
     if (needs !== undefined) { leaveHere("waits", `It only reads, but it needs what step ${needs} gives, so it waits for a real run.`, value); continue; }
+    if (d.within?.guess) { leaveHere("waits", "It only reads, but what it is given comes from a step that did not run, so it waits for a real run.", value); continue; }
+    if (d.within?.changed.includes(placeOf(step.action))) { leaveHere("waits", "It only reads, but a step before this recipe may change what it finds, so it waits for a real run.", value); continue; }
     const after = changed.get(placeOf(step.action));
     if (after !== undefined) { leaveHere("waits", `It only reads, but step ${after} may change what it finds, so it waits for a real run.`, value); continue; }
 
@@ -412,7 +458,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       later: [...unknown].map((i) => i + 1),
     };
   }
-  return { recipeId: recipe.id, steps, agent, stopped, line: practiceLine(steps, agent, stopped) };
+  return { recipeId: recipe.id, steps, agent, stopped, line: practiceLine(steps, agent, stopped), changes: [...changed.keys()] };
 }
 
 const steps = (n: number) => `${n} ${n === 1 ? "step" : "steps"}`;

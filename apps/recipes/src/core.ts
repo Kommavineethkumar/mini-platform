@@ -27,6 +27,7 @@ import { EVENTS, eventLabel } from "./events";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
 import type { Asked } from "./asking";
 import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./question";
+import type { InnerRun } from "./innerRuns";
 import type { RunAnswerInput } from "./waitingRuns";
 import { calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readMonthOn, writeMonthOn } from "./calendar";
 
@@ -232,6 +233,8 @@ export interface StepResult {
   missed?: number;
   /** Left out because there was nothing to do (`when`, or an empty list): "skipped", and the run is none the worse. */
   quiet?: true;
+  /** The runs of other recipes that this step asked for, in order (innerRuns.ts): what they changed is theirs to say and to undo. */
+  ran?: InnerRun[];
   ms: number;
 }
 
@@ -276,6 +279,8 @@ export interface RunRecord {
   missed?: Missed;
   /** The list it was one of ("Run for a list", listRuns.ts), and which of its things it ran on. */
   list?: ListPart;
+  /** A step of another recipe asked for it: that recipe, by name (innerRuns.ts). */
+  inside?: { title: string };
 }
 /** The last run, past the lines that say one was not started. */
 export const lastRan = <T extends Pick<RunRecord, "missed">>(history: readonly T[] | undefined): T | undefined => history?.find((h) => !h.missed);
@@ -308,7 +313,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", innerRun: "inner-run:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -1267,6 +1272,8 @@ export function newId(prefix: string, now = Date.now()): string {
 export interface RunInput {
   id: string;
   inputs?: Record<string, string>;
+  /** The running mark of the run whose step asks for this one (innerRuns.ts). Recipes sets it itself. */
+  inside?: string;
   /** Also run the agent part headless (agent.ask.v1) instead of returning a hand-off. */
   headless?: boolean;
   tzOffsetMinutes?: number;

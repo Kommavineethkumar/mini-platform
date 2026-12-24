@@ -9,6 +9,7 @@ import { type RunRecord, deviceTzOffset, formatWhen } from "../core";
 import { type Listing, canUndo, didOf } from "../runDid";
 import type { RoutineRow } from "./api";
 import { RunDid, RunDidFold } from "./RunDid";
+import { useInnerRuns } from "./useInnerRuns";
 
 /** Recipes' own storage: until when the person has seen what ran by itself (unix ms). */
 export const LOOKED_KEY = "routines-looked";
@@ -79,7 +80,8 @@ function Line({ row, actions, refresh, button }: { row: AwayRow<RoutineRow> } & 
   const [open, setOpen] = useState(false);
   const now = Date.now();
   const name = row.routine.label;
-  const did = new Map(row.runs.map((r) => [r.id, didOf(r, actions, now)]));
+  const inner = useInnerRuns(row.runs, open);
+  const did = new Map(row.runs.map((r) => [r.id, didOf(r, actions, now, inner)]));
   const changed = row.runs.flatMap((r) => did.get(r.id)?.changed ?? []);
   const runs = row.runs.filter((r) => did.get(r.id)?.changed.length);
   const undo = [...did.values()].some((d) => d && canUndo(d).length);

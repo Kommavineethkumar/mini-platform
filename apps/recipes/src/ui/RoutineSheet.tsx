@@ -18,7 +18,7 @@ import { useHeld } from "./drafts";
 import { WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, RunResult } from "./parts";
-import { RunQuestion } from "./RunQuestion";
+import { RunQuestion, questionKey } from "./RunQuestion";
 import { StartNote } from "./RoutineOffers";
 import { MayDo } from "./MayDo";
 import { pausedToast } from "./PauseAll";
@@ -216,7 +216,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       <WhenNote f={f} />
       {error && <div class="rc-err" role="alert">{error}</div>}
       {runNote && <p role="status">{runNote}</p>}
-      {ran && (ran.status === "waiting" ? <RunQuestion key={`${ran.id} ${ran.waiting?.step}`} run={ran} onRun={setRan} /> : <RunResult run={ran} actions={actions} />)}
+      {ran && (ran.status === "waiting" ? <RunQuestion key={questionKey(ran)} run={ran} onRun={setRan} /> : <RunResult run={ran} actions={actions} />)}
     </Sheet>
   );
 }

@@ -126,13 +126,15 @@ export const api = {
     ? (await mini.kv.getPrefix<unknown>(KEY.listRuns + id, 20)).find((e) => e.key === KEY.listRuns + id)?.value : mini.kv.get<unknown>(KEY.listRuns + id),
   /** Every recipe, to look one up by its id. */
   allRecipes: async (): Promise<Recipe[]> => (await recipes.call("recipes.list.v1", {})).recipes,
+  /** One stored value, read afresh as above. */
+  fresh: async (key: string): Promise<unknown> => (mini.kv.getPrefix ? (await mini.kv.getPrefix<unknown>(key, 20)).find((e) => e.key === key)?.value : mini.kv.get<unknown>(key)),
   /** What is left of a recipe's last list (../listRest.ts), read afresh as above. */
   listRest: async (id: string): Promise<unknown> => { const key = KEY.listRest + id; return mini.kv.getPrefix ? (await mini.kv.getPrefix<unknown>(key, 20)).find((e) => e.key === key)?.value : mini.kv.get<unknown>(key); },
   /** What is kept of an undo of this run that is going, or was cut off (../undoLock.ts), read afresh as above. */
   undoLock: async (runId: string): Promise<unknown> => { const key = UNDOING + runId; return mini.kv.getPrefix ? (await mini.kv.getPrefix<unknown>(key, 2)).find((e) => e.key === key)?.value : mini.kv.get<unknown>(key); },
   /** The person's answer to a run that stopped to ask, or their Stop (../waitingRuns.ts). The run as it went on. */
   answer: (run: RunRecord, answer: Answer | "stop"): Promise<RunOutput> =>
-    recipes.call("recipes.run.answer.v1", { runId: run.id, step: run.waiting?.step ?? -1, ...(answer === "stop" ? { stop: true } : answer) }),
+    recipes.call("recipes.run.answer.v1", { runId: run.id, step: run.waiting?.step ?? -1, ...(run.waiting?.inside ? { at: run.waiting.at } : {}), ...(answer === "stop" ? { stop: true } : answer) }),
   /** A kept run, from its routine's history or the ones run by hand. */
   keptRun: async ({ runId, routineId }: { runId: string; routineId?: string }): Promise<RunRecord | null> => {
     const list = await mini.kv.get<RunRecord[]>(routineId ? KEY.history + routineId : KEY.recent);

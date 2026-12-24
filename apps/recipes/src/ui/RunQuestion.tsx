@@ -127,6 +127,7 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
     <div class="rq">
       {caption && <div class="rc-sub">{caption}</div>}
       <SoFar run={run} from={asked.from} />
+      {asked.inside && <div class="rc-sub">“{asked.inside.title}”, which this runs, asks you:</div>}
       <div ref={box} class="rq-ask">
       <fieldset class="rq-set" disabled={busy !== null} aria-describedby={error ? `${id}-e` : undefined}>
         <legend class="rq-q">{asked.question}</legend>
@@ -170,10 +171,13 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
   );
 }
 
+/** Drawn anew for each question: a recipe inside the run may ask more than one at the same step. */
+export const questionKey = (run: RunRecord): string => `${run.id} ${run.waiting?.step} ${run.waiting?.inside ? run.waiting.at : ""}`;
+
 /** When a run that waits was started, and by what: "From “Weekly invoices”, Today 09:00. Started by the agent." */
 export function waitingCaption(run: RunRecord, routine?: string): string {
   const when = formatWhen(run.waiting?.at ?? run.at, deviceTzOffset(), Date.now());
-  return `${routine ? `“${routine}” has been waiting since ${when.replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase())}.` : `Waiting since ${when.replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase())}.`}${run.via === "agent" ? " An agent started it." : ""}`;
+  return `${routine ? `“${routine}” has been waiting since ${when.replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase())}.` : `Waiting since ${when.replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase())}.`}${run.via === "agent" ? " An agent started it." : ""}${run.inside ? ` “${run.inside.title}” runs it, and goes on after your answer.` : ""}`;
 }
 
 /** The latest run of a recipe that waits for an answer: one started by hand (or by an agent), else a routine's. `again` reads it afresh. */
@@ -213,7 +217,7 @@ export function AnswerSheet({ at, title, actions, share, onClose, onChanged, onH
       footer={done ? <><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Close</Button></> : undefined}>
       <div ref={body} tabIndex={-1} class="rq">
         {run === undefined ? <div aria-busy="true"><Skeleton width="60%" height={12} /></div>
-          : run && waits ? <RunQuestion key={`${run.id} ${run.waiting?.step}`} run={run} onTyped={onHeld} onRun={(next) => { setRun(next); void onChanged(); }} />
+          : run && waits ? <RunQuestion key={questionKey(run)} run={run} onTyped={onHeld} onRun={(next) => { setRun(next); void onChanged(); }} />
           : run ? <RunResult run={run} actions={actions} onUndone={onChanged} share={share?.(run)} />
           : <div class="rc-sub" role="status">This run is not kept any more, so there is nothing to answer.</div>}
       </div>

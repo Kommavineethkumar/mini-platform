@@ -6,10 +6,12 @@ import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RunRecord } from "../core";
+import { hasInner } from "../innerRuns";
 import { type DidStep, type Listing, type RunDid as Did, canUndo, didLine, didOf, readLine, undoBack, undoDeleting, undoPlan, undoStays, undoneText, withUndone } from "../runDid";
 import { api, explain } from "./api";
 import { focusFell } from "./focus";
 import { Question } from "./Question";
+import { type InnerRuns, useInnerRuns } from "./useInnerRuns";
 import { UNDO_GOING, undoCutOff, useUndoState } from "./undoState";
 
 export interface RunDidProps {
@@ -25,6 +27,7 @@ function Row({ c }: { c: DidStep }) {
     <li>
       <span class={`rdid-icon${c.undone ? " undone" : ""}`}><Icon name={c.undone ? "undo" : "check"} size={12} /></span>
       <span class="rdid-what">
+        {c.inside && c.inside !== c.label && <span class="rc-sub">{c.inside}: </span>}
         <span>{c.label}</span>{c.name && !c.label.includes(c.name) ? <b> {c.name}</b> : null}
         {c.undone && <span class="rc-sub"> · Undone</span>}
         {c.note && <span class="rc-sub"> · {c.note}</span>}
@@ -58,14 +61,16 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
     was.current = asking || busy;
   }, [asking, busy]);
 
-  const did = didOf(run, actions, Date.now());
+  const [reads, setReads] = useState(0);
+  const inner = useInnerRuns([run], given === run ? `${reads} ${given.undone?.at ?? ""}` : reads);
+  const did = inner ? didOf(run, actions, Date.now(), inner) : null;
   // Another undo of it: at work in another window, or cut off when Mini closed.
   const other = useUndoState(run.id, !busy && !!did && canUndo(did).length > 0, () => onUndone?.());
   if (!did || (!did.changed.length && !did.read.length)) return null;
   const back = canUndo(did);
   const deleting = undoDeleting(did);
   const stays = undoStays(did);
-  const some = !!run.undone?.steps.length || run.steps.some((s) => s.takenBack);
+  const some = !!run.undone?.steps.length || run.steps.some((s) => s.takenBack) || did.changed.some((c) => c.undone || c.partly);
   const again = some || other === "cut", elsewhere = other === "going";
   const undo = async (confirmed: number[]) => {
     if (going.current) return;
@@ -73,16 +78,16 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
     setAsking(false); setBusy(true); setError(null); setSaid(null);
     try {
       const r = await api.undoRun(run, back.map((c) => c.step), confirmed);
-      if (live.current) { setMine(withUndone(run, r.undone, r.left, Date.now())); setSaid(undoneText({ ...run, started: undefined }, r.undone, r.left)); /* what followed is said beside it already */ }
+      if (live.current) { setMine(withUndone(run, r.undone, r.left, Date.now())); setSaid(hasInner(run) ? r.text : undoneText({ ...run, started: undefined }, r.undone, r.left)); /* what followed is said beside it already */ }
       await onUndone?.();
     } catch (e) { if (live.current) setError(explain(e)); }
-    finally { going.current = false; if (live.current) setBusy(false); }
+    finally { setReads((n) => n + 1); going.current = false; if (live.current) setBusy(false); }
   };
   return (
     <section ref={box} tabIndex={-1} class="rdid" aria-label="What this run did">
       {did.changed.length > 0 && <>
         <div class="pr-cap">What this run did</div>
-        <ul class="rdid-list">{did.changed.map((c) => <Row key={c.step} c={c} />)}</ul>
+        <ul class="rdid-list">{did.changed.map((c, i) => <Row key={i} c={c} />)}</ul>
       </>}
       {did.read.length > 0 && (
         <details class="rc-more"><summary>{readLine(did)}</summary><ul class="rdid-read rc-sub">{did.read.map((name, i) => <li key={i}>{name}</li>)}</ul></details>
@@ -113,8 +118,8 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
 }
 
 /** Does a kept run have anything to show or undo here? */
-export const changedOf = (run: RunRecord, actions: readonly Listing[]): Did | null => {
-  const did = didOf(run, actions, Date.now());
+export const changedOf = (run: RunRecord, actions: readonly Listing[], inner?: InnerRuns): Did | null => {
+  const did = didOf(run, actions, Date.now(), inner);
   return did?.changed.length ? did : null;
 };
 
@@ -122,7 +127,7 @@ export const changedOf = (run: RunRecord, actions: readonly Listing[]): Did | nu
 export function RunDidFold({ start, children, ...p }: RunDidProps & { start?: boolean; children: ComponentChildren }) {
   const [open, setOpen] = useState(!!start);
   useEffect(() => { if (start) setOpen(true); }, [start]);
-  const did = changedOf(p.run, p.actions);
+  const did = changedOf(p.run, p.actions, useInnerRuns([p.run], p.run.undone?.at));
   if (!did) return <div class="h">{children}</div>;
   return (
     <div class="rdid-fold">

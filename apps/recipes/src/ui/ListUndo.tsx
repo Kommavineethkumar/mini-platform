@@ -10,6 +10,7 @@ import { waysBack } from "../runHints";
 import type { ListRow } from "../runList";
 import { api, explain } from "./api";
 import { focusFell } from "./focus";
+import { useInnerRuns } from "./useInnerRuns";
 
 /** "Undone", once a run was taken back; undefined while nothing of it was. */
 export function undoneWord(run: RunRecord | undefined): string | undefined {
@@ -39,8 +40,8 @@ export function useListUndo(recipeId: string, listId: string | null, rows: reado
     if (live.current) { setRuns(kept); if (kept.length) onRead(kept); }
   };
   useEffect(() => { setRuns([]); setError(null); if (idle && rows) void read(); }, [listId, idle, rows === null]);
-  const now = Date.now();
-  const work = runs.flatMap((run) => { const did = didOf(run, actions, now); return did ? [{ run, back: canUndo(did), deleting: undoDeleting(did), changed: did.changed.length }] : []; });
+  const now = Date.now(), inner = useInnerRuns(runs, runs);
+  const work = !inner ? [] : runs.flatMap((run) => { const did = didOf(run, actions, now, inner); return did ? [{ run, back: canUndo(did), deleting: undoDeleting(did), changed: did.changed.length }] : []; });
   const todo = work.filter((w) => w.back.length);
   return {
     going, stopping, error, read, total: todo.length,

@@ -15,7 +15,7 @@ import { useSwitchesOff } from "./AskToRead";
 import { BeforeRun, Leaves } from "./Before";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { isQuestion } from "../question";
-import { RunQuestion, useWaitingRun, waitingCaption } from "./RunQuestion";
+import { RunQuestion, questionKey, useWaitingRun, waitingCaption } from "./RunQuestion";
 import { AppTiles, type CatalogueStatus, RunNext, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { asAsked, fromTeamIn, teamNote } from "../teamAsks";
 import { useAsking } from "./Asks";
@@ -372,7 +372,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
         </div>
       )}
 
-      {before && <RunQuestion key={`${before.run.id} ${before.run.waiting?.step}`} run={before.run} caption={waitingCaption(before.run, before.routine)} onTyped={setAnswering} onRun={(out) => { setResult(out); void onRunsChanged?.(); }} />}
+      {before && <RunQuestion key={questionKey(before.run)} run={before.run} caption={waitingCaption(before.run, before.routine)} onTyped={setAnswering} onRun={(out) => { setResult(out); void onRunsChanged?.(); }} />}
       {!list.on && !before && <BeforeRun recipe={recipe} noModel={noModel} off={off} actions={actions} installed={installed} />}
 
       {/* A list that runs needs the room. */}
@@ -428,7 +428,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
       {!list.on && (error || result) && (
         <section ref={outcome} class="rc-outcome" tabIndex={-1} aria-label={result ? "What the run gave" : "What went wrong"}>
           {error && <div class="rc-err" role="alert">{error}</div>}
-          {result && (result.status === "waiting" ? <RunQuestion key={`${result.id} ${result.waiting?.step}`} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} next={rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />} />)}
+          {result && (result.status === "waiting" ? <RunQuestion key={questionKey(result)} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} next={rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />} />)}
         </section>
       )}
       {!list.on && boardUpdate && currentUpdate(boardUpdate) &&

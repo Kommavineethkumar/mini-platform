@@ -23,6 +23,8 @@ export interface RunningMark {
   routineId?: string; via?: RunRecord["via"]; until?: number;
   /** "Run again" of a missed start: the host may fire the routine while it goes. */
   again?: boolean;
+  /** A step of another recipe asked for it: that one, and the ones around it in turn (innerRuns.ts). */
+  above?: string[];
 }
 
 const ROW = "recipe:";
@@ -55,10 +57,10 @@ export function outcomeWord(status: RunRecord["status"]): string | undefined {
  * The rows: running recipes first (newest start first, `state.loading`), then recipes run lately (newest run first), one
  * row per recipe, at most `RUNNING_IN_SIDEBAR` + `RECENT_IN_SIDEBAR`; among them a run that waits for the person comes first. A recipe whose title is unknown (deleted, hidden)
  * has no row; a skipped run (paused, held for Focus) is not a run of the recipe. Titles and fixed words only: no inputs,
- * outputs, prompts or summaries. Pure, tested.
+ * outputs, prompts or summaries. A question of a recipe that another one runs is asked once, on the outer one's row. Pure, tested.
  */
 export function recipeEntries(
-  runs: readonly Pick<RunRecord, "recipeId" | "at" | "status">[],
+  runs: readonly Pick<RunRecord, "recipeId" | "at" | "status" | "inside">[],
   running: readonly RunningMark[],
   titleOf: (recipeId: string) => string | undefined,
   now: number,
@@ -73,7 +75,8 @@ export function recipeEntries(
     out.push({ id: rowId(m.recipeId), kind: "item", title, subtitle: "Running", lastActiveAt: m.at, state: { loading: true } });
   }
   let recent = 0;
-  const done = runs.filter((r) => r && typeof r.recipeId === "string" && Number.isFinite(r.at) && r.status !== "skipped").sort((a, b) => Number(b.status === "waiting") - Number(a.status === "waiting") || b.at - a.at);
+  const done = runs.filter((r) => r && typeof r.recipeId === "string" && Number.isFinite(r.at) && r.status !== "skipped"
+    && !(r.status === "waiting" && r.inside)).sort((a, b) => Number(b.status === "waiting") - Number(a.status === "waiting") || b.at - a.at);
   for (const r of done) {
     if (recent >= RECENT_IN_SIDEBAR) break;
     const title = r.recipeId && !seen.has(r.recipeId) ? titleOf(r.recipeId) : undefined;

@@ -312,7 +312,7 @@
     {
       "id": "recipes.run.v1",
       "title": "Run a recipe",
-      "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background). A recipe with a question to the person comes back with status waiting: only the person can answer it, in Recipes, and the run goes on from there.",
+      "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background). A recipe with a question to the person comes back with status waiting: only the person can answer it, in Recipes, and the run goes on from there. So does a recipe with a step that runs such a recipe: the two wait, and go on, together.",
       "input": {
         "type": "object",
         "properties": {
@@ -327,6 +327,11 @@
           "alone": {
             "type": "boolean",
             "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
+          },
+          "inside": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Set by Recipes itself for a run that another recipe's step asks for: which run that is. The two then wait for an answer together."
           },
           "headless": {
             "type": "boolean",
@@ -420,7 +425,7 @@
     {
       "id": "recipes.run.answer.v1",
       "title": "Answer a run's question",
-      "description": "The person's answer to a run that stopped to ask them something (status waiting): the run goes on from the next step with the recipe and the inputs it began with, and no step runs twice. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A run waits for a day, and does not go on if its recipe changed meanwhile.",
+      "description": "The person's answer to a run that stopped to ask them something (status waiting): the run goes on from the next step with the recipe and the inputs it began with, and no step runs twice. When a recipe that a step runs asks it, both runs go on with one answer, given to either. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A run waits for a day, and does not go on if its recipe changed meanwhile.",
       "input": {
         "type": "object",
         "properties": {
@@ -447,6 +452,10 @@
           "stop": {
             "type": "boolean",
             "description": "End the run at the question instead"
+          },
+          "at": {
+            "type": "integer",
+            "description": "When the question was asked (waiting.at of the run). Needed when a recipe inside the run asks it (waiting.inside)"
           }
         },
         "required": [
@@ -481,7 +490,7 @@
     {
       "id": "recipes.run.undo.v1",
       "title": "Undo a run",
-      "description": "Takes back what a kept run of a recipe or routine changed, newest step first, using the way back each step's own app gave. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A step whose undo deletes something is left unless it is in confirmed; one whose thing changed since is left as it is, and the others still go on. Runs of the last 30 days.",
+      "description": "Takes back what a kept run of a recipe or routine changed, newest step first, using the way back each step's own app gave. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A step whose undo deletes something is left unless it is in confirmed; one whose thing changed since is left as it is, and the others still go on. A step that ran another recipe takes back what that run changed, and nothing is taken back twice. Runs of the last 30 days.",
       "input": {
         "type": "object",
         "properties": {

@@ -5,6 +5,7 @@ import { type RunRecord, type SideEffect, type StepResult, BOT_TRIGGER, appInfo,
 import { stayWords } from "./chain";
 import type { ListedAction } from "./practice";
 import { listedOf, practiceRight } from "./practice";
+import { DEEP, ranBy } from "./innerRuns";
 import { isQuestion } from "./question";
 import { maskSecrets } from "./readable";
 import { type LeftStep, type StepUndo, knownRead, madeOf, rootOf, tooOldToUndo, undoDeletes, undoProblem, waysBack, withoutWays } from "./runHints";
@@ -36,6 +37,8 @@ export interface DidStep {
   left?: string;
   /** What is left is only a part: some of what it did for a list was taken back. */
   partly?: boolean;
+  /** The recipe that did it, when a step of this one ran another: `step` is then that step's. */
+  inside?: string;
   /** Why it can't be taken back, for a step that never could. */
   stays: string;
 }
@@ -76,13 +79,34 @@ function staysWhy(s: StepResult, side: SideEffect | "unknown" | undefined, app: 
   return `${app} has no way to undo it`;
 }
 
-/** What a run did, or null while the host's list is not known: whether a step changed anything can't be said without it. */
-export function didOf(run: RunRecord, actions: readonly Listing[], now: number): RunDid | null {
+/**
+ * What a run did, or null while the host's list is not known: whether a step changed anything can't be said without it.
+ * `inner`: the runs of other recipes that its steps asked for, by id (innerRuns.ts). What they did is in it as this run's own.
+ */
+export function didOf(run: RunRecord, actions: readonly Listing[], now: number, inner?: ReadonlyMap<string, RunRecord>, deep = 0): RunDid | null {
   if (!actions.length) return null;
   const list = listedOf(actions);
   const old = tooOldToUndo(run, now) || run.status === "waiting"; // one that still waits is answered or stopped first
   const did: RunDid = { changed: [], read: [], screen: 0, agent: !!run.text?.trim() || run.status === "handoff", after: stayWords(run) };
   run.steps.forEach((s, step) => {
+    const ran = deep < DEEP ? ranBy(s) : [];
+    if (ran.length) {
+      const name = maskSecrets(stepName(s));
+      let one = false;
+      for (const ref of ran) {
+        const theirs = inner?.get(ref.runId), its = theirs && didOf(theirs, actions, now, inner, deep + 1);
+        if (!inner) { did.changed.push({ step, label: name, stays: "it ran another recipe, which has a history of its own" }); one = true; continue; } // not read yet
+        if (!its) { did.changed.push({ step, label: name, stays: "what the other recipe did is no longer kept" }); one = true; continue; }
+        // Whatever kept it from being undone at this step before, its own record says how it is now.
+        for (const c of its.changed) { const { undo, deletes, guarded, ...plain } = c; did.changed.push({ ...(old ? plain : c), step, inside: c.inside ?? name }); one = true; }
+        did.read.push(...its.read);
+        did.screen += its.screen;
+        did.agent ||= its.agent;
+        if (its.changed.length || its.read.length) one = true;
+      }
+      if (!one) did.read.push(name);
+      return;
+    }
     // A step that went through a list and stopped partway did change the things before.
     if ((s.status !== "ok" && !s.times?.done) || isQuestion(s)) return; // what the person answered has a line of its own
     const on = list.get(s.action);
@@ -168,11 +192,14 @@ export function undoStays(did: RunDid): string {
 export const undoPlan = (did: RunDid): string => [undoBack(did), undoStays(did)].filter(Boolean).join(" ");
 
 /** What an undo did, in words, for the person and for the action's answer. */
-export function undoneText(run: RunRecord, undone: readonly number[], left: readonly LeftStep[]): string {
+export function undoneText(run: RunRecord, undone: readonly number[], left: readonly LeftStep[], /** What the undo of each recipe that a step ran said. */ inside: readonly string[] = []): string {
   const name = (i: number) => { const s = run.steps[i]; return s ? (s.made?.name ? `“${s.made.name}”` : maskSecrets(stepName(s))) : `step ${i + 1}`; };
+  const ran = (i: number) => ranBy(run.steps[i] ?? { action: "" }).length > 0;
+  const own = inside.length ? undone.filter((i) => !ran(i)) : undone;
   const parts = [
-    ...(undone.length ? [`Undone: ${undone.map((i) => (run.steps[i] ? describe(run.steps[i] as StepResult) : name(i))).join(", ")}.`] : []),
-    ...left.map((l) => `${name(l.step)} was ${l.partly ? "only partly" : "not"} undone. ${l.why}`),
+    ...inside,
+    ...(own.length ? [`Undone: ${own.map((i) => (run.steps[i] ? describe(run.steps[i] as StepResult) : name(i))).join(", ")}.`] : []),
+    ...left.filter((l) => !(inside.length && l.partly && ran(l.step))).map((l) => `${name(l.step)} was ${l.partly ? "only partly" : "not"} undone. ${l.why}`),
   ];
   if (parts.length) return [...parts, ...(run.started?.length ? [stayWords(run)] : [])].join(" ");
   return run.undone?.steps.length ? "This run was already undone." : "Nothing in this run can be undone.";
