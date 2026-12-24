@@ -199,9 +199,6 @@
 .bd-turn-plan { padding-left: calc(var(--sp-35) + var(--sp-05)); font-size: var(--fs-sm); color: var(--muted); }
 .bd-turn-plan > summary { display: flex; align-items: center; gap: var(--sp-1); list-style: none; width: fit-content; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); cursor: pointer; }
 .bd-turn-plan > summary::-webkit-details-marker { display: none; }
-.bd-idea-why > svg { flex: none; margin-top: var(--sp-05); color: var(--accent); }
-.bd-notes-line > svg { flex: none; margin-inline: 1px; }
-.bd-notes-line.has-notes > svg { color: var(--accent); }
 .bd-turn-plan[open] > summary > svg { rotate: 90deg; }
 .bd-turn-plan > summary:hover { background: var(--hover); color: var(--ink); }
 .bd-turn-plan > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
@@ -212,10 +209,13 @@
 .bd-turn-plan-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 /* Ideas from your app (Labs): why the idea in the box was offered, until its words are changed. */
 .bd-idea-why { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; padding: var(--sp-15) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-meta); }
+.bd-idea-why > svg { flex: none; margin-top: var(--sp-05); color: var(--accent); }
 /* App notes (Labs): one quiet line above the box naming what Builder keeps in mind, and a note offered from the last ask. */
 .bd-notes-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; margin: var(--sp-15) var(--sp-15) 0; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer; }
 .bd-notes-line:hover { background: var(--hover); color: var(--ink); }
 .bd-notes-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+.bd-notes-line > svg { flex: none; margin-inline: 1px; }
+.bd-notes-line.has-notes > svg { color: var(--accent); }
 p.bd-going { margin: var(--sp-2) var(--sp-3) 0; text-wrap: pretty; }
 .bd-notes-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-notes-offer > p { margin: 0; }
@@ -407,7 +407,6 @@ ol.bd-earlier-list { display: flex; flex-direction: column; padding-bottom: var(
 ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padding-left: var(--sp-4); list-style: disc; }
 .bd-about-kept { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-panel); }
 .bd-about-kept > div { padding: var(--sp-2) var(--sp-3); }
-.bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: var(--lh-tight); }
 .bd-about-kept > div + div { border-top: 1px solid var(--hair); }
 .bd-about-kept dt { font-weight: var(--fw-semibold); }
 .bd-about-kept dd { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); margin: 0; color: var(--muted); }
@@ -429,10 +428,11 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub { position: relative; }
 .bd-pub-name { position: absolute; top: var(--sp-3); right: var(--sp-2); }
 .bd-pub:has(> .bd-pub-name) > .bd-pub-head { padding-right: 68px; /* style-ok: room for the button placed over this corner */ }
+.bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: var(--lh-tight); }
 /* The panel is outside .bd, where --r-in has no value. */
 .bd-pub .ed-issues { border-radius: var(--r-sm); }
-.bd-pub-since ul { display: grid; gap: var(--sp-05); margin: var(--sp-05) 0 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
 .bd-pub .ed-issues ul { display: grid; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
+.bd-pub-since ul { display: grid; gap: var(--sp-05); margin: var(--sp-05) 0 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
 .bd-pub-older, .bd-pub-settle { align-self: flex-start; }
 .bd-pub-rows { display: grid; gap: var(--sp-2); max-height: 260px; margin: 0 -1px; padding: 1px; overflow-y: auto; list-style: none; }
 .bd-pub-rows li { display: flex; align-items: center; gap: var(--sp-2); }
@@ -452,7 +452,6 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 p.bd-changes-ask { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
 p.bd-changes-say { margin: 0 0 var(--sp-2); }
 ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); list-style: disc; }
-.bd-stage-view { position: relative; }
 .bd-stage[data-pointing] .bd-stage-view, .bd-stage[data-editing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 .bd-point-hint { flex: none; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 /* Your own data in the preview (Labs): one line under the app, with its one button. */
@@ -463,6 +462,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 /* Style opens a panel in place of turning on, and reads as the one in hand while it is open. */
 .bd-stage-tools .btn[aria-expanded="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
 /* Before and now (Labs): the earlier version over the live app, cut at a line; the overlay matches the frame's place per size. */
+.bd-stage-view { position: relative; }
 .bd-compare { position: absolute; inset: 0; display: flex; justify-content: center; }
 .bd-stage-view.phone .bd-compare, .bd-stage-view.tablet .bd-compare { inset: var(--sp-4); }
 .bd-compare-box { position: relative; width: 100%; height: 100%; }
@@ -535,10 +535,10 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .panel { background: var(--c-card-c, var(--raised)); border: 0; box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-panel)); padding: var(--pad); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
 /* Fields and lists in a panel start where its title does. */
 .panel > .cap-t + .stack { padding: 0 var(--sp-2) var(--sp-2); }
-.cap-t { font-size: var(--fs-sm); line-height: var(--lh-tight); letter-spacing: var(--track-body); font-weight: var(--fw-semibold); color: var(--muted); }
 .panel > .cap-t, .ph .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
 .ph { display: flex; align-items: center; gap: var(--sp-2); }
 .ph > .mini-seg { margin-right: var(--sp-05); }
+.cap-t { font-size: var(--fs-sm); line-height: var(--lh-tight); letter-spacing: var(--track-body); font-weight: var(--fw-semibold); color: var(--muted); }
 /* The title of a panel or a whole tool reads as a title. The same class inside one is a small label over a part. */
 :is(.panel, .ship, .flk-edit > .row-gap) > .cap-t, :is(.ph, .pb-h) > .cap-t { font-size: var(--fs-title); letter-spacing: var(--track-title); color: var(--ink); }
 
@@ -1009,9 +1009,9 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 /* Positioned and later in the card than Open, so More paints above Open's stretched cover without a z-index. */
 .bd-app.has-pic > .ib { position: relative; }
 /* Other ways kept together (Labs): a quiet count under an app with copies, and the copies in a row of their own under it. */
-.bd-app-ways-btn { display: inline-flex; align-items: center; gap: var(--sp-1); flex-basis: 100%; width: fit-content; margin: 0 0 0 var(--sp-2); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .bd-app.has-pic > .bd-app-ways-btn { position: relative; }
 .bd-app:has(> .bd-app-ways-btn) { flex-wrap: wrap; }
+.bd-app-ways-btn { display: inline-flex; align-items: center; gap: var(--sp-1); flex-basis: 100%; width: fit-content; margin: 0 0 0 var(--sp-2); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .bd-app-ways-btn:hover, .bd-app-ways-btn[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
 .bd-app-ways-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 .bd-app-ways { grid-column: 1 / -1; list-style: none; }
