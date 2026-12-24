@@ -67,7 +67,7 @@ describe("Settings › Labs", () => {
   it("opens as a short list of groups, all closed, with every lab once under its app or its part of Mini", async () => {
     await mount();
     const { parts, apps: appGroups } = labGroups();
-    expect([...root.querySelectorAll(".set-group-head .t")].map((t) => t.textContent)).toEqual(["Parts of Mini", "Mini apps"]);
+    expect([...root.querySelectorAll(".set-group-head .t")].map((t) => t.textContent)).toEqual(["Good ones to try first", "Parts of Mini", "Mini apps"]);
     const folds = [...root.querySelectorAll<HTMLDetailsElement>("details.lab-group")];
     expect(folds.every((d) => !d.open)).toBe(true);
     // The apps that are here come first; the rest wait together under one more fold.
@@ -120,6 +120,29 @@ describe("Settings › Labs", () => {
     await settle();
     expect(find().value).toBe("");
     expect(shown()).toHaveLength(LABS.length);
+  });
+
+  it("offers three easy labs to a person who has not moved a switch, for that visit, and never to one who has", async () => {
+    const card = () => [...root.querySelectorAll<HTMLElement>(".set-group")].find((g) => g.querySelector(".t")?.textContent === "Good ones to try first");
+    await mount();
+    const names = () => [...(card()?.querySelectorAll<HTMLElement>(".ti") ?? [])].map((t) => t.firstChild?.textContent);
+    // Canvas and Builder are not here, so their labs are not offered.
+    expect(names()).toEqual(["tabcards", "pair", "termdrop"].map((id) => labOf(id as LabId).name));
+    expect(card()?.querySelector('[data-setting]')).toBeNull(); // a link still goes to the lab's own group
+    act(() => must(card()?.querySelector<HTMLButtonElement>('[role="switch"]'), "the first switch").click());
+    await settle();
+    expect(core["labs.tabcards"]).toBe(true);
+    expect(toggle("tabcards").getAttribute("aria-checked")).toBe("true");
+    expect(names()).toHaveLength(3);
+    act(() => render(null, root));
+    await mount();
+    expect(card()).toBeUndefined();
+  });
+
+  it("says that Mini comes with a lab on when the person turned it off", async () => {
+    core = { "labs.kin": false };
+    await mount();
+    expect(row("kin").querySelector(".su")?.textContent).toBe(`Off. Mini comes with this on. Where: ${labOf("kin").where}.`);
   });
 
   it("offers to open the app a lab was turned on in, and only when it is turned on", async () => {
@@ -253,7 +276,7 @@ describe("Settings › Labs", () => {
     await mount();
     for (const lab of LABS.filter((l) => l.switch.kind === "core" || perApp[l.switch.app])) {
       expect(toggle(lab.id).getAttribute("aria-checked"), lab.id).toBe(lab.defaultOn ? "true" : "false");
-      expect(row(lab.id).querySelector(".su")?.textContent, lab.id).toContain(lab.defaultOn ? "On by default." : "Off.");
+      expect(row(lab.id).querySelector(".su")?.textContent, lab.id).toMatch(lab.defaultOn ? /^On by default\. Where: / : /^Where: /);
     }
     expect(api.settings).toHaveBeenCalledTimes(2); // once per installed app that owns a lab, not once per lab
   });
@@ -279,7 +302,7 @@ describe("Settings › Labs", () => {
 
     act(() => { apps.value = [app(TERMINAL_APP), app(SYSMON_APP)]; });
     await settle();
-    expect(row("pond").querySelector(".su")?.textContent).toContain("On. Where:");
+    expect(row("pond").querySelector(".su")?.textContent).toMatch(/^Where: /);
     expect(toggle("pond").disabled).toBe(false);
     expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
     expect(vi.mocked(api.settings).mock.calls.filter(([id]) => id === SYSMON_APP)).toHaveLength(1);
@@ -307,12 +330,24 @@ describe("Settings › Labs", () => {
     expect(core["labs.pointlive"]).toBe(true);
   });
 
+  it("offers to turn on the lab another one waits on, right there, once the waiting one is on", async () => {
+    await mount();
+    const offer = () => [...row("fork").querySelectorAll("button")].find((b) => b.textContent === `Turn on ${labOf("tape").name} too`);
+    expect(offer()).toBeUndefined();
+    await press("fork");
+    act(() => must(offer(), "the offer").click());
+    await settle();
+    expect(core).toMatchObject({ "labs.fork": true, "labs.tape": true });
+    expect(toggle("tape").getAttribute("aria-checked")).toBe("true");
+    expect(offer()).toBeUndefined();
+    expect(row("fork").querySelector(".su")?.textContent).toBe(`Where: ${labOf("fork").where}.`);
+  });
+
   it("turns a core lab on and off in core settings and says where to look", async () => {
     await mount();
     const paper = labOf("paper");
     await press("paper");
     expect(toggle("paper").getAttribute("aria-checked")).toBe("true");
-    expect(row("paper").querySelector(".su")?.textContent).toContain("On.");
     expect(props.toast).toHaveBeenLastCalledWith(`${paper.name} is on. Look in ${paper.where}.`);
     expect(JSON.stringify(core)).toContain("true");
     act(() => render(null, root));

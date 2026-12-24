@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -537,7 +537,7 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show the files you pin in Mini's sidebar",
+      "reason": "Show the files you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
     }
   ],
@@ -554,6 +554,34 @@
       "type": "boolean",
       "title": "Save automatically",
       "description": "Saves a file a moment after you stop typing. A file that changed on disk since you opened it, or a draft with no file name yet, is left for you to save.",
+      "default": false
+    },
+    {
+      "key": "labsGrid",
+      "type": "boolean",
+      "title": "Labs: Tables as a grid",
+      "description": "Opens .csv and .tsv files as a table: edit cells, add rows and columns, copy to and from a spreadsheet, and sort or filter without changing the file's order. Edit still shows the text. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsParts",
+      "type": "boolean",
+      "title": "Labs: Go to a part of the file",
+      "description": "Adds a list of the open file's headings, functions, selectors, keys or columns. Press Ctrl+Shift+O (⌘⇧O on a Mac), type to filter, and see each place as you move through the list. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBeside",
+      "type": "boolean",
+      "title": "Labs: Write beside the preview",
+      "description": "Markdown files gain Both next to Edit and Preview when the pane is wide enough: your text on the left and the laid-out page on the right. The page follows as you type, the two scroll together, pressing the page puts the caret at that spot in the text, and ticking a task there ticks it in the text. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsChanges",
+      "type": "boolean",
+      "title": "Labs: See what you changed",
+      "description": "Thin marks in the editor's margin show the lines you added, changed or removed since you opened the file, and they stay after you save. Press a mark to see what the lines said before, put them back or copy them. More has Next change and Previous change (Alt+F5), and the status bar counts them. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

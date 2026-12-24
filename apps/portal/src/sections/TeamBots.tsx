@@ -65,7 +65,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
           const shown = filterBots(bots, q);
           return (
             <>
-              <PageHead icon="zap" title="Team bots" count={bots.length} sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
+              <PageHead icon="zap" title="Team bots" sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
                 right={canPublish && bots.length > 0 ? <Button kind="primary" icon="plus" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
               {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots. You can add any of them to your agent.</Note>}
               {bots.length > 0 && <div style={{ display: "flex" }}><SearchBox value={q} onInput={setQ} placeholder="Search bots" /></div>}

@@ -10,6 +10,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, layout, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
+import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
 import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labClosedTabs, labKin } from "./labSignals";
@@ -209,6 +210,20 @@ function isManifestPrivate(manifest: object): boolean {
 }
 
 /**
+ * A row as the views on screen show it. An app's views publish one list between them, so `active` is what the last one to publish
+ * shows; with every view on screen saying what it shows, that decides instead. A row with no view of its own (a chat, a session)
+ * takes the one of several panes that shows it, so the pane map, the row's menu and a press on it find the right pane.
+ */
+function asShown(e: SbEntry, v: AppViews | undefined): SbEntry {
+  if (!v) return e;
+  const by = v.by.get(e.id);
+  const active = !!by || (!v.sure && !!e.state?.active);
+  const owner = by && v.count > 1 && !e.ownerInstance ? by : undefined;
+  if (active === !!e.state?.active && !owner) return e;
+  return { ...e, state: { ...e.state, active }, ...(owner ? { ownerInstance: owner } : {}) };
+}
+
+/**
  * What the layouts draw (`entries`, below, and `closedRows`): published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
  * while Mini is locked or Presenting (and under the org's ceilings) a private row becomes a neutral placeholder ("Private item") and
  * a hidden one is dropped. A row is private when it says `private: true`, or says nothing and its app declared
@@ -228,6 +243,8 @@ const published = computed<SbEntry[]>(() => {
   const f = focused.value;
   const focusedAppId = f?.appId;
   const focusedId = f?.id;
+  const views = appViewsNow.value;
+  const said = focusedId ? viewRows.value.get(focusedId) : undefined;
   const ended = endedViews.value;
   const here = ended.size ? new Set(layout.value.items.map((i) => i.id)) : ended;
   const out: SbEntry[] = [];
@@ -240,12 +257,13 @@ const published = computed<SbEntry[]>(() => {
       // Kin (Labs): rows an app adds only to show what a chat found exist for the kin view, so they wait for the switch.
       if (!kinOn && kinOnlyRow(e0)) continue;
       const snoozeAt = hasZ ? z[k] : undefined;
-      let e = snoozeAt ? { ...e0, snoozedUntil: snoozeAt } : e0;
+      let e = asShown(snoozeAt ? { ...e0, snoozedUntil: snoozeAt } : e0, views.get(e0.appId));
       if (e.state?.loading && e.ownerInstance && ended.has(e.ownerInstance) && !here.has(e.ownerInstance)) e = { ...e, subtitle: undefined, state: { ...e.state, loading: false } };
       const r = redactSidebarEntry(e, isManifestPrivate(app.manifest), ctx);
       if (r.level !== "hidden" && r.entry) {
         const entry = r.entry;
-        const isSelected = !!(entry.state?.active && entry.appId === focusedAppId && (!entry.ownerInstance || entry.ownerInstance === focusedId));
+        const isSelected = !!(entry.state?.active && entry.appId === focusedAppId
+          && (said !== undefined ? said === e.id : !entry.ownerInstance || entry.ownerInstance === focusedId));
         let shown: SbEntry;
         if (isSelected) {
           shown = entry.selected === true ? entry : { ...entry, selected: true };
@@ -491,6 +509,7 @@ function applySidebarDelta(ev: MiniEvent): boolean {
 export function wireSidebar() {
   if (wired) return;
   wired = true;
+  watchUsedViews();
   // Labs, Ask from where it asked: a permission card waiting in a background tab is announced once (state/askPulse.ts).
   startAskPulse(entries);
   eventTaps.add((ev: MiniEvent) => {

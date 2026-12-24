@@ -2,7 +2,7 @@
 // marks what has not been heard; Play says it through the same path as any reply (`say`), and hearing it takes the dot away.
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, IconButton, ago } from "@mini/kit";
+import { Button, Icon, IconButton, Spinner, ago } from "@mini/kit";
 import type { VoiceCall } from "@mini/sdk/voice-session";
 import { changeMessage, messageLine, MESSAGES_KEY, readMessages, spokenOf, unheard, unheardCount, type VoiceMessage } from "../core/messages";
 import { replayMessage } from "../core/liveBits";
@@ -20,7 +20,7 @@ export function useMessages(): VoiceMessage[] {
   return list;
 }
 
-export function MessageList({ list, call, busy }: { list: readonly VoiceMessage[]; call: (name: VoiceCall, args?: unknown) => Promise<unknown>; /** A session is on, so nothing can be played over it. */ busy: boolean }) {
+export function MessageList({ list, call, busy, saying = "" }: { list: readonly VoiceMessage[]; call: (name: VoiceCall, args?: unknown) => Promise<unknown>; /** A session is on, so nothing can be played over it. */ busy: boolean; /** The words being read aloud now, so the message they came from offers Stop. */ saying?: string }) {
   const [msg, setMsg] = useState("");
   if (list.length === 0) return null;
   const n = unheardCount(list);
@@ -41,14 +41,15 @@ export function MessageList({ list, call, busy }: { list: readonly VoiceMessage[
           const fresh = unheard(m);
           return (
             <li key={m.id} data-state={m.state}>
-              <div class="q">{fresh && <span class="msg-dot" role="img" aria-label="New" />}{m.state === "left" ? m.text : `To ${m.who}: ${m.text}`}</div>
+              <div class="msg-who">{fresh && <span class="msg-dot" role="img" aria-label="New" />}<span class="ell" title={m.who}>{m.state === "left" ? "From" : "To"} {m.who}</span><span class="sr-only">: </span></div>
+              <div class="msg-text">{m.text}</div>
               {m.reply && (
                 // biome-ignore lint/a11y/noNoninteractiveTabindex: a long answer scrolls, so the keyboard has to reach it
                 <section class="msg-reply" tabIndex={0} aria-label={`Answer from ${m.who}`}>{m.reply}</section>
               )}
               <div class="meta">
-                <span class="faint">{messageLine(m)}</span><span class="faint num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span><span style={{ flex: 1 }} />
-                {spokenOf(m) && <Button size="sm" kind={fresh ? "" : "ghost"} icon="play" label={`Play message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} disabled={busy} onClick={() => void play(m)}>Play</Button>}
+                {m.state !== "left" && <span class="msg-state">{m.state === "sending" ? <Spinner size={12} /> : m.state === "failed" ? <Icon name="warn" size={13} /> : m.state === "waiting" ? <Icon name="clock" size={13} /> : null}<span>{messageLine(m)}</span></span>}<span class="faint num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span><span style={{ flex: 1 }} />
+                {spokenOf(m) && (saying !== "" && spokenOf(m).startsWith(saying) ? <Button size="sm" icon="stop" label={`Stop playing the message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} onClick={() => void call("end")}>Stop</Button> : <Button size="sm" kind={fresh ? "" : "ghost"} icon="play" label={`Play message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} disabled={busy} onClick={() => void play(m)}>Play</Button>)}
                 {m.state === "failed" && <Button size="sm" kind="ghost" icon="refresh" onClick={() => again(m)}>Send again</Button>}
                 <IconButton icon="trash" label={`Delete message “${m.text.slice(0, 60)}”`} onClick={() => void change(m.id, () => null)} />
               </div>

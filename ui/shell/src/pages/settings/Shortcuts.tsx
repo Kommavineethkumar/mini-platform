@@ -184,7 +184,7 @@ export function Shortcuts(props: PageProps) {
     const lost = clash.find((x) => x.others.some((o) => o.cmd === e.cmd));
     const recHere = rec?.cmd === e.cmd ? rec : null;
     return (
-      <div key={e.cmd} class="set-row sc-row" data-cmd={e.cmd} data-recording={recHere ? "" : undefined}>
+      <div key={e.cmd} class="set-row sc-row" data-cmd={e.cmd} data-setting={`key.${e.cmd}`} data-recording={recHere ? "" : undefined}>
         <div class="tx">
           <div class="ti">{e.title}{changed && <span class="sc-mark">Changed</span>}</div>
           {lost ? <div class="su sc-warn">Also set for {titleOf(lost.winner.cmd)}, which wins. Record a new key.</div> : e.sub && <div class="su">{e.sub}</div>}

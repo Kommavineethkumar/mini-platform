@@ -1,0 +1,10 @@
+/* A note for today (labs): the way in above the notes list, and the strip over a day's note. */
+.notes .day-way { flex: none; padding: 0 var(--sp-15) var(--sp-05); }
+.notes .day-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
+.notes .day-way + .tags, .notes .day-way + .pad { margin-top: var(--sp-1); }
+.notes .day-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-height: 36px; padding: var(--sp-05) var(--sp-2); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.notes .day-arrows { flex: none; display: flex; gap: var(--sp-05); }
+.notes .day-strip .ib { width: var(--hit); min-width: var(--hit); height: var(--hit); border-radius: var(--c-btn-r, var(--r-sm)); }
+/* Beside the buttons while it has room for a few words a line; the buttons go under it, together, only when it does not. */
+.notes .day-words { flex: 1 1 130px; max-width: max-content; line-height: 1.35; margin-right: var(--sp-1); font-variant-numeric: tabular-nums; }
+.notes .day-acts { flex: none; display: flex; align-items: center; gap: var(--sp-05); }
