@@ -22,8 +22,6 @@ body { overflow: hidden; background: var(--ground); }
 }
 .dash-body { flex: 1; min-height: 0; display: flex; min-width: 0; }
 .dash-body > .scroll { flex: 1; min-width: 0; }
-.dash .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
-.dash .btn.primary:hover:not(:disabled) { opacity: 0.9; }
 
 .bar { min-height: 44px; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-5) var(--sp-15); }
 .dash.embedded .bar { min-height: 40px; padding: var(--sp-15) var(--sp-5) var(--sp-1); }
@@ -31,7 +29,7 @@ body { overflow: hidden; background: var(--ground); }
 .bar h1 { margin: 0 var(--sp-15) 0 0; font-size: var(--fs-lg); line-height: 22px; font-weight: var(--fw-semibold); letter-spacing: -0.015em; }
 .bar .grow { flex: 1; }
 .bar-btns { margin-inline-start: auto; display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; justify-content: flex-end; }
-.bar .org-note { height: 24px; padding: 0 var(--sp-2); margin-left: 0; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--muted); font-size: var(--fs-sm); }
+.bar .org-note { height: 24px; padding: 0 var(--sp-2); margin: 0; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--muted); font-size: var(--fs-sm); }
 
 .scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-05) var(--sp-5) var(--sp-8); }
 .pulse { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-05) auto var(--sp-3); max-width: 1400px; }
@@ -72,7 +70,7 @@ body { overflow: hidden; background: var(--ground); }
 .w.pv { position: relative; animation: none; transition: none; pointer-events: auto; }
 .wh-r { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dash-hover) ease; }
 .w:hover .wh-r, .w:focus-within .wh-r { opacity: 1; }
-.wh-when { font: var(--fs-meta) var(--mono); color: inherit; margin-right: var(--sp-05); }
+.wh-when { font-size: var(--fs-meta); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; color: inherit; margin-right: var(--sp-05); }
 .wg-tools .ib { width: 24px; height: 24px; border-radius: var(--r-pill); color: inherit; }
 .wg-tools .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .wh-spin { display: inline-flex; margin-right: var(--sp-1); }
@@ -128,7 +126,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .li-t { font-size: var(--fs-body); line-height: 17px; font-weight: var(--fw-medium); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .li-t.wrap { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .li-s { font-size: calc(11.5px * var(--text-scale)); line-height: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.li-time { font-size: var(--fs-meta); color: var(--faint); flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.li-time { font-size: var(--fs-meta); color: var(--faint); flex: none; font-variant-numeric: tabular-nums; }
 /* A widget list that scrolls inside its tile keeps its "All …" link in view and fades the edge rows continue past. */
 /* Room for the scrollbar, so it never lies on the times at the end of a row. */
 .wv-main.dash-scroll { padding-inline-end: var(--sp-2); }

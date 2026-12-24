@@ -14,6 +14,10 @@ export function DeletedDialog({ title = "Deleted chores", load = own, onRestore,
   useKeepFocus(list);
   useListMotion(list, gone?.map((c) => c.id) ?? [], { selector: ":scope > .mini-lr", ready: !!gone });
   useEffect(() => { load().then(setGone, (e) => setError(explain(e))); }, []);
+  // The last row takes the keyboard with it, so it goes to Close.
+  useEffect(() => {
+    if (gone?.length === 0 && document.activeElement === document.body) [...list.current?.closest('[role="dialog"]')?.querySelectorAll("button") ?? []].pop()?.focus();
+  }, [gone]);
   async function restore(id: string) {
     setError("");
     try { await onRestore(id); setGone((all) => all?.filter((c) => c.id !== id) ?? null); } catch (e) { setError(explain(e)); }
