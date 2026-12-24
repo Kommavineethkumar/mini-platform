@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Dialogs</title>
-<button id="c" onclick="document.getElementById('out').textContent = 'confirm:' + confirm('Delete everything?')">Confirm</button>
-<button id="a" onclick="alert('Heads up'); document.getElementById('out').textContent = 'alert:done'">Alert</button>
-<button id="p" onclick="document.getElementById('out').textContent = 'prompt:' + prompt('Your name?', 'Grace')">Prompt</button>
+<button type="button" id="c" onclick="document.getElementById('out').textContent = 'confirm:' + confirm('Delete everything?')">Confirm</button>
+<button type="button" id="a" onclick="alert('Heads up'); document.getElementById('out').textContent = 'alert:done'">Alert</button>
+<button type="button" id="p" onclick="document.getElementById('out').textContent = 'prompt:' + prompt('Your name?', 'Grace')">Prompt</button>
 <p id="out">idle</p>

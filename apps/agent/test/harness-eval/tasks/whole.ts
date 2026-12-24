@@ -3,7 +3,8 @@
  * apps' own workers (`apps/<app>/src/worker.ts`) answer, on storage, files and a clock in memory, so an action that an app
  * gains or changes is in the score at once and a rule of its own (one name that fits two people, a date it cannot read) holds.
  *
- * Still played by hand, as in `World`: the Browser, the Agent's own actions and Team Board, whose tasks live on a server.
+ * Still played by hand, as in `World`: the Browser and the Agent's own actions. Board runs as it does in a workspace of one's own,
+ * where its tasks are kept on the computer; a team's board lives on a server.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,7 +26,7 @@ export interface Left { home?: Home; did?: Did[]; settings?: Settings; person?: 
 /** Something the person did before the job starts, through the app's own action. */
 export type Did = [action: string, input?: Obj];
 
-const BY_HAND = /^(browser|agent|teamboard)\./;
+const BY_HAND = /^(browser|agent)\./;
 const WORKSPACE = "home";
 const AGENT = "dev.mini.agent";
 
@@ -49,8 +50,8 @@ export class WholeMini extends World {
   readonly shown: { app: string; op: string; args: unknown }[] = [];
   /** Takes the answer of a call that did run: throw to lose it, as when an app is too slow to say so. */
   after: ((action: string, input: Obj, n: number) => void) | undefined;
-  /** The ways back that apps gave with their answers. */
-  readonly undos: { of: string; action: string; input: Obj }[] = [];
+  /** The ways back that apps gave with their answers. `used`: that change was taken back by a call that names no way back itself. */
+  readonly undos: { of: string; action: string; input: Obj; used?: true }[] = [];
   private hosts = new Map<string, TestHost>();
   private answered = new Map<string, number>();
 
@@ -82,6 +83,9 @@ export class WholeMini extends World {
     const hex = (n: number) => Array.from({ length: n }, () => Math.floor(random() * 16).toString(16)).join("");
     Object.defineProperty(globalThis.crypto, "randomUUID", { value: () => `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`, configurable: true, writable: true });
     try {
+      // A board with tasks of the person's own no longer has the three that a new one starts with.
+      if (this.left.home?.board) for (const { id } of (await this.see("teamboard.tasks.list.v1")).tasks) await this.see("teamboard.task.delete.v1", { id });
+      for (const { title, column, due } of this.left.home?.board ?? []) await this.see("teamboard.task.create.v1", { title, column, ...(due ? { due } : {}) });
       for (const [action, input] of this.left.did ?? []) await this.see(action, input);
     } catch (e) { restore(); throw e; }
     this.shown.length = 0;
@@ -94,6 +98,9 @@ export class WholeMini extends World {
     return (await this.run({ kind: "user" }, action, input)) as T;
   }
 
+  /** An action as the agent, outside a run and a minute later than the last. */
+  asAgent(action: string, input: Obj = {}): Promise<unknown> { this.clock += 60_000; return this.app(action, input); }
+
   /** The apps, besides the Agent, that the run called. */
   get apps(): string[] {
     return [...new Set(this.invocations.map((r) => this.actions.find((a) => a.id === r.action)?.appName ?? "").filter((name) => name && name !== "Agent"))];
@@ -105,6 +112,7 @@ export class WholeMini extends World {
     this.answered.set(action, n);
     const undo = (out as { undo?: { action?: unknown; input?: unknown } } | null)?.undo;
     if (typeof undo?.action === "string") this.undos.push({ of: action, action: undo.action, input: (undo.input ?? {}) as Obj });
+    else for (const u of this.undos) if (u.action === action && JSON.stringify(u.input) === JSON.stringify(input)) u.used = true;
     try { this.after?.(action, input, n); } catch (e) { this.ran.push({ action, input }); throw e; }
     return out;
   }
@@ -115,7 +123,7 @@ export class WholeMini extends World {
     const { manifest, worker } = await load(def.dir);
     if (def.handler === "ui") {
       const view = VIEWS[action] ?? refuse("timeout", `${def.appName} did not answer within 30 s. Is its view open?`);
-      return copy(await view(this.hostOf(manifest).kvFor(WORKSPACE), copy(input), actor));
+      return copy(await view(this.hostOf(manifest).kvFor(WORKSPACE), copy(input), actor, this.disk));
     }
     const task = actor.kind === "agent" ? "run" : undefined;
     const settings = { ...Object.fromEntries((manifest.settings ?? []).filter((x) => x.default !== undefined).map((x) => [x.key, x.default])), ...this.left.settings?.[def.dir] };

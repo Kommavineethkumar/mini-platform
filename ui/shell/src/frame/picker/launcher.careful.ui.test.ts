@@ -42,7 +42,6 @@ let root: HTMLElement;
 const flush = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const active = () => document.activeElement as HTMLInputElement;
 const shown = () => [...root.querySelectorAll<HTMLElement>("[data-place]")].find((e) => !e.hidden) ?? null;
-const main = () => root.querySelector<HTMLInputElement>('input[aria-label="Search, open or ask"]')!;
 const options = (el: Element = root) => [...el.querySelectorAll<HTMLElement>('[role="option"]')];
 const titles = (el?: Element) => options(el).map((o) => (o.querySelector(".a, .t") as HTMLElement).textContent);
 async function type(text: string, el = active()) { el.value = text; await act(async () => { el.dispatchEvent(new Event("input", { bubbles: true })); }); }

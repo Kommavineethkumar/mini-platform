@@ -70,7 +70,8 @@ export const waitingAt = (ref: string): WaitingComment[] => waitingComments.valu
 
 const accountOf = (id: string | undefined) => contexts.value?.accounts.find((a) => a.id === id);
 /** Known to be out of reach, so that nobody waits for a call to fail. */
-export const outOfReach = (scope: CollabScope): boolean => untracked(() => connection.value !== "online" || accountOf(scope.account)?.status === "offline");
+export const isAway = (scope: CollabScope): boolean => connection.value !== "online" || accountOf(scope.account)?.status === "offline";
+export const outOfReach = (scope: CollabScope): boolean => untracked(() => isAway(scope));
 const online = (w: WaitingComment): boolean => connection.value === "online" && accountOf(w.at.account)?.status === "online";
 const itemOf = (w: WaitingComment, scope: CollabScope): DiscussedItem => ({ appId: w.appId, ...(w.viewId ? { viewId: w.viewId } : {}), key: w.key, title: w.title, scope });
 const shown = (ref: string): boolean => [...sharedViews.value.values()].some((v) => sharedRef(v.scope.key, v.appId, v.key) === ref);

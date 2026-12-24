@@ -591,7 +591,7 @@ mod tests {
             let app = InstalledApp {
                 id: id.into(),
                 version: "1.0.0".into(),
-                manifest,
+                manifest: manifest.into(),
                 scope: scope.clone(),
                 enabled: true,
                 required: false,

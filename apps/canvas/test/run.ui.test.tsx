@@ -91,7 +91,6 @@ const type = async (text: string) => {
 
 const MODELS = { models: [{ id: "m", provider: "host", kind: "openai", default: true, contextWindow: 100_000 }] };
 const DRAW = { board: MOVE }, BOARD = chatBoard(CHAT) as string;
-const face = () => decodeURIComponent($<HTMLImageElement>(".dock-face img, .dock-back img")?.src ?? "");
 const note = () => [...(join.pane()?.querySelectorAll(".run-note") ?? [])].map((n) => n.textContent);
 const keys = () => [...(join.pane()?.querySelectorAll(".run-key") ?? [])].map((k) => k.textContent);
 

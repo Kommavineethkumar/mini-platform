@@ -186,7 +186,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | Member | What it does |
 | --- | --- |
 | `mini.actions.did(action: string, input?: Record<string, unknown>): boolean` | Call it after the person's own press in your screen did what one of your declared actions does (a "Create" button that makes a note, a "Start" that starts a session), with that action's id and the same input you would pass to `invoke`: `mini.actions.did("notes.create.v1", { text })`. Only the id and the input go to the shell; it runs nothing. The shell keeps it only while the person is recording a recipe (the Recipes by doing lab), only from this app's own visible frame, only for an action this app declares, and only when the input passes that action's schema; otherwise it is dropped. Returns whether the message was sent (false before `ready()` or for an id or input that is not plain JSON data). |
-| `mini.actions.list(): Promise<any[]>` | Every action this app may invoke in the current context (`GET /api/v1/actions`). |
+| `mini.actions.list(only?: ActionsWanted): Promise<any[]>` | Every action this app may invoke in the current context (`GET /api/v1/actions`). |
 <!-- sdk:end -->
 
 ## mini.kv

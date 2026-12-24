@@ -23,7 +23,7 @@ export type News = "suggested" | "finished" | "wrong" | "answered" | "updated";
 export type About = "chats" | "questions" | "follows";
 const WORDS: Record<News, string> = {
   suggested: "Suggested a message for your chat.",
-  finished: "Finished something on your chat's checklist.",
+  finished: "Finished a step in your chat.",
   wrong: "Said that an answer in your chat isn't right.",
   answered: "Answered your question.",
   updated: "Updated a chat you follow.",

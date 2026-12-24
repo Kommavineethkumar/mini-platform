@@ -240,7 +240,7 @@ export function backgroundReviewLines(manifest: unknown, firstParty: boolean): s
       case "startup": line = "Starts its work each time Mini starts."; break;
       case "schedule": line = "Runs on a schedule."; break;
       case "interval": line = "Runs again and again while Mini is running."; break;
-      case "event": { const e = eventSpec(eventTriggerType(on) ?? ""); if (e && e.review) line = `Wakes up ${e.review}.`; break; }
+      case "event": { const e = eventSpec(eventTriggerType(on) ?? ""); if (e?.review) line = `Wakes up ${e.review}.`; break; }
     }
     if (line && !seen.has(line)) { seen.add(line); out.push(line); }
   }
