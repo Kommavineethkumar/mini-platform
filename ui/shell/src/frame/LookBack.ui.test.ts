@@ -118,6 +118,28 @@ describe("on Home", () => {
   });
 });
 
+describe("one look back on one thing", () => {
+  it("opens the one that is there when its project or goal is pressed again: at the questions, or at the notes for who has written", async () => {
+    looks("a");
+    await enter(); await open({ start: "launch  A" });
+    expect(title()).toBe("What went well?");
+    await act(async () => { looksSheet.value = null; }); await heard(wrote("a", "u_me", "1", "Good plan"));
+    await open({ start: "Launch a" });
+    expect([title() === "Start a look back", dialog()?.textContent?.includes("Launch a")]).toEqual([false, true]);
+  });
+  it("starts a new one when the one before is closed, and says so beside the words when one is open", async () => {
+    looks("a", "u_asha", { closed: Date.now() }); looks("b");
+    await enter(); await open({ start: "Launch a" });
+    expect(title()).toBe("Start a look back");
+    expect(button("Open it")).toBeUndefined();
+    await type("input", "Launch b");
+    expect(dialog()?.textContent).toContain("Asha already started a look back on this.");
+    expect(button("Start")?.disabled).toBe(false);
+    await click(button("Open it"));
+    expect(title()).toBe("What went well?");
+  });
+});
+
 describe("writing", () => {
   it("starts one, asks three questions, and shares all of it at once", async () => {
     await enter(); await open();

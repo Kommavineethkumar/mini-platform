@@ -651,7 +651,7 @@ A question in an item's discussion belongs to that item. A poll is for everybody
 
 ### A look back
 
-Added 2026-12-24. When a piece of work is done, a look back asks everybody in the workspace or project three questions, one after the other: what went well, what did not, and what to change next time. It starts from "Look back…" in the command bar, a finished project's card on Home, a reached goal, or "Look back on it…" where Mini says that work is finished (`frame/LookBackDialog.tsx`).
+Added 2026-12-24. When a piece of work is done, a look back asks everybody in the workspace or project three questions, one after the other: what went well, what did not, and what to change next time. It starts from "Look back…" in the command bar, a finished project's card on Home, a reached goal, or "Look back on it…" where Mini says that work is finished (`frame/LookBackDialog.tsx`). One of these pressed where a look back on the same words is open opens that one, so a finished project gets one and not one from each person who presses; the form says so too, and a second one can still be started there.
 
 * **Write first, then read.** Somebody who has not written yet sees how many have, and is asked to write before reading, so that people say what they saw themselves. "Read them now" shows it all the same. What a person writes stays on their device until "Share with everyone", and the three parts go out together.
 * **Something to go by.** Under each question, "What was finished and decided" opens the lines "How the week went" offers for the four weeks up to the look back (`frame/LookBackFacts.tsx`). They are read when it is opened, and nothing of them is kept or sent.

@@ -37,9 +37,14 @@ export function LookBackDialog() {
 }
 
 type View = { at: "list" } | { at: "start" } | { at: "one"; id: string } | { at: "write"; id: string; step: number } | { at: "words"; id: string; note: Note } | { at: "task"; id: string; note: Note | null };
+const same = (text: string): string => cut(text, ABOUT_MAX).trim().replace(/\s+/g, " ").toLowerCase();
+/** The open one about these very words: a finished project or a reached goal gets one look back, not one from each person who presses. */
+const openAbout = (all: Looks | null, words: string): Looked | undefined => (words.trim() ? all?.open.find((l) => same(l.look.about) === same(words)) : undefined);
+/** Where one that is there opens: at its questions for somebody who has not written yet. */
+const into = (l: Looked, scope: CollabScope): View => (waitsForWords(l, scope) ? { at: "write", id: l.look.id, step: 0 } : { at: "one", id: l.look.id });
 /** Where it opens: at what was pressed, else at the only one there is. */
-const first = (how: LookAt, all: Looks | null, may: boolean): View => {
-  if (how.start !== undefined && may) return { at: "start" };
+const first = (how: LookAt, all: Looks | null, may: boolean, scope: CollabScope): View => {
+  if (how.start !== undefined && may) { const there = openAbout(all, how.start); return there ? into(there, scope) : { at: "start" }; }
   if (how.at) return how.write && may && all?.open.some((l) => l.look.id === how.at) ? { at: "write", id: how.at, step: 0 } : { at: "one", id: how.at };
   return all && all.open.length === 1 && !all.over.length ? { at: "one", id: all.open[0].look.id } : { at: "list" };
 };
@@ -49,7 +54,7 @@ const BOX = "box", WORDS = "textarea, input";
 
 function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
   const place = placeName(scope), word = placeWord(scope), may = mayWrite(scope), all = looksHere(scope);
-  const [view, setView] = useState<View>(() => first(how, all, may)), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [read, setRead] = useState("");
+  const [view, setView] = useState<View>(() => first(how, all, may, scope)), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [read, setRead] = useState("");
   const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef(view.at === "start" || view.at === "write" ? WORDS : BOX), goIn = useRef(view);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   // Not before the view it is meant for is drawn: what teammates write draws the one before once more.
@@ -75,7 +80,7 @@ function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
   useEffect(() => { if (ended.length) sawLooks(scope, ended); }, [ended.map((x) => x.look.key + x.look.seq).join(" ")]);
 
   const shut = busy ? undefined : closeLooks, parts = { scope, busy, act, show, error, box, shut };
-  if (view.at === "start" && may) return <Start {...parts} words={how.start ?? ""} place={place} />;
+  if (view.at === "start" && may) return <Start {...parts} words={how.start ?? ""} place={place} all={all} />;
   if (view.at === "write" && l && may && (l.open || hasDraft(scope, l.look.id))) return <Write {...parts} l={there ?? { ...l, open: false }} step={view.step} place={place} />;
   if (view.at === "words" && l && may) return <Words {...parts} l={l} note={view.note} />;
   if (view.at === "task" && l && may) return <NextForm {...parts} l={l} note={view.note} place={place} />;
@@ -121,9 +126,10 @@ function Rows({ list, label, scope, onOpen }: { list: readonly Looked[]; label?:
 
 // ------------------------------------------------------------------ starting one
 
-function Start({ scope, busy, act, show, error, box, shut, words, place }: Parts & { words: string; place: string }) {
+function Start({ scope, busy, act, show, error, box, shut, words, place, all }: Parts & { words: string; place: string; all: Looks | null }) {
   const [now] = useState(() => Date.now()), [id] = useState(() => randomWord(12)), times = closeChoices(now);
   const [about, setAbout] = useState(() => cut(words, ABOUT_MAX)), [closes, setCloses] = useState(times.at(-1)?.id ?? "");
+  const there = busy ? undefined : openAbout(all, about);
   const ideas = [...new Set([...reachedHere(scope).map((g) => cut(g.title, ABOUT_MAX)), ...(scope.kind === "project" ? [place] : [])])].slice(0, 3);
   const start = () => act(async () => {
     await startLook(scope, about, scope.self?.name || "A teammate", times.find((c) => c.id === closes)?.until, id);
@@ -139,6 +145,7 @@ function Start({ scope, busy, act, show, error, box, shut, words, place }: Parts
         <div class="look-about">
           <Field label="What do you want to look back on?" value={about} disabled={busy} placeholder="The spring launch" onInput={(v) => setAbout(cut(v, ABOUT_MAX))} onEnter={() => { if (about.trim()) void start(); }} />
           {!about.trim() && ideas.length > 0 && <div class="look-ideas">{ideas.map((i) => <Button key={i} size="sm" label={`Look back on ${i}`} disabled={busy} onClick={() => { setAbout(i); box.current?.querySelector("input")?.focus(); }}>{i}</Button>)}</div>}
+          <div role="status" class="look-there">{there && <p class="look-line">{there.look.by === scope.self?.id ? "You" : there.look.byName || "A teammate"} already started a look back on this. <Button size="sm" kind="ghost" onClick={() => show(into(there, scope))}>Open it</Button></p>}</div>
         </div>
         <Select label="Closes" value={closes} disabled={busy} onChange={setCloses} options={[...times.map((c) => ({ value: c.id, label: c.label })), { value: "", label: "When I close it" }]} />
         <p class="look-line">Everyone in {place} sees who wrote what.</p>
