@@ -592,8 +592,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)}
         scope={detached && detachedAppIds!.length > 0 ? { scoped: !!scoped, toggle: () => setDetachedSidebarScope(scoped ? "workspace" : "app") } : undefined} />}
       {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "thread" || lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
-      {entryMenu?.snooze && !entryMenu.pick && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onPick={() => setEntryMenu({ ...entryMenu, pick: true })} />}
-      {entryMenu?.snooze && entryMenu.pick && <SnoozePicker e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onBack={() => setEntryMenu({ ...entryMenu, pick: false })} />}
+      {entryMenu?.snooze && !entryMenu.pick && <SnoozeMenu e={entryMenu.e} many={entryMenu.many} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onPick={() => setEntryMenu({ ...entryMenu, pick: true })} />}
+      {entryMenu?.snooze && entryMenu.pick && <SnoozePicker e={entryMenu.e} many={entryMenu.many} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onBack={() => setEntryMenu({ ...entryMenu, pick: false })} />}
       {modal && <SheetTrap root={root} />}
     </aside>
   );
