@@ -81,8 +81,7 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * shows too and which waits behind "More…" then, so the menu keeps its ten rows.
  * `time` (PlanTime.tsx) sets time aside for the shape on the person's own Schedule: last behind "More…", and in the open on a
  * view-only board, whose short menu has no "More…". `dates` (TimelinePanels.tsx) are a timeline's own: its days, and the date of a thing on it.
- `stand` (FrameState.tsx) says where a
- * frame stands, and is not on a view-only board.
+ * `stand` (FrameState.tsx) says where a frame stands, and is not on a view-only board.
  */
 export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; stand?: ContextRow | null; dates?: readonly ContextRow[]; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
