@@ -306,9 +306,9 @@ try {
     git("switch", "-q", "-c", "spring"); put("README.md", "# Riverside market\n\nOpens at ten in spring.\n"); put("spring.md", "Spring.\n"); git("add", "-A"); git("commit", "-q", "-m", "Spring hours");
     git("switch", "-q", "main"); put("README.md", "# Riverside market\n\nOpens at seven.\n"); git("commit", "-q", "-am", "Earlier still");
     assert.throws(() => git("merge", "spring"));
-    await says(frame, "main, 1 conflict");
+    await says(frame, "main, 1 file in conflict");
     await frame.waitForSelector('.gc-row[title="README.md"] .gc-kind.conflict');
-    await frame.waitForSelector('.gc-hint:has-text("git takes no commit until it is fixed")');
+    await frame.waitForSelector('.gc-hint:has-text("git takes no commit until it is settled")');
     assert.equal(await frame.locator(".gc-go .btn").isDisabled(), true);
     await frame.click(row("README.md"));
     await frame.waitForSelector(".gc-diff .dr.add");
