@@ -34,7 +34,7 @@ interface Ctx { run: RunState; stack: CallFrame[] }
  * refuses the names; this refuses the things, for when a function of the app's reads a name for a script.
  */
 const HELD: WeakSet<object> = new WeakSet([
-  globalThis, Object, Reflect, Proxy, Function, eval, ...[async () => {}, function* () {}, async function* () {}].map((f) => Object.getPrototypeOf(f).constructor),
+  globalThis, Object, Reflect, Proxy, Function, Reflect.get(globalThis, "eval"), ...[async () => {}, function* () {}, async function* () {}].map((f) => Object.getPrototypeOf(f).constructor),
   ...[Object, Function, Array, Map, Set, Promise, RegExp, Date, String, Number, Boolean, Symbol, Error, TypeError, RangeError, ReferenceError, SyntaxError].map((c) => c.prototype),
 ]);
 function allowed<T>(v: T): T {
