@@ -53,10 +53,17 @@ export async function changeHabit(ctx: WorkerCtx, id: string, next: (h: Habit) =
   });
 }
 
+/** A year that is about to be written. One that cannot be read is left as it is: writing it would lose every tick in it. */
+export function pageToChange(stored: unknown): YearPage {
+  const days = (stored as { days?: unknown } | undefined)?.days;
+  if (stored !== undefined && stored !== null && (typeof days !== "object" || days === null || Array.isArray(days))) throw conflict("The ticks of this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
+  return readPage(stored);
+}
+
 /** Answers with what was marked before and what is marked now. */
 export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (was: Mark) => Mark): Promise<{ was: Mark; now: Mark }> {
   return change(ctx, ticksKey(h.id, yearOf(day)), (stored) => {
-    const page = readPage(stored), was = markIn(page, day), now = next(was);
+    const page = pageToChange(stored), was = markIn(page, day), now = next(was);
     return { store: now.n === was.n && now.skip === was.skip ? stored : withMark(page, day, now), answer: { was, now } };
   });
 }
@@ -66,11 +73,11 @@ const COUNTED = "counted";
 type Counted = Record<string, Record<string, number>>;
 export interface Found { id: string; day: number; n: number }
 
-/** Those that are more than what was counted before, and from now on counted. Days before `from`, and habits not in `found`, are let go. */
-export async function claim(ctx: WorkerCtx, found: readonly Found[], from: number): Promise<Found[]> {
+/** Those that are more than what was counted before, and from now on counted. Days before `from`, and habits not in `ids`, are let go. */
+export async function claim(ctx: WorkerCtx, ids: readonly string[], found: readonly Found[], from: number): Promise<Found[]> {
   return change(ctx, COUNTED, (stored) => {
     const was = (stored as { habits?: Counted } | undefined)?.habits ?? {}, habits: Counted = {};
-    for (const { id } of found) habits[id] ??= Object.fromEntries(Object.entries(was[id] ?? {}).filter(([d]) => d >= dateText(from)));
+    for (const id of ids) habits[id] = Object.fromEntries(Object.entries(was[id] ?? {}).filter(([d]) => d >= dateText(from)));
     const more = found.filter(({ id, day, n }) => n > (Number(habits[id]?.[dateText(day)]) || 0));
     for (const { id, day, n } of more) (habits[id] as Record<string, number>)[dateText(day)] = n;
     return { store: more.length ? { v: 1, habits } : stored, answer: more };

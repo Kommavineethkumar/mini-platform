@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Settings > Tools for the agent > Add server: the "Start from" picker for Slack and Figma, and its Vault token picker.
+// Settings > Tools for the agent > Add tools: the "Start from" picker for Slack and Figma, and its Vault token picker.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -19,6 +19,7 @@ beforeEach(() => {
   vi.spyOn(api, "mcpServers").mockResolvedValue({ servers: [], path: "/x/mcp.json" } as never);
 });
 afterEach(() => { render(null, root); root.remove(); confirmDlg.value = null; navigate.mockReset(); vi.restoreAllMocks(); });
+const added = { name: "slack", transport: "stdio", command: "npx", args: ["-y"], env: {}, headers: {}, enabled: true, consented: false, status: "needs_consent", sideEffect: "external", tools: [] };
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
 const text = () => document.body.textContent ?? "";
 const mount = async () => { await act(() => { render(h(McpServers as never, props as never), root); }); await settle(); };
@@ -37,12 +38,12 @@ const choose = async (label: string, value: string) => {
   if (!s) throw new Error(`no field ${label}`);
   await act(() => { s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
 };
-const openAdd = async () => { await mount(); await click("Add server"); };
+const openAdd = async () => { await mount(); await click("Add tools"); };
 
-describe("Add server: Start from", () => {
-  it("offers By hand, Slack and Figma when adding", async () => {
+describe("Add tools: Start from", () => {
+  it("offers an address or command, Slack and Figma when adding", async () => {
     await openAdd();
-    expect(optionTexts("Start from")).toEqual(["By hand", "Slack", "Figma"]);
+    expect(optionTexts("Start from")).toEqual(["An address or a command", "Slack", "Figma"]);
     expect(control("Start from")?.value).toBe("");
   });
 
@@ -106,27 +107,28 @@ describe("Add server: Start from", () => {
     expect(control("Slack token")).toBeTruthy();
   });
 
-  it("choosing an item writes a Vault reference, and Save sends it", async () => {
+  it("choosing an item writes a Vault reference, and Continue sends it", async () => {
     vi.spyOn(api, "vaultItems").mockResolvedValue([item("vi_1", "Work Slack")] as never);
-    const put = vi.spyOn(api, "mcpPut").mockResolvedValue({} as never);
+    const put = vi.spyOn(api, "mcpPut").mockResolvedValue(added as never);
     await openAdd();
     await choose("Start from", "slack");
     await choose("Slack token", "vi_1");
     expect(control("Environment")?.value).toBe("SLACK_MCP_XOXP_TOKEN=vault:vi_1");
-    await click("Save");
+    await click("Continue");
     expect(put).toHaveBeenCalledTimes(1);
     const [name, body] = put.mock.calls[0] as [string, Record<string, unknown>];
     expect(name).toBe("slack");
     expect(JSON.stringify(body)).toContain("vault:vi_1");
     expect(body).toMatchObject({ command: "npx", args: ["-y", "slack-mcp-server@1.3.0", "--transport", "stdio"] });
+    expect(text()).toContain("Allow slack?");
   });
 
-  it("Save without a token asks for one and sends nothing", async () => {
+  it("Continue without a token asks for one and sends nothing", async () => {
     vi.spyOn(api, "vaultItems").mockResolvedValue([item("vi_1", "Figma key")] as never);
-    const put = vi.spyOn(api, "mcpPut").mockResolvedValue({} as never);
+    const put = vi.spyOn(api, "mcpPut").mockResolvedValue(added as never);
     await openAdd();
     await choose("Start from", "figma");
-    await click("Save");
+    await click("Continue");
     expect(put).not.toHaveBeenCalled();
     expect(text()).toContain("Pick the Figma token from your Vault.");
   });
@@ -144,12 +146,12 @@ describe("Add server: Start from", () => {
     await act(async () => { await confirmDlg.value?.run(); }); await settle();
     expect(control("Name")?.value).toBe("figma");
   });
-  it("Save with a locked Vault still tells the person what is missing", async () => {
+  it("Continue with a locked Vault still tells the person what is missing", async () => {
     vaultLocked.value = true;
-    const put = vi.spyOn(api, "mcpPut").mockResolvedValue({} as never);
+    const put = vi.spyOn(api, "mcpPut").mockResolvedValue(added as never);
     await openAdd();
     await choose("Start from", "slack");
-    await click("Save");
+    await click("Continue");
     expect(put).not.toHaveBeenCalled();
     expect(text()).toContain("Pick the Slack token from your Vault.");
   });

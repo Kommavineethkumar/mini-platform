@@ -15,6 +15,8 @@ export interface Found {
   /** "2 rows have no amount." */
   leftReasons: string[];
   leftRows: LeftRow[];
+  /** What `line` counts: rows of a table, unless this says "Line". */
+  counted?: "Line";
 }
 
 /** Each reason in words that go on from "1 row" and from "3 rows": ["has no amount", "have no amount"]. */

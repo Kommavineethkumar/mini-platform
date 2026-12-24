@@ -153,6 +153,26 @@ describe("the form", () => {
     expect(all(".editor li")).toHaveLength(1);
     expect(document.activeElement).not.toBe(document.body);
   });
+  it("puts a removed line back where it stood, with what was typed", async () => {
+    await open({ new: true });
+    const what = (): string[] => all<HTMLInputElement>('.editor [name="what"]').map((f) => f.value);
+    await type("Line 1, description", "Logo"); await type("Line 1, price of one in euros", "850");
+    await press("Remove line 1");
+    expect(what()).toEqual([""]);
+    await press("Put back “Logo”");
+    expect(what()).toEqual(["Logo"]);
+    expect(document.querySelector(".total b")?.textContent).toBe("€850.00");
+    await press("Add line"); await type("Line 2, description", "Hours");
+    await press("Remove line 1");
+    expect(what()).toEqual(["Hours"]);
+    await press("Put back “Logo”");
+    await settle(40);
+    expect(what()).toEqual(["Logo", "Hours"]);
+    expect(at()).toBe("Line 1, description");
+    expect(page()).not.toContain("Put back");
+    await press("Add line"); await press("Remove line 3");
+    expect(page()).not.toContain("back");
+  });
   it("asks before it throws away what was typed, and not when nothing was", async () => {
     await open({ new: true });
     await key("Escape");

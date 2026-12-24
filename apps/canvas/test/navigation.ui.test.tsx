@@ -2,7 +2,7 @@
 // Getting around a board in the running Canvas: the command menu opens from the keyboard and runs a command, frames
 // are stepped through as slides with the editing chrome out of the way, and a link opens the board on its target
 // (or says the target is gone). The room is the SDK's real personal one over a fake kv.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -89,6 +89,10 @@ import { RECENTS_KEY, useNavigation, type NavigationHost } from "../src/navigati
 import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_MAX_TARGETS, LINK_NO_BOARD, encodeLink, linkParams, linkTooMany } from "../src/links";
 import { PresentMode } from "../src/PresentMode";
 import type { ShapeId } from "../src/model";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const F1 = "s1:1" as ShapeId, F2 = "s1:2" as ShapeId, R = "s1:3" as ShapeId;
 const shape = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });

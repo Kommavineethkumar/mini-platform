@@ -10,6 +10,7 @@ import { COMING_UP, comingUp } from "../../../src/core/coming-up";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import { receiptReview } from "../../../src/core/receipt-apps";
+import type { PrivateNote } from "../../../src/core/private-facts";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
 import { KV } from "../../../../browser/src/core/types";
 import { watchActionsForAll } from "../../../../browser/src/watch/agents";
@@ -122,6 +123,8 @@ export class World extends FakePlatform {
   protected made = 0;
   private lists = new Map<string, { path: string; size: number; mtime: number }[]>();
   private page: Page | undefined;
+  /** Calls that would have shown others something private, once for each question (core/private-facts.ts). */
+  privateAsks: { key: string; action: string; told: PrivateNote }[] = [];
   private approved = new Set<string>();
   private held = new Map<string, { action: string; input: Obj }>();
   private memory: MemoryEngine;
@@ -147,7 +150,11 @@ export class World extends FakePlatform {
     this.shelf = home.cookbook;
     this.now = () => (this.clock += 10);
     this.memory = new MemoryEngine({ kv: this.store, config: DEFAULT_MEMORY_CONFIG, now: () => this.clock, newId: () => `mem_${++this.made}` });
-    this.invokeImpl = (action, input) => this.host(action, (input ?? {}) as Obj);
+    this.invokeImpl = (action, input) => {
+      const told = this.extras.at(-1)?.private;
+      if (told && this.privateAsks.at(-1)?.key !== key(action, (input ?? {}) as Obj)) this.privateAsks.push({ key: key(action, (input ?? {}) as Obj), action, told });
+      return this.host(action, (input ?? {}) as Obj, !!told);
+    };
     this.waitImpl = (request) => {
       const call = this.held.get(request) ?? refuse("not_found", "There is no such request.");
       this.questions.push(call.action);
@@ -173,14 +180,15 @@ export class World extends FakePlatform {
   }
 
   /** The host's part (host-rules.ts): refuse a wrong input, hold what the mode does not allow, then let the app run it. */
-  private async host(action: string, sent: Obj): Promise<InvokeResponse | { status: "ok"; output: unknown }> {
+  private async host(action: string, sent: Obj, told = false): Promise<InvokeResponse | { status: "ok"; output: unknown }> {
     // It goes there as JSON: a field that is undefined is not there.
     const input = JSON.parse(JSON.stringify(sent)) as Obj;
     const def = this.actions.find((a) => a.id === action) ?? refuse("not_found", `No installed app provides ${action} here.`);
     checkInput(def, input);
     // A call for no task is the Agent app's own: an undo by the person, or of a list that could not be made whole.
     const own = def.sideEffect === "local" && this.invocations.at(-1)?.task === undefined;
-    const may = own ? "allow" : verdict(def, this.mode, this.modes.at(-1));
+    const free = own ? "allow" : verdict(def, this.mode, this.modes.at(-1));
+    const may = told && free === "allow" ? "ask" : free;
     if (may === "deny") return { status: "denied", invocation: "", error: { code: "denied_by_rule", message: `Agents are in read-only mode, so ${action} was not run.` } } as InvokeResponse;
     const at = this.approved.has("actions.invoke/together") ? this.listed.findIndex((c) => c.action === action && key(action, filled(c.input, this.answers)) === key(action, input)) : -1;
     if (may === "ask" && !this.listed[at]?.covered && !this.approved.delete(key(action, input))) {
@@ -602,8 +610,8 @@ export class World extends FakePlatform {
 
 /** Apps this person has and keeps nothing in: they answer, and have nothing. */
 const EMPTY: ReadonlySet<string> = new Set([
-  "agent.conversations.search.v1", "platform.reminder.list.v1", "browser.bookmarks.list.v1", "sharedcosts.groups.list.v1", "trips.list.v1", "belongings.search.v1", "keepintouch.people.search.v1",
-  "cookbook.dishes.search.v1", "flashcards.cards.search.v1", "chores.list.v1", "habits.list.v1", "moldable.search.v1", "capital.backlog.list.v1", "recipes.find.v1", "builder.apps.list.v1",
+  "agent.conversations.search.v1", "platform.reminder.list.v1", "browser.bookmarks.list.v1", "sharedcosts.groups.list.v1", "sharedcosts.coming.v1", "bills.team.v1", "chores.team.v1", "trips.list.v1", "belongings.search.v1", "keepintouch.people.search.v1",
+  "files.search.inside.v1", "cookbook.dishes.search.v1", "flashcards.cards.search.v1", "chores.list.v1", "habits.list.v1", "moldable.search.v1", "capital.backlog.list.v1", "recipes.find.v1", "builder.apps.list.v1",
 ]);
 
 const key = (action: string, input: Obj) => `${action} ${inputKey(input)}`;

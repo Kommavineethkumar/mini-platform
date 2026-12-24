@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ROW_IDS, SECTION_KEYWORDS, searchSettings } from "../../pages/settings/search";
-import { PARTS, SECTION_LABELS, allPartSettings, partFor, rowResolves } from "./partRegistry";
+import { PARTS, SECTION_LABELS, allPartSettings, partFor } from "./partRegistry";
+import { rowResolves } from "./partRows";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = join(here, "..", "..");

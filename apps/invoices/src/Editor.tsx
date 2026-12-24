@@ -24,6 +24,8 @@ type Mine = { name: string; address: string; howToPay: string };
 
 const BLANK_RATE: Rate = { name: "", rate: "" };
 const isEmpty = (l: LineText): boolean => !l.what.trim() && !l.price.trim();
+/** What a line is for, short enough to stand on a button. */
+const short = (s: string): string => { const all = [...s]; return all.length > 24 ? `${all.slice(0, 23).join("").trimEnd()}…` : s; };
 const partsIn = (r: Said): number => ("value" in r ? r.value : 0);
 const rateText = (t: { name: string; rate: number }): Rate => ({ name: t.name, rate: String(t.rate) });
 
@@ -32,6 +34,7 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
   const [client, setClient] = useState(of?.client ?? ""), [address, setAddress] = useState(of?.clientAddress ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? "");
   const keys = useRef(0), blank = (): LineText => ({ key: ++keys.current, what: "", quantity: "1", price: "" });
   const [lines, setLines] = useState<LineText[]>(() => (of?.lines.length ? of.lines.map((l) => ({ key: ++keys.current, what: l.what, quantity: String(l.quantity), price: inField(minorOf(l.price, startCode), startCode) })) : [blank()]));
+  const [removed, setRemoved] = useState<{ line: LineText; at: number } | null>(null);
   const [code, setCode] = useState(startCode), [taxes, setTaxes] = useState<Taxes>(startTaxes.length > 1 ? "two" : startTaxes.length ? "one" : "none");
   const [first, setFirst] = useState<Rate>(startTaxes[0] ? rateText(startTaxes[0]) : BLANK_RATE), [second, setSecond] = useState<Rate>(startTaxes[1] ? rateText(startTaxes[1]) : BLANK_RATE), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? setup.pricesIncludeTax);
   const [off, setOff] = useState<"percent" | "amount">(of?.discount && of.discountPercent === null ? "amount" : "percent"), [discount, setDiscount] = useState(!of?.discount ? "" : of.discountPercent === null ? inField(minorOf(of.discount, startCode), startCode) : String(of.discountPercent));
@@ -80,6 +83,18 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
   function addLine(): void {
     setLines([...lines, blank()]);
     requestAnimationFrame(() => [...(form.current?.querySelectorAll<HTMLElement>('[name="what"]') ?? [])].pop()?.focus());
+  }
+  /** A line with words or a price in it can be put back where it stood, until another one is removed. */
+  function removeLine(l: LineText, at: number): void {
+    put(setLines)(lines.length === 1 ? [blank()] : lines.filter((x) => x !== l));
+    if (!isEmpty(l)) setRemoved({ line: l, at });
+  }
+  function putBack(): void {
+    if (!removed) return;
+    const { line, at } = removed, [only] = lines, rest = lines.length === 1 && only && isEmpty(only) ? [] : lines;
+    put(setLines)([...rest.slice(0, at), line, ...rest.slice(at)]);
+    setRemoved(null);
+    requestAnimationFrame(() => form.current?.querySelectorAll<HTMLElement>('[name="what"]')[Math.min(at, rest.length)]?.focus());
   }
   /** Enter in the last line adds the next one; in one that is still empty, and anywhere else, it saves. */
   function lineKey(e: KeyboardEvent, i: number): void {
@@ -174,11 +189,14 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
                 <Field ariaLabel={`Line ${i + 1}, quantity`} value={l.quantity} onInput={(v) => setLine(l.key, { quantity: v })} error={err(`quantity ${l.key}`)} />
                 <Field ariaLabel={`Line ${i + 1}, price of one in ${codeName}`} value={l.price} onInput={(v) => setLine(l.key, { price: v })} placeholder="Price" error={err(`price ${l.key}`)} />
                 <output class="line-sum" aria-label={`Line ${i + 1}, amount`}>{money(sums.lines[i] ?? 0)}</output>
-                <IconButton icon="x" label={`Remove line ${i + 1}`} disabled={lines.length === 1 && isEmpty(l)} onClick={() => put(setLines)(lines.length === 1 ? [blank()] : lines.filter((x) => x !== l))} />
+                <IconButton icon="x" label={`Remove line ${i + 1}`} disabled={lines.length === 1 && isEmpty(l)} onClick={() => removeLine(l, i)} />
               </li>
             ))}</ul>
           </div>
-          <Button icon="plus" onClick={addLine}>Add line</Button>
+          <div class="line-acts">
+            <Button icon="plus" onClick={addLine}>Add line</Button>
+            {removed && <Button kind="ghost" icon="undo" onClick={putBack}>{removed.line.what.trim() ? `Put back “${short(removed.line.what.trim())}”` : "Put the line back"}</Button>}
+          </div>
         </section>
 
         <section>
