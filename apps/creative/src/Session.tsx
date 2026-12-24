@@ -2140,6 +2140,8 @@ interface SessionProps {
   /** Once it has ended, the way on to the session after it (nextSession.ts): one to start, or one that is listed to open. */
   onward?: "start" | "open";
   onNext?: () => Promise<void>;
+  /** Opens another session of the list, by its id: the one cards were just copied to. */
+  onOpenSession?: (session: string) => void;
   /** A link to one card opened the session (landing.ts): that card is shown once, also when this session was open already. */
   land?: { card: string };
   onLanded?: () => void;
@@ -2161,7 +2163,7 @@ function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly { id: 
   return { ops, ids, kept };
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS, note, onward, onNext, land, onLanded }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS, note, onward, onNext, onOpenSession, land, onLanded }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -3676,6 +3678,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       setNotice((n) => (n?.tone === "ok" || n?.what === what ? null : n));
       offerUndo(r, {
         text: `${words} copied to ${to.title}`, items: [], failed: `The cards were not taken off ${to.title}`,
+        ...(onOpenSession ? { open: { label: `Open ${to.title}`, run: () => onOpenSession(to.session) } } : {}),
         restore: () => inSession(mini.collab, scope, to.session, async (o) => {
           const { ops, kept } = untouched(o, made, me.id);
           if (ops.length > 0) await o.batch(ops);
@@ -3983,7 +3986,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again.
           A failure comes a moment after the change was shown: its slot opens, so the board eases down rather than jumps. */}
       {error ? <ErrorNote error={error} /> : undoShown && undoOffer ? (
-        <UndoNotice text={undoOffer.text} said={undoOffer.said} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
+        <UndoNotice text={undoOffer.text} said={undoOffer.said} open={undoOffer.open} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
       ) : notice?.tone === "error" || (notice && !offlineLine) ? (
         <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner></NoticeSlot>
       ) : offlineLine && (

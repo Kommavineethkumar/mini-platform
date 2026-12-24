@@ -24,6 +24,8 @@ export interface Removed<T> {
   of?: string;
   /** What the screen says, before the reason, when taking it back does not go through; without it, that a card could not be put back. */
   failed?: string;
+  /** Where the step went, when that is somewhere else: the notice offers Open before Undo. `label` is the button's whole name. */
+  open?: { label: string; run: () => void };
   /** The screen's status line says this step already, so the notice is not read out as well. */
   said?: boolean;
 }
@@ -95,7 +97,7 @@ export function useUndo<T>(room: Room<T> | null) {
 const inField = (at: EventTarget | null): boolean => at instanceof HTMLElement && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName));
 
 /** The notice itself: the words, an Undo button and a way to put it away. While it shows, Ctrl+Z (Command+Z on a Mac) is its Undo. */
-export function UndoNotice({ text, onUndo, onDismiss, hold, said = false }: { text: string; said?: boolean; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }) {
+export function UndoNotice({ text, onUndo, onDismiss, hold, said = false, open }: { text: string; said?: boolean; open?: Removed<unknown>["open"]; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }) {
   const undoNow = useRef(onUndo);
   undoNow.current = onUndo;
   useEffect(() => {
@@ -114,7 +116,10 @@ export function UndoNotice({ text, onUndo, onDismiss, hold, said = false }: { te
   return (
     <NoticeSlot class="creative-undo-slot">
     <Banner class="creative-notice creative-undo" tone="info" toneLabel="" role={said ? "note" : "status"} dismissLabel="Dismiss"
-      onDismiss={onDismiss} action={<Button size="sm" title={`Undo (${formatShortcut(UNDO_KEYS)})`} onClick={onUndo}>Undo</Button>}
+      onDismiss={onDismiss} action={<>
+        {open && <Button size="sm" kind="ghost" label={open.label} onClick={open.run}>Open</Button>}
+        <Button size="sm" title={`Undo (${formatShortcut(UNDO_KEYS)})`} onClick={onUndo}>Undo</Button>
+      </>}
       attrs={{
         onFocusIn: () => hold(true),
         onFocusOut: (e: FocusEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) hold(false); },
