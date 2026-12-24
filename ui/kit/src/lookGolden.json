@@ -982,6 +982,20 @@
   "@media (pointer: coarse){.mk-shell-tools .mk-swap-ib{min-width: 40px;height: 40px;}}",
   "@media (pointer: coarse){.mk-shell-next{min-height: 40px;}}"
  ],
+ "snoozeForm.css": [
+  ".snz{display: flex;flex-direction: column;gap: var(--sp-2);padding: var(--sp-15) var(--sp-2) var(--sp-2);}",
+  ".snz-fields{display: grid;grid-template-columns: 1fr 1fr;gap: var(--sp-2);}",
+  ".snz-days{display: grid;grid-template-columns: repeat(7, 1fr);gap: var(--sp-05);}",
+  ".snz-days .btn{min-width: 0;padding: 0;font-size: var(--fs-meta);}",
+  ".snz-days .btn[aria-pressed=\"true\"]{font-weight: var(--fw-semibold);}",
+  ".snz-days .btn[aria-pressed=\"false\"]{color: var(--muted);}",
+  ".snz-line{font-size: var(--fs-sm);color: var(--ink2);line-height: 1.45;}",
+  ".snz-line strong{color: var(--ink);font-weight: var(--fw-semibold);}",
+  ".snz-line.err{color: var(--danger-ink);}",
+  ".snz-note{font-size: var(--fs-meta);color: var(--muted);}",
+  ".snz-acts{display: flex;align-items: center;gap: var(--sp-15);padding-top: var(--sp-05);}",
+  ".snz-acts .grow{flex: 1;}"
+ ],
  "tactile.css": [
   ":root{--mk-swap-dur: 160ms;--mk-swap-ease: cubic-bezier(.2, 0, 0, 1);}",
   ".mk-sr{position: absolute;width: 1px;height: 1px;padding: 0;margin: -1px;overflow: hidden;clip: rect(0 0 0 0);white-space: nowrap;border: 0;}",

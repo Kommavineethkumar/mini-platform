@@ -1,16 +1,11 @@
 /* The snooze picker (snoozeForm.tsx): a date and a time, "Repeat", and the choice said back. */
 .snz { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-2); }
 .snz-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
-/* Seven equal days. The one that is on is filled and its word is strong, so colour is not the only sign. */
+/* Seven equal days: the kit's small button, which draws a pressed one, with its word made strong. */
 .snz-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--sp-05); }
-.snz-days button {
-  min-width: 0; min-height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm);
-  background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-meta);
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-.snz-days button:hover { background: var(--fill2); color: var(--ink); }
-.snz-days button[aria-pressed="true"] { background: var(--ink-fill); color: var(--on-ink); font-weight: var(--fw-semibold); }
-@media (forced-colors: active) { .snz-days button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } } /* style-ok: a system-colour ring is drawn in px */
+.snz-days .btn { min-width: 0; padding: 0; font-size: var(--fs-meta); }
+.snz-days .btn[aria-pressed="true"] { font-weight: var(--fw-semibold); }
+.snz-days .btn[aria-pressed="false"] { color: var(--muted); }
 .snz-line { font-size: var(--fs-sm); color: var(--ink2); line-height: 1.45; }
 .snz-line strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .snz-line.err { color: var(--danger-ink); }

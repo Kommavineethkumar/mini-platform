@@ -481,7 +481,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
         <span class="mini-listbox-caret" aria-hidden="true"><Icon name="down" size={13} /></span>
       </button>
       {at && (
-        <Popover role="listbox" x={at.x} y={at.y} width={at.width} label={props.label ?? props.ariaLabel ?? "Options"} onClose={() => setAt(null)}>
+        <Popover role="listbox" x={at.x} y={at.y} width={at.width} label={props.label ?? props.ariaLabel ?? "Options"} from={ref.current} onClose={() => setAt(null)}>
           {props.options.map((o) => (
             <button key={o.value} type="button" role="option" aria-selected={o.value === props.value ? "true" : "false"} class={`mi mini-opt${o.value === props.value ? " sel" : ""}`} disabled={o.disabled} onClick={() => choose(o.value)}>
               {o.lead && <span class="mini-opt-lead" aria-hidden="true">{o.lead}</span>}

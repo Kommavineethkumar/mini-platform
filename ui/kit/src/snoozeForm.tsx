@@ -33,11 +33,12 @@ export function WhenFields({ draft, onChange, now, tried, canRepeat, always }: {
         <DateField label={repeats ? "Starts" : "Date"} value={draft.date} min={dateValue(now)} onInput={(date) => onChange({ date, monthDay: undefined })} required invalid={!!err && err.why !== "days"} />
         <TimeField label="Time" value={draft.time} step={60} onInput={(time) => onChange({ time })} required invalid={!!err && err.why !== "days"} />
       </div>
-      {(canRepeat || always) && <Select<RepeatKind> label="Repeat" value={draft.kind} options={kinds} onChange={(kind) => onChange({ kind, ...(kind === "month" ? {} : { monthDay: undefined }) })} />}
+      {/* The kit's own list: the system's takes the window's focus on Linux, and the picker would close under it. */}
+      {(canRepeat || always) && <Select<RepeatKind> popup label="Repeat" value={draft.kind} options={kinds} onChange={(kind) => onChange({ kind, ...(kind === "month" ? {} : { monthDay: undefined }) })} />}
       {draft.kind === "days" && (
         <div class="snz-days" role="group" aria-label="Days">
           {WEEK.map(([day, name]) => (
-            <button key={day} type="button" aria-pressed={draft.days.includes(day)} aria-label={name} onClick={() => toggle(day)}>{name.slice(0, 3)}</button>
+            <Button key={day} size="sm" pressed={draft.days.includes(day)} label={name} onClick={() => toggle(day)}>{name.slice(0, 3)}</Button>
           ))}
         </div>
       )}
