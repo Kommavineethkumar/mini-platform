@@ -52,7 +52,7 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 - The browser declares `roles: ["desktop"]`; the Chromium pack declares desktop and server.
 
 ### 1.4 Chromium engine pack (`apps/browser-chromium`)
-- `manifest.json`: id `dev.mini.engine.chromium` 0.2.0, Chrome for Testing 157.0.8103.38, artifacts for mac-arm64, mac-x64, linux64 and win64 with pinned sha256 and size. `features`: extensions null, widevine false, devtools `cdp`, codecs vp9, av1, opus.
+- `manifest.json`: id `dev.mini.engine.chromium` 0.3.1, Chrome for Testing 159.0.8154.112, artifacts for mac-arm64, mac-x64, linux64 and win64 with pinned sha256 and size. `features`: extensions null, widevine false, devtools `cdp`, codecs vp9, av1, opus.
 - `src/main.tsx` is a status and download view. `src/input.ts` converts DOM mouse, wheel, key and IME events into the contract's input shapes.
 - Downloads are denied in phase 1 (CONTRACT section 3.6). No extensions.
 
