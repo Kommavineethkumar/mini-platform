@@ -431,7 +431,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
                 {occ.private && <Icon name="lock" size={12} />}
                 {v.live && <Icon name="play" size={12} />}
                 {clashes && <ClashMark words={clashes} />}
-                {task && <span class="task-mark" title={task.words}><Icon name={task.done ? "check" : "history"} size={12} /></span>}
+                {task && <span class="task-mark" title={task.words}><Icon name={task.done ? "check" : "kanban"} size={12} /></span>}
                 {asks && who && size !== "md" && <span class="ask-mark" title={askWords(who)}><Icon name="mail" size={12} /></span>}
               </span>
             )}
