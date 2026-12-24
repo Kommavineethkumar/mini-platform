@@ -8,3 +8,8 @@ export function nameShared(what: keyof typeof named, item: SharedItem | null): v
   named[what] = item;
   sharedApi()?.show(named.together ?? named.comments);
 }
+/** Tell Mini what this person just did to the shared item on show, for "What changed" (`mini.shared.did`): only once it is saved, and never a word of what is in it. */
+export function didShared(what: keyof typeof named, words: string): void {
+  if (!named[what] || (named.together ?? named.comments) !== named[what]) return;
+  try { sharedApi()?.did?.(words); } catch { /* what they did is saved all the same */ }
+}
