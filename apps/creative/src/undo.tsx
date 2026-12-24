@@ -1,4 +1,4 @@
-// A removal, or a card moved to another lane, that can be taken back for a few seconds: one quiet notice with Undo, never a
+// A removal, a card moved to another lane or a pasted list, that can be taken back for a few seconds: one quiet notice with Undo, never a
 // confirm dialog.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
@@ -19,6 +19,8 @@ export interface Removed<T> {
    * how to take it back, in place of putting `items` back. Resolves false when the moment has passed.
    */
   restore?: () => Promise<boolean>;
+  /** What the screen says, before the reason, when taking it back does not go through; without it, that a card could not be put back. */
+  failed?: string;
   /** The screen's status line says this step already, so the notice is not read out as well. */
   said?: boolean;
 }

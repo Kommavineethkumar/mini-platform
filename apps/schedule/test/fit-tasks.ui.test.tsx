@@ -4,7 +4,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { asha, button, buttons, click, lab, me, need, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
-import type { ScheduleEvent } from "../src/model";
+import { BUSY_DEVICE_KEY } from "../src/busy";
+import { addDays, type ScheduleEvent } from "../src/model";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -119,6 +120,18 @@ it("finds times around my events, shows them dashed, adds them as Only me blocks
   await undo();
   expect(written()).toEqual([]);
   expect(toasted()).toEqual(["Undone for 2 blocks"]);
+});
+
+it("says so when others here see that the person is busy", async () => {
+  lab.kv.set(BUSY_DEVICE_KEY, "this-computer");
+  lab.busy.rows = [{ id: `this-computer~${me.id}`, by: me.id, seq: 5, value: { to: addDays(on(7, 0), 28), spans: [] } }];
+  await start();
+  await open();
+  expect(panel()?.textContent).toContain("Others here see only that you are busy then.");
+  expect(panel()?.textContent).not.toContain("Nobody is told.");
+  await press("Find times");
+  await press("Add 2 blocks");
+  expect(toasted()).toEqual(["Added 2 blocks, only on this device. Others here see that you are busy then", "Undo"]);
 });
 
 it("moves a dashed block with the keyboard, says what it lies over, and leaves one out with Delete", async () => {

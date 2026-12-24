@@ -34,6 +34,8 @@ export interface FitArgs {
   /** Both rooms have been read, and there is one a block can be written to that stays on this device. */
   ready: boolean;
   canWrite: boolean;
+  /** Others in this shared schedule see when this person is busy with their Only me events (busy.ts). */
+  othersSeeBusy: boolean;
   stored: Stored[];
   allMine: boolean;
   me: Person;
@@ -294,7 +296,7 @@ export function useFitTasks(a: FitArgs): Fit {
       ids.set(id, p.key);
       return [{ id, before: null, after: value, ifSeq: 0 }];
     });
-    void run(changes, (n) => `Added ${blocksWord(n)}, only on this device`, (done) => {
+    void run(changes, (n) => `Added ${blocksWord(n)}, only on this device${a.othersSeeBusy ? ". Others here see that you are busy then" : ""}`, (done) => {
       const gone = new Set(done.map((w) => ids.get(w.id)));
       setProposals((was) => was.filter((p) => !gone.has(p.key)));
       // Their boxes go back to what the time set aside says of them.

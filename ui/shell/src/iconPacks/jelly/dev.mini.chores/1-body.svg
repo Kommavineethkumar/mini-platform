@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Chores, layer 1</title>
+<defs>
+  <linearGradient id="chores-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="60">
+    <stop offset="0" stop-color="#FFA0D2"/>
+    <stop offset="0.53" stop-color="#FC78BE"/>
+    <stop offset="1" stop-color="#EC2299"/>
+  </linearGradient>
+</defs>
+<path d="M52.9 25.6A22.5 22.5 0 1 1 36.7 12.0" fill="none" stroke="url(#chores-body-1)" stroke-width="10" stroke-linecap="round"/>
+<path d="M34.9 20.3L46.9 14.2L38.4 3.7Z" fill="url(#chores-body-1)" stroke="url(#chores-body-1)" stroke-width="5" stroke-linejoin="round"/>
+</svg>

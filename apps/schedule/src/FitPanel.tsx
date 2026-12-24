@@ -169,12 +169,12 @@ function Foot({ fit }: { fit: Fit }) {
   );
 }
 
-const SUB = "Nothing is added until you press Add. Nobody is told.";
+const sub = (othersSeeBusy: boolean) => `Nothing is added until you press Add. ${othersSeeBusy ? "Others here see only that you are busy then." : "Nobody is told."}`;
 
-export interface FitPanelProps extends Common { narrow: boolean; week: Span; goesBy: string; onClose: () => void }
+export interface FitPanelProps extends Common { narrow: boolean; /** Others here see when this person is busy with their Only me events (busy.ts). */ othersSeeBusy: boolean; week: Span; goesBy: string; onClose: () => void }
 
 /** Beside the grid in a wide pane, so its dashed blocks can be seen and moved; a sheet over it in a narrow one. */
-export function FitPanel({ fit, now, hour12, narrow, week, goesBy, onClose }: FitPanelProps) {
+export function FitPanel({ fit, now, hour12, narrow, othersSeeBusy, week, goesBy, onClose }: FitPanelProps) {
   const panel = useRef<HTMLElement>(null);
   const heading = useId();
   // A pressed dashed block leads to its own line; the sheet takes focus by itself.
@@ -183,10 +183,10 @@ export function FitPanel({ fit, now, hour12, narrow, week, goesBy, onClose }: Fi
     if (line) line.focus(); else if (!narrow) panel.current?.focus({ preventScroll: true });
   }, [narrow, fit.revealed]);
   const body = <Body fit={fit} now={now} hour12={hour12} goesBy={goesBy} thisWeek={isThisWeek(week, now)} />;
-  if (narrow) return <Sheet title="Fit my tasks" sub={SUB} width={SHEET_WIDTH} scrim onClose={onClose} footer={<Foot fit={fit} />}><div class="fit-body">{body}</div></Sheet>;
+  if (narrow) return <Sheet title="Fit my tasks" sub={sub(othersSeeBusy)} width={SHEET_WIDTH} scrim onClose={onClose} footer={<Foot fit={fit} />}><div class="fit-body">{body}</div></Sheet>;
   return (
     <aside ref={panel} class="fit-panel" tabIndex={-1} aria-labelledby={heading} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
-      <header class="fit-head"><div><h2 id={heading}>Fit my tasks</h2><p>{SUB}</p></div><IconButton icon="x" label="Close" onClick={onClose} /></header>
+      <header class="fit-head"><div><h2 id={heading}>Fit my tasks</h2><p>{sub(othersSeeBusy)}</p></div><IconButton icon="x" label="Close" onClick={onClose} /></header>
       <div class="fit-body fit-scroll">{body}</div>
       <Foot fit={fit} />
     </aside>

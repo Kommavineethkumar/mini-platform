@@ -1,0 +1,236 @@
+import { checkWidgetData } from "@mini/sdk";
+import { createTestHost } from "@mini/sdk/testing";
+import { checkActionPreview } from "@mini/types/actionPreview";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import manifest from "../manifest.json";
+import { addDays } from "../src/days";
+import worker, { type Actions } from "../src/worker";
+import { misfit, type Schema } from "./schema";
+
+const NOW = new Date(2026, 11, 24, 10, 0);
+let host: ReturnType<typeof createTestHost>, restore: () => void;
+beforeEach(() => { host = createTestHost({ manifest, now: NOW }); restore = host.clock.install(); });
+afterEach(() => restore());
+
+/** Runs an action as the host does and holds its answer to the manifest. */
+async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"]): Promise<Actions[K]["output"]> {
+  const out = await host.run<Actions[K]["output"]>(worker, action, input);
+  const schema = manifest.actions.find((a) => a.id === action)?.output;
+  if (!action.includes("widget") && !action.includes("launcher")) expect(misfit(out, (schema ?? {}) as Schema), action).toBeNull();
+  return out;
+}
+const undo = (u: { action: string; input: Record<string, unknown> } | undefined) => host.run(worker, u?.action ?? "", u?.input);
+const add = async (name: string, rhythm = "3 months", x: Partial<Actions["chores.add.v1"]["input"]> = {}) => (await run("chores.add.v1", { name, rhythm, ...x })).chore;
+const names = async () => (await run("chores.list.v1", {})).chores.map((c) => c.name);
+
+describe("the manifest", () => {
+  it("describes exactly the actions the worker has, with previews that hold", () => {
+    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    for (const a of manifest.actions) {
+      if (a.sideEffect === "none") continue;
+      expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
+    }
+    expect(launcherCommandsOf(manifest).map((c) => c.id)).toEqual(["done", "add"]);
+  });
+});
+
+describe("adding", () => {
+  it("adds a chore that was done, and one nobody knows about", async () => {
+    expect(await add("Change the water filter", "every 3 months", { lastDone: "2026-11-02", place: "Kitchen" })).toMatchObject({ rhythm: "every 3 months", last: "last done 2 Nov", when: "due 2 Feb", place: "Kitchen" });
+    expect(await add("Service the car", "1 year", { lastDone: "unknown" })).toMatchObject({ status: "due", when: "not done yet" });
+    expect(await run("chores.list.v1", {})).toMatchObject({ summary: "1 due", due: 1, soon: 0, places: ["Kitchen"], deleted: 0 });
+  });
+  it("refuses with a sentence that says what to do", async () => {
+    await add("Wash the car");
+    await expect(add("wash the CAR")).rejects.toThrow("You already have a chore called “wash the CAR”.");
+    await expect(add("")).rejects.toThrow("Give the chore a name");
+    await expect(add("X", "now and then")).rejects.toThrow("Say how often");
+    await expect(add("X", "1 week", { lastDone: "2026-12-25" })).rejects.toThrow("has not come yet");
+    await expect(host.run(worker, "chores.add.v1", {})).rejects.toThrow("Give the chore a name");
+  });
+  it("takes every choice the launcher offers", async () => {
+    const [, rhythm, lastDone] = manifest.launcher.commands[1]?.arguments ?? [];
+    for (const r of rhythm?.options ?? []) for (const l of lastDone?.options ?? []) await add(`${r.value} ${l.value}`, r.value, { lastDone: l.value });
+    expect(await names()).toHaveLength(24);
+  });
+  it("adds several at once, skips what is there, and takes them away again", async () => {
+    await add("Wash the car");
+    const r = await run("chores.addmany.v1", { chores: [{ name: "Wash the car", rhythm: "1 month" }, { name: "Check the oil", rhythm: "1 month" }, { name: "Mow the lawn", rhythm: "2 weeks", months: [4, 5] }] });
+    expect(r.added.map((c) => c.name)).toEqual(["Check the oil", "Mow the lawn"]);
+    expect(r.skipped).toEqual(["Wash the car"]);
+    await undo(r.undo);
+    expect(await names()).toEqual(["Wash the car"]);
+    await expect(run("chores.addmany.v1", { chores: [] })).rejects.toThrow("from 1 to 50");
+    await expect(run("chores.addmany.v1", { chores: [{ name: "Fine", rhythm: "1 week" }, { name: "Bad", rhythm: "?" }] })).rejects.toThrow("Say how often");
+    expect(await names()).toEqual(["Wash the car"]);
+  });
+  it("stops at 300 chores", async () => {
+    for (let i = 0; i < 6; i++) await run("chores.addmany.v1", { chores: Array.from({ length: 50 }, (_, n) => ({ name: `Chore ${i}-${n}`, rhythm: "1 week" })) });
+    await expect(add("One more")).rejects.toThrow("at most 300");
+    expect((await run("chores.list.v1", {})).chores).toHaveLength(300);
+  });
+});
+
+describe("done", () => {
+  it("records today once, by name, and takes it back", async () => {
+    await add("Change the water filter");
+    const first = await run("chores.done.v1", { name: "water filter" });
+    expect(first).toMatchObject({ already: false, date: "2026-12-24", chore: { times: 1, when: "due 24 Mar", doneToday: true } });
+    const second = await run("chores.done.v1", { name: "water filter" });
+    expect(second).toMatchObject({ already: true, chore: { times: 1 } });
+    expect(second.undo).toBeUndefined();
+    await undo(first.undo);
+    expect((await run("chores.last.v1", { name: "water filter" })).total).toBe(0);
+  });
+  it("records two presses in the same moment once", async () => {
+    const { id } = await add("Wash the car");
+    await Promise.all([run("chores.done.v1", { id }), run("chores.done.v1", { id }), run("chores.done.v1", { id, date: "2026-12-01" })]);
+    expect((await run("chores.last.v1", { id })).history.map((e) => e.date)).toEqual(["2026-12-24", "2026-12-01"]);
+  });
+  it("takes a day before today with a note, and refuses one that has not come", async () => {
+    const { id } = await add("Check the oil");
+    await run("chores.done.v1", { id, date: "2026-12-20", note: " Topped up  half a litre " });
+    expect(await run("chores.last.v1", { id })).toMatchObject({ answer: "“Check the oil” was last done on 20 Dec, 4 days ago. It is due on 20 Mar.", history: [{ date: "2026-12-20", note: "Topped up half a litre" }], total: 1 });
+    await expect(run("chores.done.v1", { id, date: "2027-01-01" })).rejects.toThrow("has not come yet");
+    await expect(run("chores.done.v1", { id, note: "x".repeat(301) })).rejects.toThrow("at most 300");
+    await expect(run("chores.done.v1", { id: "nope" })).rejects.toThrow("not there any more");
+    await expect(run("chores.done.v1", {})).rejects.toThrow("Say which chore");
+  });
+  it("goes by the person's own day, also just after midnight", async () => {
+    const { id } = await add("Water the plants", "1 day");
+    host.clock.set(new Date(2026, 11, 24, 23, 59));
+    await run("chores.done.v1", { id });
+    host.clock.set(new Date(2026, 11, 25, 0, 1));
+    expect((await run("chores.done.v1", { id })).already).toBe(false);
+    expect((await run("chores.last.v1", { id })).total).toBe(2);
+  });
+  it("corrects and removes an entry, each with a way back", async () => {
+    const { id } = await add("Service the car", "1 year", { lastDone: "2026-05-01" });
+    await run("chores.entry.update.v1", { id, date: "2026-05-01", note: "48,200 km" });
+    const moved = await run("chores.entry.update.v1", { id, date: "2026-05-01", to: "2026-06-01" });
+    expect(moved.chore.due).toBe("2027-06-01");
+    const gone = await run("chores.entry.remove.v1", { id, date: "2026-06-01" });
+    expect(gone.chore.when).toBe("not done yet");
+    await undo(gone.undo);
+    await undo(moved.undo);
+    expect((await run("chores.last.v1", { id })).history).toEqual([{ date: "2026-05-01", note: "48,200 km" }]);
+    await expect(run("chores.entry.remove.v1", { id, date: "2020-01-01" })).rejects.toThrow("not marked done on that day");
+  });
+});
+
+describe("changing", () => {
+  it("puts off by a few days, a week, a month or to a date, and back", async () => {
+    const { id } = await add("Descale the kettle", "2 months", { lastDone: "2026-10-01" });
+    const week = await run("chores.putoff.v1", { id, by: "week" });
+    expect(week.chore.when).toBe("put off to 31 Dec");
+    const date = await run("chores.putoff.v1", { name: "kettle", to: "2027-01-12" });
+    expect(date.chore.when).toBe("put off to 12 Jan");
+    await undo(date.undo);
+    expect((await run("chores.last.v1", { id })).chore.when).toBe("put off to 31 Dec");
+    await undo(week.undo);
+    expect((await run("chores.last.v1", { id })).chore.when).toBe("due 3 weeks ago");
+    await expect(run("chores.putoff.v1", { id })).rejects.toThrow("Say how long");
+    await expect(run("chores.putoff.v1", { id, to: "2026-12-24" })).rejects.toThrow("a day after today");
+  });
+  it("changes only what is given and can be changed back, pausing included", async () => {
+    const { id } = await add("Clean the oven", "3 months", { place: "Kitchen", notes: "Use the paste" });
+    await add("Clean the fridge");
+    const r = await run("chores.update.v1", { id, rhythm: "6 months", place: "", months: [1, 6] });
+    expect(r.chore).toMatchObject({ rhythm: "every 6 months", notes: "Use the paste", season: "January and June" });
+    expect(r.chore.place).toBeUndefined();
+    await undo(r.undo);
+    expect((await run("chores.last.v1", { id })).chore).toMatchObject({ rhythm: "every 3 months", place: "Kitchen" });
+    const paused = await run("chores.update.v1", { id, paused: true });
+    expect(paused.chore.status).toBe("paused");
+    await undo(paused.undo);
+    expect((await run("chores.last.v1", { id })).chore.status).toBe("due");
+    await expect(run("chores.update.v1", { id, name: "clean the FRIDGE" })).rejects.toThrow("already have a chore");
+    expect((await run("chores.update.v1", { id, name: "Clean the OVEN" })).chore.name).toBe("Clean the OVEN");
+  });
+  it("deletes with its history, lists it, and brings it back", async () => {
+    const { id } = await add("Turn the mattress", "6 months", { lastDone: "2026-08-01" });
+    const r = await run("chores.delete.v1", { name: "mattress" });
+    expect(await names()).toEqual([]);
+    expect((await run("chores.list.v1", {})).deleted).toBe(1);
+    expect((await run("chores.deleted.v1", {})).chores).toEqual([{ id, name: "Turn the mattress", when: "deleted today" }]);
+    await undo(r.undo);
+    expect((await run("chores.last.v1", { id })).history).toEqual([{ date: "2026-08-01" }]);
+    expect((await run("chores.deleted.v1", {})).chores).toEqual([]);
+    await run("chores.delete.v1", { id });
+    expect((await run("chores.restore.v1", { name: "mattress" })).restored).toEqual([{ id, name: "Turn the mattress" }]);
+    await expect(run("chores.restore.v1", { id })).rejects.toThrow("not there any more");
+  });
+  it("lets go of deleted chores after 30 days", async () => {
+    await run("chores.delete.v1", { id: (await add("Old")).id });
+    host.clock.advance(31 * 86_400_000);
+    await run("chores.delete.v1", { id: (await add("New")).id });
+    expect((await run("chores.deleted.v1", {})).chores.map((c) => c.name)).toEqual(["New"]);
+  });
+});
+
+describe("looking", () => {
+  beforeEach(async () => {
+    await add("Wash the bed sheets", "2 weeks", { lastDone: "2026-12-07", place: "Home" });
+    await add("Back up the laptop", "1 week", { lastDone: "2026-12-18", place: "Devices" });
+    await add("Service the boiler", "1 year", { lastDone: "2026-11-01", place: "home", notes: "Call the usual number" });
+  });
+  it("lists what is due, soon, or in one place", async () => {
+    const list = async (i: Actions["chores.list.v1"]["input"]) => (await run("chores.list.v1", i)).chores.map((c) => c.name);
+    expect(await list({ filter: "due" })).toEqual(["Wash the bed sheets"]);
+    expect(await list({ filter: "soon" })).toEqual(["Wash the bed sheets", "Back up the laptop"]);
+    expect(await list({ place: "HOME" })).toEqual(["Wash the bed sheets", "Service the boiler"]);
+    expect((await run("chores.list.v1", {})).places).toHaveLength(2);
+  });
+  it("leaves out stored values it cannot read", async () => {
+    host.kv.set("chore:junk", { hello: 1 });
+    host.kv.set("chore:null", null);
+    host.kv.set("gone:junk", 7);
+    expect(await names()).toHaveLength(3);
+    expect((await run("chores.deleted.v1", {})).chores).toEqual([]);
+  });
+  it("gives a widget Mini can draw, whatever there is", async () => {
+    const w = await run("chores.widget.due.v1", {});
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w).toMatchObject({ kind: "list", subtitle: "due or soon", glance: { text: "1 due" }, items: [{ title: "Wash the bed sheets", subtitle: "Due 3 days ago" }, { subtitle: "Due tomorrow" }] });
+    await run("chores.done.v1", { name: "sheets" });
+    await run("chores.done.v1", { name: "laptop" });
+    const calm = await run("chores.widget.due.v1", {});
+    expect(checkWidgetData(calm)).toBeNull();
+    expect(calm).toMatchObject({ kind: "empty", empty: { text: "Nothing due. Next: Back up the laptop, in 7 days" }, glance: { text: "Nothing due" } });
+    for (const w2 of manifest.widgets) expect(checkWidgetData(w2.preview)).toBeNull();
+    for (const c of (await run("chores.list.v1", {})).chores) await run("chores.delete.v1", { id: c.id });
+    const none = await run("chores.widget.due.v1", {});
+    expect(checkWidgetData(none)).toBeNull();
+    expect(none.empty?.text).toContain("No chores yet");
+  });
+  it("counts the rows a full widget leaves out", async () => {
+    for (let i = 0; i < 15; i++) await add(`Chore ${i}`);
+    expect(await run("chores.widget.due.v1", {})).toMatchObject({ footer: { text: "5 more" } });
+  });
+  it("gives the launcher a screen, due first, whose first action marks it done and asks again", async () => {
+    const screen = async () => {
+      const s = await run("chores.launcher.done.v1", {});
+      expect(checkLauncherScreen(s)).toBeNull();
+      const sections = "sections" in s ? s.sections : [];
+      for (const a of sections.flatMap((x) => x.items).flatMap((i: LauncherItem): LauncherAction[] => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+      return sections;
+    };
+    const [due] = await screen();
+    expect(due).toMatchObject({ title: "Due", items: [{ title: "Wash the bed sheets", subtitle: "Due 3 days ago · every 2 weeks", actions: [{ do: "run", action: "chores.done.v1", after: "refresh" }, { do: "open" }, { action: "chores.putoff.v1" }] }] });
+    const first = due?.items[0]?.actions?.[0];
+    if (first?.do === "run") await host.run(worker, first.action, first.input);
+    const after = await screen();
+    expect(after.map((s) => s.title)).toEqual(["Soon", "Later"]);
+    expect(after[1]?.items[0]?.actions?.[0]?.do).toBe("open");
+    for (const c of (await run("chores.list.v1", {})).chores) await run("chores.delete.v1", { id: c.id });
+    expect(await screen()).toEqual([]);
+  });
+  it("answers quickly with years of history", async () => {
+    const log = Array.from({ length: 3650 }, (_, i) => addDays("2016-12-24", i));
+    for (let i = 0; i < 40; i++) host.kv.set(`chore:big${i}`, { v: 1, id: `big${i}`, name: `Big ${i}`, every: 1, unit: i < 8 ? "day" : "month", log: i < 8 ? log : log.slice(-120), logNotes: {} });
+    const at = performance.now();
+    expect((await run("chores.widget.due.v1", {})).kind).toBe("list");
+    expect(performance.now() - at).toBeLessThan(500);
+  });
+});

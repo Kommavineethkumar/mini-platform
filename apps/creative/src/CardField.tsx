@@ -27,9 +27,24 @@ export function pasteOffer(waiting: number, more: boolean): string {
   return n < waiting ? `Add the ${more ? "next" : "first"} ${n} of ${waiting} cards` : more ? `Add the last ${n} cards` : `Add ${n} cards`;
 }
 
-/** The cards a pasted text would make: one per line that is not blank, each kept within a card's limit. */
+/** The marks a list puts before its words: a bullet or a number, then a tick box. A dash, star or number is a mark only with a
+ *  space after it, so "3 rooms", "-5 degrees" and "*now*" are words. */
+const BULLET = /^(?:[-*\u2013](?=\s|$)|[\u2022\u25e6\u25aa\u2023])\s*/u;
+const NUMBER = /^(\d{1,3})[.)](?=\s|$)\s*/;
+const TICK_BOX = /^(?:\[[ xX]?\](?=\s|$)|[\u2610\u2611\u2612])\s*/u;
+
+/** The lines of a pasted list as words alone; a line that held only a mark comes back empty. One number alone in the text is
+ *  a mark only when it is 1, so "3. October" among plain lines keeps its number. */
+function withoutMarks(lines: string[]): string[] {
+  const bare = lines.map((l) => l.replace(BULLET, ""));
+  const numbers = bare.flatMap((l) => NUMBER.exec(l)?.[1] ?? []);
+  const counted = numbers.length > 1 || numbers[0] === "1";
+  return bare.map((l) => (counted ? l.replace(NUMBER, "") : l).replace(TICK_BOX, ""));
+}
+
+/** The cards a pasted text would make: one per line that holds words, without its list mark, each kept within a card's limit. */
 export function pastedCards(text: string): string[] {
-  return text.split(/\r\n|\r|\n/).map((l) => l.trim()).filter((l) => l !== "").map((l) => {
+  return withoutMarks(text.split(/\r\n|\r|\n/).map((l) => l.trim())).filter((l) => l !== "").map((l) => {
     // Keep the existing UTF-16 limit without cutting an emoji in the middle.
     const high = l.charCodeAt(LIMITS.text - 1), low = l.charCodeAt(LIMITS.text);
     const splitsPair = high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;

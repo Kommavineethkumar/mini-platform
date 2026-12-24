@@ -20,6 +20,8 @@ export interface Undoable<R extends UndoRoom = UndoRoom> {
   /** The version that was, and the one the change made; no `after` when the event was deleted. */
   before: number;
   after?: number;
+  /** One date of a series that became an event by itself (oneDate.ts): it goes when the series has its date back. */
+  made?: { id: string; seq: number };
   /** The day it was on, for saying where it is again. */
   day: number;
   /** A move or a resize: steps that follow each other closely are one change to take back. */
@@ -42,13 +44,19 @@ export const STEP_MS = 1_500;
 export class UndoStack<R extends UndoRoom> {
   private kept: { it: Undoable<R>; at: number }[] = [];
 
-  add(it: Undoable<R>, now: number): void {
+  /** Answers what is kept: `it`, or the earlier step it became part of. */
+  add(it: Undoable<R>, now: number): Undoable<R> {
     const last = this.kept[this.kept.length - 1];
     if (last?.it.step && it.step && last.it.room === it.room && last.it.id === it.id && last.it.after === it.before && now - last.at <= STEP_MS) {
       last.it = { ...last.it, after: it.after };
       last.at = now;
-    } else this.kept = [...this.kept, { it, at: now }].slice(-UNDO_KEPT);
+      return last.it;
+    }
+    this.kept = [...this.kept, { it, at: now }].slice(-UNDO_KEPT);
+    return it;
   }
+  /** `it` was replaced by another change: it can no longer be taken back by itself. */
+  drop(it: Undoable<R> | undefined): void { this.kept = this.kept.filter((k) => k.it !== it); }
   clear(): void { this.kept = []; }
 
   /** Whether the newest change is recent enough for the keyboard. */
@@ -63,6 +71,7 @@ export class UndoStack<R extends UndoRoom> {
   putBack(it: Undoable<R>, seq: number): void {
     for (const older of this.kept.flatMap((k) => [k.it, ...(k.it.also ?? [])])) {
       if (older.room === it.room && older.id === it.id && older.after === it.before) older.after = seq;
+      if (older.room === it.room && older.made?.id === it.id && older.made.seq === it.before) older.made = { id: it.id, seq };
     }
   }
 }
@@ -72,6 +81,12 @@ export async function takeBack(it: Undoable): Promise<{ result: TakenBack; seq: 
   const now = it.room.get(it.id);
   if (it.after === undefined ? now : !now || now.pending || now.seq !== it.after) return { result: "changed", seq: 0 };
   if (it.value === null) { await it.room.remove(it.id, { ifSeq: it.after ?? 0 }); return { result: "done", seq: 0 }; }
+  if (it.made) {
+    // Gone first, so the date is never there twice; already gone is fine, and what makes trying again work.
+    const made = it.room.get(it.made.id);
+    if (made && (made.pending || made.seq !== it.made.seq)) return { result: "changed", seq: 0 };
+    if (made) await it.room.remove(it.made.id, { ifSeq: it.made.seq });
+  }
   const saved = await it.room.update(it.id, it.value, { ifSeq: it.after ?? 0 });
   return { result: saved?.pending ? "queued" : "done", seq: saved?.seq ?? 0 };
 }
@@ -110,6 +125,9 @@ export function movedSaid(from: Span, to: Span, series: boolean, now: number, ho
   if (from.start === to.start) return `Now ends at ${clock(to.end, hour12)}`;
   return dayKey(from.start) === dayKey(to.start) ? `Moved to ${times}` : `Moved to ${dayWords(to.start, now)}, ${times}`;
 }
+
+/** The message after one date of a series was changed by itself. */
+export const oneChangedSaid = (day: number, now: number): string => `Changed only ${dayWords(day, now)}`;
 
 /** The message after a delete. `day` is set when only one time of a series went. */
 export function deletedSaid(o: { series: boolean; shared: boolean; day?: number }, now: number): string {

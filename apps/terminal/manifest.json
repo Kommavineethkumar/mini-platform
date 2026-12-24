@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.10.0",
+  "version": "1.12.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat.",
   "icon": "icon.svg",
@@ -31,9 +31,9 @@
     {
       "id": "terminal.sessions.v1",
       "title": "List terminal sessions",
-      "description": "Lists open shell sessions with their folder, process id and whether they are still running, and the coding agent running in each (Claude Code, Codex and so on) with what it is doing.",
+      "description": "Lists open shell sessions with their folder, process id, whether they are still running and whether a command runs in them now, and the coding agent running in each (Claude Code, Codex and so on) with what it is doing.",
       "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "sessions": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "cwd": { "type": "string" }, "pid": { "type": "integer" }, "status": { "type": "string", "enum": ["running", "ended"] }, "exitCode": { "type": ["integer", "null"] }, "agent": { "type": "object", "description": "The coding agent running in this session, when there is one.", "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "status": { "type": "string", "enum": ["working", "waiting", "done", "failed", "cancelled", "unknown"] }, "reason": { "type": ["string", "null"], "enum": ["permission", "question", "input", null] }, "title": { "type": ["string", "null"] } } } } } } }, "required": ["sessions"] },
+      "output": { "type": "object", "properties": { "sessions": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "cwd": { "type": "string" }, "pid": { "type": "integer" }, "status": { "type": "string", "enum": ["running", "ended"] }, "exitCode": { "type": ["integer", "null"], "description": "How the shell itself ended." }, "busy": { "type": "boolean", "description": "Whether a command runs in it now. Left out when the shell does not say (shell integration is off there): then it is not known." }, "lastExitCode": { "type": ["integer", "null"], "description": "How the last command that finished in it ended; null when none has, or it did not say. Left out like busy." }, "agent": { "type": "object", "description": "The coding agent running in this session, when there is one.", "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "status": { "type": "string", "enum": ["working", "waiting", "done", "failed", "cancelled", "unknown"] }, "reason": { "type": ["string", "null"], "enum": ["permission", "question", "input", null] }, "title": { "type": ["string", "null"] } } } } } } }, "required": ["sessions"] },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -86,6 +86,36 @@
       "sideEffect": "local",
       "handler": "ui",
       "preview": { "kind": "text", "template": "Clears the active session's screen and scrollback; the shell keeps running" }
+    },
+    {
+      "id": "terminal.show.v1",
+      "title": "Show a terminal session",
+      "description": "Brings one running shell session to the front in Terminal. Get its id from terminal.sessions.v1. Types and runs nothing.",
+      "input": { "type": "object", "properties": { "sessionId": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Which session (an id from terminal.sessions.v1)." } }, "required": ["sessionId"], "additionalProperties": false },
+      "output": { "type": "object", "properties": { "sessionId": { "type": "string" } }, "required": ["sessionId"] },
+      "sideEffect": "local",
+      "handler": "ui",
+      "preview": { "kind": "text", "template": "Shows the session in Terminal; nothing is typed or run" }
+    },
+    {
+      "id": "terminal.last.run.v1",
+      "title": "Run the last command again",
+      "description": "Runs the last command of the terminal session in front again (rerun, retry, repeat), as the person's own press. Only the person can do this, from Terminal or Mini's bar; an agent uses terminal.run.v1. A command with several lines is put at the prompt instead.",
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": { "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"] },
+      "sideEffect": "local",
+      "handler": "ui",
+      "preview": { "kind": "text", "template": "Runs the last command of the session in front again" }
+    },
+    {
+      "id": "terminal.last.ask.v1",
+      "title": "Ask the Agent about the last command",
+      "description": "Opens the Agent with the last command of the terminal session in front, how it ended, the errors it named and the end of its output. Values that look like secrets are covered, and nothing is sent until the person sends it. Only the person can do this.",
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": { "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"] },
+      "sideEffect": "local",
+      "handler": "ui",
+      "preview": { "kind": "text", "template": "Opens the Agent with the last command and its output; you send it" }
     },
     {
       "id": "terminal.view.v1",
@@ -221,16 +251,19 @@
         "id": "command-finished", "kind": "generic", "title": "Command finished", "subtitle": "{title}", "priority": "normal", "tint": "ok", "icon": "term",
         "privacy": "private", "expiresSec": 300, "compact": { "icon": "check", "text": "Command finished", "tint": "ok" },
         "expanded": { "body": "A command that ran for a while finished while you were elsewhere.", "rows": [{ "label": "Took", "value": "{took}" }] },
+        "actions": [{ "id": "show", "label": "Show", "action": "terminal.show.v1", "input": { "sessionId": "{session}" } }],
         "triggers": [{ "id": "done", "on": "app:command.finished", "when": "exit=0", "minIntervalSec": 30 }]
       },
       {
         "id": "command-failed", "kind": "generic", "title": "Command failed", "subtitle": "{title}", "priority": "high", "tint": "warn", "icon": "term",
         "privacy": "private", "expiresSec": 900, "compact": { "icon": "term", "text": "Command failed: {exit}", "tint": "warn" },
         "expanded": { "body": "A command that ran for a while ended with an error while you were elsewhere.", "rows": [{ "label": "Exit code", "value": "{exit}" }, { "label": "Took", "value": "{took}" }] },
+        "actions": [{ "id": "show", "label": "Show", "action": "terminal.show.v1", "input": { "sessionId": "{session}" } }],
         "triggers": [{ "id": "failed", "on": "app:command.finished", "when": "exit!=0", "minIntervalSec": 30 }]
       }
     ]
   },
+  "intents": [{ "intent": "open.terminal", "title": "Open in Terminal", "view": "main" }],
   "widgets": [
     {
       "id": "sessions", "title": "Running sessions", "description": "The shells that are running now and the folder each one is in",
@@ -267,6 +300,7 @@
     {"key": "labsCommandList", "type": "boolean", "title": "Labs: Commands in this session", "description": "A list of the commands you ran in a terminal session, newest first, with how each one ended and how long it took. Press one to go to it in the output. You can copy it, copy what it printed, put it back at the prompt, or select several to save as a snippet or copy as steps. The list is kept in memory only, and lines that look like secrets are left out. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsStickyCommand", "type": "boolean", "title": "Labs: Keep the command in sight", "description": "When you scroll back through long output, one line at the top of the pane shows the command that printed it and how it ended. Press it to go to the start of that command. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsOpenErrors", "type": "boolean", "title": "Labs: Errors you can open", "description": "When a command fails, Terminal reads what it printed for errors that name a file and a line, and lists them so you can open each one in place. It reads them on this computer and sends nothing anywhere. Works with common compilers, linters and test runners. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsAfterFail", "type": "boolean", "title": "Labs: What to do after a command fails", "description": "When a command fails, one line at the foot of its terminal says how long it ran and offers what comes next: open the errors it named one after the other in the Editor, ask the Agent, or run it again. Run the same command again and it says how many errors are left, or that it passes now. The line goes when the next command starts. Nothing runs or is sent until you press it, and what it remembers stays in memory only. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsLocalSite", "type": "boolean", "title": "Labs: Open what just started", "description": "When a command that is still running prints a web address on this computer, such as http://localhost:5173, a button beside the status opens it in Mini's Browser. Nothing opens until you press it, and the button goes away when the command ends. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsOutputFilter", "type": "boolean", "title": "Labs: Only the lines that match", "description": "Read a long output without running the command again: open More, then Filter the last output, and type to see only the lines that match, with their numbers. You can hide the matching lines instead, add the lines around each one, copy what is left, and press a line to go to it. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsCoverSecrets", "type": "boolean", "title": "Labs: Cover secrets on screen", "description": "For when you share your screen: values in the terminal that look like keys, tokens or passwords are covered by a solid block. Press a block to show that value for 10 seconds, or use Secrets covered in More to stop in one session. This is a help, not a guarantee: it can miss a secret, and it does not cover Chat view, tab names, command history or anything outside Terminal. Copying still copies the real text. Off by default; also in Settings › Labs.", "default": false},
