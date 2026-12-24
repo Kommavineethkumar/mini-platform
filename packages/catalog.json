@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.50.0",
-    "sha256": "dde911b02518dd534d5b310a87dda752886d21856919106ac049b8ab8c782a88",
-    "size": 2139764,
+    "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
+    "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -19017,8 +19017,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.12.0",
-    "sha256": "bc84c50e0b65e9db2cf875485c8fc58f920d45d441b38bcd4152e9330be6e5a4",
-    "size": 1156532,
+    "sha256": "557437067b4537c9b3e2e62ad56f89f509f59b863bbcf668f25fa9c65036f4db",
+    "size": 1156754,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -30386,8 +30386,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.17.0",
-    "sha256": "a088d40b11e572127855d8b4d3d0f023742fd839d5b2c9bda6c6407fff5d82d9",
-    "size": 1120372,
+    "sha256": "2d22db2ee9c6c222f72c78212cd897c494f9cfafbec9799aaf7457e03765ea1e",
+    "size": 1120557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -54529,8 +54529,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.15.0",
-    "sha256": "b040e08ce0de5820143247bb17aeae9735b0fb438d89444bea003024724a684d",
-    "size": 1133943,
+    "sha256": "21f1dc0a529686cb0c9025ee74823b9a92724f1e6e000c7b2eff2dff2d5f6589",
+    "size": 1134136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -58284,14 +58284,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.41.0",
-    "sha256": "0c5785e11ae6edb0567ec8a977fd5674b6e506e4e10d7bc9158ec3428448946d",
-    "size": 454454,
+    "version": "0.42.0",
+    "sha256": "5001419cf034466c1171ead21c021396241d1357f458389076ce0a0469785610",
+    "size": 454940,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.41.0",
+      "version": "0.42.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58961,6 +58961,21 @@
               "version": {
                 "type": "number"
               },
+              "undo": {
+                "type": "object",
+                "description": "For the person who asked: how to take this event back, one of Schedule's own actions and its input.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              },
               "message": {
                 "type": "string"
               }
@@ -59013,6 +59028,9 @@
               "reminders": {
                 "type": "string"
               },
+              "version": {
+                "type": "number"
+              },
               "message": {
                 "type": "string"
               }
@@ -59026,8 +59044,8 @@
         },
         {
           "id": "schedule.event.undo.v1",
-          "title": "Take back an event an app just added",
-          "description": "Takes back the one Only me event the asking app added for one of its own tasks, only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
+          "title": "Take back an event that was just added",
+          "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
           "input": {
             "type": "object",
             "properties": {
@@ -68467,14 +68485,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.23.0",
-    "sha256": "7aaa09977108c38a5e9bf4cfdd652c5c7e0ca16738cc79b8cd4571881bfbb6a2",
-    "size": 672020,
+    "version": "1.24.0",
+    "sha256": "15e1b23d3ffe2b965d677077b8956b711020fe2a832da0162aa7896d65cd7b0f",
+    "size": 672448,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.23.0",
+      "version": "1.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -69129,6 +69147,21 @@
               "linked": {
                 "type": "boolean",
                 "description": "Only when work was given: whether the task keeps the link. The task is made either way."
+              },
+              "undo": {
+                "type": "object",
+                "description": "On a personal board: how to take the task away again, one of Board's own actions and its input.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -69356,6 +69389,11 @@
               "id": {
                 "type": "string",
                 "description": "Task id from the list action"
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Leave the task alone if it changed after this time (an undo's guard)"
               }
             },
             "required": [
