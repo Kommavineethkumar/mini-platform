@@ -16,10 +16,11 @@ export function comingSaid(who: Turnout | null, led: string | null): string {
 export const leadSaid = (name: string, me: boolean, over: boolean): string => (me ? (over ? "you led" : YOU_LEAD.toLowerCase()) : `${name} ${over ? "led" : "leads"}`);
 
 /** The name its section goes by (TalkView.tsx), and how much there is. */
-export function talkSaid(points: readonly Pick<TalkPoint, "id" | "done">[], left: Left, over: boolean): { title: string; said?: string } {
+export function talkSaid(points: readonly Pick<TalkPoint, "id" | "done">[], left: Left, over: boolean, /** Next steps that earlier times left open. */ carried = 0): { title: string; said?: string } {
   const came = new Set(left.outcomes.map((d) => d.point)), open = points.filter((p) => !p.done && !came.has(p.id)).length;
   const title = (over || points.length === 0) && (!isEmpty(left) || (over && points.length === 0)) ? "What came of it" : "What to talk about";
-  const said = isEmpty(left) ? points.length > 0 && `${count(points.length, "point")}${open < points.length ? `, ${open} still open` : ""}`
-    : [left.outcomes.length > 0 && `${left.outcomes.length} decided`, left.steps.length > 0 && count(left.steps.length, "next step"), open > 0 && `${open} not talked about`].filter(Boolean).join(", ");
+  const before = carried > 0 && `${count(carried, "step")} still open from before`;
+  const said = isEmpty(left) ? [points.length > 0 && `${count(points.length, "point")}${open < points.length ? `, ${open} still open` : ""}`, before].filter(Boolean).join(", ")
+    : [left.outcomes.length > 0 && `${left.outcomes.length} decided`, left.steps.length > 0 && count(left.steps.length, "next step"), open > 0 && `${open} not talked about`, before].filter(Boolean).join(", ");
   return { title, ...(said ? { said } : {}) };
 }

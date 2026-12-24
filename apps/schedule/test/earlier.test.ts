@@ -1,7 +1,7 @@
 // "Earlier times of a meeting" (earlier.ts): the thread of a repeating event, read from the agenda's room.
 import { describe, expect, it } from "vitest";
-import { readLeft, stepId, outcomeId, type NextStep } from "../src/cameOfIt";
-import { EARLIER_MOST, againText, earlierSaid, earlierTimes, isHere } from "../src/earlier";
+import { doneId, readLeft, stepId, outcomeId, type NextStep } from "../src/cameOfIt";
+import { EARLIER_MOST, againText, carriedSteps, earlierSaid, earlierTimes, isHere } from "../src/earlier";
 import type { Person, ScheduleEvent } from "../src/model";
 import { POINT_MAX, homesOf, linkId, pointId, readTalk, tickId, type TalkEntry } from "../src/talk";
 
@@ -59,5 +59,25 @@ describe("talking about it again", () => {
   it("knows what is on the list already, however it is written", () => {
     expect(isHere("Send the numbers (Asha)", [{ text: "send  the numbers (asha)" }])).toBe(true);
     expect(isHere("Send the numbers", [{ text: "Send the numbers (Asha)" }])).toBe(false);
+  });
+});
+
+describe("the steps that stay open", () => {
+  const carried = (entries: TalkEntry[], d: number, now: number, events = new Map([["a", daily]])) => {
+    const names = new Map<string, string>();
+    return carriedSteps({ talk: readTalk(entries, events, names), left: readLeft(entries, homesOf(entries, events), names, now), events, meeting: { event: "a", start: at(d), end: at(d, 13) }, now }).map((c) => [c.start, c.step.text]);
+  };
+  const done = (n: number) => entry(doneId(stepId(key(n), asha.id)), { done: true, at: 1, name: "Rico" });
+  const entries = [step(1, 5), step(2, 5), done(2), step(3, 7)];
+  it("stand at the time that comes next, the latest first, without the ones that are done", () => {
+    expect(carried(entries, 8, at(7, 15))).toEqual([[at(7), "Step 3"], [at(5), "Step 1"]]);
+    // Also while it is on.
+    expect(carried(entries, 8, at(8, 12) + 1)).toHaveLength(2);
+    expect(carried([...entries, done(1), done(3)], 8, at(7, 15))).toEqual([]);
+  });
+  it("are not on a later time, one that is over, or an event that does not repeat", () => {
+    expect(carried(entries, 9, at(7, 15))).toEqual([]);
+    expect(carried(entries, 8, at(8, 14))).toEqual([]);
+    expect(carried(entries, 1, at(1, 9), new Map([["a", { ...daily, repeat: "none" as const }]]))).toEqual([]);
   });
 });
