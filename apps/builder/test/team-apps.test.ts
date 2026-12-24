@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppHeader } from "../src/core/app/format";
 import { snapshotSha } from "../src/core/app/history";
-import { APPS_ROOM, openTeamApps, pagePieces, readPage, type Showing, type TeamApps } from "../src/core/teamApps";
+import { answerLines, beforePublish, olderAnswers, people } from "../src/core/teamAnswers";
+import { APPS_ROOM, openTeamApps, pagePieces, readPage, type Showing, type TeamAnswer, type TeamApps } from "../src/core/teamApps";
 import { fakeTeam } from "./fakeTeam";
 
 const HEADER: AppHeader = { name: "Habits", description: "Tick what you did", icon: "", permissions: [] };
@@ -104,5 +105,45 @@ describe("a page on its way", () => {
     const sent = pagePieces({ header: HEADER, html: '<body><script src="https://example.com/x.js"></script><h1>Hi</h1></body>' }).join("");
     expect(readPage(sent)?.html).not.toContain("example.com"); expect(readPage(sent)?.html).toContain("<h1>Hi</h1>");
     for (const bad of ["", "{}", '{"v":1,"html":"","header":{}}', JSON.stringify({ v: 1, header: HEADER, html: "a".repeat(200_000) })]) expect(readPage(bad)).toBeUndefined();
+  });
+});
+
+describe("what the team thinks of an app", () => {
+  it("has one answer for each person, for the version they looked at", async () => {
+    const { asha, ben, team } = await two();
+    await asha.show(app());
+    const [seen] = ben.list();
+    await ben.answer(seen, true); await ben.answer(seen, false);
+    expect(asha.answers(seen.key)).toMatchObject([{ by: "Ben", mine: false, good: false, number: 3, version: seen.version }]);
+    expect(ben.answers(seen.key)).toMatchObject([{ by: "You", mine: true }]);
+    await asha.show(app({ number: 4, page: page("<h1>New</h1>") }));
+    expect(asha.answers(seen.key)[0].version).not.toBe(asha.list()[0].version);
+    await ben.answer(seen, null);
+    expect(asha.answers(seen.key)).toEqual([]);
+    await ben.answer(seen, null);
+    // A second one under a made-up id, one in another person's name and the maker's own do not count.
+    const value = { v: 1, app: seen.key, good: true, by: "Ben", number: 3, version: seen.version };
+    team.put(APPS_ROOM, `answer~${seen.key}~extra~ub`, "ub", value);
+    team.put(APPS_ROOM, `answer~${seen.key}~uc`, "ub", value);
+    team.put(APPS_ROOM, `answer~${seen.key}~ua`, "ua", value);
+    expect(asha.answers(seen.key)).toEqual([]);
+  });
+  it("goes when the app is not shown any more", async () => {
+    const { asha, ben, team } = await two();
+    await asha.show(app()); await ben.answer(ben.list()[0], true);
+    await asha.takeBack(asha.list()[0].key);
+    expect(team.of(APPS_ROOM).size).toBe(0);
+  });
+  it("is said in whole sentences, those who want changes first and older versions apart", () => {
+    const a = (by: string, good: boolean, version = "new", number = 3, at = 1): TeamAnswer => ({ by, mine: by === "You", at, good, number, version });
+    expect(answerLines([], "new")).toEqual([]);
+    expect(answerLines([a("Ben", true), a("Chen", false), a("You", true)], "new")).toEqual([{ good: false, text: "Chen wants changes." }, { good: true, text: "You and Ben say it looks good." }]);
+    expect(answerLines([a("You", false)], "new")[0].text).toBe("You want changes.");
+    expect(people(["Ben", "Chen", "Dia"])).toBe("Ben, Chen and Dia");
+    expect(people(["Ben", "Chen", "Dia", "Eve"])).toBe("Ben, Chen and 2 more");
+    expect(olderAnswers([a("Ben", false, "old", 2, 5), a("Chen", true, "old", 1, 2), a("Dia", true)], "new")).toEqual(["Ben wanted changes in version 2.", "Chen said version 1 looks good."]);
+    expect(beforePublish([a("Ben", false), a("Chen", true)], "new")).toBe("Ben wants changes in this version.");
+    expect(beforePublish([a("Ben", true)], "new")).toBe("Ben says it looks good.");
+    expect(beforePublish([a("Ben", true, "old")], "new")).toBeUndefined();
   });
 });

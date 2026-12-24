@@ -3,7 +3,7 @@
 // one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open and hand it on.
 import { useCallback, useEffect, useState } from "preact/hooks";
 import type { MiniShared } from "@mini/sdk";
-import type { TeamApp, TeamApps, TeamComment } from "../core/teamApps";
+import type { TeamAnswer, TeamApp, TeamApps, TeamComment } from "../core/teamApps";
 
 export interface TeamHost {
   /** The apps shown in the workspace or project that Builder is open in; null in a person's own copy. */
@@ -17,6 +17,13 @@ export interface TeamHost {
 const readSeen = (v: unknown): Record<string, number> =>
   v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === "number")) : {};
 
+/** What is new for the maker, in one line: comments first, since each may need something done; undefined when nothing is. */
+export function teamNews(comments: readonly TeamComment[], answers: readonly TeamAnswer[], since = 0): string | undefined {
+  const said = newComments(comments, since), latest = answers.filter((a) => !a.mine && a.at > since).at(-1);
+  if (said) return said === 1 ? "There is a new comment on this app from your team." : `There are ${said} new comments on this app from your team.`;
+  return latest && (latest.good ? `${latest.by} says version ${latest.number} looks good.` : `${latest.by} wants changes in version ${latest.number}.`);
+}
+
 /** What teammates said since `since`, that the maker has not dealt with. */
 export const newComments = (comments: readonly TeamComment[], since = 0): number => comments.filter((c) => !c.mine && !c.done && c.at > since).length;
 
@@ -26,6 +33,9 @@ export interface TeamAppsUi {
   /** The open app as the team has it, and what they said. */
   card?: TeamApp;
   comments: TeamComment[];
+  answers: TeamAnswer[];
+  /** What is new about the open app since the maker last read, in one line. */
+  news?: string;
   /** How many comments on one of the person's apps they have not read. */
   fresh: (key: string) => number;
   read: (key: string) => void;
@@ -57,7 +67,8 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
 
   const key = team && open ? team.keyOf(open) : undefined;
   const card = team && key ? team.list().find((a) => a.key === key) : undefined;
-  const comments = team && card ? team.comments(card.key) : [];
+  const comments = team && card ? team.comments(card.key) : [], answers = team && card ? team.answers(card.key) : [];
+  const news = card && teamNews(comments, answers, seen[card.key]);
 
   // Only an app that the team has is named to them.
   const item = viewing ? team?.list().find((a) => a.key === viewing) : card;
@@ -76,11 +87,11 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
 
   const fresh = useCallback((k: string) => (team ? newComments(team.comments(k), seen[k]) : 0), [team, seen]);
   const read = useCallback((k: string) => {
-    const last = Math.max(0, ...(team?.comments(k) ?? []).map((c) => c.at));
+    const last = Math.max(0, ...(team ? [...team.comments(k), ...team.answers(k)] : []).map((c) => c.at));
     if (!last || last <= (seen[k] ?? 0)) return;
     const next = { ...seen, [k]: last };
     setSeen(next);
     void host.teamSeen?.set(next).catch(() => { /* shown as new once more the next time */ });
   }, [host, team, seen]);
-  return { team, ...(card ? { card } : {}), comments, fresh, read };
+  return { team, ...(card ? { card } : {}), comments, answers, ...(news ? { news } : {}), fresh, read };
 }
