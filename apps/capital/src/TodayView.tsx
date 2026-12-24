@@ -63,8 +63,9 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  // One notice at a time: the Focus result when there is one, then where the last planned hour went when it is not in the list below, else the close-out reminder.
  const notice = placing.note || focusMessage || planned || (ended ? "An hour has ended. When you’re ready, take a moment to close it out." : "");
  const todays = hours.filter(h=>h.date===day);
- // An hour handed over before the hours are read opens once they are; one already closed out does not open again.
- const closing = hours.find(h=>h.id===selected && h.status!=="completed");
+ // An hour handed over before the hours are read opens once they are; one already closed out opens only when its own Change was pressed.
+ const [again,setAgain]=useState("");
+ const closing = hours.find(h=>h.id===selected && (h.status!=="completed" || h.id===again));
  const plannedToday = todays.some(h=>h.status==="planned");
  const plan = async () => {
   // In the week the new hour can stand anywhere, so it is said by name, with Undo.
@@ -108,9 +109,11 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  /** The hour's close-out and, when it is to go on the backlog, its follow-up: one Undo takes both back. */
  const closeOut = async (h: Row, answers: object, next?: string) => {
   const added = next ? [{action:"backlog.add",input:{title:next,category,energy,minutes:60,expectedOutput:""}}] : [];
-  if (!await actAll([{action:"hour.close",input:{id:h.id,...answers}},...added],`Closed “${String(h.intention)}”${next ? `. Added “${next}” to the backlog` : ""}`)) return;
-  setSelected(""); rowGone();
+  if (!await actAll([{action:"hour.close",input:{id:h.id,...answers}},...added],`${h.status==="completed" ? "Changed" : "Closed"} “${String(h.intention)}”${next ? `. Added “${next}” to the backlog` : ""}`)) return;
+  setSelected(""); leaveForm(h);
  };
+ /** The keyboard goes back to the button that opened the form, where the row still has one. */
+ const leaveForm = (h: Row) => h.status === "completed" ? focusSoon(()=>document.querySelector<HTMLElement>(`[data-change="${String(h.id)}"]`) ?? nextPlace()) : rowGone();
  const edit = (h: Row) => editing === h.id && <HourEdit key={h.id} hour={h} hours={hours} onSave={patch=>void save(h, patch)} onCancel={()=>closeEdit(h)}/>;
  /** One brought in from an old backup has no change stamp to move or edit it by, so it can only go. */
  const movable = (h: Row) => typeof h.updatedAt === "string";
@@ -195,9 +198,9 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
    <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
    {todays.length === 0 && !dryMark?.ghost && <p class="quiet">Nothing planned for today yet.</p>}
    {last && !dryMark?.ghost && <button type="button" disabled={bringing} title={last.hours.map(h=>`${clockWord(h.startTime)} ${String(h.intention)}`).join("\n")} onClick={()=>void bring()}>{bringing ? "Planning…" : `Use the plan from ${dayInWords(last.date, day)} (${last.hours.length} ${last.hours.length === 1 ? "hour" : "hours"})`}</button>}
-   <Timeline hours={hours} today={day} now={now} work={work} dryMark={dryMark} events={todaysEvents} onEvent={()=>placing.show(day)} placed={placing.placed} edit={edit} onPlanAt={planAt} actions={h=><>
+   <Timeline hours={hours} today={day} now={now} work={work} dryMark={dryMark} events={todaysEvents} onEvent={()=>placing.show(day)} placed={placing.placed} edit={edit} onPlanAt={planAt} actions={h=>h.status==="completed" ? <button type="button" data-change={String(h.id)} aria-label={`Change ${String(h.intention)}`} onClick={()=>{setAgain(String(h.id));setSelected(String(h.id));}}>Change</button> : <>
     <button type="button" class="row-extra" aria-label={`Start Focus timer for ${String(h.intention)}`} disabled={startingFocus} onClick={e => { const pressed = e.currentTarget; /* Off while Focus answers, which takes the keyboard from it. */ void startFocus(h).then(()=>focusSoon(()=>pressed)); }}>Start Focus timer</button><button type="button" aria-label={`Close out ${String(h.intention)}`} data-close-out="" onClick={()=>setSelected(h.id)}>Close out</button><MoreMenu label={`More for ${String(h.intention)}`} items={hourItems(h)}/></>}/></section>}
-  {closing&&<CloseOut key={selected} hour={closing} lookedAt={lookedAt} energy={energy} setEnergy={setEnergy} onCancel={()=>{setSelected("");rowGone();}}
+  {closing&&<CloseOut key={selected} hour={closing} lookedAt={lookedAt} energy={energy} setEnergy={setEnergy} onCancel={()=>{setSelected("");leaveForm(closing);}}
    onSave={(answers,next)=>void closeOut(closing, answers, next)}/>}
   {span === "day" && <OtherDays loaded={loaded} hours={hours} today={day} items={hourItems} edit={edit} act={act} actAll={actAll} remove={remove} toToday={toToday}/>}</>;
 }

@@ -200,7 +200,7 @@ describe("runTurn", () => {
     });
     await runTurn(p, { text: "What notes do I have?", options: opts({ mode: "read" }) });
     expect(p.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["notes__list__v1"]);
-    expect(p.requests[0].system).toMatch(/Read mode/);
+    expect(p.requests[0].system).toMatch(/Look only/);
   });
 
   it("stops after max steps", async () => {

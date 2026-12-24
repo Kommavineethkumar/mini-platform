@@ -829,8 +829,8 @@ export class MemoryEngine {
       if (ctx.org) {
         // An organization's workspace may not teach the person-wide store (D19). Only an explicit "about me" gets through: the
         // person's own word goes in, anything the agent infers waits for a yes.
-        if (!req.aboutMe) return { loc: home, note: "What an organization's workspace teaches stays in that workspace." };
-        if (who.author !== "person") return { loc: { scope: "person" }, why: "Learned in an organization's workspace. Confirm that it is about you before it goes into your person-wide memory." };
+        if (!req.aboutMe) return { loc: home, note: "What an organisation's workspace teaches stays in that workspace." };
+        if (who.author !== "person") return { loc: { scope: "person" }, why: "Learned in an organisation's workspace. Confirm that it is about you before it goes into your person-wide memory." };
       }
       return { loc: { scope: "person" } };
     }
@@ -1256,7 +1256,7 @@ export class MemoryEngine {
     if (!hit) return { status: "refused", code: "invalid", reason: "That note is gone." };
     const it = hit.item;
     if (it.digest) return { status: "refused", code: "invalid", reason: "A digest stays with the tasks it sums up." };
-    if (to === "person" && (ctx.org || it.origin.org)) return { status: "refused", code: "invalid", reason: "What an organization's workspace taught stays in that workspace." };
+    if (to === "person" && (ctx.org || it.origin.org)) return { status: "refused", code: "invalid", reason: "What an organisation's workspace taught stays in that workspace." };
     if (to === "person" && !this.hasPerson) return { status: "refused", code: "unavailable", reason: "Person-wide memory is off or not available here." };
     if (to === "project" && !ctx.project) return { status: "refused", code: "invalid", reason: "There is no project here." };
     if (to === "chat" && !ctx.chatId) return { status: "refused", code: "invalid", reason: "There is no chat here." };

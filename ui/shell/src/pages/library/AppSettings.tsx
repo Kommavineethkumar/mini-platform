@@ -352,7 +352,7 @@ export function AppSettings(props: {
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
-          {!a.enabled && <Pill>Disabled</Pill>}
+          {!a.enabled && <Pill>Off</Pill>}
           {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
           {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
@@ -494,8 +494,8 @@ export function AppSettings(props: {
             <SettingRow first title="Stored on this computer" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
             <SettingRow title="Comes from" sub={<span class="lib-cap1">{sourceText(a.source)}</span>} />
-            <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
-              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
+            <SettingRow title="Turned on" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
+              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Turn on ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
@@ -596,7 +596,7 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
   if (isJsonDef(def)) {
     // The lab is off: the setting is named, so nothing seems to be missing, but there is no box that could save text over it.
     return <SettingRow first={first} title={title} sub={def.description} control={
-      <span class="muted" data-testid="json-lab-off">To change this, turn on “JSON and number ranges in app settings” in Settings › Labs.</span>} />;
+      <span class="muted" data-testid="json-lab-off">To change this, turn on “JSON and number ranges in app settings” in Settings › Advanced › Labs.</span>} />;
   }
   const range = typed ? rangeHint(def) : undefined;
   if (def.type === "boolean") {

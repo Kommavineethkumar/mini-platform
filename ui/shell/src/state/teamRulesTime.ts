@@ -21,7 +21,7 @@ function lookedOn(day: string): Set<string> {
   try { const v = JSON.parse(localStorage.getItem(LOOKED) ?? "null") as { day?: unknown; at?: unknown } | null; return new Set(v?.day === day && Array.isArray(v.at) ? v.at.filter((k) => typeof k === "string") : []); } catch { return new Set(); }
 }
 /** Every workspace and project of a team that this person is in and may change things in. */
-function* places(): Generator<CollabScope> {
+export function* places(): Generator<CollabScope> {
   for (const a of contexts.peek()?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) for (const projectId of [null, ...w.projects.map((p) => p.id)]) {
     const s = teamOfRow({ account: a.id, org: o.id, note: { workspaceId: w.id, projectId } as never });
     if (s?.self && s.capabilities.canWrite) yield s;

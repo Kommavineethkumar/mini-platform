@@ -692,7 +692,7 @@ export function App() {
     reviewComments: async (ask: { from?: unknown; limit?: unknown; open?: unknown }) => {
       const { commentsForAgent, nothingForAgent } = await import("./tasks/model");
       const at = agentReview.current?.();
-      return at ? commentsForAgent(at.view, at.revision, at.me, at.known, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Labs. Reader lists the comments of a review the person has open.");
+      return at ? commentsForAgent(at.view, at.revision, at.me, at.known, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Advanced › Labs. Reader lists the comments of a review the person has open.");
     },
   });
   /** What an agent may read of the review in front: only what the panel shows (tasks/). Null when that is nothing. */
@@ -1638,13 +1638,20 @@ export function App() {
     setPopover("");
     if (view) mini.ui.openView(view); else setNotice("There are no words to read aloud here.");
   };
+  // A selection drawn with the pointer takes the words it cuts whole as it is let go, so the shell's card beside it (Save to Notes,
+  // Copy, Explain) gets what the page shows as selected. Before the SDK's own listener reads it.
+  useEffect(() => {
+    const letGo = (e: MouseEvent) => { if (e.button === 0) selectWholeWords(scroller.current); };
+    document.addEventListener("mouseup", letGo, true);
+    return () => document.removeEventListener("mouseup", letGo, true);
+  }, []);
   // The same, for "Send to…" on the shell's card beside the selection.
   const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;
   useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current))), []);
   // "Take notes beside this" (notebook/): the note this PDF's words go to.
   const readingNote = useReadingNote({ path: s.status === "ready" ? s.path : "", title: s.title, page: s.page, web: home.web?.url }, () => {
     const at = selectedPages(scroller.current);
-    return at && model ? { text: (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text, from: at.from } : at;
+    return at && model ? { text: (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text, from: at.from, source: citation(s.title, model, at.from, undefined, at.to).label } : at;
   }, popover === "more" && !!passage);
   openNotes.current = readingNote.open;
   useLayoutEffect(() => {

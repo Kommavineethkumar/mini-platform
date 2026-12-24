@@ -79,7 +79,7 @@ describe("openLinksAsGroup", () => {
     expect(openLinksMessage(out)).toBe("Couldn't open any of the links. Try again, or open them yourself.");
   });
 
-  it("still tries the other links when the first one is blocked by the organization", async () => {
+  it("still tries the other links when the first one is blocked by the organisation", async () => {
     const f = fake({
       [OPEN]: (n) => (n === 1 ? Object.assign(new Error("blocked"), { code: "denied_by_rule" }) : tab(`t${n}`)),
       [GROUP]: grouped(2),

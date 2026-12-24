@@ -309,7 +309,7 @@ mod tests {
     fn the_outcome_says_whether_it_is_listed_or_waiting() {
         let scope = Scope::parse("org:org_1").unwrap();
         let (ok, line) = outcome(&json!({"listing": {"status": "approved"}}), "com.acme.a 1.0.0", &scope);
-        assert!(ok && line.starts_with("Published com.acme.a 1.0.0 to organization org_1."), "{line}");
+        assert!(ok && line.starts_with("Published com.acme.a 1.0.0 to organisation org_1."), "{line}");
         let (ok, line) = outcome(&json!({"listing": {"status": "pending"}}), "com.acme.a 1.0.0", &scope);
         assert!(ok && line.contains("for approval"), "{line}");
         let (ok, line) = outcome(&json!({"listing": {"status": "rejected", "note": "Too broad."}}), "x 1", &scope);

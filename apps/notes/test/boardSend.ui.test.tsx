@@ -71,10 +71,10 @@ describe("the way in", () => {
     expect(menuRow("Add to-dos to Board…")).toBeUndefined();
   });
 
-  it("is in More only with Board and an open to-do, in place of Open Team board, within the menu's budget", async () => {
+  it("is in More only with Board and an open to-do, in place of Open Board, within the menu's budget", async () => {
     await start(); await more();
     expect(menuRow("Add to-dos to Board…")).toBeTruthy();
-    expect(menuRow("Open Team board")).toBeUndefined();
+    expect(menuRow("Open Board")).toBeUndefined();
     expect(document.querySelectorAll('[role="menuitem"]').length).toBeLessThanOrEqual(10);
     await more();
     m.actions = [];
@@ -83,7 +83,7 @@ describe("the way in", () => {
     expect(menuRow("Add to-dos to Board…")).toBeUndefined();
     // The note itself can still go on a task, so the row that only opens the board is not needed either.
     expect(menuRow("Add to a task…")).toBeTruthy();
-    expect(menuRow("Open Team board")).toBeUndefined();
+    expect(menuRow("Open Board")).toBeUndefined();
   });
   it("is not there for a note with nothing open", async () => {
     await start("# Done\n- [x] Order lunch"); await more();

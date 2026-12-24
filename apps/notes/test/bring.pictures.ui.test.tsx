@@ -121,7 +121,7 @@ describe("pictures come along", () => {
     sdk.settings = {};
     await open(); await choose(TRIP);
     expect(said()).toContain("3 pictures do not come along. The text says where they were.");
-    expect(said()).toContain("To bring the pictures too, turn on “Pictures in notes” in Settings, under Labs.");
+    expect(said()).toContain("To bring the pictures too, turn on “Pictures in notes” in Settings › Advanced › Labs.");
     expect(button("Add 2 notes")).toBeDefined();
     await flip({ labsPictures: true });
     expect(button("Add 2 notes and 2 pictures")).toBeDefined();

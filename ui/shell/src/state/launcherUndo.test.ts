@@ -19,10 +19,10 @@ describe("what the launcher changed", () => {
   });
   it("takes one back once, from its notice or from the list, and says so", async () => {
     let ran = 0;
-    const press = takesBack("Hid “Notes” from the launcher.", () => { ran++; }, { done: "“Notes” is in the launcher again." });
+    const press = takesBack("Hid “Notes” from the command bar.", () => { ran++; }, { done: "“Notes” is in the command bar again." });
     await launcherChanges.value[0]?.back?.();
     expect(lines()).toEqual([]);
-    expect(toasts.value.at(-1)?.text).toBe("“Notes” is in the launcher again.");
+    expect(toasts.value.at(-1)?.text).toBe("“Notes” is in the command bar again.");
     press(); await settle();
     expect(ran).toBe(1);
     expect(toasts.value.at(-1)?.text).toBe("That was taken back already.");

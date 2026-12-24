@@ -19,7 +19,7 @@ export interface Loaded { c: Collection; set?: ValueSet; /** Its name, when ther
 export interface Described { title: string; what: string; lists: { title: string; lines: string[]; more: number }[]; notes: string[]; servers: string[]; plan: string }
 
 const no = (message: string, code = "forbidden"): Error => Object.assign(new Error(message), { code });
-export const OFF = "Running tests from a chat is switched off. The person can turn on “Let the Agent run your tests” in Settings, under Labs, or run them in Tests.";
+export const OFF = "Running tests from a chat is switched off. The person can turn on “Let the Agent run your tests” in Settings › Advanced › Labs, or run them in Tests.";
 export const CHANGED = "The tests were changed after the person was asked, so nothing was sent. Ask again to run them as they are now.";
 export const LEFT_OUT = "Only you can start a page check, not the Agent.";
 export const noneCalled = (said: string): Error => no(`There is no saved collection called “${said.replace(/\s+/g, " ").trim().slice(0, 80)}”. Ask the person for its name.`, "not_found");
