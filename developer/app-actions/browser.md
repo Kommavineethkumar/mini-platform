@@ -31,6 +31,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Pause a page watch](#pause-a-page-watch) | Stops checking a page until it is asked to go on (paused: false). | Changes |
 | [Stop watching a page](#stop-watching-a-page) | Stops checking a page and forgets what was kept of it. | Changes |
 | [Check the watched pages that are due](#check-the-watched-pages-that-are-due) | Checks the watched pages whose time has come. | Changes |
+| [Snooze a link](#snooze-a-link) | Puts a web page away until a time, from its address, without opening it. | Changes |
 | [Open a new tab](#open-a-new-tab) | Opens a new tab with the start page and puts the cursor in the address bar. | Changes |
 | [Toggle reader mode](#toggle-reader-mode) | Shows the current page as a plain article, or goes back to the page. | Changes |
 | [Record a page check](#record-a-page-check) | Starts recording what the person does on the page in the front tab, to run again later as a check. | Changes |
@@ -42,6 +43,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Fill in a form](#fill-in-a-form) | Types text into several fields of one form in one step, after one approval. | Sends |
 | [Press a key](#press-a-key) | Presses a key or chord, on the element with this ref or on whatever has focus: Enter, Escape, ArrowDown, Control+a. | Sends |
 | [Choose an option](#choose-an-option) | Chooses options in the dropdown or list with this ref, by their text or value. | Sends |
+| [See a page as anyone would](#see-a-page-as-anyone-would) | Looks at one page signed in nowhere, before it is watched for a team. | Sends |
 | [Watch a page](#watch-a-page) | Checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. | Sends |
 | [Change a page watch](#change-a-page-watch) | Changes what a watch looks for, how often, or its page. | Sends |
 | [Check a watched page now](#check-a-watched-page-now) | Looks at a watched page now, whatever its schedule. | Sends |
@@ -845,6 +847,35 @@ It takes nothing.
 | `matched` | number |  |
 | `waiting` | number |  |
 
+## Snooze a link
+
+`browser.page.snooze.v1`
+
+Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.page.snooze.v1", { url: "https://example.com", until: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `url` (needed) | string | Web address, starting with http or https. At most 2000 characters. |
+| `until` (needed) | string | When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. At most 40 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `tabId` | string |  |
+| `url` | string |  |
+| `until` | string |  |
+| `created` | boolean | False when the page was snoozed already and only its time changed. |
+| `undo` | object | The action that takes this back. |
+
 ## Open a new tab
 
 `browser.tab.new.v1`
@@ -1212,6 +1243,36 @@ const out = await ctx.invoke("browser.select.v1", { values: [ "…" ] });
 | `tabId` | string |  |
 | `url` | string |  |
 | `title` | string |  |
+
+## See a page as anyone would
+
+`browser.team.watch.look.v1`
+
+Looks at one page signed in nowhere, before it is watched for a team. Keeps nothing. For the Browser itself only.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
+
+```js
+const out = await ctx.invoke("browser.team.watch.look.v1", { url: "https://example.com" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `url` (needed) | string | At most 4096 characters. |
+| `ask` | string | At most 300 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `ok` | boolean |  |
+| `problem` | string |  |
+| `means` | string |  |
+| `title` | string |  |
+| `says` | string |  |
+| `already` | boolean |  |
 
 ## Watch a page
 

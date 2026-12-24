@@ -1,12 +1,14 @@
 // Tidy a folder: every folder and every file is shown before anything moves, and any of them can be left out.
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Checkbox, EmptyPanel, Icon, IconButton, Segmented, Sheet, Spinner } from "@mini/kit";
+import { Banner, Button, Checkbox, EmptyPanel, Icon, IconButton, Segmented, Sheet, Spinner, useMakesRoom } from "@mini/kit";
 import { api, explain } from "../api";
 import { fileIcon } from "../core";
 import { parentPath } from "../policy";
 import { leaveWords } from "../tidy";
 import type { LastTidy } from "./run";
 import { existingFolders, fold, groupFiles, inUse, kindOf, looseFiles, monthOf, movesOf, moveWords, NAME_GROUP, planTidy, plural, type Entry, type PlannedGroup, type TidyWay } from "./plan";
+import { useSwapped } from "../motion";
 import "./tidy.css";
 
 const WAYS: { value: TidyWay; label: string }[] = [{ value: "kind", label: "By kind" }, { value: "month", label: "By month" }, { value: "name", label: "By name" }];
@@ -22,6 +24,13 @@ const NO_GROUPS: Record<TidyWay, [title: string, body: string]> = {
 /** How it was done, for the offer to do it every week: `asPlanned` when a routine would do the same (nothing renamed or left out, no code project). */
 export interface TidyHow { way: TidyWay; asPlanned: boolean }
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/** A folder's files. The rest of them come in under the first few, and the folders below make room. */
+function Files({ all, children }: { all: boolean; children: ComponentChildren }) {
+  const list = useRef<HTMLUListElement>(null);
+  useMakesRoom(list, all ? "all" : "", `:scope > :nth-child(n + ${SHOWN + 1})`);
+  return <ul ref={list}>{children}</ul>;
+}
 
 /** "today", "yesterday" or "24 December". */
 const whenWords = (at: number, now = Date.now()) => {
@@ -53,6 +62,8 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
   const [alone, setAlone] = useState<string>();
   const [before, setBefore] = useState<LastTidy>();
   const here = folder ? leaf(folder) : "Workspace";
+  const ways = useRef<HTMLDivElement>(null);
+  useSwapped(ways, way, ":not(.tidy-way)");
 
   // Read now rather than taken from the list on screen, so a clash with a hidden or new item is found too.
   useEffect(() => {
@@ -148,10 +159,10 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
         <span class="tidy-count">{group.exists && !group.problem && <span class="tidy-exists">Existing folder</span>}{group.problem || group.moving === group.files.length ? plural(group.files.length, "file") : `${group.moving} of ${plural(group.files.length, "file")}`}</span>
       </div>
       {group.problem && <p class="tidy-wrong" role="alert"><Icon name="warn" size={12} /> {group.problem}</p>}
-      <ul>{shown.map((file) => <li key={file.path} class={file.clash || file.out ? "left" : undefined}>
+      <Files all={all}>{shown.map((file) => <li key={file.path} class={file.clash || file.out ? "left" : undefined}>
         <Checkbox checked={!file.out && !file.clash} disabled={!!file.clash} onChange={(take) => leave([file.path], !take)}
           label={<span class="tidy-file"><Icon name={fileIcon({ kind: "file", name: file.name })} size={14} /><span class="tidy-file-name" title={file.name}>{file.name}</span>{file.clash && <span class="tidy-clash">{file.clash}</span>}</span>} />
-      </li>)}</ul>
+      </li>)}</Files>
       {files.length > shown.length || all ? <button type="button" class="tidy-more" aria-expanded={all} onClick={() => toggleOpen(group.id)}>{all ? "Show fewer" : `Show ${files.length - shown.length} more`}</button> : null}
     </section>;
   };
@@ -162,7 +173,7 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
   return <Sheet title={`Tidy ${here}`} sub="Puts the loose files in this folder into folders. Folders, links, hidden files and blocked files stay as they are." width={520} scrim onClose={onClose}
     footer={entries && !loose.length ? <Button onClick={onClose}>Close</Button> : <><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => { if (ready) setRefused(onTidy(moves, { way, asPlanned: !names.size && !out.size }) ?? ""); }}>{moveWords(moves)}</Button></>}>
     {before && entries && <p class="tidy-before">Tidied {whenWords(before.at)}: {plural(before.count, "file")} moved. <Button size="sm" onClick={() => setRefused(onBack(before) ?? "")}>{before.count === 1 ? "Put it back" : "Put them back"}</Button></p>}
-    {loose.length > 0 && <div class="tidy-way"><Segmented kind="choice" label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>}
+    {loose.length > 0 && <div ref={ways} class="tidy-way"><Segmented kind="choice" label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>}
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}
     {!entries && !failed && <p class="tidy-wait" role="status"><Spinner /> Reading {here}…</p>}

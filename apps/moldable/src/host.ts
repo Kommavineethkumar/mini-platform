@@ -1,5 +1,6 @@
 // The only file that talks to the Mini SDK for the UI: builds the `Services` the app is written against.
 import { mini } from "@mini/sdk";
+import { askForFolder } from "@mini/sdk/workspaceFolder";
 import { Session } from "./core/session";
 import { hostGlobals, workspaceOver } from "./workspace";
 import { loadSamplePages } from "./pages";
@@ -65,10 +66,11 @@ export async function makeServices(): Promise<Services> {
     catch (e) { if (!isFolderHeld(e)) ws.available = false; }
     if (ws.available !== was) gate.contextChanged();
   };
+  window.addEventListener("focus", () => { if (!ws.available) void findFolder(); });
   const folder = {
     gate,
     openLibrary: () => { mini.ui.openView(libraryTarget()); },
-    chooseFolder: () => { mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } }); },
+    chooseFolder: () => { askForFolder(mini); },
   };
   const [, tools] = await Promise.all([
     // A folder taken back is still there: the banner says why it is not read, in place of "No workspace folder yet".

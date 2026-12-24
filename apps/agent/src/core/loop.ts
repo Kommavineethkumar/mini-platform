@@ -76,6 +76,7 @@ import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWa
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
+import { askedSet, askRules } from "./askSet";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speaksOfTable, tablePath, tableQuestion, tableSeen, UNANSWERED } from "./tableAsks";
@@ -119,6 +120,7 @@ import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
 import { extractToolImages, imageAttachment, ordersInAttachments, userContent } from "./vision";
 import { chatKinOfRun } from "./kinFound";
 import { workSteps } from "./work-step";
+import { CARD_NOTE, COMING_UP, comingUpOf } from "./coming-up";
 import {
   ACTIVATE_TOOLS,
   FIND_TOOLS,
@@ -1239,17 +1241,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
     const source = a.url ? { url: a.url, ...(a.excerpt ? { excerpt: a.excerpt.slice(0, MAX_PROVENANCE_EXCERPT) } : {}) } : {};
-    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}) };
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}), ...(a.askedIn ? { askedIn: a.askedIn } : {}), ...(a.part ? { part: a.part } : {}) };
   }) });
+  // Sources gathered in a note or on a board: this answer, and the ones that follow it, rest on them alone (askSet.ts).
+  const set = !input.resume && !isSub ? askedSet(conv.items) : null;
+  if (set) run.askedIn = set.askedIn;
   if (!input.resume) {
-    addSources(run.sources, attachmentSources(attachments));
+    addSources(run.sources, set ? set.sources : attachmentSources(attachments));
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
     // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
     const fileNote = isSub ? undefined : takeFileNotes(conv);
     // Customs (labs): the person's message (and what they attached) is kept with the Room the run is in, like its results.
     const said = userContent(fileNote ? `${fileNote}\n\n${input.text}` : input.text, attachments);
-    appendUser(conv.history, tagMessage(run.comparing ? withRules(said, compareRules(run.comparing)) : said, roomOfContext(run.context)));
+    appendUser(conv.history, tagMessage(run.comparing ? withRules(said, compareRules(run.comparing)) : set ? withRules(said, askRules(attachments, set.here)) : said, roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   /** What this run answers, for compaction: Mini's own notes to the run must not pass for it. A resumed run looks for it. */
@@ -1454,7 +1459,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Earlier chats are the person's own: an unattended bot or mail chat does not get to read them, and neither does a run with memory off.
   // What is in a table is told only to a run of the person's own message ("Yes, when I ask", core/tableAsks.ts).
   const tablesAsked = personAsked(opts, run, conv, !!input.resume);
-  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions, tables: tablesAsked };
+  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, comingUp: !roomOfContext(run.context), allowedActions, tables: tablesAsked };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
@@ -4236,6 +4241,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       } else if (planted) {
         content = wrapUntrusted(action.id, planted, content) + flagOrders(planted);
       }
+      if (action.id === COMING_UP && isPlain(scoped) && scoped.unattended === false && comingUpOf(step.output)) content += `\n${CARD_NOTE}`;
       // Too long to show in full: the whole output is kept out of band and the model can read it back.
       const hint = await spillOutput(p.store, runId, step, extracted.output, web.web || planted ? { untrusted: { source: (planted ?? web).source, flagged: (planted ?? web).flagged } } : {});
       if (hint && step.outputRef) {

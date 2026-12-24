@@ -103,6 +103,7 @@ a.btn { text-decoration: none; }
 /* A button whose menu is open stays lit while the pointer is in the menu, in the band and in a pane's header alike. */
 :is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--sel); color: var(--ink); }
 .tb-ctl { position: relative; display: inline-flex; }
+.tb-ctl-picks { --motion-shift: 0px; } /* choices fade in where they stand: a row on its way down would pass under the resting pointer and light up */
 .tb-controls { position: relative; }
 .tb-ctl-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); }
 /* One chip shape on the band (offline, widgets, the status slot): a filled pill without a border and with small medium text.
@@ -872,6 +873,9 @@ body { overscroll-behavior: none; }
 .first-run[data-goals] .first-run-choices { width: min(100%, 460px); gap: 0; margin-top: var(--sp-4); border-top: 1px solid var(--hair); } /* style-ok: a readable measure */
 .first-run[data-goals] .first-run-choices > li { border-bottom: 1px solid var(--hair); }
 .first-run[data-goals] .first-run-btn { align-items: center; padding-block: var(--sp-2); }
+.first-run-more { display: flex; flex-direction: column; gap: var(--sp-4); width: min(100%, 460px); margin-top: var(--sp-2); } /* style-ok: the same measure as the list above */
+.first-run-more h3 { margin: 0; text-align: start; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--muted); }
+.first-run[data-goals] .first-run-more .first-run-choices { width: 100%; margin-top: var(--sp-1); }
 .first-run-icon { flex: none; display: flex; justify-content: center; width: var(--sp-6); color: var(--muted); }
 .first-run-name > b { display: block; font-weight: var(--fw-semibold); }
 .first-run-name > small { display: block; font-size: var(--fs-body); color: var(--muted); }
