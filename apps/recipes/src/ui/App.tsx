@@ -652,7 +652,8 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     if (focusFell()) list.current?.querySelector<HTMLElement>(`.rc-row-open[aria-describedby="routine-${CSS.escape(id)}-when"]`)?.focus({ preventScroll: true });
   }, [runningRows]);
   // A deleted routine leaves and the rest close up; opening one's history slides the ones under it down instead of dropping them.
-  useListMotion(list, (rows ?? []).map((r) => r.id), { selector: ":scope > .card", layout: open ?? "" });
+  // So does what ran while nobody watched, once it is dismissed.
+  useListMotion(list, [...(rows && away.news ? ["away"] : []), ...(rows ?? []).map((r) => r.id)], { selector: ":scope > :is(.rc-away, .card)", layout: open ?? "" });
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
   if (!rows.length) return <RoutineOffers recipes={recipes} actions={actions} starts={starts} onOffer={onOffer} onStart={onStart} onBrowse={onNew} />;
