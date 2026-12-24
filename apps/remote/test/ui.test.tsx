@@ -288,7 +288,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await mountDesktop();
     expect(btn("Needs you").querySelector(".num")?.textContent).toBe("1");
     expect(host.textContent).toContain("Needs you");
-    expect(host.textContent).toContain("high risk");
+    expect(host.textContent).toContain("High risk");
     // Inside Mini as on a phone: Don't allow and Allow once, nothing that lasts (TRUST-SPEC.md 5.11, S7).
     const card = host.querySelector(".deck .req")!;
     expect([...card.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
@@ -797,7 +797,7 @@ describe("phone remote over a relay pairing link", () => {
       const cells = [...host.querySelectorAll(".m-body .req-cells dt")].map((d) => d.textContent);
       expect(cells).toEqual(["What", "Where", "Cost", "Undo"]);
       expect(host.querySelector(".m-body .req-cells")?.textContent).toContain("ada@studio.example");
-      expect(host.querySelector(".m-body .req")?.textContent).toContain("high risk");
+      expect(host.querySelector(".m-body .req")?.textContent).toContain("High risk");
     });
 
     it("asks for Face ID or a fingerprint on Allow once, and never on Don't allow", async () => {

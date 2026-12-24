@@ -111,7 +111,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             {phone && <RunningNow ctl={ctl} runCards={!!s.runcard?.runs.length} />}
             <FocusedApp ctl={ctl} />
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
-            <h2 class="m-h">Actions</h2>
+            {ctl.target.app && <h2 class="m-h">Actions</h2>}
             <ActionsList ctl={ctl} />
             <AppOptions ctl={ctl} />
           </>

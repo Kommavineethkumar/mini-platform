@@ -99,7 +99,7 @@ export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?:
   }, [showAll]);
   const chip = (a: RemoteAppDescriptor, i: number) => (
     <button type="button" role="option" tabIndex={stop(lead + i)} aria-selected={a.id === current && !ctl.target.following} class={`chip app-chip${a.id === current ? " on" : ""}`} onClick={() => pick(a.id)}>
-      <AppGlyph app={a} size={14} via={ctl.via} />{a.name}
+      <AppGlyph app={a} size={14} via={ctl.via} /><span class="chip-name">{a.name}</span>
     </button>
   );
   return (
