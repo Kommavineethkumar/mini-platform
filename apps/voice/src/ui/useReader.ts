@@ -69,8 +69,12 @@ export interface Reader {
    */
   arrive(what: ToRead, restored: boolean, play?: boolean): Promise<boolean>;
   openKept(p: KeptPlace): Promise<boolean>;
-  /** The way back from something kept while listening: the text at that sentence, waiting for Play. False when it is no longer kept here. */
-  openAt(id: string, at: number): Promise<boolean>;
+  /**
+   * The way back from something kept while listening: the text at that sentence, waiting for Play, or "lost" when it is no longer kept here.
+   * `first`: it is what this pane was opened with, which Mini hands over again each time it starts. One followed here already goes on where
+   * the person was, and is "before" when they closed it, read it to its end or were told that it is lost.
+   */
+  openAt(id: string, at: number, first?: boolean): Promise<"open" | "lost" | "before">;
   /** Keep the place in the open text now, so that a way back to it works. */
   keepPlace(): void;
   forget(p: KeptPlace): void;
@@ -280,16 +284,19 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
       open(what, { at: p.at, play: true });
       return true;
     },
-    async openAt(id, at) {
+    async openAt(id, at, first = false) {
       const t = now.current.text;
-      if (t?.id === id) { if (!t.reading.reading) t.reading.goTo(at); return true; }
+      if (t?.id === id) { if (!t.reading.reading) t.reading.goTo(at); return "open"; }
+      const way = `${id}@${at}`, before = first && await kept.isOver(pane(), way);
+      if (before && await kept.isOver(pane(), id)) return "before";
+      if (!before) { void kept.notOver(pane(), id); void kept.over(pane(), way); }
       const p = (await loadPlaces()).find((x) => x.id === id), what = p && await kept.open(p);
       const row = what ? null : (await loadNext()).find((x) => x.id === id);
       const text = what || (row && await kept.take(row));
       if (row) void loadNext();
-      if (!text) return false;
-      open(text, { at });
-      return true;
+      if (!text) return before ? "before" : "lost";
+      open(text, { at: before && p ? p.at : at });
+      return "open";
     },
     keepPlace() { const t = now.current.text; if (t) void savePlace(t); },
     forget(p) { setPlaces((l) => l.filter((x) => x.id !== p.id)); void kept.drop(p.id); },
