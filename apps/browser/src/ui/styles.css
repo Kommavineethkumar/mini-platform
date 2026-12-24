@@ -207,7 +207,7 @@ b, strong { font-weight: var(--fw-semibold); }
 
 .find-bar { flex: none; height: 34px; display: flex; align-items: center; gap: var(--sp-1); margin: 0; padding: 0 var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); }
 .find-bar .ib { width: 24px; height: 24px; border-radius: var(--c-btn-r, 5px); }
-.find-inp { width: 220px; max-width: 40%; min-height: 24px; border: 0; outline: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--fill); box-shadow: var(--c-field-sh, var(--field-ring)); font-size: var(--fs-body); color: var(--ink); padding: 0 var(--sp-2); }
+.find-inp { width: 220px; max-width: 40%; height: calc(24px * var(--text-scale)); border: 0; outline: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--fill); box-shadow: var(--c-field-sh, var(--field-ring)); font-size: var(--fs-body); color: var(--ink); padding: 0 var(--sp-2); }
 .find-inp:focus { background: var(--ground); box-shadow: 0 0 0 var(--bw) var(--field-line), 0 0 0 var(--sp-1) var(--hover); }
 .find-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; padding-left: var(--sp-1); white-space: nowrap; }
 .find-count.none { color: var(--warn-ink); }
