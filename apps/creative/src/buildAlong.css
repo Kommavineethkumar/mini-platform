@@ -1,0 +1,87 @@
+/* Build-alongs (Labs, BuildAlong.tsx): the panel above the board, the trail of stepping stones, and the host's sheet. */
+.creative-app .along { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 7%, var(--raised)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent); font-size: var(--fs-sm); animation: along-in var(--dur-layout) var(--ease-pop) both; }
+.creative-app .along.collapsed { padding-bottom: var(--sp-25); }
+.creative-app .along.waiting { box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+.creative-app .along-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.creative-app .along-head-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .along-badge { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-round); background: var(--accent); color: var(--accent-text, var(--on-peer)); }
+.creative-app .along-behind-chip { flex: none; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn-ink); line-height: var(--lh-flat, 1.4); }
+.creative-app .along .grow { flex: 1; }
+
+/* The trail: stones evenly along a line that fills to the host's stone with a little overshoot. */
+.creative-app .along-trail { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+.creative-app .along-line { position: absolute; inset-inline: calc(50% / var(--along-n)); top: 10px; height: 2px; border-radius: var(--r-pill); background: var(--hair2); overflow: hidden; }
+.creative-app .along-line-fill { position: absolute; inset: 0; background: var(--accent); transform: scaleX(var(--along-fill, 0)); transform-origin: left center; transition: transform var(--dur-slow) var(--ease-pop); }
+:root[dir="rtl"] .creative-app .along-line-fill { transform-origin: right center; }
+.creative-app .along-stone { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 0; }
+.creative-app .along-stone-mark { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--hair3); color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; transition: background-color var(--dur-base) var(--ease), color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); /* style-ok: a stone outline drawn as a hairline ring; z-index lifts it over the line */ }
+.creative-app .along-stone.past .along-stone-mark { background: var(--accent); box-shadow: none; color: var(--accent-text, var(--on-peer)); }
+.creative-app .along-stone.current .along-stone-mark { background: var(--raised); box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); color: var(--ink); animation: along-stone-pop var(--dur-layout) var(--ease-pop) both; /* style-ok: the host ring and its halo */ }
+.creative-app .along.waiting .along-stone.current .along-stone-mark { animation: along-stone-pop var(--dur-layout) var(--ease-pop) both, along-breathe 2.4s var(--ease-in-out) var(--dur-layout) infinite; /* style-ok: a slow breath while the host waits */ }
+.creative-app .along-stone.mine:not(.current) .along-stone-mark { box-shadow: inset 0 0 0 2px var(--ink2); color: var(--ink); /* style-ok: your own stone outline */ }
+.creative-app .along-stone.finish .along-stone-mark { background: var(--ok-fill, var(--ok)); box-shadow: none; color: var(--ok-ink); }
+.creative-app .along-dots { display: flex; justify-content: center; min-height: 18px; }
+.creative-app .along-dot { box-sizing: border-box; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding-inline: var(--sp-05); border: 1.5px solid var(--raised); border-radius: var(--r-round); background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat, 1); animation: along-dot-in var(--dur-enter) var(--ease-pop) both; }
+.creative-app .along-dot + .along-dot, .creative-app .along-more { margin-inline-start: calc(-1 * var(--sp-1)); }
+.creative-app .along-dot.me { background: var(--ink); color: var(--raised); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 50%, transparent); animation: along-hop var(--dur-layout) var(--ease-pop) both; /* style-ok: your dot's halo */ }
+.creative-app .along-dot.stuck { box-shadow: 0 0 0 2px var(--warn); /* style-ok: a stuck ring */ }
+.creative-app .along-more { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); }
+.creative-app .along-stuck { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--warn-ink); font-size: var(--fs-micro); }
+
+/* The step: slides in when it changes, as if the next stone came up under your feet. */
+.creative-app .along-step { display: flex; flex-direction: column; gap: var(--sp-05); padding-top: var(--sp-1); animation: along-step-in var(--dur-layout) var(--ease) both; }
+.creative-app .along-step-of { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.creative-app .along-step-text { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); color: var(--ink); text-wrap: balance; }
+.creative-app .along-tip { margin: 0; }
+.creative-app .along-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.creative-app .along-tally { font-variant-numeric: tabular-nums; }
+.creative-app .along-ready { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); animation: along-step-in var(--dur-enter) var(--ease) both; }
+.creative-app .along-wait, .creative-app .along-together { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); animation: along-step-in var(--dur-enter) var(--ease) both; }
+.creative-app .along-wait { background: var(--warn-wash); color: var(--warn-ink); }
+.creative-app .along-together { background: var(--ok-wash); color: var(--ok-ink); }
+.creative-app .along-breath { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--warn); animation: along-breathe 2.4s var(--ease-in-out) infinite; /* style-ok: a slow breath while the host waits */ }
+
+/* Catching up: the missed steps unfold one after another. */
+.creative-app .along-catch { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); animation: along-step-in var(--dur-enter) var(--ease) both; }
+.creative-app .along-catch-head { margin: 0; }
+.creative-app .along-catch-list, .creative-app .along-setup-preview { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.creative-app .along-catch-list > li, .creative-app .along-setup-preview > li { display: flex; align-items: baseline; gap: var(--sp-2); animation: along-step-in var(--dur-enter) var(--ease) both; animation-delay: calc(var(--k, 0) * 60ms); /* style-ok: a short stagger */ }
+.creative-app .along-catch-n { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-round); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+.creative-app .along-catch-text { color: var(--ink); }
+
+/* Your try, and the tries shown to the room. */
+.creative-app .along-try { display: flex; flex-direction: column; gap: var(--sp-2); animation: along-step-in var(--dur-enter) var(--ease) both; }
+.creative-app .along-private { font-size: var(--fs-meta); }
+.creative-app .along-shows { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.creative-app .along-show { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--raised); animation: along-show-in var(--dur-layout) var(--ease-pop) both; }
+.creative-app .along-show.lifted { box-shadow: 0 0 0 1.5px var(--accent); /* style-ok: the lifted try outline */ }
+.creative-app .along-show-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.creative-app .along-lifted { display: flex; align-items: flex-start; gap: var(--sp-25); margin: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: 0 0 0 1.5px var(--accent), 0 6px 24px -10px color-mix(in srgb, var(--accent) 60%, transparent); animation: along-lift var(--dur-layout) var(--ease-pop) both; /* style-ok: the lifted try outline and glow */ }
+.creative-app .along-lifted figcaption { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.creative-app .along-lifted-words { font-size: var(--fs-lead); color: var(--ink); overflow-wrap: anywhere; }
+.creative-app .along-error { margin: 0; color: var(--danger-ink, var(--warn-ink)); }
+.creative-app .along-over { flex-direction: row; align-items: center; gap: var(--sp-2); }
+
+/* The host's sheet. */
+.along-setup { display: flex; flex-direction: column; gap: var(--sp-3); }
+.along-setup-label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.along-setup-preview { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.along-setup-preview > li { display: flex; align-items: baseline; gap: var(--sp-2); }
+.along-setup-preview .along-catch-n { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-round); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); }
+
+@keyframes along-in { from { opacity: 0; transform: translateY(-6px) scale(.985); } }
+@keyframes along-stone-pop { 0% { transform: scale(.7); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@keyframes along-dot-in { from { opacity: 0; transform: translateY(4px) scale(.6); } }
+@keyframes along-hop { 0% { transform: translateY(0) scale(.8); } 45% { transform: translateY(-7px) scale(1.08); } 100% { transform: translateY(0) scale(1); } }
+@keyframes along-step-in { from { opacity: 0; transform: translateX(10px); } }
+@keyframes along-show-in { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+@keyframes along-lift { 0% { opacity: 0; transform: scale(.94); } 70% { opacity: 1; transform: scale(1.015); } 100% { transform: scale(1); } }
+@keyframes along-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+
+:root[data-motion="reduced"] .creative-app .along, :root[data-motion="reduced"] .creative-app .along * { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .along, :root:not([data-motion="full"]) .creative-app .along * { animation: none !important; transition: none !important; } }
+@media (forced-colors: active) {
+  .creative-app .along { border: 1px solid CanvasText; }
+  .creative-app .along-line-fill, .creative-app .along-stone.past .along-stone-mark { background: Highlight; }
+  .creative-app .along-dot { border: 1px solid CanvasText; }
+}

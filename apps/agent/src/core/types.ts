@@ -25,7 +25,7 @@ export type ContentBlock =
   | { type: "text"; text: string }
   | ImageContentBlock
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean }
+  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true }
   // Reasoning blocks go back to the provider unchanged (signature included) while thinking stays on (PAR15).
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
@@ -1934,6 +1934,16 @@ export interface ChatSchedule {
 
 export interface Step { cause?: import("./observability").StepCause }
 export interface Run { cost?: import("./pricing").Cost; costBudgetUsd?: number }
+/** Easy steps of this run that a cheaper model did (core/easy-steps.ts). Absent: none did. */
+export interface Run { easy?: import("./easy-steps").EasyUse }
+export interface RunOptions {
+  /** Summaries, the tidy of memory and look-ups may run on a cheaper model: the one named here, else one Mini picks. Absent: off. */
+  easySteps?: { model?: string };
+}
+export interface Step {
+  /** The model this step ran on, when it is not the run's own. */
+  model?: string;
+}
 export interface RunOptions { costBudgetUsd?: number; modelPrices?: unknown; costLedger?: import("./pricing").CostLedger; cause?: import("./observability").StepCause }
 
 /** A tool call remains here until its result is durably recorded. */

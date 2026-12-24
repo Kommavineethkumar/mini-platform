@@ -5,6 +5,7 @@
 // checklist, then the other lanes. Every card is in it once. Who wrote or voted is never in it (an answer
 // under a card says who gave it, and a card's task who has it, as in Copy summary), and while the votes are hidden
 // neither are the counts nor an order made from them (the board handed in is veiled already, as Copy summary's is).
+import { sourceMarkdown } from "./cardSource";
 import { LEAD } from "./handoff";
 import { cardLine, heldBy, isLabel, isTask, KIND_LABEL, LABEL_TEXT, LIMITS, mostVotesFirst, NO_ANSWERS, NO_TASKS, oneLine, tallyOf, taskBox, voteCount, type AnswersFor, type Board, type CardView, type Kind, type Lane, type TaskMark, type TasksFor } from "./model";
 
@@ -23,7 +24,7 @@ function actionLine(lane: Lane, c: CardView, mark?: TaskMark): string {
   const own = lane.id === ACTIONS_LANE;
   const label = isLabel(c.card.label) && c.card.label !== "action" ? `${LABEL_TEXT[c.card.label]}: ` : "";
   const about = [own ? "" : lane.title, c.votes > 0 ? voteCount(c.votes) : ""].filter(Boolean).join(", ");
-  return `- ${taskBox(mark)}${label}${c.card.text.replace(/\s+/g, " ").trim()}${about ? ` (${about})` : ""}${heldBy(mark)}`;
+  return `- ${taskBox(mark)}${label}${c.card.text.replace(/\s+/g, " ").trim()}${sourceMarkdown(c.card)}${about ? ` (${about})` : ""}${heldBy(mark)}`;
 }
 
 /** The note's text under its title. `more` is what the summary adds after the lanes (reactions, themes). */

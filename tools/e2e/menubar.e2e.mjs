@@ -259,6 +259,20 @@ try {
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
   });
 
+  await check("pick up: a chat begun here is listed at once, also when nothing told the Agent's own view of it", async () => {
+    await until(async () => (await menu.getByRole("button", { name: "New chat" }).count()) === 1, "the chat is at rest");
+    await menu.getByRole("button", { name: "New chat" }).click();
+    await box().fill("Something quite new");
+    await box().press("Enter");
+    await answers().first().filter({ hasText: "ask me to make a note" }).waitFor({ timeout: 30000 });
+    await until(async () => (await menu.locator(".mb-going").count()) === 0, "answered");
+    await menu.getByRole("button", { name: "New chat" }).click();
+    const row = menu.locator('[aria-label="Pick up where you left off"] .mb-row').first();
+    await row.filter({ hasText: "Something quite new" }).waitFor({ timeout: 3000 });
+    await row.click();
+    await menu.locator(".mb-you", { hasText: "Something quite new" }).waitFor({ timeout: 10000 });
+  });
+
   await check("copied: a picture and long text wait as chips and go to the agent with the message", async () => {
     // A press on the paste keys needs a real clipboard; the page is handed the same event instead.
     await menu.evaluate(() => {

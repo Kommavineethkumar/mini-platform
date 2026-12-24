@@ -90,6 +90,34 @@ An app that keeps records for a team can't be judged by one person alone: does t
    **Go to it** brings it into view. It lasts as long as the part is selected, and is never stored. This works in every app, with
    records or without.
 
+### Sharing out what is left to do
+
+With ten open comments and one maker, the maker is what everyone waits for. A teammate can do one of them instead.
+
+1. **I'll do this**, under an open comment on a teammate's app, opens the person's own copy of it with that comment in the box, to read and
+   send. Where they have no copy yet, it makes one. Under the comment everyone reads "Ben is doing this", so no two people do the same;
+   Ben has **Go on with it** and **Leave it to others** there. **Change all** in the maker's window leaves out what a teammate does.
+2. When Ben suggests the copy, the window asks which of the comments they took it answers, ticked where Ben asked for them in the
+   comment's own words. The comment then says "In the version that Ben suggests".
+3. Asha tries it and uses it as any suggested version. When Asha shows the next version, those comments are ticked already.
+
+The maker can still change anything themselves. A word that nothing came of ends after a week, so it holds nobody up.
+
+### Suggesting other words
+
+"The button should say New habit" is the most common comment there is. It should not need a model, or the maker to type it again.
+
+1. A teammate selects a part and presses **Suggest other words**. The box holds the part's own words; what they type over them shows in the
+   app at once, on their screen only. **Suggest them** makes it a comment that reads: Change “Add habit” to “New habit”.
+2. **See it in the app**, under that comment, shows the words in the version on screen, for anyone, until it is pressed again.
+3. **Use these words**, for the maker, changes those words in the page and nothing else, as [Edit text](builder-words.md) does: a step of
+   its own in the chat, with no model, that Undo takes back. The comment is then ticked in the window for the next version. A teammate who
+   presses **I'll do this** gets the words in their copy the same way.
+
+The button is there only for words that stand in the page itself, once: not for what someone typed into the app, or what its script
+writes. If the maker changed that part in the meantime, the comment goes into the box as any other does. The comment always shows exactly the
+words that would be put in, whatever text came with them from the room.
+
 ### Handing an app over
 
 For when someone goes on leave, changes teams or has done their part.
@@ -168,6 +196,8 @@ to a teammate. Only an app that its maker shows is ever named there.
 | What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
 | Saying that the team has one like it | `src/core/teamSame.ts`, `src/ui/TeamSame.tsx` |
 | The marks on the parts that were commented on | `src/core/teamSpots.ts` |
+| Who does which comment, and in which version it is | `src/core/teamWork.ts` |
+| Other words for a part | `src/core/teamWords.ts` (with `words.ts`), `src/ui/TeamComposer.tsx` |
 | Handing an app over, and who carries on | `src/core/teamHand.ts` |
 | What people add while they try it together | `src/core/teamTry.ts`, `src/ui/TeamTogether.tsx` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
