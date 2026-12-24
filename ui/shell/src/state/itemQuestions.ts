@@ -8,7 +8,7 @@ import { HostError, explain } from "../api/client";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
 import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
-import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, lookQuestion, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
+import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, lookQuestion, openQuestionWords, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
 import { lastLook, lookOf, type Look } from "./itemLook";
 import { lookUp, newClientId, sendWords, type Said, type Thread } from "./itemThread";
 import { wireBody, withLinks, type PickedLink } from "./itemThreadLogic";
@@ -93,6 +93,11 @@ export function toLookFor(t: Thread, now: number): { id: string; seq: number }[]
   const r = picks.value;
   return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => Object.hasOwn(t.looked, id) || t.messages.some((m) => m.id === id), now) : [];
 }
+/** What the list says of the open questions of each discussion. Nothing until they are known. */
+export const questionsIn = (scope: CollabScope, now: number): ReadonlyMap<string, string> => {
+  const r = picks.value;
+  return r?.status === "ready" && r.scope.key === scope.key ? openQuestionWords(r.entries.values(), now) : new Map();
+};
 /** Find them. What belongs to a question the discussion does not have goes, by someone who may write. */
 export async function findAsked(t: Thread, list: readonly { id: string; seq: number }[]): Promise<void> {
   const gone = await lookUp(t.ref, list), slots = [...(picks.peek()?.entries.values() ?? [])];
