@@ -157,7 +157,7 @@ const CANT_READ: Problem = { text: "Mini can't read this page's text.", step: TR
 export function problemOf(e: unknown, offline: boolean): Problem {
   const code = e instanceof MiniApiError ? e.code : "";
   if (code === "not_found") return { text: "Translating needs an AI model. Add one in Settings › Models.", step: { do: "models", label: "Open Models" } };
-  if (offline || code === "network_error") return { text: "You're offline. What isn't translated yet stays as it was.", step: TRY_AGAIN };
+  if (offline || code === "network_error") return { text: "You are offline. What isn't translated yet stays as it was.", step: TRY_AGAIN };
   if (code === "timeout") return { text: "Your model took too long to answer.", step: TRY_AGAIN };
   const said = e instanceof MiniApiError ? e.message.trim() : "";
   // A rule or a policy said no: its own words name it, and trying again would not help.

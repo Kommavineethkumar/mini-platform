@@ -565,6 +565,8 @@ export interface UiState {
   setups: Setup[];
   setup?: Setup;
   setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
+  /** The Automatic checks sheet is open (ui/Hooks.tsx). It reads its own lists. */
+  hooksOpen?: boolean;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop

@@ -145,6 +145,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .due-row > :not(:first-child) { flex: none; }
 /* "Plan time" (PlanTime.tsx): when the task is planned, under its due date, and the small panel that offers open times. */
 .kv > .plan-line { grid-column: 2; min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
+.kv > .focus-row { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
+.kv > .focus-row > .btn:first-child { margin-left: calc(-1 * var(--sp-2)); }
 .plan-words { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .plan-words > svg { color: var(--muted); }
 /* A quiet button that starts the line has its words, not its padding, in line with the fields. */
@@ -614,14 +616,17 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
   .tb-find .inp { width: 150px; }
   .tl { padding: var(--sp-15) var(--sp-3) var(--sp-4); }
 }
-/* Two full rows instead of two ragged ones: search takes the width Filters leaves, and More sits at the right edge under it. */
-@media (max-width: 520px) {
-  .tb-bar > .tb-find { flex: 1 1 120px; }
+/* Two full rows instead of two ragged ones: search takes the width Filters leaves, and More sits at the right edge under it.
+   Search asks for enough that the views never fit beside it, which would leave More on a row of its own. */
+@media (max-width: 560px) {
+  .tb-bar > .tb-find { flex: 1 1 45%; }
   .tb-bar > .tb-find .inp { width: 100%; max-width: none; }
   .tb-bar > .grow:not([role]) { display: none; }
   .tb-bar > .mini-seg + .ib { order: 2; margin-left: auto; }
   .tb-bar > .tb-count { order: 1; margin-left: auto; }
   .tb-bar > .tb-count ~ .ib { margin-left: 0; }
+}
+@media (max-width: 520px) {
   /* Delete keeps its icon and its name for a screen reader, so Save stays on the same line as Close. */
   .ts-delete { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
@@ -1098,12 +1103,14 @@ button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-off
    Small faces across the card's lower edge: over the card, so nothing in it moves, and clear of the due date above them. */
 .t-here { position: absolute; right: var(--sp-25); bottom: -7px; display: inline-flex; align-items: center; animation: mini-fade var(--dur-enter) var(--ease); }
 .t-here[data-gone] { opacity: 0; transition: opacity var(--dur-exit) var(--ease); }
+/* The same faces beside an open task's column: no taller than that line, so nothing under it moves. */
+.t-with { display: inline-flex; align-items: center; margin-block: calc(-1 * var(--sp-1)); animation: mini-fade var(--dur-enter) var(--ease); }
 .t-face { display: inline-flex; border-radius: var(--r-pill); box-shadow: 0 0 0 1.5px var(--pop); }
 .t-face + .t-face { margin-left: calc(-1 * var(--sp-1)); }
 .t-more { box-sizing: border-box; min-width: 18px; height: 18px; align-items: center; justify-content: center; padding: 0 var(--sp-1); background: var(--pop); color: var(--ink2); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
 .task-fly .t-here { visibility: hidden; }
-:root[data-motion="reduced"] .t-here { animation: none; transition: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .t-here { animation: none; transition: none; } }
+:root[data-motion="reduced"] :is(.t-here, .t-with) { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.t-here, .t-with) { animation: none; transition: none; } }
 @media (forced-colors: active) { .t-face { outline: 1px solid CanvasText; } }
 /* With more contrast asked for, a floating surface keeps a drawn edge round its shadow. */
 :root[data-contrast="more"] .tb-in-people { border-color: var(--hair3); }
