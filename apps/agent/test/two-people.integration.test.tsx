@@ -90,6 +90,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     expect((await asha.c.store.getConversation("c1"))?.items).toEqual(conv.items);
     await asha.pick("Shared chats");
     (await until("the row", () => all(".tc-row")[0])).click();
+    // She lets the team see when her agent works. Ben sees that it does, and nothing else about it.
+    const now = await mb.collab.room("chat-now", { presenceMs: 0 });
+    const works = (running: boolean) => { const { sessions } = asha.c.state; (asha.c as unknown as { set(p: object): void }).set({ sessions: { ...sessions, c1: { ...(sessions.c1 ?? { queue: [] }), running } } }); };
+    (await until("the switch", () => (all(".tc-pane [role=switch]") as HTMLButtonElement[]).find((b) => !b.disabled))).click();
+    await until("it is on", () => all(".tc-pane [role=switch]")[0]?.getAttribute("aria-checked") === "true");
+    works(true);
+    await until("working, at Ben", () => (now.entries()[0]?.value as { is?: string })?.is === "working");
+    expect(now.entries()[0]?.by).toBe(t.of("Asha").id);
+    works(false);
+    await until("finished, at Ben", () => (now.entries()[0]?.value as { is?: string })?.is === "finished");
     await press("Update…");
     (await until("what she kept back, still unticked", () => { const ticks = document.querySelectorAll<HTMLInputElement>(".tc-choices input[type=checkbox]"); return ticks.length === 3 && !ticks[2]?.checked ? ticks[0] : undefined; })).click();
     await press("Update shared chat");
@@ -98,6 +108,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     await press("Stop sharing…");
     await press("Stop sharing");
     await until("gone for everyone", () => list.entries().length === 0);
+    await until("nothing said of it", () => now.entries().length === 0);
+    now.close();
     await asha.close();
     list.close();
   } finally { await t.end(); }

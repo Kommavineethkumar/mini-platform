@@ -7,6 +7,8 @@ import {
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { doneScreen, dueWidget } from "./glances";
 import { remind } from "./remind";
+import { entryProblem, ROOM, type SharedValue, waitingFor } from "./shared";
+import { readCopies } from "./teamCopy";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -225,7 +227,14 @@ export default defineWorker<Actions>({
     return { chores: (await readGone(ctx)).sort((a, b) => (a.on < b.on ? 1 : -1)).map((g) => ({ id: g.chore.id, name: g.chore.name, when: g.on === day ? "deleted today" : `deleted ${dateText(g.on, day)}` })) };
   },
 
-  async "chores.remind.v1"(_input, ctx) { return remind(ctx, async (day) => reminderText((await readAll(ctx)).map((c) => rowOf(c, day)))); },
+  async "chores.remind.v1"(_input, ctx) {
+    return remind(ctx, async (day) => {
+      // What the shared chores say must not keep the person from hearing about their own.
+      const [all, teams] = await Promise.all([readAll(ctx), readCopies<SharedValue>(ctx, ROOM, entryProblem, day).catch(() => [])]);
+      const rows = all.map((c) => rowOf(c, day)), text = reminderText(rows, teams.reduce((n, t) => n + waitingFor(t.entries, t.me, day), 0));
+      return text ? { text, ...(reminderText(rows) ? {} : { side: "shared" }) } : null;
+    });
+  },
 
   async "chores.widget.due.v1"(_input, ctx) {
     const day = today();

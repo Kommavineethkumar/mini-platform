@@ -69,7 +69,7 @@ export function ComparePicker({ path, onPick, onClose }: { path: string; onPick:
   const row = (item: Choice, where: boolean) => <button key={item.path} type="button" class={`file-row${where ? " with-sub" : ""}`} title={item.path} onKeyDown={step} onClick={() => onPick(item.path)}>
     <span class={`ficon tone-${fileTone({ kind: "file", name: item.name })}`} aria-hidden="true"><Icon name={fileIcon({ kind: "file", name: item.name })} size={14} /></span>
     {where ? <span class="file-text"><span class="file-name">{item.name}</span><span class="file-sub">{parentPath(item.path) || "Workspace"}</span></span> : <span class="file-name">{item.name}</span>}
-    {relativeTime(item.mtime) && <span class="row-meta cmp-when">{relativeTime(item.mtime)}</span>}<span class="row-meta mono">{formatBytes(item.size)}</span>
+    {relativeTime(item.mtime) && <span class="row-meta cmp-when">{relativeTime(item.mtime)}</span>}<span class="row-meta row-size">{formatBytes(item.size)}</span>
   </button>;
   const place = folder ? leaf(folder) : "Workspace";
   return <Dialog title={`Compare ${name} with…`} sub="Nothing is changed in either file." width={480} onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>

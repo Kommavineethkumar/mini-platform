@@ -51,7 +51,7 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
   },
   "schedule.event.starting": {
     appId: "dev.mini.schedule", app: "Schedule", label: "An event is about to start", when: "an event is about to start", past: "an event was about to start", cooldown: 60,
-    needs: "Runs 5 minutes before, while “Remind me before my events” is on in Schedule's settings. To use the names of events only you can see, turn on “Let Chat and routines read my Only me events” there too.",
+    needs: "Runs 5 minutes before, while “Remind me before my events” is on in Schedule's settings.",
     things: [{ key: "eventId", types: ["event"], use: "the event that is about to start" }, TITLE("what the event is called")],
     causes: ["schedule.event.create.v1"],
   },

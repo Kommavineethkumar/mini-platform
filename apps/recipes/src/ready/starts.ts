@@ -30,7 +30,6 @@ export interface Start {
 const mine = (id: string): Recipe => TIDY.find((r) => r.id === id) as Recipe;
 
 const NOTES = "dev.mini.notes", FILES = "dev.mini.files", EDITOR = "dev.mini.editor", SPENDING = "dev.mini.spending", SCHEDULE = "dev.mini.schedule", BROWSER = "dev.mini.browser";
-const PRIVATE_EVENTS = "An event only you can see comes as “A private event”. To use its real title, turn on “Let Chat and routines read my Only me events” in Schedule’s settings.";
 const FILE = { name: "path", label: "File", type: "path", required: true } as const;
 const THE_FILE = { path: "path" };
 
@@ -40,7 +39,6 @@ export const STARTS: readonly Start[] = [
     title: "Make a note for each meeting",
     when: { on: "meeting", before: 10 },
     eventInputs: { title: "title", time: "time", people: "people", link: "link" },
-    tip: PRIVATE_EVENTS,
     recipe: {
       id: "start-meeting-note",
       title: "Start a meeting note",
@@ -147,7 +145,6 @@ export const STARTS: readonly Start[] = [
     title: "Look back before each meeting",
     when: { on: "meeting", before: 30 },
     eventInputs: { title: "title", people: "people" },
-    tip: PRIVATE_EVENTS,
     recipe: {
       id: "meeting-look-back",
       title: "Look back before a meeting",

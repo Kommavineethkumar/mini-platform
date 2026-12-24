@@ -1391,6 +1391,16 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
+/// Takes the `input` and `output` schemas off a catalogue entry's actions. They are over half of the list's bytes and grow with
+/// every app, and only a call needs them: an installed app's are in `GET /apps` and `GET /actions`.
+fn without_action_schemas(entry: &mut Value) {
+    let Some(actions) = entry.get_mut("manifest").and_then(|m| m.get_mut("actions")).and_then(Value::as_array_mut) else { return };
+    for action in actions.iter_mut().filter_map(Value::as_object_mut) {
+        action.remove("input");
+        action.remove("output");
+    }
+}
+
 async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, Query(q): Q) -> ApiResult<Response> {
     c.need_sc()?;
     let ctx = ctx_from_query(&s, &q)?;
@@ -1452,6 +1462,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
+    out.iter_mut().for_each(without_action_schemas);
     let payload = match unchecked {
         Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
         None => Value::Array(out),
