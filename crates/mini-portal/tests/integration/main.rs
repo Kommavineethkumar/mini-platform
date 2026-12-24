@@ -73,6 +73,7 @@ mod review_workflow;
 mod run_control;
 mod schedule_reviewed_event;
 mod setup_code;
+mod setup_page;
 mod shared_action_fixture;
 mod skills_policy;
 mod snapshot_quota;

@@ -82,9 +82,11 @@ import {
   type RoutineCreateInput,
   validateRecipe,
 } from "./core";
-import { type RunningMark, isLive, recipeEntries } from "./sidebar";
+import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
+import { setRest } from "@mini/sdk/openItems";
+import type { SidebarEntry } from "@mini/types";
 
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
@@ -776,7 +778,12 @@ async function publishSidebar(ctx: WorkerCtx) {
     const history = ofRecipes.length ? await kv.many<RunRecord[]>(ctx, ofRecipes.map((r) => KEY.history + r.id)) : new Map<string, RunRecord[]>();
     const runs = [...(manual ?? []), ...[...history.values()].flat()];
     const titles = new Map(recipes.map((r) => [r.id, r.title] as const));
-    await ctx.cap("shell.sidebar", "set", { entries: recipeEntries(runs, marks, (id) => titles.get(id), now) });
+    // Not `set`: the views' rows of recipes not saved yet (src/ui/drafts.ts) are not ours to take away.
+    await setRest({
+      list: async () => (await ctx.cap<{ entries?: SidebarEntry[] }>("shell.sidebar", "list", {})).entries ?? [],
+      upsert: async (entries) => { await ctx.cap("shell.sidebar", "upsert", { entries }); return entries.length; },
+      remove: async (ids) => { await ctx.cap("shell.sidebar", "remove", { ids }); return ids.length; },
+    }, DRAFT_ROW, recipeEntries(runs, marks, (id) => titles.get(id), now));
     for (const m of marks) {
       if (m?.runId && !isLive(m, now)) await kv.del(ctx, KEY.running + m.runId).catch(() => undefined);
     }

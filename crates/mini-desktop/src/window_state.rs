@@ -702,9 +702,26 @@ pub fn popover_rect(anchor: (f64, f64, f64, f64), work_area: MonitorRect, width:
     (x.round(), y.round(), w, h)
 }
 
+/// Where a menu bar popover hangs when there is no icon to hang from (opened by its key with the icon hidden or absent): the
+/// corner of `work_area` where `os` keeps its icons. A point, for [`popover_rect`] to clamp inside the screen.
+pub fn corner_anchor(work_area: MonitorRect, os: mini_host::os::Os) -> (f64, f64, f64, f64) {
+    let (x, y, w, h) = work_area;
+    (x + w, if os.is_windows() { y + h } else { y }, 0.0, 0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn with_no_icon_the_popover_opens_in_the_corner_the_icons_live_in() {
+        use mini_host::os::Os;
+        let wa: MonitorRect = (100.0, 25.0, 1440.0, 875.0);
+        for os in [Os::Mac, Os::Linux] {
+            assert_eq!(popover_rect(corner_anchor(wa, os), wa, 360.0, 380.0), (1172.0, 31.0, 360.0, 380.0), "{os:?}: top right");
+        }
+        assert_eq!(popover_rect(corner_anchor(wa, Os::Windows), wa, 360.0, 380.0), (1172.0, 512.0, 360.0, 380.0), "bottom right");
+    }
 
     #[test]
     fn the_ground_round_trips_and_only_plain_hex_is_taken() {

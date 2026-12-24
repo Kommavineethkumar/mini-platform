@@ -487,7 +487,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     <section class="bd-thread" aria-label="Chat">
       {top}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
-        {folded > 0 && <EarlierTurns turns={turns.slice(0, folded)} view={turnAt} />}
+        {folded > 0 && <EarlierTurns key={turns[0]?.id} turns={turns.slice(0, folded)} view={turnAt} />}
         {turns.slice(folded).map((_, k) => turnAt(folded + k))}
         {ask?.answering && (
           <article class="bd-turn bd-asked" aria-busy="true">
@@ -547,9 +547,9 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <article class="bd-turn bd-turn-question">
             <p class="bd-turn-ask">{splitPointed(planQuestion.ask).said}</p>
             <p class="bd-turn-say bd-turn-line"><span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span><span>{planQuestion.question}</span></p>
-            <p class="muted small">Type your answer below and Builder will make the app.</p>
-            <div class="bd-turn-foot">
-              <Button kind="ghost" size="sm" onClick={planQuestion.onSkip}>Choose for me</Button>
+            <p class="bd-turn-hint muted small">Type your answer below and Builder will make the app.</p>
+            <div class="bd-turn-foot bd-turn-skip">
+              <Button size="sm" onClick={planQuestion.onSkip}>Choose for me</Button>
             </div>
           </article>
         )}
@@ -608,7 +608,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             </fieldset>
           </div>
         )}
-        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
+        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : unsent && turns.length === 0 ? "Say it another way" : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
         <div class="bd-thread-send">
           {text.trim() && (

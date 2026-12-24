@@ -140,3 +140,15 @@ it("shows Insert decision template only once the task is marked as a decision", 
   expect(button("Unmark decision")).toBeDefined();
   expect(button("Insert decision template")).toBeDefined();
 });
+
+it("wraps a long title in full, and keeps it one line of text", async () => {
+  await show(task);
+  const title = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Task title"]'));
+  expect(title.tagName).toBe("TEXTAREA");
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  title.dispatchEvent(enter);
+  expect(enter.defaultPrevented).toBe(true);
+  await act(async () => { title.value = "Release\n checklist"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(title.value).toBe("Release checklist");
+  expect(title.parentElement?.getAttribute("data-title")).toBe("Release checklist"); // the copy that sizes the box
+});
