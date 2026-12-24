@@ -175,3 +175,6 @@ pure, and `parseCiteDetails` is its boundary.
   card (`mini.creative.sources.v1`, the newest 500). Reading follows the same rule. A card whose source does not read stands without one.
 * **Stickies** put on a board from the Browser, the Reader, Notes and the Agent each carry the place they came from
   (cross-app-flow.md, "Put on a board from research apps").
+* **Flashcards** (`apps/flashcards/src/source.ts`): the optional field `source` on a card, a `SourceRef` with the words the card rests on,
+  and `made`, the two sides as they came from there, which tell a card the person changed from one they did not. Making cards from the same
+  place again (`sourceKey`) updates them. A card never takes its source into a deck that teammates share.

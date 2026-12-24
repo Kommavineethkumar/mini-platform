@@ -11,7 +11,7 @@ import { fakePortal, type FakePortal } from "./fakePortal";
 // biome-ignore lint/suspicious/noExplicitAny: read field by field
 type Out = Record<string, any>;
 const act = (id: string) => (p: FakePortal, input: unknown = {}, over: Partial<WorkerCtx> = {}): Promise<Out> => (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<Out>>)[id](input, p.ctx(over));
-const list = act("platform.team.questions.v1"), ask = act("platform.team.question.ask.v1"), pick = act("platform.team.question.answer.v1"), close = act("platform.team.question.close.v1"), read = act("platform.team.discussion.read.v1"), recap = act("platform.team.recap.v1");
+const list = act("platform.team.questions.v1"), ask = act("platform.team.question.ask.v1"), pick = act("platform.team.question.answer.v1"), close = act("platform.team.question.close.v1"), reopen = act("platform.team.question.reopen.v1"), read = act("platform.team.discussion.read.v1"), recap = act("platform.team.recap.v1"), decide = act("platform.team.discussion.decide.v1");
 const board = { app: "dev.mini.canvas", key: "b1", title: "Launch board" }, ids = { app: board.app, key: board.key };
 const claude = { actor: { kind: "external", agentId: "a1", name: "Claude" } as WorkerCtx["actor"] };
 const colour = { text: "Blue or green?", answers: ["Blue", "Green"], several: false };
@@ -151,6 +151,27 @@ describe("platform.team.question.ask and close", () => {
     expect([...p.rooms.picks.keys()].sort()).toEqual([askId(m.id), pickId(m.id, "u_ben")]);
     expect(await close(p, shut)).toMatchObject({ changed: false, note: "It is closed already." });
     expect((await list(p, { show: "asked" })).questions).toEqual([]);
+  });
+
+  it("gives the person's own question another end, and opens a closed one again without what came too late", async () => {
+    const p = fakePortal({}), on = { ...board, seq: 1, text: "Which day?" };
+    await ask(p, { ...board, text: "Which day?", answers: ["Mon", "Tue"] }, claude);
+    const m = p.channels[0].messages[0] as unknown as Message, late = (who: string, n: number) => p.rooms.picks.set(pickId(m.id, who), { value: pickValue(m, [n]), seq: 900, by: who, at: Date.now() });
+    p.rooms.picks.set(pickId(m.id, "u_ben"), { value: pickValue(m, [1]), seq: 101, by: "u_ben", at: Date.now() });
+    const closes = new Date(Date.now() + 86_400_000).toISOString();
+    expect(await reopen(p, { ...on, closes })).toMatchObject({ changed: true, question: { open: true, closes, people: 1 } });
+    expect(await reopen(p, { ...on, closes })).toMatchObject({ changed: false, note: "It closes at that time already." });
+    await close(p, on);
+    late("u_vic", 0);
+    const open = await reopen(p, on) as { question: Record<string, unknown> };
+    expect(open).toMatchObject({ changed: true, question: { open: true, people: 1, answers: [{ by: [] }, { by: [expect.any(String)] }] } });
+    expect(open.question).not.toHaveProperty("closes");
+    expect(p.rooms.picks.has(pickId(m.id, "u_vic"))).toBe(false);
+    for (const bad of ["Friday", new Date(Date.now() - 1).toISOString(), new Date(m.at + 31 * 86_400_000).toISOString()]) await expect(reopen(p, { ...on, closes: bad }), bad).rejects.toMatchObject({ code: "invalid_input" });
+    await decide(p, { ...board, seq: 1, text: m.body });
+    await expect(reopen(p, { ...on, closes })).rejects.toMatchObject({ code: "conflict" });
+    // Somebody else's, and one that is older than a question lives.
+    await expect(reopen(asked().p, { ...on, text: "Blue or green?" })).rejects.toMatchObject({ code: "forbidden" });
   });
 
   it("closes only what the person asked", async () => {

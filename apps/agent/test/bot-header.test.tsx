@@ -234,7 +234,7 @@ describe("Deleting from the chat list", () => {
     await settle();
     const dialog = document.querySelector<HTMLElement>('[role="alertdialog"][aria-label="Delete Scout"]');
     expect(dialog?.textContent).toContain("Delete Scout?");
-    expect([...(dialog?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim())).toEqual(["Delete bot", "Cancel"]);
+    expect([...(dialog?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim())).toEqual(["Delete bot", "Archive instead", "Cancel"]);
   });
 
   it("still asks about a plain chat as a chat", async () => {
