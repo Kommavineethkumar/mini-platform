@@ -5,6 +5,7 @@ import type { CollabScope } from "@mini/types";
 import { parseCoreDoc, type CoreAnswer, type CoreDoc, type CoreEntry, type CoreOp, type CoreRoom } from "@mini/types/coreRoom";
 import { HostError, req } from "../api/client";
 import { CORE } from "./layout";
+import { readAnew, sameRead } from "./sameRead";
 
 export { parseCoreDoc, type CoreAnswer, type CoreDoc, type CoreEntry, type CoreOp, type CoreRoom } from "@mini/types/coreRoom";
 
@@ -28,6 +29,9 @@ export async function readCoreRoom(scope: CollabScope, room: CoreRoom, since = 0
   return path ? parseCoreDoc(await req<unknown>("GET", path)) : null;
 }
 
+/** What the room `starters` holds of a place, for the parts of Home that all look when it comes up: they share one read (sameRead.ts). */
+export const startersIn = (scope: CollabScope): Promise<readonly CoreEntry[]> => sameRead(`starters ${coreRoomPath(scope, "starters")}`, async () => (await readCoreRoom(scope, "starters"))?.entries ?? []);
+
 /** The room is not this person's to see, or no longer, or the Portal has none. Any other error is a Portal that did not answer. */
 export const roomClosed = (e: unknown): boolean => e instanceof HostError && (e.status === 403 || e.status === 404);
 
@@ -35,7 +39,7 @@ export const roomClosed = (e: unknown): boolean => e instanceof HostError && (e.
 export async function writeCoreRoom(scope: CollabScope, room: CoreRoom, session: string, ops: CoreOp[]): Promise<CoreAnswer | null> {
   const path = coreRoomPath(scope, room, "/ops");
   if (!path) return null;
-  const r = await req<Partial<CoreAnswer> | null>("POST", path, { session, ops });
+  const r = await req<Partial<CoreAnswer> | null>("POST", path, { session, ops }).finally(readAnew);
   return { applied: Array.isArray(r?.applied) ? r.applied : [], rejected: Array.isArray(r?.rejected) ? r.rejected : [] };
 }
 

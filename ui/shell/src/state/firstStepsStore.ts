@@ -5,7 +5,7 @@ import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreOp } from "@mini/types/coreRoom";
 import { HostError, explain } from "../api/client";
-import { readCoreRoom, writeCoreRoom } from "./coreRooms";
+import { readCoreRoom, startersIn, writeCoreRoom } from "./coreRooms";
 import { LIST_ID, cleanSteps, countDone, doneId, doneValue, isOn, listValue, oldDone, parseDone, parseList, parseStepsBook, putMine, ticked, type Mine, type Progress, type Step, type StepList, type StepsBook } from "./firstSteps";
 import { activeTeamScope, eventIn, openItemOf } from "./itemDiscussions";
 import { CORE } from "./layout";
@@ -32,7 +32,7 @@ export function whyNotKept(e: unknown, scope: CollabScope): NotKept {
 
 export interface Steps { list: StepList | null; progress: Progress[]; /** What somebody new missed in it, until it is looked at. */ missing: Missing[] }
 export async function readSteps(scope: CollabScope): Promise<Steps> {
-  const entries = (await readCoreRoom(scope, "starters"))?.entries ?? [];
+  const entries = await startersIn(scope);
   return { list: entries.flatMap((e) => parseList(e) ?? [])[0] ?? null, progress: entries.flatMap((e) => parseDone(e) ?? []), missing: waitingIn(entries) };
 }
 
