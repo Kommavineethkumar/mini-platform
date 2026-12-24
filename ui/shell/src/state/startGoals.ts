@@ -97,6 +97,20 @@ export function addApp(id: string): Promise<string | null> {
   return run;
 }
 
+/** Add one app and wait until it can be opened. Null when it can (also when it was here all along), else why not, in plain words. */
+export async function addAppReady(id: string): Promise<string | null> {
+  if (openable().includes(id)) return null;
+  await loadBundledApps();
+  const problem = await addApp(id);
+  if (problem) return problem;
+  for (let tries = 0; tries < 5; tries++) {
+    if (tries) await new Promise((r) => setTimeout(r, 100 * tries));
+    await refreshApps().catch(() => {});
+    if (openable().includes(id)) return null;
+  }
+  return `Mini could not open ${bundledApps.peek().get(id)?.name ?? "the app"}. Try again.`;
+}
+
 /**
  * Add what a goal needs and open it. Null when it is open, else one plain sentence about what stopped it. `folder` is false where
  * the row pressed did not say that a folder gets made: its apps then ask for one themselves.

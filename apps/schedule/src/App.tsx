@@ -1265,6 +1265,8 @@ export function App() {
   // The shell's list of things to start: `{ startWith: "week" }` opens "Block out my week" once the events are read.
   const [weekAsked, setWeekAsked] = useState(false);
   useEffect(() => { try { return mini.onViewParams((p) => { if ((p as { startWith?: unknown } | null)?.startWith === "week") setWeekAsked(true); }); } catch { return undefined; } }, []);
+  // `{ day: "2027-05-03" }`: at that day, in the view that is open.
+  useEffect(() => { try { return mini.onViewParams((p, h) => { const day = (p as { day?: unknown } | null)?.day, at = typeof day === "string" && !h.resume ? dayFromKey(day) : null; if (at !== null) { portfolio.close(); setAnchor(at); } }); } catch { return undefined; } }, []);
   const openBlocks = useRef<(() => void) | null>(null);
   openBlocks.current = null;
   useEffect(() => { if (weekAsked && openBlocks.current) { setWeekAsked(false); openBlocks.current(); } });

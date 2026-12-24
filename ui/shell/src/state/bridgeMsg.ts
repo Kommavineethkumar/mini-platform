@@ -32,6 +32,7 @@ import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
+import { FIRST_DONE, parseFirstDone, type FirstDoneMessage } from "@mini/types/firstDone";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
 import { BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
@@ -146,6 +147,8 @@ export type AppMessage =
    * its input only (`@mini/types/actionDid`, CONTRACT § 5). Kept only while a recipe is being recorded (state/recdoStore.ts).
    */
   | ({ type: "action.did" } & ActionDid)
+  /** The person finished their first real thing in this app, so one next step may be offered (frame/nextSteps.ts, `@mini/types/firstDone`). */
+  | ({ type: "first.done" } & FirstDoneMessage)
   /** One surface (labs): an item in this app is the same object as an item in another app (`@mini/types/oneSurface`, CONTRACT § 5). */
   | SurfaceMessage
   /** Change it by pointing: the app's named part under the point the shell asked about (`@mini/types/pointParts`, CONTRACT § 5). */
@@ -601,6 +604,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case ACTION_DID: { // Recipes by doing (labs): an action the person ran in the app's own screen; checked here, kept only while recording
       const m = parseActionDid(d);
       return m ? { type: "action.did", ...m } : null;
+    }
+    case FIRST_DONE: {
+      const m = parseFirstDone(d);
+      return m ? { type: "first.done", ...m } : null;
     }
     case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open": case "surface.restore": case "surface.long": case "surface.choose":
       return parseSurfaceMessage(d); // One surface (labs): checked here, acted on only with the lab on (state/oneSurfaceStore.ts)

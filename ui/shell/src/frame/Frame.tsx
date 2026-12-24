@@ -157,6 +157,7 @@ import { FirstHintMount } from "./FirstHint";
 import { fastUse, wireFirstHints } from "../state/firstHints";
 import { wireFirstWeek } from "../state/firstWeek";
 import { wireMoments } from "../state/moments";
+import { wireNextSteps } from "./nextSteps";
 import { runMoment } from "./momentActions";
 import { USEFUL_STEPS } from "./firstWeekSteps";
 import { labMoving } from "../state/labSignals";
@@ -402,6 +403,7 @@ export function Frame() {
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
+  useEffect(() => whenIdle(wireNextSteps), []);
   const lm = layoutMode.value;
   // A full-window core page (Themes) stands over the shell; drawn into the class so a re-render never drops it.
   const themesCover = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");
