@@ -8,6 +8,9 @@ describe("backstageOf", () => {
   it("knows what is made for a widget, another app or an agent", () => {
     for (const id of ["agent.widget.bots.v1", "notes.launcher.search.v1", "reader.kept.list.v1", "agent.bot.state.v1", "agent.delegate.parallel.v1", "browser.fill_form.v1", "recipes.note.runs.v1", "teamboard.portfolio.schedule.v1", "moldable.notebook.run.v1", "notes.about.v1", "notes.todos.dated.v1"]) expect(backstageOf(act(id))).toBe(2);
   });
+  it("and links between items, which have their own list", () => {
+    for (const id of ["bills.linked.items.v1", "platform.items.linked.v1", "platform.items.link.v1"]) expect(backstageOf(act(id))).toBe(2);
+  });
   it("and what asks for an id", () => {
     expect(backstageOf(act("notes.delete.v1", "destructive", ["id"]))).toBe(1);
     expect(backstageOf(act("recipes.run.undo.v1", "local", ["runId"]))).toBe(1);

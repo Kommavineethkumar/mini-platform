@@ -61,7 +61,8 @@ export function wordsProblem(texts: readonly string[], most: number): string | n
 
 const norm = (t: string) => t.replace(/\s+/g, " ").trim();
 export function sentences(text: string): string[] {
-  return (norm(text).match(/[^.!?]+(?:[.!?]+|$)/g) ?? []).map((s) => s.trim()).filter((s) => /[\p{L}\p{N}]/u.test(s));
+  // A line of its own is a thing of its own: a list typed without full stops stays a list.
+  return text.split(/\n+/).flatMap((line) => norm(line).match(/[^.!?]+(?:[.!?]+|$)/g) ?? []).map((s) => s.trim().replace(/^(?:[-*•]|\[[ x]?\])\s+/i, "")).filter((s) => /[\p{L}\p{N}]/u.test(s));
 }
 
 const QUESTION = /\?\s*$|^(?:open question|question|not sure|unclear|do we know|does anyone know|who owns|we still (?:need|have) to (?:find out|decide|check))\b/i;
@@ -127,7 +128,8 @@ export function buildDraft(args: { id: string; transcript: string; today: string
     const line = { text: x.text, from: x.id, included: true };
     if (QUESTION.test(x.text)) questions.push({ id: `q${questions.length + 1}`, ...line, text: x.text.replace(/^(?:open question|question)\s*[:,-]?\s*/i, "") });
     else if (TASK.test(x.text) && tasks.length < MAX_TASKS) tasks.push({ id: `t${tasks.length + 1}`, ...line, text: taskTitle(x.text), assignee: resolveAssignee(x.text, members) });
-    else if (summary.length < 4) summary.push({ id: `s${summary.length + 1}`, ...line });
+    // Every other sentence is in the summary: one left out would be lost without a word.
+    else summary.push({ id: `s${summary.length + 1}`, ...line });
   }
   return { id: args.id, title: `Debrief ${args.today}`, excerpts, summary, questions, tasks, keepTranscript: false, project: args.project ?? null, members };
 }
@@ -197,7 +199,18 @@ export function setExcerptRemoved(d: Draft, id: string, removed: boolean): Draft
   return { ...d, excerpts: d.excerpts.map((x) => (x.id === id ? { ...x, removed, flagged: removed ? x.flagged : false } : x)) };
 }
 
-type Group = "summary" | "questions" | "tasks";
+export type LineGroup = "summary" | "questions" | "tasks";
+type Group = LineGroup;
+/** A line that was sorted wrong goes to the group it belongs in, at its end, with its words, its tick and the transcript line it came from. */
+export function moveLine(d: Draft, from: Group, id: string, to: Group, nextId: () => string): Draft {
+  const line = (d[from] as Line[]).find((l) => l.id === id);
+  if (!line || from === to) return d;
+  const base: Line = { id: nextId(), text: to === "tasks" ? taskTitle(line.text) : line.text, from: line.from, included: line.included };
+  const said = d.excerpts.find((x) => x.id === line.from)?.text ?? line.text;
+  const moved = to === "tasks" ? { ...base, assignee: resolveAssignee(said, d.members) } : base;
+  return { ...d, [from]: (d[from] as Line[]).filter((l) => l !== line), [to]: [...(d[to] as Line[]), moved] } as Draft;
+}
+
 export function editLine(d: Draft, group: Group, id: string, patch: { text?: string; included?: boolean }): Draft {
   const apply = <T extends Line>(l: T): T => (l.id === id ? { ...l, ...(patch.text !== undefined ? { text: patch.text } : {}), ...(patch.included !== undefined ? { included: patch.included } : {}) } : l);
   return { ...d, [group]: (d[group] as Line[]).map(apply) } as Draft;

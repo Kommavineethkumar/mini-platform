@@ -1,0 +1,1391 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.workouts",
+  "name": "Workouts",
+  "version": "0.1.0",
+  "publisher": {"id": "mini", "name": "Mini"},
+  "description": "Write down your sets, runs and other exercise in seconds, see what you did last time beside today, and look back at how each exercise is going.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {"ui": "ui/index.html", "worker": "worker.js"},
+  "views": [{"id": "main", "title": "Workouts", "slots": ["pane", "full-page", "sidebar-panel", "dock"], "default": "pane"}],
+  "capabilities": [{"id": "storage.kv", "reason": "Keep your workouts, plans and exercises on this device"}],
+  "actions": [
+    {
+      "id": "workouts.log.v1",
+      "title": "Write down a workout",
+      "description": "Use this when someone says what exercise they did: “ran 5 km in 28 min yesterday”, “bench press 60 kg 3x8, row 50 kg 3x10”. Give their words as text, or exercises with their sets. It is for what was done, not for a plan, and says how it was understood.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {"type": "string", "maxLength": 600, "description": "One line, like: bench press 60 kg 3x8, plank 1 min yesterday"},
+          "date": {"type": "string", "description": "The day as YYYY-MM-DD, today when left out"},
+          "name": {"type": "string", "description": "What to call it, like Upper body"},
+          "note": {"type": "string"},
+          "exercises": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string", "description": "Of an exercise they have"},
+                "name": {"type": "string", "description": "Bench press"},
+                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "Only for a new exercise, when its sets do not say it"},
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "weight": {"type": "number", "description": "In weightUnit"},
+                      "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                      "reps": {"type": "integer"},
+                      "distance": {"type": "number", "description": "In distanceUnit"},
+                      "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                      "seconds": {"type": "integer"}
+                    }
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": ["sets"]
+            }
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "workout": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "date": {"type": "string"},
+              "name": {"type": "string", "description": "What the person called it, or empty"},
+              "title": {"type": "string", "description": "The name, or else its exercises"},
+              "note": {"type": "string"},
+              "exercises": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weight": {"type": "number", "description": "In weightUnit"},
+                          "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                          "reps": {"type": "integer"},
+                          "distance": {"type": "number", "description": "In distanceUnit"},
+                          "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                          "seconds": {"type": "integer"}
+                        }
+                      }
+                    },
+                    "text": {"type": "string", "description": "Its sets in words, in the person's units"}
+                  },
+                  "required": ["id", "name", "kind", "sets", "text"]
+                }
+              },
+              "text": {"type": "string"}
+            },
+            "required": ["id", "date", "name", "title", "note", "exercises", "text"]
+          },
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          }
+        },
+        "required": ["workout", "message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Writes down {text}"}
+    },
+    {
+      "id": "workouts.recent.v1",
+      "title": "List recent workouts",
+      "description": "Use this when someone asks what they did lately, this week or on a day. Their workouts, newest first, with every set.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "How many, 20 when left out"},
+          "before": {"type": "string", "description": "The next of the last answer, for the ones before it"}
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "workouts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "date": {"type": "string"},
+                "name": {"type": "string", "description": "What the person called it, or empty"},
+                "title": {"type": "string", "description": "The name, or else its exercises"},
+                "note": {"type": "string"},
+                "exercises": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {"type": "string"},
+                      "name": {"type": "string"},
+                      "kind": {
+                        "type": "string",
+                        "enum": ["weight", "reps", "time", "distance"],
+                        "description": "weight: weight and reps; reps; time; distance: distance and time"
+                      },
+                      "sets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "weight": {"type": "number", "description": "In weightUnit"},
+                            "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                            "reps": {"type": "integer"},
+                            "distance": {"type": "number", "description": "In distanceUnit"},
+                            "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                            "seconds": {"type": "integer"}
+                          }
+                        }
+                      },
+                      "text": {"type": "string", "description": "Its sets in words, in the person's units"}
+                    },
+                    "required": ["id", "name", "kind", "sets", "text"]
+                  }
+                },
+                "text": {"type": "string"}
+              },
+              "required": ["id", "date", "name", "title", "note", "exercises", "text"]
+            }
+          },
+          "thisWeek": {"type": "integer", "description": "How many of these are from this week, Monday to today"},
+          "next": {"type": "string", "description": "Give it as before to go on"},
+          "text": {"type": "string"}
+        },
+        "required": ["workouts", "thisWeek", "text"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.get.v1",
+      "title": "See one workout",
+      "description": "Use this to read one workout again by its id.",
+      "input": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+      "output": {
+        "type": "object",
+        "properties": {
+          "workout": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "date": {"type": "string"},
+              "name": {"type": "string", "description": "What the person called it, or empty"},
+              "title": {"type": "string", "description": "The name, or else its exercises"},
+              "note": {"type": "string"},
+              "exercises": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weight": {"type": "number", "description": "In weightUnit"},
+                          "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                          "reps": {"type": "integer"},
+                          "distance": {"type": "number", "description": "In distanceUnit"},
+                          "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                          "seconds": {"type": "integer"}
+                        }
+                      }
+                    },
+                    "text": {"type": "string", "description": "Its sets in words, in the person's units"}
+                  },
+                  "required": ["id", "name", "kind", "sets", "text"]
+                }
+              },
+              "text": {"type": "string"}
+            },
+            "required": ["id", "date", "name", "title", "note", "exercises", "text"]
+          }
+        },
+        "required": ["workout"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.update.v1",
+      "title": "Change a workout",
+      "description": "Use this to correct a workout that is written down: its day, name, note or sets. Exercises replace all that were there.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "date": {"type": "string", "description": "YYYY-MM-DD"},
+          "name": {"type": "string"},
+          "note": {"type": "string"},
+          "exercises": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string", "description": "Of an exercise they have"},
+                "name": {"type": "string", "description": "Bench press"},
+                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "Only for a new exercise, when its sets do not say it"},
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "weight": {"type": "number", "description": "In weightUnit"},
+                      "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                      "reps": {"type": "integer"},
+                      "distance": {"type": "number", "description": "In distanceUnit"},
+                      "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                      "seconds": {"type": "integer"}
+                    }
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": ["sets"]
+            }
+          }
+        },
+        "required": ["id"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "workout": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "date": {"type": "string"},
+              "name": {"type": "string", "description": "What the person called it, or empty"},
+              "title": {"type": "string", "description": "The name, or else its exercises"},
+              "note": {"type": "string"},
+              "exercises": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weight": {"type": "number", "description": "In weightUnit"},
+                          "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                          "reps": {"type": "integer"},
+                          "distance": {"type": "number", "description": "In distanceUnit"},
+                          "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                          "seconds": {"type": "integer"}
+                        }
+                      }
+                    },
+                    "text": {"type": "string", "description": "Its sets in words, in the person's units"}
+                  },
+                  "required": ["id", "name", "kind", "sets", "text"]
+                }
+              },
+              "text": {"type": "string"}
+            },
+            "required": ["id", "date", "name", "title", "note", "exercises", "text"]
+          },
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          }
+        },
+        "required": ["workout", "message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Changes one workout; Undo puts it back as it was"}
+    },
+    {
+      "id": "workouts.delete.v1",
+      "title": "Delete a workout",
+      "description": "Use this when someone asks to delete one workout. It can be brought back for a week.",
+      "input": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+      "output": {
+        "type": "object",
+        "properties": {
+          "workout": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "date": {"type": "string"},
+              "name": {"type": "string", "description": "What the person called it, or empty"},
+              "title": {"type": "string", "description": "The name, or else its exercises"},
+              "note": {"type": "string"},
+              "exercises": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weight": {"type": "number", "description": "In weightUnit"},
+                          "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                          "reps": {"type": "integer"},
+                          "distance": {"type": "number", "description": "In distanceUnit"},
+                          "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                          "seconds": {"type": "integer"}
+                        }
+                      }
+                    },
+                    "text": {"type": "string", "description": "Its sets in words, in the person's units"}
+                  },
+                  "required": ["id", "name", "kind", "sets", "text"]
+                }
+              },
+              "text": {"type": "string"}
+            },
+            "required": ["id", "date", "name", "title", "note", "exercises", "text"]
+          },
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          }
+        },
+        "required": ["workout", "message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Deletes one workout; Undo brings it back"}
+    },
+    {
+      "id": "workouts.restore.v1",
+      "title": "Bring back what was deleted",
+      "description": "Use this to undo a delete: of a workout, a plan, an exercise, or a workout under way.",
+      "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The id in the undo of the delete"}}, "required": ["id"]},
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          }
+        },
+        "required": ["message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Brings back what was deleted"}
+    },
+    {
+      "id": "workouts.exercise.list.v1",
+      "title": "List exercises",
+      "description": "Use this to see which exercises someone keeps and when each was last done, the latest first.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "exercises": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                "last": {"type": "string", "description": "The last day it was done"}
+              },
+              "required": ["id", "name", "kind"]
+            }
+          }
+        },
+        "required": ["exercises"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.exercise.history.v1",
+      "title": "See how one exercise is going",
+      "description": "Use this when someone asks what they did last time or how an exercise is going: every time it was done, newest first, and the best ever. It says what was; do not turn it into advice on how much to lift.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string", "description": "Bench press"},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "How many times, 20 when left out"}
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "exercise": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+            },
+            "required": ["id", "name", "kind"]
+          },
+          "count": {"type": "integer", "description": "In how many workouts it is"},
+          "best": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {"type": "string"},
+                "text": {"type": "string"},
+                "detail": {"type": "string", "description": "The set it was, where text does not say"},
+                "date": {"type": "string"},
+                "workout": {"type": "string"}
+              },
+              "required": ["label", "text", "date", "workout"]
+            }
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "workout": {"type": "string", "description": "The id of the workout"},
+                "date": {"type": "string"},
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "weight": {"type": "number", "description": "In weightUnit"},
+                      "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                      "reps": {"type": "integer"},
+                      "distance": {"type": "number", "description": "In distanceUnit"},
+                      "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                      "seconds": {"type": "integer"}
+                    }
+                  }
+                },
+                "text": {"type": "string"}
+              },
+              "required": ["workout", "date", "sets", "text"]
+            }
+          },
+          "text": {"type": "string"}
+        },
+        "required": ["exercise", "count", "best", "entries", "text"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.exercise.save.v1",
+      "title": "Add or rename an exercise",
+      "description": "Use this to add an exercise to someone's list, or with an id to give one another name.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "Of the one to rename"},
+          "name": {"type": "string"},
+          "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+        },
+        "required": ["name"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "exercise": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+            },
+            "required": ["id", "name", "kind"]
+          },
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          }
+        },
+        "required": ["exercise", "message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Keeps the exercise {name}"}
+    },
+    {
+      "id": "workouts.exercise.delete.v1",
+      "title": "Delete an exercise",
+      "description": "Use this only when someone asks to delete an exercise and everything written down for it. It can be brought back for a week.",
+      "input": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          }
+        },
+        "required": ["message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Deletes the exercise with all its sets; Undo brings it back"}
+    },
+    {
+      "id": "workouts.plan.list.v1",
+      "title": "List workout plans",
+      "description": "Use this when someone asks which plans they have or what is in one.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "exercises": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {"type": "string"},
+                      "name": {"type": "string"},
+                      "kind": {
+                        "type": "string",
+                        "enum": ["weight", "reps", "time", "distance"],
+                        "description": "weight: weight and reps; reps; time; distance: distance and time"
+                      },
+                      "sets": {"type": "integer"},
+                      "each": {
+                        "type": "object",
+                        "properties": {
+                          "reps": {"type": "integer"},
+                          "seconds": {"type": "integer"},
+                          "distance": {"type": "number"},
+                          "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]}
+                        },
+                        "description": "What each set is, without a weight"
+                      },
+                      "text": {"type": "string"}
+                    },
+                    "required": ["id", "name", "kind", "text"]
+                  }
+                },
+                "text": {"type": "string"}
+              },
+              "required": ["id", "name", "exercises", "text"]
+            }
+          },
+          "text": {"type": "string"}
+        },
+        "required": ["plans", "text"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.plan.save.v1",
+      "title": "Save a workout plan",
+      "description": "Use this to make a plan of exercises, or with an id to change one. Sets and reps may be left out: then the last time counts. Use only what the person said; do not make up how much they should do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "Of the plan to change"},
+          "name": {"type": "string"},
+          "exercises": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "Only for a new exercise"},
+                "sets": {"type": "integer"},
+                "each": {
+                  "type": "object",
+                  "properties": {
+                    "reps": {"type": "integer"},
+                    "seconds": {"type": "integer"},
+                    "distance": {"type": "number"},
+                    "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]}
+                  },
+                  "description": "What each set is, without a weight"
+                }
+              }
+            }
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "exercises": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                    "sets": {"type": "integer"},
+                    "each": {
+                      "type": "object",
+                      "properties": {
+                        "reps": {"type": "integer"},
+                        "seconds": {"type": "integer"},
+                        "distance": {"type": "number"},
+                        "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]}
+                      },
+                      "description": "What each set is, without a weight"
+                    },
+                    "text": {"type": "string"}
+                  },
+                  "required": ["id", "name", "kind", "text"]
+                }
+              },
+              "text": {"type": "string"}
+            },
+            "required": ["id", "name", "exercises", "text"]
+          },
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          }
+        },
+        "required": ["plan", "message", "undo"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Saves the plan {name}"}
+    },
+    {
+      "id": "workouts.plan.delete.v1",
+      "title": "Delete a workout plan",
+      "description": "Use this when someone asks to delete a plan. Workouts done with it stay.",
+      "input": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          }
+        },
+        "required": ["message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Deletes the plan; Undo brings it back"}
+    },
+    {
+      "id": "workouts.plan.order.v1",
+      "title": "Put the plans in order",
+      "description": "Use this to change the order of the plans.",
+      "input": {
+        "type": "object",
+        "properties": {"ids": {"type": "array", "items": {"type": "string"}, "description": "The ids of all plans in their new order"}},
+        "required": ["ids"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "exercises": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {"type": "string"},
+                      "name": {"type": "string"},
+                      "kind": {
+                        "type": "string",
+                        "enum": ["weight", "reps", "time", "distance"],
+                        "description": "weight: weight and reps; reps; time; distance: distance and time"
+                      },
+                      "sets": {"type": "integer"},
+                      "each": {
+                        "type": "object",
+                        "properties": {
+                          "reps": {"type": "integer"},
+                          "seconds": {"type": "integer"},
+                          "distance": {"type": "number"},
+                          "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]}
+                        },
+                        "description": "What each set is, without a weight"
+                      },
+                      "text": {"type": "string"}
+                    },
+                    "required": ["id", "name", "kind", "text"]
+                  }
+                },
+                "text": {"type": "string"}
+              },
+              "required": ["id", "name", "exercises", "text"]
+            }
+          }
+        },
+        "required": ["plans"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Puts the plans in another order"}
+    },
+    {
+      "id": "workouts.start.v1",
+      "title": "Begin a workout",
+      "description": "Use this when someone wants to begin a workout now: from a plan, from one they did before, or empty. They write down the sets in the app.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "plan": {"type": "string", "description": "The id or name of a plan"},
+          "workout": {"type": "string", "description": "The id of a workout to do again"},
+          "starter": {"type": "string", "enum": ["full-body", "upper-body", "lower-body", "no-equipment"], "description": "One of the plans to begin with; it is added to their own"}
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": ["object", "null"],
+            "properties": {
+              "id": {"type": "string"},
+              "rev": {"type": "integer"},
+              "date": {"type": "string"},
+              "startedAt": {"type": "integer"},
+              "name": {"type": "string"},
+              "note": {"type": "string"},
+              "rest": {"type": "object", "properties": {"ends": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": ["ends", "seconds"]},
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {"type": "string"},
+                    "ex": {"type": "string", "description": "The id of the exercise"},
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "sets": {"type": "integer"},
+                        "each": {
+                          "type": "object",
+                          "properties": {
+                            "reps": {"type": "integer"},
+                            "seconds": {"type": "integer"},
+                            "distance": {"type": "number"},
+                            "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]}
+                          },
+                          "description": "What each set is, without a weight"
+                        }
+                      }
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "v": {
+                            "type": "object",
+                            "properties": {
+                              "weight": {"type": "number", "description": "In weightUnit"},
+                              "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                              "reps": {"type": "integer"},
+                              "distance": {"type": "number", "description": "In distanceUnit"},
+                              "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                              "seconds": {"type": "integer"}
+                            }
+                          },
+                          "was": {
+                            "type": "object",
+                            "properties": {
+                              "weight": {"type": "number", "description": "In weightUnit"},
+                              "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                              "reps": {"type": "integer"},
+                              "distance": {"type": "number", "description": "In distanceUnit"},
+                              "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                              "seconds": {"type": "integer"}
+                            }
+                          }
+                        },
+                        "required": ["v"]
+                      }
+                    }
+                  },
+                  "required": ["key", "ex", "sets"]
+                }
+              }
+            },
+            "required": ["id", "rev", "date", "startedAt", "name", "note", "items"]
+          },
+          "exercises": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+              },
+              "required": ["id", "name", "kind"]
+            }
+          },
+          "last": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "exercise": {"type": "string", "description": "Its id"},
+                "date": {"type": "string"},
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "weight": {"type": "number", "description": "In weightUnit"},
+                      "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                      "reps": {"type": "integer"},
+                      "distance": {"type": "number", "description": "In distanceUnit"},
+                      "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                      "seconds": {"type": "integer"}
+                    }
+                  }
+                }
+              },
+              "required": ["exercise", "date", "sets"]
+            },
+            "description": "The last time each exercise was done"
+          }
+        },
+        "required": ["current", "exercises", "last"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Begins a workout"}
+    },
+    {
+      "id": "workouts.current.get.v1",
+      "title": "See the workout under way",
+      "description": "Use this to see whether a workout is under way and what is written down in it so far.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": ["object", "null"],
+            "properties": {
+              "id": {"type": "string"},
+              "rev": {"type": "integer"},
+              "date": {"type": "string"},
+              "startedAt": {"type": "integer"},
+              "name": {"type": "string"},
+              "note": {"type": "string"},
+              "rest": {"type": "object", "properties": {"ends": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": ["ends", "seconds"]},
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {"type": "string"},
+                    "ex": {"type": "string", "description": "The id of the exercise"},
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "sets": {"type": "integer"},
+                        "each": {
+                          "type": "object",
+                          "properties": {
+                            "reps": {"type": "integer"},
+                            "seconds": {"type": "integer"},
+                            "distance": {"type": "number"},
+                            "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]}
+                          },
+                          "description": "What each set is, without a weight"
+                        }
+                      }
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "v": {
+                            "type": "object",
+                            "properties": {
+                              "weight": {"type": "number", "description": "In weightUnit"},
+                              "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                              "reps": {"type": "integer"},
+                              "distance": {"type": "number", "description": "In distanceUnit"},
+                              "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                              "seconds": {"type": "integer"}
+                            }
+                          },
+                          "was": {
+                            "type": "object",
+                            "properties": {
+                              "weight": {"type": "number", "description": "In weightUnit"},
+                              "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                              "reps": {"type": "integer"},
+                              "distance": {"type": "number", "description": "In distanceUnit"},
+                              "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                              "seconds": {"type": "integer"}
+                            }
+                          }
+                        },
+                        "required": ["v"]
+                      }
+                    }
+                  },
+                  "required": ["key", "ex", "sets"]
+                }
+              }
+            },
+            "required": ["id", "rev", "date", "startedAt", "name", "note", "items"]
+          },
+          "exercises": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+              },
+              "required": ["id", "name", "kind"]
+            }
+          },
+          "last": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "exercise": {"type": "string", "description": "Its id"},
+                "date": {"type": "string"},
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "weight": {"type": "number", "description": "In weightUnit"},
+                      "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                      "reps": {"type": "integer"},
+                      "distance": {"type": "number", "description": "In distanceUnit"},
+                      "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                      "seconds": {"type": "integer"}
+                    }
+                  }
+                }
+              },
+              "required": ["exercise", "date", "sets"]
+            },
+            "description": "The last time each exercise was done"
+          }
+        },
+        "required": ["current", "exercises", "last"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.current.save.v1",
+      "title": "Save the workout under way",
+      "description": "Used by the Workouts view itself while the person writes down their sets. To write down something done, use workouts.log.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "rev": {"type": "integer"},
+              "date": {"type": "string"},
+              "startedAt": {"type": "integer"},
+              "name": {"type": "string"},
+              "note": {"type": "string"},
+              "rest": {"type": "object", "properties": {"ends": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": ["ends", "seconds"]},
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {"type": "string"},
+                    "ex": {"type": "string", "description": "The id of the exercise"},
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "sets": {"type": "integer"},
+                        "each": {
+                          "type": "object",
+                          "properties": {
+                            "reps": {"type": "integer"},
+                            "seconds": {"type": "integer"},
+                            "distance": {"type": "number"},
+                            "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]}
+                          },
+                          "description": "What each set is, without a weight"
+                        }
+                      }
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "v": {
+                            "type": "object",
+                            "properties": {
+                              "weight": {"type": "number", "description": "In weightUnit"},
+                              "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                              "reps": {"type": "integer"},
+                              "distance": {"type": "number", "description": "In distanceUnit"},
+                              "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                              "seconds": {"type": "integer"}
+                            }
+                          },
+                          "was": {
+                            "type": "object",
+                            "properties": {
+                              "weight": {"type": "number", "description": "In weightUnit"},
+                              "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                              "reps": {"type": "integer"},
+                              "distance": {"type": "number", "description": "In distanceUnit"},
+                              "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                              "seconds": {"type": "integer"}
+                            }
+                          }
+                        },
+                        "required": ["v"]
+                      }
+                    }
+                  },
+                  "required": ["key", "ex", "sets"]
+                }
+              }
+            },
+            "required": ["id", "rev", "date", "startedAt", "name", "note", "items"]
+          }
+        },
+        "required": ["current"]
+      },
+      "output": {"type": "object", "properties": {"rev": {"type": "integer"}}, "required": ["rev"]},
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Saves the workout under way"}
+    },
+    {
+      "id": "workouts.finish.v1",
+      "title": "Finish the workout under way",
+      "description": "Use this when someone says they are done with the workout under way. It joins the others, with the sets that are filled in.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "workout": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "date": {"type": "string"},
+              "name": {"type": "string", "description": "What the person called it, or empty"},
+              "title": {"type": "string", "description": "The name, or else its exercises"},
+              "note": {"type": "string"},
+              "exercises": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weight": {"type": "number", "description": "In weightUnit"},
+                          "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                          "reps": {"type": "integer"},
+                          "distance": {"type": "number", "description": "In distanceUnit"},
+                          "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                          "seconds": {"type": "integer"}
+                        }
+                      }
+                    },
+                    "text": {"type": "string", "description": "Its sets in words, in the person's units"}
+                  },
+                  "required": ["id", "name", "kind", "sets", "text"]
+                }
+              },
+              "text": {"type": "string"}
+            },
+            "required": ["id", "date", "name", "title", "note", "exercises", "text"]
+          },
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          },
+          "leftOut": {"type": "integer", "description": "Sets that were begun but say no reps or time"}
+        },
+        "required": ["workout", "message", "leftOut"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Finishes the workout under way"}
+    },
+    {
+      "id": "workouts.discard.v1",
+      "title": "Discard the workout under way",
+      "description": "Use this when someone does not want to keep the workout under way. It can be brought back for a week.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {"type": "string"},
+          "undo": {
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
+            "required": ["action", "input", "title"],
+            "description": "The action that takes this back"
+          }
+        },
+        "required": ["message"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Discards the workout under way; Undo brings it back"}
+    },
+    {
+      "id": "workouts.last.v1",
+      "title": "See the last time of some exercises",
+      "description": "Used by the Workouts view to show last time's sets beside today's.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "exercises": {"type": "array", "items": {"type": "string"}, "description": "Their ids"},
+          "upTo": {"type": "string", "description": "Look no later than this day"},
+          "except": {"type": "string", "description": "The id of a workout to leave out"}
+        },
+        "required": ["exercises"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "exercise": {"type": "string", "description": "Its id"},
+                "date": {"type": "string"},
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "weight": {"type": "number", "description": "In weightUnit"},
+                      "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+                      "reps": {"type": "integer"},
+                      "distance": {"type": "number", "description": "In distanceUnit"},
+                      "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
+                      "seconds": {"type": "integer"}
+                    }
+                  }
+                }
+              },
+              "required": ["exercise", "date", "sets"]
+            },
+            "description": "The last time each exercise was done"
+          }
+        },
+        "required": ["last"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.setup.get.v1",
+      "title": "See the units and the rest timer",
+      "description": "Use this to see whether weights are in kg or lb, distances in km or miles, and how long the rest timer is.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+          "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
+          "restSeconds": {"type": "integer"},
+          "decided": {"type": "boolean"}
+        },
+        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.setup.set.v1",
+      "title": "Change the units or the rest timer",
+      "description": "Use this when someone wants other units, or a rest timer between sets. What is written down stays as it was typed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+          "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
+          "restSeconds": {"type": "integer", "minimum": 0, "maximum": 900, "description": "0 turns it off"}
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
+          "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
+          "restSeconds": {"type": "integer"},
+          "decided": {"type": "boolean"}
+        },
+        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {"kind": "text", "template": "Changes the units or the rest timer"}
+    },
+    {
+      "id": "workouts.export.v1",
+      "title": "Export all workouts as a table",
+      "description": "Use this when someone wants all their workouts as a CSV table: one row for each set.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "csv": {"type": "string"}, "rows": {"type": "integer"}, "workouts": {"type": "integer"}},
+        "required": ["name", "csv", "rows", "workouts"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.launcher.start.v1",
+      "title": "List what to start with",
+      "description": "The plans to begin a workout from, for the launcher.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {}, "additionalProperties": true},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "workouts.widget.week.v1",
+      "title": "Show this week's workouts in a widget",
+      "description": "This week's workouts, or the last one.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {}, "additionalProperties": true},
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "log",
+        "title": "Log a workout",
+        "subtitle": "What you did, like ran 5 km in 28 min",
+        "icon": "plus",
+        "keywords": ["exercise", "gym", "training", "run", "ran", "sets", "lift", "sport", "fitness"],
+        "mode": "run",
+        "action": "workouts.log.v1",
+        "arguments": [{"name": "text", "title": "ran 5 km in 28 min", "required": true}]
+      },
+      {
+        "id": "start",
+        "title": "Start a workout",
+        "subtitle": "From one of your plans, or empty",
+        "icon": "play",
+        "keywords": ["exercise", "gym", "training", "plan"],
+        "mode": "screen",
+        "action": "workouts.launcher.start.v1"
+      }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "week",
+      "title": "Workouts this week",
+      "description": "What you did this week, or the last time",
+      "action": "workouts.widget.week.v1",
+      "sizes": ["s", "m", "l"],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "placements": ["sidebar", "dashboard"],
+      "privacy": "private",
+      "detail": {"view": "main"},
+      "preview": {
+        "kind": "list",
+        "title": "Workouts",
+        "value": 3,
+        "subtitle": "this week",
+        "glance": {"text": "3 this week", "icon": "history"},
+        "add": {"id": "workouts.log.v1", "label": "Write down a workout", "field": "text", "placeholder": "ran 5 km in 28 min", "done": "Written down"},
+        "items": [
+          {"title": "Upper body", "subtitle": "Yesterday · Bench press, Row, Overhead press", "icon": "check"},
+          {"title": "Run", "subtitle": "Wednesday 9 December · 5 km in 28 min", "icon": "check"},
+          {"title": "Lower body", "subtitle": "Monday 7 December · Squat, Leg press, Plank", "icon": "check"}
+        ]
+      }
+    }
+  ]
+}
