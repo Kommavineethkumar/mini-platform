@@ -33,6 +33,8 @@ export const bring = {
   tick: (trip: string, id: string, packed: boolean) => tickBring(roomOf(trip).ctx(), trip, id, packed),
   give: (trip: string, id: string) => giveBring(roomOf(trip).ctx(), trip, id),
 };
+/** Says whether the person wants to do an idea of a shared trip. */
+export const want = (trip: string, item: string, yes: boolean): Promise<void> => roomOf(trip).want(trip, item, yes);
 /** What the person may do with trips in the team this view is in. */
 export interface Sharing {
   /** "Mini HQ", or "the project Launch". */

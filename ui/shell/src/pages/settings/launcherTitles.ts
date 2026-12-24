@@ -1,6 +1,7 @@
 // The launcher's own names for its rows, by row id, for the settings that list some of them. They come with the palette's
 // module, which is split out of the first load; until then (and for a row that is not listed now) the id stands in.
 import { useEffect, useState } from "preact/hooks";
+import { RECIPES_HERE_ID, RECIPES_HERE_NAME } from "../../frame/palette/recipesHereId";
 import { shellAppActions } from "../../state/nativeAppMenu";
 import { launcherApps } from "../../state/launcher";
 import { launcherSettings } from "../../state/launcherSettings";
@@ -9,7 +10,8 @@ const NONE: ReadonlyMap<string, string> = new Map();
 
 async function loadTitles(): Promise<ReadonlyMap<string, string>> {
   const m = await import("../../frame/Palette");
-  return new Map([...m.buildItems(shellAppActions.peek()), ...m.SETTINGS].map((i) => [i.id, i.title]));
+  // Its row in the bar names the app in front, so here it goes by what it is for.
+  return new Map([...m.buildItems(shellAppActions.peek()), ...m.SETTINGS].map((i): [string, string] => [i.id, i.title]).concat([[RECIPES_HERE_ID, RECIPES_HERE_NAME]]));
 }
 
 /** Read while `on`: a page with no row to name does not load the palette for it. */
