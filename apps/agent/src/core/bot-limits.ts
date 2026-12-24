@@ -1,7 +1,7 @@
 // What a bot's settings may hold, the same wherever a bot is made or edited: Bot Studio (ui/bot.ts), the worker's
 // `agent.bot.create.v1`, and team bots added from the Portal (apps/portal/src/bots.ts, which the Portal server caps
 // tighter). Editing a bot made anywhere else must never drop one of its scopes or cut its role.
-import { BOT_HUES, BOT_IDENTITY_LIMITS, firstGrapheme } from "@mini/types";
+import { BOT_HUES, BOT_IDENTITY_LIMITS, botIconName, firstGrapheme } from "@mini/types";
 import type { BotHandoffRule, BotIdentity, BotLook, BotPersonaPreset, BotTrigger, BotTriggerKind } from "./types";
 
 /** How long a bot's name may be. */
@@ -299,7 +299,8 @@ function tidyLook(look: BotLook): BotLook | undefined {
     ...(look.seed ? { seed: look.seed } : {}),
     ...(look.hue !== undefined ? { hue: look.hue } : {}),
     ...(look.glyph ? { glyph: look.glyph } : {}),
-    ...(look.picture ? { picture: true } : {}),
+    ...(look.icon ? { icon: look.icon } : {}),
+    ...(look.picture ? { picture: true, ...(look.drawn ? { drawn: true } : {}) } : {}),
   };
   return Object.keys(out).length ? out : undefined;
 }
@@ -322,7 +323,7 @@ function parseBotLook(v: unknown): Parsed<BotLook | undefined> {
   if (!isObj(v)) return { ok: false, error: "identity.look must be an object" };
   const seed = optStr(v, "seed", BOT_LIMITS.lookSeed);
   if (!seed.ok) return { ok: false, error: `identity.look.${seed.error}` };
-  const { hue, glyph, picture } = v;
+  const { hue, glyph, icon, picture, drawn } = v;
   if (hue !== undefined && hue !== null && !(typeof hue === "number" && Number.isInteger(hue) && hue >= 0 && hue < HUES))
     return { ok: false, error: `identity.look.hue must be a whole number from 0 to ${HUES - 1}` };
   if (glyph !== undefined && glyph !== null && typeof glyph !== "string")
@@ -331,13 +332,17 @@ function parseBotLook(v: unknown): Parsed<BotLook | undefined> {
   if (mark && firstGrapheme(mark) !== mark) return { ok: false, error: "identity.look.glyph must be one character or emoji" };
   if (picture !== undefined && picture !== null && typeof picture !== "boolean")
     return { ok: false, error: "identity.look.picture must be true or false" };
+  if (icon !== undefined && icon !== null && icon !== "" && botIconName(icon) === undefined)
+    return { ok: false, error: "identity.look.icon must be the name of a bot icon" };
   return {
     ok: true,
     value: tidyLook({
       seed: seed.value,
       hue: typeof hue === "number" ? hue : undefined,
       glyph: mark || undefined,
+      icon: botIconName(icon),
       picture: picture === true,
+      drawn: drawn === true,
     }),
   };
 }
@@ -391,28 +396,35 @@ export function clampBotIdentity(v: unknown): BotIdentity | undefined {
     out.starters = starters;
   }
   if (isObj(v.look)) {
-    const { hue, glyph, picture } = v.look;
+    const { hue, glyph, icon, picture, drawn } = v.look;
     out.look = {
       seed: text(v.look.seed, BOT_LIMITS.lookSeed),
       // Any finite angle is a hue: 400.7 is 40 degrees, -30 is 330.
       hue: typeof hue === "number" && Number.isFinite(hue) ? ((Math.floor(hue) % HUES) + HUES) % HUES : undefined,
       glyph: typeof glyph === "string" ? firstGrapheme(glyph.trim()) || undefined : undefined,
+      icon: botIconName(icon),
       picture: picture === true,
+      drawn: drawn === true,
     };
   }
   return tidyIdentity(out);
 }
 
+/** Whether a bot has a picture of its own, and whether that is an icon drawn for it. */
+export type HeldPicture = boolean | "drawn";
+export const heldPicture = (look: BotLook | undefined): HeldPicture => (look?.picture ? (look.drawn ? "drawn" : true) : false);
+
 /**
  * `identity` as it leaves one bot for another (in a pack): a copy that does not say a picture is stored, because the
- * picture stays with the bot it was given to. `picture` puts that back for a bot that has a picture of its own.
+ * picture stays with the bot it was given to. `picture` puts that back for a bot that has a picture of its own ("drawn": one that is an
+ * icon drawn for it).
  */
-export function portableBotIdentity(identity: BotIdentity | undefined, picture = false): BotIdentity | undefined {
+export function portableBotIdentity(identity: BotIdentity | undefined, picture: HeldPicture = false): BotIdentity | undefined {
   if (!identity) return undefined;
-  const { picture: _stays, ...look } = identity.look ?? {};
+  const { picture: _stays, drawn: _too, ...look } = identity.look ?? {};
   return tidyIdentity({
     ...identity,
     ...(identity.starters ? { starters: [...identity.starters] } : {}),
-    look: { ...look, ...(picture ? { picture: true } : {}) },
+    look: { ...look, ...(picture ? { picture: true, ...(picture === "drawn" ? { drawn: true } : {}) } : {}) },
   });
 }
