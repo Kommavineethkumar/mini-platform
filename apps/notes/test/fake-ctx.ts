@@ -20,11 +20,6 @@ export function fakeCtx(settings: Record<string, unknown> = {}) {
         case "get": return { value: store.has(args.key) ? structuredClone(store.get(args.key)) : null } as any;
         case "set": store.set(args.key, structuredClone(args.value)); return {} as any;
         case "delete": store.delete(args.key); return {} as any;
-        case "compareExchange": {
-          const same = args.expected.present ? store.has(args.key) && JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value) : !store.has(args.key);
-          if (same) store.set(args.key, structuredClone(args.replacement.value));
-          return { swapped: same } as any;
-        }
         case "compareExchangeMany": {
           const checks = Object.entries(args.checks) as [string, { present: boolean; value?: unknown }][];
           const matches = checks.every(([key, check]) => store.has(key) === check.present &&

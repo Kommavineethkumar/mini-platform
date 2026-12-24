@@ -10,7 +10,7 @@
 import * as MINI from "@mini/types/appIds";
 import { computed, effect, signal } from "@preact/signals";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
-import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phones";
+import { phoneReads, type PairedPhones } from "../../../../apps/remote/src/phones";
 import {
   MAX_DUE, MAX_EVENTS, PLACE_MAX, WORDS_MAX, emptyToday, parseTodayWire, type Today, type TodayDue, type TodayEvent,
 } from "../../../../apps/remote/src/today";
@@ -109,10 +109,7 @@ let readAt = 0, reading = false, again = false, asking = 0;
 let reaches = false;
 
 async function phoneThere(): Promise<boolean> {
-  try {
-    const p = await deps.phones();
-    return !!livePhones(p, Date.now()).devices?.length && (p.scope === undefined || p.scope === "full" || p.scope === "read_only");
-  } catch { return false; }
+  try { return phoneReads(await deps.phones(), Date.now()); } catch { return false; }
 }
 
 /** Ask the apps what today holds and publish it. */

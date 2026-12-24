@@ -569,7 +569,7 @@ const TOGETHER_MS = 60_000;
 /**
  * The id for a note that several may be making at this moment, each with something of its own to put in it: the pages that changed at
  * once, say, each with its line for "Page changes". The first to ask leaves the id for the others (`key`), and `swapNote` then lets one of
- * them make the note, while the rest add to it. A host without `compareExchange` gives an id of its own, as before.
+ * them make the note, while the rest add to it. A host without `compareExchangeMany` gives an id of its own, as before.
  */
 async function idTogether(ctx: WorkerCtx, key: string): Promise<string> {
   const now = Date.now(), mine = { id: newId(now), at: now };
@@ -577,7 +577,7 @@ async function idTogether(ctx: WorkerCtx, key: string): Promise<string> {
     const kept = (await ctx.cap<{ value?: { id?: unknown; at?: unknown } | null }>("storage.kv", "get", { key }))?.value ?? null;
     if (typeof kept?.id === "string" && typeof kept.at === "number" && Math.abs(now - kept.at) < TOGETHER_MS) return kept.id;
     try {
-      const r = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: kept === null ? { present: false } : { present: true, value: kept }, replacement: { present: true, value: mine } });
+      const r = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks: { [key]: kept === null ? { present: false } : { present: true, value: kept } }, entries: { [key]: mine } });
       if (r?.swapped === true) return mine.id;
     } catch (e) { if (!unsupported(e)) throw e; return mine.id; }
   }
@@ -586,7 +586,7 @@ async function idTogether(ctx: WorkerCtx, key: string): Promise<string> {
 /** Keeps a note only if what is stored is still `was` (null: nothing yet), in one step, so that two at once never write over each other. */
 async function swapNote(ctx: WorkerCtx, was: Note | null, n: Note, expectedWorkspace: string | undefined): Promise<boolean> {
   try {
-    const r = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key: KEY_PREFIX + n.id, expected: was ? { present: true, value: was } : { present: false }, replacement: { present: true, value: n }, expectedWorkspace });
+    const r = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks: { [KEY_PREFIX + n.id]: was ? { present: true, value: was } : { present: false } }, entries: { [KEY_PREFIX + n.id]: n }, ...(expectedWorkspace === undefined ? {} : { expectedWorkspace }) });
     return r?.swapped === true;
   } catch (e) { if (!unsupported(e)) throw e; await kv.set(ctx, n, expectedWorkspace); return true; }
 }
