@@ -228,9 +228,25 @@ export function modelLabel(m: ModelInfo): string {
 /** The model's name as the host gives it, for the button's tooltip: the one place a raw id may show. */
 const modelFullName = (m: ModelInfo) => m.name ?? m.id;
 
+/** The room kept between a popover and the pane's edge: half of what `.effort-pop`'s `max-width` leaves. */
+const POP_EDGE = 12;
+
 /** A popover that is not a menu (it holds a radio group and a slider): Escape or a click outside closes it and focus goes back. */
 function Pop({ children, onClose, label, width = 300 }: { children: ComponentChildren; onClose: () => void; label: string; width?: number }) {
   const ref = useRef<HTMLDivElement>(null);
+  // It opens at its button and moves left as far as it must to stay in the pane: in a side panel the button is near the middle.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const place = () => {
+      el.style.left = "0px";
+      const box = el.getBoundingClientRect(), room = document.documentElement.clientWidth - POP_EDGE;
+      el.style.left = `${Math.round(Math.max(Math.min(0, room - box.right), POP_EDGE - box.left))}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [width]);
   useEffect(() => {
     const el = ref.current;
     const back = document.activeElement as HTMLElement | null;
@@ -1292,7 +1308,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         setText(next);
         c.saveDraft(convId, next);
         if (!retry || focusDraft) el?.focus();
-        if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
+        if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => { if (el.ownerDocument.activeElement === el) el.setSelectionRange(next.length, next.length); }); }
         c.consumePrefill(pre.n);
       } else if (existing && !el?.value) {
         edits.current++;
@@ -1488,13 +1504,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   /** A `/` command the composer carries out itself. False: it could not (the reason is shown); a string: text to leave in the box. */
   const uiCommand = async (name: string, arg: string, how?: "queue" | "steer"): Promise<boolean | string> => {
     const fail = (error: string) => { c.set({ error }); return false; };
+    // What follows the command is sent; a skill in it that asks for its details first stays in the box, without the command.
+    const sendRest = async (rest: string, as?: "queue" | "steer") => !!(await c.send(rest, as ? { how: as } : {})) || (c.state.skillAsk?.convId === convId && rest.startsWith(`/${c.state.skillAsk?.name}`) ? rest : false);
     try {
       switch (name) {
         case "goal": return await c.goalCommand(arg);
         case "resume": return !!(await c.send(`/resume${arg ? ` ${arg}` : ""}`));
         case "plan": case "act": case "review":
           c.setInteractionMode(name);
-          return arg ? !!(await c.send(arg, how ? { how } : {})) : true;
+          return arg ? await sendRest(arg, how) : true;
         case "fork": return !!(await c.forkChat(undefined, arg || undefined));
         case "branch": {
           const last = s.conv?.items[s.conv.items.length - 1];
@@ -1519,7 +1537,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         }
         case "chat": case "work": case "vibe":
           c.setChatMode(name);
-          return arg ? !!(await c.send(arg, how ? { how } : {})) : true;
+          return arg ? await sendRest(arg, how) : true;
         case "mode": {
           const q = arg.toLowerCase();
           if (q === "chat" || q === "work" || q === "vibe") { c.setChatMode(q); return true; }
