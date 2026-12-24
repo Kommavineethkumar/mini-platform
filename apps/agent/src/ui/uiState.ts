@@ -15,6 +15,7 @@ import type { BackgroundModelView } from "./backgroundWords";
 import type { Setup } from "../core/setups";
 import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
 import type { BotMatch, BotProposal } from "../core/bot-offer";
+import type { TeamBotOffer } from "../core/team-bot-offer";
 import type { SkillDraft } from "../core/skillDraft";
 import type { SkillInput } from "../core/skillSteps";
 import type { UsageAdvice } from "../core/usage-advice";
@@ -117,6 +118,8 @@ export interface SkillOfferUi {
   error?: string;
   /** A bot that could do this on its own, or one of theirs that already does (core/bot-offer.ts). It exists only once admitted. */
   bot?: BotProposal | BotMatch;
+  /** A bot their team published that does this work: introduced in place of `bot`, which stays the way to have their own. Another person's text. */
+  team?: TeamBotOffer;
   /** False: skills cannot be saved here, so only the bot is offered. */
   canSkill?: boolean;
 }
