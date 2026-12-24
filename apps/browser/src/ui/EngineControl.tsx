@@ -71,16 +71,16 @@ export function EngineItems({ tab, onDone }: { tab: EngineTabContext; onDone(): 
       <progress max={e.download?.total || 1} value={e.download?.total ? e.download.received : undefined} />
       <button type="button" onClick={() => void engineAction({ action: "cancel", engineId: e.id }).catch(report)}>Cancel</button>
     </div>)}
-    {engines.value.filter((e) => e.startError).map((engine) => <MenuItem key={`repair:${engine.id}`} onClick={() => void engineAction({ action: "repair", engineId: engine.id }).catch(report)}>Repair {shortName(engine)}</MenuItem>)}
+    {engines.value.filter((e) => e.startError).map((engine) => <MenuItem key={`repair:${engine.id}`} icon="refresh" onClick={() => void engineAction({ action: "repair", engineId: engine.id }).catch(report)}>Repair {shortName(engine)}</MenuItem>)}
     {usableEngines.length > 0 && (more ? <>
       <span ref={revealed} hidden />
       {host && !tab.private && <>
         <MenuSep />
         {usableEngines.map((engine) => <MenuItem key={`site:${engine.id}`} icon="pin" disabled={driving} onClick={() => setSiteEngine(engine.id)}>Always open {host} in {shortName(engine)}</MenuItem>)}
-        {ruled && <MenuItem disabled={driving} onClick={() => setSiteEngine(null)}>Stop opening {host} in {shortName(engineById(ruled))}</MenuItem>}
+        {ruled && <MenuItem icon="x" disabled={driving} onClick={() => setSiteEngine(null)}>Stop opening {host} in {shortName(engineById(ruled))}</MenuItem>}
       </>}
       <MenuSep />
-      {usableEngines.map((engine) => <MenuItem key={`default:${engine.id}`} check={currentEngine.value === engine.id} onClick={() => {
+      {usableEngines.map((engine) => <MenuItem key={`default:${engine.id}`} icon="plus" check={currentEngine.value === engine.id} onClick={() => {
         onDone();
         if (currentEngine.value !== engine.id) void engineAction({ action: "switch", engineId: engine.id, copyCookies: true }).catch(report);
       }}>Use {shortName(engine)} for {engine.features?.profiles === false ? "new Personal tabs" : "all new tabs"}</MenuItem>)}

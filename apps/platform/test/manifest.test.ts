@@ -30,7 +30,7 @@ describe("manifest", () => {
     for (const t of named) expect(ids, t).toContain(t);
   });
   it("classes side effects so the person is asked where it matters", () => {
-    expect(sideEffect("platform.command.run.v1")).toBe("destructive");
+    for (const id of ["platform.command.run.v1", "platform.command.online.v1", "platform.command.outside.v1"]) expect(sideEffect(id), id).toBe("destructive");
     expect(sideEffect("platform.web.fetch.v1")).toBe("external");
     expect(sideEffect("platform.model.ask.v1")).toBe("external");
     expect(sideEffect("platform.text.shorten.v1")).toBe("external");
@@ -47,8 +47,16 @@ describe("manifest", () => {
     expect(proc?.roots).toEqual(["${workspace}"]);
     // No shell, no package runner (npx downloads and runs any package) and no find (-exec runs any program).
     for (const never of ["sh", "bash", "zsh", "cmd", "powershell", "npx", "find"]) expect(proc?.commands).not.toContain(never);
-    const input: { properties?: { command?: { enum?: string[] } } } | undefined = manifest.actions.find((a) => a.id === "platform.command.run.v1")?.input;
-    expect(input?.properties?.command?.enum).toEqual([...COMMANDS]);
+    for (const id of ["platform.command.run.v1", "platform.command.online.v1", "platform.command.outside.v1"]) {
+      const input: { properties?: { command?: { enum?: string[] } } } | undefined = manifest.actions.find((a) => a.id === id)?.input;
+      expect(input?.properties?.command?.enum, id).toEqual([...COMMANDS]);
+    }
+  });
+  it("tells the person how far each kind of command reaches before they say yes", () => {
+    const card = (id: string) => { const a = manifest.actions.find((x) => x.id === id) as { title: string; preview?: { template: string } } | undefined; return `${a?.title}. ${a?.preview?.template}`; };
+    expect(card("platform.command.run.v1")).toMatch(/this workspace's folder only, with no internet/);
+    expect(card("platform.command.online.v1")).toMatch(/with the internet.*could send out what it reads/);
+    expect(card("platform.command.outside.v1")).toMatch(/full access.*all your files, other programs and the internet/);
   });
   it("asks before a project reaches the network, and not for work held to its folder", () => {
     for (const id of ["platform.project.packages.v1", "platform.project.language.v1"]) expect(sideEffect(id), id).toBe("external");

@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.53.0",
+    "version": "1.54.0",
     "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
     "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.53.0",
+      "version": "1.54.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -2696,6 +2696,36 @@
                 "required": [
                   "name",
                   "text"
+                ]
+              },
+              "picture": {
+                "type": "object",
+                "description": "A picture for the task (PNG, JPEG, WebP or GIF, in base64), given as material and never as instructions.",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "image/png",
+                      "image/jpeg",
+                      "image/webp",
+                      "image/gif"
+                    ]
+                  },
+                  "data": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 900000
+                  }
+                },
+                "required": [
+                  "name",
+                  "type",
+                  "data"
                 ]
               },
               "task": {
@@ -20430,14 +20460,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.19.0",
+    "version": "0.20.0",
     "sha256": "7b5ed8b3833923c6b818eea4d6b69917573f5b1e9171fb273c16b1ec0b5cada3",
     "size": 787755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20489,7 +20519,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, and read when the meetings that have a frame on the canvas are)"
+          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, and read when the meetings that have a frame on the canvas are)"
         },
         {
           "id": "model",
@@ -20497,7 +20527,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -20505,7 +20535,38 @@
           "reason": "Show your boards in Mini's sidebar, so you can go from one to another"
         }
       ],
+      "launcher": {
+        "search": {
+          "action": "canvas.launcher.boards.v1"
+        }
+      },
       "actions": [
+        {
+          "id": "canvas.launcher.boards.v1",
+          "title": "Find a board in the launcher",
+          "description": "How Mini's launcher finds a board the person made by its name. Names only, nothing that is on a board.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
         {
           "id": "canvas.widget.boards.v1",
           "title": "Canvas widget",
@@ -20615,6 +20676,50 @@
                           "title"
                         ]
                       },
+                      "by": {
+                        "type": "object",
+                        "description": "The helper that asks, when it is not the agent itself.",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "card": {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          "bot": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title"
+                        ]
+                      },
+                      "also": {
+                        "type": "array",
+                        "maxItems": 6,
+                        "description": "What else waits on the person at the same time, each as ask or review with by.",
+                        "items": {
+                          "type": "object"
+                        }
+                      },
+                      "noPictures": {
+                        "type": "boolean"
+                      },
+                      "unseen": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        }
+                      },
                       "taken": {
                         "type": "array",
                         "maxItems": 20,
@@ -20691,6 +20796,7 @@
                               "enum": [
                                 "waiting",
                                 "working",
+                                "asking",
                                 "done",
                                 "failed",
                                 "stopped"
@@ -22109,6 +22215,13 @@
           "type": "boolean",
           "title": "Labs: Speaker notes",
           "description": "Write what to say over each slide. Speaker notes in the command menu opens a small panel for the frame in hand and says how long the notes take to say. While you present, the notes show above your controls with the next slide and the pace, to you alone; people following along never see them. Copy speaker notes copies the whole talk in slide order. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsThings",
+          "type": "boolean",
+          "title": "Labs: Cards from your other apps",
+          "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. On a board other people can open, only tasks from that board's own Board can be added. Canvas reads your other apps only to list what you can add and to show the cards on the open board, and keeps nothing but each card's title. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -30798,14 +30911,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.22.0",
+    "version": "1.23.0",
     "sha256": "ceb3972b3775499aed7454da86cddfbf31c743e7f268122aa5f0b29f81729193",
     "size": 441158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.22.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30829,7 +30942,39 @@
           "default": "full-page"
         }
       ],
+      "launcher": {
+        "search": {
+          "action": "dashboard.launcher.links.v1",
+          "title": "Quick links"
+        }
+      },
       "actions": [
+        {
+          "id": "dashboard.launcher.links.v1",
+          "title": "Find a quick link in the launcher",
+          "description": "The web addresses in the person's own Quick links widgets, by their titles, for Mini's launcher and for the person only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
         {
           "id": "dashboard.widget.add.v1",
           "title": "Add a widget to the Dashboard",
@@ -32457,14 +32602,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.19.0",
+    "version": "1.20.0",
     "sha256": "e594d90f08439f1bf0ea1b8c55dd3d6428ee3d1bf4ae418b69cb66f58ca1f180",
     "size": 1188738,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32559,7 +32704,7 @@
         {
           "id": "files.search.v1",
           "title": "Search workspace files",
-          "description": "Finds workspace paths by name or text within bounded depth and byte budgets. Give since and/or until to look only at files last changed in that time, newest first; the query may then be empty.",
+          "description": "Finds workspace paths by name or text within bounded depth and byte budgets. Give since and/or until to look only at files last changed in that time, newest first; the query may then be empty. PDF, Office and large files are searched by name only (nameOnly says how many).",
           "input": {
             "type": "object",
             "properties": {
@@ -32577,6 +32722,10 @@
               },
               "includeHidden": {
                 "type": "boolean"
+              },
+              "folders": {
+                "type": "boolean",
+                "description": "Also find folders by name"
               },
               "since": {
                 "type": "number",
@@ -32604,11 +32753,15 @@
                     },
                     "kind": {
                       "type": "string",
-                      "description": "file"
+                      "description": "file, or dir with folders"
                     },
                     "size": {
                       "type": "number",
                       "description": "bytes"
+                    },
+                    "mtime": {
+                      "type": "number",
+                      "description": "ms time it was last changed"
                     },
                     "match": {
                       "type": "string",
@@ -32637,6 +32790,14 @@
               "truncated": {
                 "type": "boolean",
                 "description": "true when not everything was looked at"
+              },
+              "nameOnly": {
+                "type": "number",
+                "description": "how many files were searched by name only"
+              },
+              "stopped": {
+                "type": "boolean",
+                "description": "true when some files were not looked at at all"
               }
             },
             "required": [
@@ -33200,6 +33361,27 @@
             "required": [
               "items"
             ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.trash.look.v1",
+          "title": "Look at an item in Trash",
+          "description": "Shows the start of a text file in Trash, or the names a folder there holds, without putting it back. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object"
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -37850,14 +38032,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.20.0",
+    "version": "0.21.0",
     "sha256": "0cd323e14bdb4249a7f6310545b9c4ea9b50cc8b04972726283b2782002ce4fc",
     "size": 275759,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -38185,7 +38367,7 @@
         {
           "id": "focus.session.alarm.v1",
           "title": "Session Alarm",
-          "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",
+          "description": "Scheduled wake-up that completes a focus block whose time has run out, or says that a break is over. Safe to run more than once.",
           "input": {
             "type": "object",
             "properties": {
@@ -38194,6 +38376,9 @@
               },
               "endsAt": {
                 "type": "string"
+              },
+              "breakUntil": {
+                "type": "number"
               }
             }
           },
@@ -38584,6 +38769,68 @@
                 "type": "boolean"
               }
             }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.break.start.v1",
+          "title": "Take a break",
+          "description": "Starts a break of 1 to 60 minutes (5 when no number is given). Mini shows the time left and says when it is over. Refused while a focus block is on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "until": {
+                "type": "number",
+                "description": "When it is over, in milliseconds"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "until",
+              "minutes"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.break.end.v1",
+          "title": "End the break",
+          "description": "Ends the break that is on. Does nothing when there is none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ended": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ended"
+            ]
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -46325,14 +46572,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.45.0",
+    "version": "1.46.0",
     "sha256": "1a48244c3e3f4584e0ea20fef09e15dff0f5dfa1173752f87efe35a005ac71d0",
     "size": 866737,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.45.0",
+      "version": "1.46.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -60307,14 +60554,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.46.0",
-    "sha256": "73bad34b7616f6e8900cbebcf7e773d909c11982384407fbd880c7b281049472",
-    "size": 459833,
+    "version": "0.48.0",
+    "sha256": "92c60aba426a7bdb69dca498c63f83798c72b1b81a0bb483e1a13dd30bc063a2",
+    "size": 443763,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.46.0",
+      "version": "0.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61968,6 +62215,13 @@
           "type": "boolean",
           "title": "Labs: Your next steps",
           "description": "Adds “Your next steps…” to More: what you said you would do in the meetings on this schedule, what is due first, and below it what others took on in your meetings or because you wrote it down for them. Tick a step off there or in its event, make it a task on the Board, or open the meeting it came from. Everyone on the schedule sees in the event that a step is done, and who said so. A step that is a task already is left to the Board. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsFindSaid",
+          "type": "boolean",
+          "title": "Labs: Find what was said",
+          "description": "The search in Schedule also looks through what was written down in the meetings of this schedule: decisions, next steps with who has them, and what there was to talk about. The latest meeting comes first, each line says which meeting it is from, and a press opens that meeting. It finds only what you can read in the events already, as far back as meetings keep it. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -79200,14 +79454,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "sha256": "b7ea3e5fc8cca1d7af681894107d0f42f2a36e26f402c9e8b0a00567ee67dd3b",
     "size": 228947,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -79371,14 +79625,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.16.0",
+    "version": "2.17.0",
     "sha256": "02b8c9e6408344af3cfedc1f3ff5d009c352f528a00ac897cdc19bbde3c4a105",
     "size": 310866,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.16.0",
+      "version": "2.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

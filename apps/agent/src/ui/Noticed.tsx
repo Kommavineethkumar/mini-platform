@@ -1,4 +1,4 @@
-import { LinkButton } from "@mini/kit";
+import { Icon, LinkButton } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { THRESHOLDS } from "../core/run-health";
 import { REPORT_KIND_WORDS, reportsOf } from "../core/run-health-reports";
@@ -67,9 +67,9 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
   return (
     <div class="noticed" role="note">
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span class="muted">
-          <span aria-hidden="true">◦ </span>
-          {text.line}
+        <span class="muted noticed-line">
+          <Icon name="info" size={12} />
+          <span>{text.line}</span>
         </span>
         <LinkButton tone="muted" label="Details: what happened" expanded={open} onClick={() => setOpen(!open)}>
           Details
@@ -114,9 +114,9 @@ export function AgentSaid({ run, c }: { run: Run; c: Pick<Controller, "healthOn"
   return (
     <div class="agent-said" role="note">
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span class="muted">
-          <span aria-hidden="true">◦ </span>
-          The agent flagged {reports.length} {reports.length === 1 ? "thing" : "things"} about this run.
+        <span class="muted noticed-line">
+          <Icon name="info" size={12} />
+          <span>The agent flagged {reports.length} {reports.length === 1 ? "thing" : "things"} about this run.</span>
         </span>
         <LinkButton tone="muted" label="Details: what the agent flagged" expanded={open} onClick={() => setOpen(!open)}>
           Details
