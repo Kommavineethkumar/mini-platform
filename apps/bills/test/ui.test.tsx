@@ -596,3 +596,27 @@ describe("linked to something in another app", () => {
     expect(document.body.textContent).toContain("That bill is not there any more.");
   });
 });
+
+describe("a bill that counts as paid by itself", () => {
+  it("says so on its page, and is the person's to pay from one press, with a way back", async () => {
+    await add("Music", 119, { next: "2026-12-24" });
+    await mount();
+    await press("Music");
+    expect(text()).toContain("Counts as paidBy itself, on its day.");
+    expect(has("Paid")).toBe(false);
+    await press("I pay it myself");
+    expect(document.body.textContent).toContain("You pay it yourself: Music");
+    expect(text()).not.toContain("Counts as paid");
+    expect((await stored())[0]).toMatchObject({ payMyself: true });
+    expect(buttons().some((b) => nameOf(b).startsWith("Paid"))).toBe(true);
+    await press("Undo");
+    expect((await stored())[0]).toMatchObject({ payMyself: false });
+  });
+  it("offers no press on one that also goes into Spending, where the form says what changes", async () => {
+    await add("Rent", 900, { intoSpending: true });
+    await mount();
+    await press("Rent");
+    expect(text()).toContain("Counts as paidBy itself, on its day.");
+    expect(has("I pay it myself")).toBe(false);
+  });
+});

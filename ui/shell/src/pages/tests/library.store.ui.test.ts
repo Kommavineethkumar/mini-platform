@@ -1047,7 +1047,7 @@ describe("Library · libstore", () => {
       apps.value = [installed() as never];
       await act(async () => { resolve({ status: "installed", app: installed() }); });
       await flush();
-      expect(toast).toHaveBeenCalledWith("Terminal Buddy installed");
+      expect(toast).not.toHaveBeenCalled(); // its own screen says so
       expect(document.body.textContent).toContain("Terminal Buddy is ready");
       const added = document.body.querySelector<HTMLDetailsElement>('[data-testid="install-added"]');
       expect(added?.textContent).toContain("1 screen: Terminal");

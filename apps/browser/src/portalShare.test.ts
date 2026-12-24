@@ -4,13 +4,13 @@ import { closeManagedPacket, lookupManagedPacketOutcome, lookupPacketPreparation
 
 describe("portalShare", () => {
   it("lists the projects a person belongs to, with where each lives", async () => {
-    const api: PortalApi = { request: async (a, m, p) => { expect([a, m, p]).toEqual(["acct", "GET", "/me"]); return { orgs: [{ id: "o1", name: "Acme", workspaces: [{ id: "w1", name: "Research", projects: [{ id: "p1", name: "Atlas" }] }, { id: "w2", name: "Empty" }] }] } as any; } };
+    const api: PortalApi = { request: async (a, m, p) => { expect([a, m, p]).toEqual(["acct", "GET", "/me"]); return { orgs: [{ id: "o1", name: "Acme", workspaces: [{ id: "w1", name: "Research", projects: [{ id: "p1", name: "Atlas" }] }, { id: "w2", name: "Empty" }] }] } as never; } };
     expect(await projectChoices(api, "acct")).toEqual([{ orgId: "o1", orgName: "Acme", workspaceId: "w1", workspaceName: "Research", projectId: "p1", projectName: "Atlas" }]);
   });
 
   it("posts the pack as a project-scoped snapshot and returns the link", async () => {
     const calls: unknown[][] = [];
-    const api: PortalApi = { request: async (...a: any[]) => { calls.push(a); return { snapshot: { id: "s1", expiresAt: 9 }, path: "/portal/v1/snapshots/tok", url: null } as any; } };
+    const api: PortalApi = { request: async (...a: unknown[]) => { calls.push(a); return { snapshot: { id: "s1", expiresAt: 9 }, path: "/portal/v1/snapshots/tok", url: null } as never; } };
     const s = packetShare([{ url: "https://a.example/", title: "A" }], { projectId: "p1", projectName: "Atlas" })!;
     expect(await sendPacket(api, "acct", "o 1", s.request)).toEqual({ id: "s1", path: "/portal/v1/snapshots/tok", url: null, expiresAt: 9 });
     expect(calls).toEqual([["acct", "POST", "/orgs/o%201/snapshots", s.request]]);

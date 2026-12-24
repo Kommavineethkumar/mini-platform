@@ -58,7 +58,7 @@ it("carries the list on, sets an item in and out, ends the list, and saves it as
   // The list is over: Enter is an ordinary one again.
   expect(await press("Enter")).toBe(false);
   await act(async () => { box().blur(); }); await tick();
-  expect(apiMocks.update).toHaveBeenCalledWith("n_a", { text: "Shop\n- milk\n" }, "local:ws_1");
+  expect(apiMocks.update).toHaveBeenCalledWith("n_a", { text: "Shop\n- milk\n" }, "local:ws_1", expect.any(Number));
 });
 
 it("leaves Shift+Enter, a composition, and Tab after Escape to the browser", async () => {

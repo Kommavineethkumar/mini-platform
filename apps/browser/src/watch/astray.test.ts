@@ -9,7 +9,7 @@ const PAGE = "https://shop.example/a", TEXT = `${"The hall is open every evening
 const blocked = (url: string) => new URL(url).hostname === "blocked.example";
 function mini(answer: { status?: number; url?: string; body?: string }, at?: string) {
   const did: string[] = [];
-  const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     did.push(`${capability}/${op}`);
     switch (`${capability}/${op}`) {
       case "net.fetch/request": return { status: 200, url: args.url, headers: { "content-type": "text/html" }, size: 10, body: "<div id=root></div>", ...answer };
@@ -44,7 +44,7 @@ describe("a page opened out of sight", () => {
   /** An engine that keeps the page where it was: it reads as the shell its script left, and `list` says why. */
   function heldBack(stayedOut: string | undefined, text = "") {
     const opened: any[] = [];
-    const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<any> => {
+    const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<unknown> => {
       switch (`${capability}/${op}`) {
         case "net.fetch/request": return { status: 200, url: args.url, headers: { "content-type": "text/html" }, size: 10, body: "<div id=root></div>" };
         case "host.webview/create": opened.push(args); return { id: "wv_1" };
@@ -73,7 +73,7 @@ describe("a page opened out of sight", () => {
   });
   it("whose own connection was refused never answers, and is not waited for until its time is up", async () => {
     const m = heldBack("ownNetwork"), cap = m.cap, from = Date.now();
-    const deaf = vi.fn(async (c: string, op: string, args: any) => (op === "eval" ? { result: null } : cap(c, op, args)));
+    const deaf = vi.fn(async (c: string, op: string, args: unknown) => (op === "eval" ? { result: null } : cap(c, op, args)));
     expect(await loadPage({ cap: deaf }, PAGE)).toMatchObject({ ok: false, problem: "not_public" });
     expect(Date.now() - from).toBeLessThan(4_000);
   });
@@ -96,7 +96,7 @@ describe("a redirect", () => {
   function site(ways: Record<string, string>, never: string[] = [], shown?: string[]) {
     const asked: string[] = [], did: string[] = [];
     let look = 0;
-    const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<any> => {
+    const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<unknown> => {
       did.push(`${capability}/${op}`);
       switch (`${capability}/${op}`) {
         case "net.fetch/request": {

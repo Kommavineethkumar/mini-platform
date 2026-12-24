@@ -29,7 +29,7 @@ export async function isolatedChildPlatform(p: AgentPlatform, spec: { isolation?
   if (spec.isolation !== "worktree") return { platform: p, worktree: undefined, finish: async () => "" };
   if (!p.createWorktree) throw new Error("Worktree delegation unavailable here.");
   const wt = await p.createWorktree({ branch: `mini/child-${Date.now().toString(36)}-${++serial}`, ...(spec.base ? { base: spec.base } : {}) });
-  if (!wt.path || !wt.path.startsWith("/")) throw new Error("Child worktree is missing; delegation stopped.");
+  if (!wt.path?.startsWith("/")) throw new Error("Child worktree is missing; delegation stopped.");
   const cwd = async (value = ".") => {
     const resolved = resolveChildInput("process", { cwd: value }, wt.path, wt.repo);
     if (!resolved || typeof resolved !== "object" || !("cwd" in resolved) || typeof resolved.cwd !== "string") throw new Error("Invalid cwd");
