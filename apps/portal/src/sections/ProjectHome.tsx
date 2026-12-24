@@ -283,7 +283,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
       {candidates.length > 0 && pinned.length < HOME_LIMIT && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <Select label="Pin a shared item" width={260} value={validPick ? pick : ""} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} disabled={busy} onChange={id => { if (!writing.current) choose(id); }} />
-          <Button size="sm" disabled={!validPick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
+          <Button disabled={!validPick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
         </div>
       )}
     </div>
