@@ -9,6 +9,7 @@ import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { platformKind } from "@mini/kit";
 import { formatChord, osOf } from "../../state/shortcutsModel";
 import { CHAT_FRESH_MS, GLOBAL_PALETTE_CHORD, headLine, MenuBarPopover, PAUSE_LABEL, PAUSE_MINUTES, RESUME_LABEL } from "./MenuBarPopover";
+import { tileColumns } from "./ControlPanel";
 
 const model = (over: Partial<GlanceModel> = {}): GlanceModel => ({
   v: 1, audience: "open", requests: [], requestsMore: 0, activities: [], status: [], widgets: [], actions: [],
@@ -344,6 +345,30 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "chat" });
   });
 
+  it("copies the last answer, sends a failed message again, and brings it back with Up", async () => {
+    const write = vi.fn(async () => {});
+    const own = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
+    const open = async (chat: GlanceModel["chat"]) => {
+      await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat }); });
+      await act(() => { bridge.menubarSession.value = { shown: true, snapshot: snapshot() as never }; });
+    };
+    await open(turns());
+    expect(button("Try again")).toBeUndefined();
+    await tap(named("Copy the answer"));
+    expect(write).toHaveBeenCalledWith("**Two** things.\n\n- Lunch");
+    await act(() => Promise.resolve());
+    expect(named("Copied")).not.toBeNull();
+    await act(() => { box().focus(); });
+    await key("ArrowUp");
+    expect(box().value).toBe("What is on today?");
+    await open({ at: Date.now(), turns: [{ id: "q", who: "you", text: "Hi" }, { id: "a", who: "mini", text: "No model is set up", state: "error" }] });
+    expect(named("Copy the answer")).toBeNull();
+    await press("Try again");
+    expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "Hi" });
+    if (own) Object.defineProperty(navigator, "clipboard", own); else Reflect.deleteProperty(navigator, "clipboard");
+  });
+
   it("keeps the words when they could not be sent, and says why", async () => {
     await show(model(ASK));
     await type("Hello");
@@ -416,6 +441,45 @@ describe("the menu bar popover", () => {
     await tap(tile("New app"));
     expect(view()).toBe("home");
     expect(box().placeholder).toBe("Describe an app to make");
+  });
+
+  it("leaves no tile alone on a row", () => {
+    for (let n = 5; n <= 12; n++) expect(n % tileColumns(n), `${n} tiles`).not.toBe(1);
+    expect([1, 3, 4, 5, 7, 8].map(tileColumns)).toEqual([1, 3, 4, 3, 4, 4]);
+  });
+
+  it("holds a message written while Mini works and sends it when the answer is in, not after a stop", async () => {
+    const begin = async () => {
+      await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+      await show(model({ ...ASK, chat: turns(true) }));
+      await type("And tomorrow?");
+      await act(() => { box().focus(); });
+      await key("Enter");
+      expect(send).not.toHaveBeenCalled();
+      expect(text()).toContain("Sends when Mini is done");
+    };
+    await begin();
+    await key("Enter");
+    expect(text()).not.toContain("Sends when Mini is done");
+    await key("Enter");
+    await show(model({ ...ASK, chat: { at: Date.now(), turns: [{ id: "q", who: "you", text: "Hi" }, { id: "a", who: "mini", text: "Stopped.", state: "stopped" }] } }));
+    expect(send).not.toHaveBeenCalled();
+    expect(box().value).toBe("And tomorrow?");
+    await begin();
+    await show(model({ ...ASK, chat: turns() }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({ kind: "ask", to: "agent", text: "And tomorrow?" });
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    expect(box().value).toBe("");
+  });
+
+  it("says a run once in the conversation; the head adds only other work", async () => {
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+    await show(model({ ...ASK, chat: turns(true), work: [{ key: "a", appId: "x", appName: "X", title: "This one", line: "" }] }));
+    expect(root.querySelector(".mb-line")?.textContent).toBe("Your conversation");
+    expect(box().placeholder).toBe("Write your next message");
+    await show(model({ ...ASK, chat: turns(true), work: [{ key: "a", appId: "x", appName: "X", title: "This one", line: "" }, { key: "b", appId: "x", appName: "X", title: "Another", line: "" }] }));
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 more running");
   });
 
   it("opens again on the control panel when that was used last; typing there goes to the box", async () => {

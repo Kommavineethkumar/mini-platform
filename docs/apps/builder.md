@@ -5,8 +5,20 @@ Canvas and Creative; the rest of Builder is described in its code (`apps/builder
 
 ## Start
 
-Start asks one question, `What do you want to make?`, with one box and `Make it`, a few starters, `Continue <name>` and
-`Your apps`. The box has the keyboard when Start opens. Enter makes the app; Shift+Enter starts a new line.
+Start asks one question, `What do you want to make?`, with one box and `Make it`. The box has the keyboard when Start opens.
+Enter makes the app; Shift+Enter starts a new line.
+
+Under the box, `Or start from an idea` has six cards for work: Project tracker, Request desk, Team leave, Meeting follow-ups,
+Customer list and Decision log. Each says what you get, and pressing one puts a whole brief in the box: what the app keeps, its
+screens, search and filter, editing, and a widget or a reminder. Nothing is sent until the person presses `Make it`. The briefs
+are written for one person using the app for work, because each copy of an app keeps its own data. `More ideas` shows ideas for
+home in place, and `Surprise me` puts a random idea in the box.
+
+`Your apps` lists every kept app, with search and sorting from four apps on. The app that is open now comes first, marked
+`Open now`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
+the last day says `New` before when it was edited. `Continue <name>` shows only for work that is not an app yet. With no apps, one
+line says where they will be. `Start from a template`, which opens the developer studio's template picker, and `Keyboard
+shortcuts` are at the foot of the page.
 
 ## The working screen
 
