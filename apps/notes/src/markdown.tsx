@@ -4,6 +4,8 @@ import { Component, isValidElement, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 import { trimBareLinkTail } from "./kinLinks";
+import { FoldMark, foldId } from "./parts/FoldMark";
+import type { FoldView } from "./parts/folds";
 import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
 import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
@@ -38,6 +40,8 @@ export interface MarkdownProps {
   pictures?: PictureDraw;
   /** A quote's source was pressed (sources/): open the page or PDF again. Without it a source line is drawn as any other text. */
   onSource?: OpenSource;
+  /** Folding the parts of a note (Labs): what is under a folded heading is left out. Keep it the same object between renders. */
+  folds?: FoldView;
   /** The text is a whole note: its first line is the note's title and is drawn as one, also when written without a "#". */
   note?: boolean;
 }
@@ -219,10 +223,12 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
     const h = text.match(HEADING);
     if (h) {
       const level = h[1]!.length;
-      const kids = inline(h[2]!, c);
       // The note line it came from, so a place kept at this heading (place.ts) can be scrolled back to in the preview.
       const n = lines[i]!.n;
-      out.push(level === 1 ? <h1 data-line={n} data-block-line={n}>{kids}</h1> : level === 2 ? <h2 data-line={n} data-block-line={n}>{kids}</h2> : level === 3 ? <h3 data-line={n} data-block-line={n}>{kids}</h3> : level === 4 ? <h4 data-line={n} data-block-line={n}>{kids}</h4> : level === 5 ? <h5 data-line={n} data-block-line={n}>{kids}</h5> : <h6 data-line={n} data-block-line={n}>{kids}</h6>);
+      const fold = c.note ? c.folds?.at(n) : undefined, kids = inline(h[2]!, c);
+      const H = `h${level}` as "h1";
+      out.push(<H data-line={n} data-block-line={n} aria-labelledby={fold && foldId(n)}>{fold && c.folds ? <FoldMark line={n} fold={fold} view={c.folds}>{kids}</FoldMark> : kids}</H>);
+      if (fold?.folded) while ((lines[i + 1]?.n ?? fold.end) < fold.end) i++;
       i++; continue;
     }
 
@@ -322,6 +328,7 @@ export class Markdown extends Component<MarkdownProps> {
       next.onSource !== p.onSource ||
       next.stain !== p.stain ||
       next.pictures !== p.pictures ||
+      next.folds !== p.folds ||
       next.note !== p.note
     );
   }

@@ -95,6 +95,9 @@ export function caretBox(ta: HTMLTextAreaElement, pos: number, end = pos): { lef
   return { left: box.left + ta.clientLeft + glyph.left - ta.scrollLeft, top, bottom: top + glyph.height };
 }
 
+/** Said of a line in the preview just before it is shown: a folded part that hides it opens (parts/useFolds.ts). */
+export const REACH = "note-reach";
+
 /** Put the person at `pos` (selecting to `end`) in whichever views show the note: the text box, the preview, or both. */
 export function showSpot(text: string, pos: number, end: number, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): void {
   if (ta?.isConnected) {
@@ -104,6 +107,7 @@ export function showSpot(text: string, pos: number, end: number, ta: HTMLTextAre
   }
   if (preview?.isConnected) {
     const line = lineOf(text, pos);
+    preview.dispatchEvent(new CustomEvent(REACH, { detail: line }));
     let target: HTMLElement | null = null;
     for (const block of previewBlocks(preview)) if (blockLine(block) <= line) target = block;
     if (!target || line === 0) preview.scrollTop = 0;
