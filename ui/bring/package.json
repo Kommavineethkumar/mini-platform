@@ -27,6 +27,7 @@
     "./bigZip": "./src/bigZip.ts",
     "./jsonItems": "./src/jsonItems.ts",
     "./often": "./src/often.ts",
+    "./sheet": "./src/sheet.ts",
     "./save": "./src/save.ts",
     "./drop": "./src/drop.tsx",
     "./preview": "./src/preview.tsx"
