@@ -6684,14 +6684,14 @@
   },
   {
     "packageId": "dev.mini.articles",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "sha256": "213e83e9d6882e715a547b6eb4c4686ecb1fd2ebf8cd1d94e34c3fcd8253f85c",
     "size": 409003,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
       "name": "Articles",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19722,14 +19722,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.87.0",
+    "version": "1.88.0",
     "sha256": "ef6272c8d286a9755d5b118350024ff5c3e6055a457cac6391e6288dac08ff35",
     "size": 1727451,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.87.0",
+      "version": "1.88.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65765,14 +65765,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.69.0",
+    "version": "1.70.0",
     "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
     "size": 1125877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.69.0",
+      "version": "1.70.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -82446,14 +82446,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.24.0",
+    "version": "1.25.0",
     "sha256": "98d2c33239009ca2cd5d3df670d7b016cf1abd8cf6f4bcc4d400aa103bca1ac1",
     "size": 1226585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.24.0",
+      "version": "1.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
