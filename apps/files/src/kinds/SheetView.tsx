@@ -3,6 +3,8 @@ import { Button, EmptyPanel, MenuItem, Popover, Tabs } from "@mini/kit";
 import type { JSX } from "preact";
 import type { MutableRef } from "preact/hooks";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { findSpans, MAX_FOUND } from "../find/match";
+import type { Counted, FindParts } from "../find/useFindInFile";
 import { type Book, columnName, type Sheet, type SheetName, sheetText } from "./sheet";
 import { wordsFor } from "./why";
 
@@ -43,7 +45,32 @@ function Grid({ sheet, name }: { sheet: Sheet; name: string }) {
 
 type Shown = { sheet: SheetName; read?: Sheet; failed?: { message: string; retry: boolean } };
 
-export function SheetView({ name, book, forCopy }: { name: string; book: Book; forCopy: MutableRef<() => { text: string; said: string } | undefined> }): JSX.Element {
+/** Unpacked for one search through the sheets that are not on the page, at most: what is left of the file's own limit is for looking at them. */
+const FIND_BYTES = 30 * 1024 * 1024;
+/** How often `words` stand in the cells of each sheet that are shown, the sheet at `at` first. */
+export async function countIn(book: Book, sheets: readonly SheetName[], at: number, words: string, live: () => boolean, most = FIND_BYTES): Promise<Counted | undefined> {
+  const each = sheets.map(() => 0);
+  let unread = 0, cut = false, spent = 0, breathed = Date.now();
+  for (let i = 0; i < sheets.length; i++) {
+    const place = (at + i) % sheets.length, sheet = sheets[place];
+    if (!sheet?.part) continue;
+    const weight = book.weight(sheet);
+    if (spent + weight > most) { unread++; continue; }
+    spent += weight;
+    try {
+      const { rows, moreRows, moreColumns } = await book.read(sheet);
+      if (!live()) return undefined;
+      let n = 0;
+      for (const row of rows) for (const cell of row.cells) if (cell && n < MAX_FOUND) n += findSpans(cell.text, words, MAX_FOUND - n).length;
+      each[place] = n;
+      if (moreRows || moreColumns) cut = true;
+    } catch { unread++; }
+    if (Date.now() - breathed > 16) { await new Promise((done) => setTimeout(done, 0)); breathed = Date.now(); if (!live()) return undefined; }
+  }
+  return { each, unread, cut };
+}
+
+export function SheetView({ name, book, forCopy, onParts }: { name: string; book: Book; forCopy: MutableRef<() => { text: string; said: string } | undefined>; onParts: (parts: FindParts | undefined) => void }): JSX.Element {
   // Sheets a person sees in Excel come first, in Excel's order.
   const sheets = useMemo(() => [...book.sheets.filter((s) => !s.hidden), ...book.sheets.filter((s) => s.hidden)], [book]);
   const [at, setAt] = useState(0), [turn, setTurn] = useState(0), [menu, setMenu] = useState<{ x: number; y: number }>(), opener = useRef<HTMLElement>();
@@ -55,6 +82,11 @@ export function SheetView({ name, book, forCopy }: { name: string; book: Book; f
     book.read(sheet).then((read) => { if (live) setShown({ sheet, read }); }, (e) => { if (live) setShown({ sheet, failed: wordsFor(e, "sheet") }); });
     return () => { live = false; };
   }, [sheet, turn]);
+  useEffect(() => {
+    if (sheets.length < 2) return;
+    onParts({ at, on: ".kd-grid", count: (words, live) => countIn(book, sheets, at, words, live), go: setAt });
+  }, [book, sheets, at]);
+  useEffect(() => () => onParts(undefined), [book]);
   forCopy.current = () => {
     if (!now.read?.columns) { mini.ui.toast("There is nothing on this sheet to copy."); return undefined; }
     const n = now.read.rows.length;

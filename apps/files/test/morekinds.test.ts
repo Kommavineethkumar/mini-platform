@@ -5,6 +5,7 @@ import { kindOf } from "../src/kinds/kind";
 import { clock, keepPlace, placeKey, placeOf, spoken } from "../src/kinds/media";
 import { codeOf, isDateCode, writeCell } from "../src/kinds/numbers";
 import { clean, LIMITS, openPack, PackError, parseXml, resolvePart } from "../src/kinds/pack";
+import { countIn } from "../src/kinds/SheetView";
 import { columnName, cutRows, openBook, sharedWords, sheetText } from "../src/kinds/sheet";
 import { readDeck, slideText } from "../src/kinds/slides";
 import { type Block, counted, readWord, runsText, wordText } from "../src/kinds/word";
@@ -182,6 +183,14 @@ describe("an Excel workbook", () => {
     expect(nth(sheet.rows, 0).cells).toEqual([{ text: "1", right: true, across: 3 }, null, null]);
     expect(nth(sheet.rows, 1).cells.map((c) => c?.text)).toEqual(["2", "3", "4"]); // never hides a value under a merge
     expect((await got.read(nth(got.sheets, 1))).columns).toBe(0);
+  });
+  it("a search leaves out sheets that are too much to unpack for it, and says how many, so that they can still be opened", async () => {
+    const cell = (w: string) => `<row r="1"><c r="A1" t="inlineStr"><is><t>${w}</t></is></c></row>`;
+    const got = await openBook(await pack(book([{ name: "a", rows: cell("tea") }, { name: "b", rows: cell(`tea ${"x".repeat(9000)}`) }, { name: "c", rows: cell("tea and tea") }])));
+    expect(await countIn(got, got.sheets, 0, "tea", () => true, 5000)).toEqual({ each: [1, 0, 2], unread: 1, cut: false });
+    expect(nth((await got.read(nth(got.sheets, 1))).rows, 0).cells[0]?.text).toContain("tea x");
+    expect(await countIn(got, got.sheets, 0, "tea", () => true, 5000)).toMatchObject({ each: [1, 1, 2], unread: 0 });
+    expect(await countIn(got, got.sheets, 0, "tea", () => false)).toBeUndefined();
   });
   it("counts columns the way Excel does", () => { expect([0, 25, 26, 701, 702].map(columnName)).toEqual(["A", "Z", "AA", "ZZ", "AAA"]); });
 });
