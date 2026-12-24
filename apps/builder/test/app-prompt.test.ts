@@ -6,6 +6,7 @@ import { DEFAULT_STYLE } from "../src/core/app/look";
 import type { AppHeader } from "../src/core/app/format";
 import {
   BUILD_PROMPT_TOKEN_BUDGET,
+  briefSystemPrompt,
   createMessages,
   EDIT_INSTRUCTION,
   editMessages,
@@ -31,6 +32,13 @@ const sized = (bytes: number) => "a".repeat(bytes);
 describe("systemPrompt", () => {
   it("is the planned text", () => {
     expect(systemPrompt()).toMatchSnapshot();
+  });
+
+  it("plans for a team where the app is for one, and promises no roles or hidden records", () => {
+    const plan = briefSystemPrompt();
+    expect(plan).toContain("everyone in it sees and changes the same records");
+    expect(plan).toContain("There are no roles and no hidden records");
+    expect(plan).not.toMatch(/Not there:[^\n]*several people/);
   });
 
   it("carries the house rules the probes showed small models need", () => {
