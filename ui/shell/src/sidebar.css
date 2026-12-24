@@ -489,6 +489,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sidebar .sb-inbox-text small { font-size: var(--fs-meta); margin-top: 1px; }
 .sidebar .sb-inbox-later { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border-radius: var(--r-sm); display: grid; place-items: center; opacity: 0; }
 .sidebar .sb-inbox-row:hover .sb-inbox-later, .sidebar .sb-inbox-row:focus-within .sb-inbox-later { opacity: 1; }
+@media (hover: none) { .sidebar .sb-inbox-later { opacity: 1; } } /* a finger has no hover to bring it out */
 /* Done answers the pointer the way Snooze beside it does. */
 .sidebar .sb-inbox-done { border-radius: var(--r-sm); }
 .sidebar :is(.sb-inbox-done, .sb-inbox-later):hover { color: var(--sb-label); background: var(--sb-fill2); }
@@ -501,6 +502,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sidebar .sb-site[aria-pressed="true"] .sb-site-icon { background: var(--sb-sel); }
 .sidebar .sb-sites-heading { align-items: center; padding: var(--sp-2) var(--sp-25) var(--sp-15) var(--sp-4); font-size: var(--fs-body); }
 .sidebar .sb-sites-heading span { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+/* A long address is cut in the heading's own type; the count after it stays whole. The heading is the fold, so its arrow answers for it. */
+.sidebar .sb-sites-heading .sb-site-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; font-size: var(--fs-body); font-weight: inherit; }
+.sidebar .sb-sites-heading > span:last-child { flex: none; }
+.sidebar button.sb-sites-heading:hover .sb-disc { color: var(--sb-label); }
 
 /* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce Transparency; the :where() guard adds no specificity. */
 @media (prefers-reduced-transparency: reduce) {
@@ -595,6 +600,7 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sb-lay-go .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-lay .sb-lay-more { opacity: 0; margin-right: var(--sp-05); }
 .sb-lay:hover .sb-lay-more, .sb-lay:focus-within .sb-lay-more { opacity: 1; }
+@media (hover: none) { .sb-lay .sb-lay-more { opacity: 1; } }
 .sb-lay:hover .sb-meta, .sb-lay:focus-within .sb-meta { display: none; }
 .sidebar.rail .sb-lays-rail { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: var(--sp-05) 0; border-top: 1px solid var(--sb-sep); border-bottom: 1px solid var(--sb-sep); }
 .sidebar.rail .sb-lay-ic { color: var(--sb-label2); }

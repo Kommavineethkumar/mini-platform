@@ -1673,6 +1673,10 @@ export { bare };
 
 // ---------------------------------------------------------------- app settings
 
+/** The items discussed in a workspace or project, as Mini's shell keeps them (docs/design/collaboration-framework.md, "Discussions"). Teammates write them: itemDiscussions.ts checks each. */
+export const discussedItems = (targetAccount: string, o: string, scope: { kind: "workspace" | "project"; id: string }) =>
+  mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(o)}/collab/${scope.kind}/${enc(scope.id)}/core/items`);
+
 export const orgApps = async (o: string) => asList<AppWithSettings>(await req("GET", `/orgs/${enc(o)}/apps`), "apps");
 /** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */
 export const appConfig = (o: string, appId: string, scope: { workspace?: string; project?: string } = {}) =>
