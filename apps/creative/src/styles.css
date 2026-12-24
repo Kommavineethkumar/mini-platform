@@ -526,6 +526,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
+  /* A long title gives way to the buttons beside it instead of taking a row of its own and sending More to a third one. */
+  .creative-app.session > .bar > .heading { flex: 1 1 160px; }
+  .creative-app.session > .bar > .grow { display: none; }
+  /* The Add pill (Labs) rests at the top of the board, where the lane tabs are here: the board opens a band for it above them. */
+  .creative-app .work:has(> .pour-dock) { padding-top: calc(var(--sp-3) + var(--hit) + var(--sp-1)); }
   /* The live bar keeps its own line for what is running, and Raise hand and React stay where the finger left them: a
      raised-hands count, the countdown and the reaction chips come after them, the chips on that one line (clipped at
      its end rather than starting another), so none of them moves a button or squeezes the line above. */
@@ -775,7 +780,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-group-n { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 /* A count or a label that falls to a line of its own stays nearer its card than the next card. */
 .creative-app .recap-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
-.creative-app .recap-item { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--sp-2); }
+.creative-app .recap-lanes .recap-item { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--sp-2); }
 .creative-app .recap-item .recap-meta { margin-inline-start: auto; }
 .creative-app .recap-votes { font-variant-numeric: tabular-nums; }
 .creative-app .recap-more { font-size: var(--fs-sm); margin-top: var(--sp-1); }
