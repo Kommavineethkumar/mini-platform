@@ -418,7 +418,7 @@ export function FeedbackPanel(p: FeedbackProps) {
             {state.status === "offline"
               ? `Saved on this device: ${open} open, ${resolved} resolved${unconfirmed ? `, ${unconfirmed} awaiting confirmation` : ""}.`
               : unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation`
-                : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
+                : open ? `${plural(open, "open thread")}${resolved ? `, ${resolved} resolved` : ""}` : "Every thread is resolved"}
           </p>}
           {!shown.length && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="chat" title={focus ? "No comments on this frame yet" : "No comments yet"}
             sub={focus ? "Comments on this frame appear here."
@@ -773,7 +773,7 @@ function ThreadItem(p: {
       )}
       {p.tagStatus?.map((s) => <p key={s.key} class="fb-tagstatus" role="status" data-kind={s.kind}>{statusLine(s)}</p>)}
       {p.resolutionPending ? <p class="fb-resolved" role="status">Waiting for Canvas to confirm this thread.</p>
-        : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
+        : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {v.value.resolved.by.id === p.me.id ? "you" : name(v.value.resolved.by)}</Pill></p>}
       {(!p.readOnly || offerCheck) && (
         <div class="fb-actions">
           {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" disabled={p.resolutionPending || p.roomFull} onClick={() => p.onReplying(true)}>Reply</Button>}
