@@ -68,9 +68,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("sends a shared item to a teammate who t
 
     // Ben finds it where he looks first, opens the conversation and takes it. The reference is not shown as text.
     page = await portal(b, ben.account, { section: "home" });
-    await page.says("1 unread from Asha");
-    await page.says("Here is the shared item “Launch prices”. Check row two");
-    await page.press("Open messages from Asha");
+    await page.says("Asha sent you a direct message");
+    await page.says("Here is the shared item “Launch prices”.");
+    await page.says("Check row two");
+    expect(document.body.textContent).not.toContain("mini-item:");
+    await page.press("Open message from Asha in a message");
     await page.says("Check row two");
     expect(document.body.textContent).not.toContain("mini-item:");
     expect(page.has("Open shared item")).toBe(true);
@@ -80,8 +82,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("sends a shared item to a teammate who t
     await over();
 
     page = await portal(a, asha.account, { section: "home" });
-    await page.says("1 unread from Ben");
-    await page.press("Open messages from Ben");
+    await page.says("Ben sent you a direct message");
+    await page.press("Open message from Ben in a message");
     await page.says("Ben has this");
     await until("the conversation to be read", async () => (await A("GET", `/orgs/${t.org}/conversations`)).conversations.every((c: { unread: number }) => !c.unread));
     await over();
@@ -104,7 +106,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("sends a shared item to a teammate who t
     await until("the kept answer", async () => (await a.kv.list("portal.offers.seen.")).length);
     await over();
     page = await portal(a, asha.account, { section: "home" });
-    await page.says("You are all caught up");
+    // The message she read stays on the list, and waits on nobody.
+    await page.says("Ben sent you a direct message");
+    expect(page.has("Reply to Ben")).toBe(false);
     expect(document.body.textContent).not.toContain("accepted your run");
 
     // A viewer of the project reads the item too, so they can be sent it: they may write to a teammate in the organisation.

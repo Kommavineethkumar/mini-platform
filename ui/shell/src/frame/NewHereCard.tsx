@@ -11,6 +11,8 @@ import { STARTER_APPS } from "../state/starterApps";
 import { openStory, placeName } from "../state/starters";
 import { connection, eventTaps } from "../state/store";
 import { aboutWords, topicsOf } from "../state/whoToAsk";
+import { explained } from "../state/teamWords";
+import { openWords, teamWords } from "../state/teamWordsStore";
 import { asks, lookAsk, openAsk } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
@@ -64,6 +66,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
         {join && <Button size="sm" kind="primary" onClick={() => { if (joinThem(join.id)) focusFrontView(); }}>See what {join.name} has open</Button>}
         {past && <Button size="sm" onClick={() => openStory(scope)}>Read the story so far</Button>}
         {asks.value.length > 0 && <Button size="sm" onClick={() => openAsk(scope)}>See who to ask</Button>}
+        {explained(teamWords.value ?? []).length > 0 && <Button size="sm" onClick={() => openWords()}>Look up the words we use</Button>}
         <Button size="sm" kind="ghost" onClick={() => { gotIt(); keepHomeFocus(); }}>Got it</Button>
       </div>
     </section>

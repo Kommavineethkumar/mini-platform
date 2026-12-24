@@ -16,6 +16,7 @@ import {
 } from "./overDays";
 import { explain, useRoom } from "./rooms";
 import "./overDays.css";
+import { onDevice } from "./kept";
 
 /** Creative's `labsOverDays` setting, followed live. */
 export function useOverDaysLab(): boolean {
@@ -34,7 +35,7 @@ const BACK_MS = 20_000;
 /** How long the note's flight to the next person takes (CSS: .days-plane). */
 const PLANE_MS = 1100;
 const FOLD_KEY = "creative.overDays.folded";
-const readFolded = (): boolean => { try { return localStorage.getItem(FOLD_KEY) === "1"; } catch { return false; } };
+const readFolded = (): boolean => { try { return onDevice.getItem(FOLD_KEY) === "1"; } catch { return false; } };
 
 export interface SessionOverDaysProps {
   session: string;
@@ -219,7 +220,7 @@ function DaysOn({ session, me: sessionMe, peers, canRun, readonly = false, onGat
   };
 
   const [folded, setFolded] = useState(readFolded);
-  const fold = (to: boolean) => { setFolded(to); try { localStorage.setItem(FOLD_KEY, to ? "1" : "0"); } catch { /* no storage */ } };
+  const fold = (to: boolean) => { setFolded(to); try { onDevice.setItem(FOLD_KEY, to ? "1" : "0"); } catch { /* no storage */ } };
 
   if (!plan || !at) {
     return (
