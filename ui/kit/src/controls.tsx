@@ -69,7 +69,8 @@ export function Range(props: RangeProps) {
             aria-label={nameOf(props)} aria-invalid={invalid} aria-describedby={describedby} aria-valuetext={props.format ? text : undefined}
             style={{ "--p": `${rangePercent(props.value, min, max)}%` } as never}
             onInput={(e) => props.onInput?.(Number((e.target as HTMLInputElement).value))} />
-          {props.showValue !== false && <output class="mini-range-v" for={id}>{text}</output>}
+          {/* The slider itself says its value as it moves; an <output> is a live status too, so it would be said twice. */}
+          {props.showValue !== false && <output class="mini-range-v" for={id} aria-hidden="true">{text}</output>}
         </div>
       )}
     </Shell>

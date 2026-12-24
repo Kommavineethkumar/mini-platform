@@ -19,10 +19,10 @@ let root: HTMLDivElement;
 const save = vi.fn(async () => ({}));
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
 const tab = (group: string, label: string) => {
-  const list = root.querySelector<HTMLElement>(`[role="tablist"][aria-label="${group}"]`);
-  return [...(list?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find((b) => b.textContent === label);
+  const list = root.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${group}"]`);
+  return [...(list?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find((b) => b.textContent === label);
 };
-const selected = (group: string) => root.querySelector(`[role="tablist"][aria-label="${group}"] [aria-selected="true"]`)?.textContent;
+const selected = (group: string) => root.querySelector(`[role="radiogroup"][aria-label="${group}"] [aria-checked="true"]`)?.textContent;
 
 beforeEach(async () => {
   localStorage.clear();
@@ -56,11 +56,11 @@ describe("lab off", () => {
     await act(() => { labA11yPreview.value = false; });
     expect(root.querySelector(".a11y")).toBeNull();
     for (const g of ["Text size", "Motion", "Reduce transparency", "Increase contrast"]) {
-      expect(root.querySelector(`[role="tablist"][aria-label="${g}"]`), g).not.toBeNull();
+      expect(root.querySelector(`[role="radiogroup"][aria-label="${g}"]`), g).not.toBeNull();
     }
     // The settings only this lab adds stay out while it is off (and show if one is set, so it can be turned off).
     for (const g of ["Bigger targets", "Colour filter", "Check colour vision"]) {
-      expect(root.querySelector(`[role="tablist"][aria-label="${g}"]`), g).toBeNull();
+      expect(root.querySelector(`[role="radiogroup"][aria-label="${g}"]`), g).toBeNull();
     }
     await act(() => { tab("Reduce transparency", "On")?.click(); });
     await act(() => { tab("Increase contrast", "On")?.click(); });

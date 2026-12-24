@@ -1,3 +1,4 @@
+import { RunAnnouncer } from "./RunAnnouncer";
 import { costLabel } from "../core/pricing";
 import { runModeWords } from "../core/chat-mode";
 // A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
@@ -621,6 +622,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   return (
     <div class="run"><div class="run-body">
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
+        <RunAnnouncer s={s} conv={undefined} run={run} name={bot?.title.trim() || undefined} />
         <div class="run-head">
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
           <div class="run-head-text">

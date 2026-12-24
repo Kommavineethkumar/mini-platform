@@ -244,7 +244,7 @@ describe("the ⌘/ shortcuts sheet", () => {
   it("shows each key as it is now, a moved one where it went", () => {
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: { workspaceNext: { key: "Alt+Shift+N" } } };
     act(() => render(h(ShortcutsSheet, {}), root));
-    const cells = [...root.querySelectorAll(".sc-grid > span")];
+    const cells = [...root.querySelectorAll(".sc-grid dt, .sc-grid dd")];
     const keyOf = (name: string) => cells[cells.findIndex((c) => c.textContent === name) + 1]?.textContent;
     expect(keyOf("Next workspace")).toBe(keyText("Alt+Shift+N"));
     expect(keyOf("Previous workspace")).toBe(keyText("Ctrl+Shift+["));

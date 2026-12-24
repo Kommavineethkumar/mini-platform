@@ -164,7 +164,7 @@ describe("the count beside the Requests heading", () => {
   });
   it("is what the page draws, with no zero padding of its own", () => {
     const page = readFileSync(new URL("../requests/index.tsx", import.meta.url), "utf8");
-    expect(page).toContain("<Badge>{pendingCountLabel(pending.length)}</Badge>");
+    expect(page).toContain("<Badge>{pendingCountLabel(pending.length)}<span");
     expect(page).not.toContain("padStart");
   });
 });

@@ -171,7 +171,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       ?? find("button.orb") ?? find(".vcard .btns button") ?? find(".vhead > button");
   }, { rows: ".messages li", only: ".vhead, .settings > .caprow, .vcard, .msg-gone" });
   return (
-    <div ref={root} class="voice mini-root" data-state={s.face} data-section={section}>
+    <main ref={root} class="voice mini-root" data-state={s.face} data-section={section}>
+      <h1 class="sr-only">Voice</h1>
       {section !== "settings" && (
         <div class="vhead">
           <ModeNav section={section} onSection={setSection} />
@@ -181,7 +182,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       {section === "debrief" ? <LazyDebrief /> : section === "live"
         ? <Live v={v} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
-    </div>
+    </main>
   );
 }
 
@@ -261,6 +262,17 @@ function AgentPill({ status }: { status: string | null }) {
   }
 }
 
+/** What the talk card says aloud: its state once per change ("Listening"), with the line under it when that is Mini's
+ *  own ("I didn't catch that") or its answer. Never the words the microphone is still hearing, which change several times a
+ *  second and are the person's own. An error is its own alert, except a missing speech model, which shows the set-up card. */
+export function talkSaid(s: Pick<VoiceView["state"], "phase" | "status" | "text" | "error">): string {
+  if (s.phase === "error") return s.error?.kind === "setup" ? NEEDS_MODEL : "";
+  const state = s.phase === "listening" || s.phase === "thinking" || s.phase === "starting";
+  return !state && s.text ? `${s.status}: ${s.text}` : s.status;
+}
+
+const NEEDS_MODEL = "Voice needs a speech model";
+
 /** No speech model yet. Where one can be downloaded to this computer that is the short way, so it comes first. */
 function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload: () => void }) {
   const [canDownload, setCanDownload] = useState(false);
@@ -270,8 +282,8 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
     return () => { live = false; };
   }, []);
   return (
-    <section class="vcard setup" role="status">
-      <Empty icon="mic" title="Voice needs a speech model"
+    <section class="vcard setup">
+      <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
         sub={canDownload ? "Download one, and your voice never leaves this computer. Or use a provider you already have." : "Add an OpenAI provider, or a local Whisper server that speaks the OpenAI API, in Settings › Models."}
         action={canDownload
           ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
@@ -335,6 +347,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
 
   return (
     <div class="vbody">
+      <div class="sr-only" role="status">{idle ? "" : talkSaid(s)}</div>
       {idle && agentOk === false && (
         <Banner tone="warn" role="status" action={<Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "library" })}>Open Library</Button>}>The Agent app is not installed, so there is nobody to hand your words to.</Banner>
       )}
@@ -342,7 +355,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
       {!setup && (bots.length > 0 || target !== "") && <TargetSelector bots={bots} pictures={pictures} target={target} onTarget={onTarget} />}
       {setup && <SetupCard host={host} onDownload={() => onSettings("packs")} />}
       {idle && !setup && (
-        <section class="vcard talk-card" aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
+        <section class="vcard talk-card" data-mini-region="talk" data-mini-region-label="Talk card">
           <div class="rowflex talk-head">
             <Orb kind="idle" label="Start talking" onClick={() => void v.call("start", { source: "home" })}><Icon name="mic" size={22} /></Orb>
             <div class="grow wide">
@@ -356,7 +369,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
       )}
 
       {!idle && s.phase !== "error" && (
-        <section class={`vcard talk-card ${s.phase === "listening" ? "live" : ""}`} aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
+        <section class={`vcard talk-card ${s.phase === "listening" ? "live" : ""}`} data-mini-region="talk" data-mini-region-label="Talk card">
           <div class={`rowflex talk-head${call && call.since > 0 ? " on-call" : ""}`}>
             <Orb kind={s.phase === "listening" ? "on" : s.phase === "thinking" ? "busy" : s.speaking ? "ink" : s.muted ? "muted" : "idle"} pressed={s.phase === "listening"} label={s.phase === "listening" ? "Stop listening and send" : "Talk"} onClick={() => void v.call("orb")}>
               {s.phase === "thinking" ? <Spinner size={22} /> : <Icon name={s.speaking && s.phase === "answering" ? "speaker" : "mic"} size={22} />}
@@ -373,7 +386,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
                 ? <Button size="sm" kind={s.closesAt ? "" : "primary"} icon="send" onClick={() => void v.call("done")}>Send</Button>
                 : <Button size="sm" icon="stop" onClick={() => void v.call("done")}>End</Button>}</div>
           </div>
-          <p class={s.soft ? "quote faint" : "quote"} aria-live="polite" data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.phase === "thinking" && s.heard ? <>“{s.heard}”</> : s.text}</p>
+          <p class={s.soft ? "quote faint" : "quote"} data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.phase === "thinking" && s.heard ? <>“{s.heard}”</> : s.text}</p>
           {s.phase === "answering" && s.heard && s.text !== s.heard && <p class="said">You said “{s.heard}”</p>}
           {s.phase === "answering" && s.heard && <div class="btns"><Button size="sm" onClick={() => void openAgent(true)}>Open in Agent</Button></div>}
           <div class="hints"><span><Kbd>{label}</Kbd> {s.speaking ? "hold to interrupt" : "hold to talk"}</span><span><Kbd>esc</Kbd> {call ? "hangs up" : "ends"}</span></div>

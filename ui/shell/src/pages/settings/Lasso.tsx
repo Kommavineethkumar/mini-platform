@@ -131,7 +131,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
 
       <div style={block}>
         <div style={{ fontWeight: "var(--fw-medium)" }}>Works on</div>
-        <Segmented label="Works on" items={ON_OPTIONS} value={d.on} onChange={(v) => setD({ ...d, on: v })} />
+        <Segmented kind="choice" label="Works on" items={ON_OPTIONS} value={d.on} onChange={(v) => setD({ ...d, on: v })} />
       </div>
 
       <div style={block}>

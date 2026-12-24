@@ -103,7 +103,7 @@ const key = async (name: string, init: KeyboardEventInit = {}, on: HTMLElement =
   return event;
 };
 const cursor = () => root.querySelector(`[id="${list().getAttribute("aria-activedescendant")}"] .file-name`)?.textContent;
-const title = () => root.querySelector(".preview-title strong")?.textContent;
+const title = () => root.querySelector(".preview-title h2")?.textContent;
 const arrow = (name: string) => click(name, {}, "[data-tree-arrow]");
 const FLAT = ["Plans", "Reports", "agenda.md", "notes.md"];
 

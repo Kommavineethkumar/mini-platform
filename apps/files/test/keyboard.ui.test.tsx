@@ -83,7 +83,7 @@ const key = async (name: string, init: KeyboardEventInit = {}) => {
   await settle();
   return event;
 };
-const opened = (name: string) => vi.waitFor(() => expect(root.querySelector(".preview-title strong")?.textContent).toBe(name));
+const opened = (name: string) => vi.waitFor(() => expect(root.querySelector(".preview-title h2")?.textContent).toBe(name));
 
 it("keeps the file list to one Tab stop, however many files it holds", async () => {
   await mount({ "a.md": "a", "b.md": "b", "c.md": "c" });

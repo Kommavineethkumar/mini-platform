@@ -21,6 +21,7 @@ import { copyCallLine, toggleCalls, useCallsShown } from "../../frame/callView";
 import { SHOW_CALLS_KEY } from "../../frame/palette/callToggle";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { activityCall, callOrigin, type KnownAction } from "./calls";
+import { SaidWhenSettled } from "../common/said";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
 import { useLoad, useSettleSm, useVisiblePoll, useWatch } from "../common/hooks";
 import { activityTick } from "../../state";
@@ -233,13 +234,15 @@ export function ActivityPage(props: PageProps) {
           <Button icon="download" disabled={!rows.length} title="Save the events shown as a JSON file" onClick={doExport}>Export list</Button>
         </div>
 
+        <SaidWhenSettled text={(q.trim() || actor !== "all" || app) && events.data ? (rows.length ? `${rows.length} ${rows.length === 1 ? "event matches" : "events match"}${hasMoreOlder ? " so far" : ""}` : "No events match") : ""} />
+
         {/* A failed refresh is said above the list, where it is seen, not below the last row. */}
         {events.error && events.data && (labPremended.value
           ? <div class="hint" role="status" data-stale="true">Mini could not refresh the activity log, so the newest events may be missing. Nothing was changed, since Mini was only reading. It tries again by itself.</div>
           : <ErrorNote error={events.error} />)}
         {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
-          : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder} resetKey={filterKey}
+          : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> label="Events" rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder} resetKey={filterKey}
               empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
@@ -284,7 +287,7 @@ export function ActivityPage(props: PageProps) {
           ]} />
           {selCall && (
             <div data-testid="activity-call">
-              <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Run it from a terminal</div>
+              <h3 class="cap" style={{ margin: "0 0 var(--sp-15)" }}>Run it from a terminal</h3>
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
                 <code id="activity-call-line" class="mono" style={{ flex: 1, minWidth: 0, fontSize: textPx(11.5), wordBreak: "break-all", userSelect: "text" }}>{callLineShown(selCall.line)}</code>
                 <Button size="sm" icon="copy" label={`Copy the call line for ${selCall.title}`} describedBy="activity-call-line" onClick={() => copyCallLine(selCall.line)}>Copy</Button>
@@ -311,7 +314,7 @@ export function ActivityPage(props: PageProps) {
               ...(selected.task ? [["Run", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.task}</span>] as [string, any]] : []),
               ...(selected.context?.workspace ? [["Workspace", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.context.workspace}</span>] as [string, any]] : []),
             ]} />
-            <div class="cap" style={{ margin: "var(--sp-3) 0 var(--sp-15)" }}>Detail</div>
+            <h3 class="cap" style={{ margin: "0 0 var(--sp-15)" }}>Detail</h3>
             <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{eventDetailShown(selected)}</pre>
           </details>
         </Sheet>

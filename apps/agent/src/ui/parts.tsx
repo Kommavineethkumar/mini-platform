@@ -2,7 +2,7 @@ import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
+import { Banner, Button, Condensed, Empty, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, textPx, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -1012,7 +1012,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
 }
 
 /** What Mini says in the thread: the person's steering messages and notices (a page tried to instruct the agent). */
-export function ThreadNote({ kind, text }: { kind: "steer" | "guard" | "info"; text: string }) {
+export function ThreadNote({ kind, text, live }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean }) {
   if (kind === "steer") {
     return (
       <div class="steer-note" role="note">
@@ -1023,14 +1023,15 @@ export function ThreadNote({ kind, text }: { kind: "steer" | "guard" | "info"; t
     );
   }
   return (
-    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}>{text}</Banner>
+    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" && live ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}>{text}</Banner>
   );
 }
 
 export function Sources({ sources }: { sources: Source[] }) {
   if (!sources.length) return null;
   return (
-    <div class="chips sources" aria-label="Sources">
+    // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
+    <div class="chips sources" role="group" aria-label="Sources">
       <span class="sources-label muted">Sources ({sources.length})</span>
       {sources.slice(0, 8).map((s) => {
         let host = s.url;
@@ -1227,6 +1228,12 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
   return run ? <RunBody run={run} c={c} {...rest} /> : null;
 }
 
+/** Why a run failed, as the kit's `ErrorNote` draws it but silent: `RunAnnouncer` says it once when it happens, and an old failure
+ *  must not raise an alert each time its chat is opened. */
+const RunError = ({ text }: { text: string }) => (
+  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><Icon name="warn" size={14} />{text}</div>
+);
+
 /** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */
 function FlowingReply({ text, writing }: { text: string; writing: boolean }) {
   return <Markdown text={useFlowedText(text, writing)} caret={writing} />;
@@ -1346,7 +1353,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
     <>
       {groups.map((g, i) =>
         g.kind === "note" ? (
-          <ThreadNote key={i} kind={g.note} text={g.text} />
+          <ThreadNote key={i} kind={g.note} text={g.text} live={live} />
         ) : g.kind === "thinking" ? (
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
@@ -1370,9 +1377,9 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
       {status === "running" && !lastIsText && (
-        <div class="run-working" role="status">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
+        <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
       )}
-      {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
       {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
@@ -1382,14 +1389,14 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         </div>
       )}
       {run.status === "interrupted" && (
-        <div class="run-stopped" role="status">
+        <div class="run-stopped">
           <span>Interrupted. Resume from the last saved step?</span>
           <TranscriptRunRecovery c={c} run={run} />
         </div>
       )}
       {run.status === "error" && (
         <div class="run-failed">
-          <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
+          <RunError text={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
           {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
           {acts.can && (retryNeedsReview ? <>
             <p class="muted" role="status">{ATTACHMENT_RETRY_REVIEW}</p>
@@ -1413,7 +1420,7 @@ export function NoModels({ c }: { c: Controller }) {
   return (
     <Empty
       icon="cpu"
-      title="Choose a model to start"
+      title={<h2 style={{ font: "inherit", margin: 0 }}>Choose a model to start</h2>}
       sub="The agent talks to a model you set up in Settings › Models. Keys stay in Mini's vault and never reach the agent."
       action={<Button kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open Settings › Models</Button>}
     />

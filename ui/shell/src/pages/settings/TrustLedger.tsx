@@ -1335,7 +1335,7 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       <div class="tl-add-grid">
         <div>
           <div class="lbl">Who</div>
-          <Segmented label="Who" value={f.who} onChange={(who) => set({ who })} items={[{ value: "agent", label: "The agent" }, { value: "external", label: "External guests" }]} />
+          <Segmented kind="choice" label="Who" value={f.who} onChange={(who) => set({ who })} items={[{ value: "agent", label: "The agent" }, { value: "external", label: "External guests" }]} />
         </div>
         <Field label="Action" mono value={f.action} placeholder="mail.send.v1" error={err("action")}
           onInput={(action) => set({ action, ...(kindSet ? {} : { kind: guessKind(action) }) }, "action")} />
@@ -1345,7 +1345,7 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
           onInput={(where) => set({ where }, "where")} />
         <div>
           <div class="lbl">Risk</div>
-          <Segmented label="Risk" value={f.risk} onChange={(r) => set({ risk: r })} items={RISK_ITEMS} />
+          <Segmented kind="choice" label="Risk" value={f.risk} onChange={(r) => set({ risk: r })} items={RISK_ITEMS} />
           {risk !== f.risk && <div class="hint">{KIND_TITLE[f.kind]} is {RISK_WORD[risk].toLowerCase()} at least.</div>}
         </div>
         {f.kind === "pay" && (
