@@ -112,6 +112,8 @@ export interface SentVersion {
   naming?: import("./naming").Naming;
   /** Where it is known to have gone. Absent: it was made ready, and nobody is known to have it. */
   out?: SentTo[];
+  /** What its maker says is new in it, and in the ones before (core/app/news.ts). Absent: not asked yet, as for one only added here. */
+  news?: import("./app/news").Note[];
 }
 
 export type TurnStatus = "done" | "failed" | "stopped";

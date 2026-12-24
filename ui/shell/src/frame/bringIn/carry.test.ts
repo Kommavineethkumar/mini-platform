@@ -61,6 +61,18 @@ describe("handing a file to an app", () => {
     expect(new Set(host.call.mock.calls.map((c) => (c[2] as { id: string }).id)).size).toBe(1);
     expect(host.call.mock.calls[0]?.[1]).toBe("file.bring");
   });
+  it("sends the files of a folder with their places, and nothing that is not a file or is too much", async () => {
+    host.call.mockResolvedValue({ output: { taken: true } });
+    const f = new File(["x"], "a.md"), files = [{ file: f, path: "Trip/a.md" }];
+    expect(await handToApp("vault", files)).toMatchObject({ ok: true });
+    expect(host.call.mock.calls[0]?.[2]).toEqual({ id: expect.any(String), file: f, files });
+    host.call.mockClear();
+    const big = new File(["x"], "b"); Object.defineProperty(big, "size", { value: 2 ** 31 });
+    expect(await handToApp("vault", [{ file: big, path: "b" }])).toMatchObject({ ok: false });
+    expect(await handToApp("vault", [{ file: { name: "b" } as File, path: "b" }])).toMatchObject({ ok: false });
+    expect(await handToApp("vault", [])).toMatchObject({ ok: false });
+    expect(host.call).not.toHaveBeenCalled();
+  });
   it("passes on why an app will not, and gives up on one that never answers", async () => {
     host.call.mockResolvedValue({ output: { taken: false, why: "Save the new item first." } });
     expect(await handToApp("vault", new File(["x"], "p.csv"))).toEqual({ ok: false, note: "Save the new item first." });
