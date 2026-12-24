@@ -4,9 +4,8 @@
 // One rule: a mute keeps back mentions and news about the thing or the place that was muted. What is given to the person (a task,
 // a hand-over, something to review, a teammate asking to share an app) always comes through, so muting never hides work that waits
 // on them. What is kept back stays unread on the Portal, is listed under Muted, and is back in the list when the mute ends.
-import { addressParts, isAppNotification, type ContextsTree } from "@mini/types";
-import { handedOver } from "./inboxAnswerLogic";
-import { bare, isCanvasChat, isDiscussion, noteTitle, type InboxItem, type InboxNote, type NoteWords } from "./inboxLogic";
+import { isAppNotification, type ContextsTree } from "@mini/types";
+import { bare, isCanvasChat, isDiscussion, noteTitle, waitsOnMe, type InboxItem, type InboxNote, type NoteWords } from "./inboxLogic";
 
 /** The core setting the list is kept in, for this person on this computer. */
 export const MUTES_KEY = "inbox.mutes";
@@ -45,18 +44,6 @@ export function parseMutes(raw: unknown): Mute[] {
 
 export const withMute = (mutes: readonly Mute[], m: Mute): Mute[] => parseMutes([m, ...mutes.filter((x) => muteKey(x) !== muteKey(m))]);
 export const withoutMute = (mutes: readonly Mute[], key: string): Mute[] => mutes.filter((m) => muteKey(m) !== key);
-
-/** Whether a notification waits on this person: no mute keeps it back. */
-export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
-  if (isAppNotification(n)) return n.kind === "app_review";
-  switch (n.kind) {
-    case "message": case "task": return handedOver(n, me) !== null;
-    case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
-    case "task_work": return n.state === "waiting_owner";
-    case "assigned_plan_revision_decided": case "assigned_plan_successor_decided": return false; // an answer they waited for
-    default: return true;
-  }
-}
 
 /** The conversation or task a notification is about, as something to mute. An app is not: it says one thing, once. */
 export function thingOf(it: InboxItem, words?: NoteWords, at = 0): Mute | null {
