@@ -90,4 +90,9 @@ describe("the line on the page", () => {
     expect(root.textContent).toContain("Next up");
     expect(line()).toBeUndefined();
   });
+
+  it("names a task's row by what the row shows, and not by its title alone", async () => {
+    await show([task("Pay", { title: "Pay the printer", due: "2026-12-14", assigneeId: "u2", assigneeLabel: "Bo" } as Partial<OrgTask>)]);
+    await vi.waitFor(() => expect(root.querySelector('[role="list"][aria-label="Next tasks in Payments"] button')?.getAttribute("aria-label")).toBe("Pay the printer. To do. Bo. 2 days overdue. Open in Team Board"));
+  });
 });

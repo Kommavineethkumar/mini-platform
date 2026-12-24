@@ -398,6 +398,8 @@ describe("Approvals queue", () => {
     await findText("Ask old");
     const rows = [...root.querySelectorAll('[aria-label="Requests"] [role="listitem"]')].map((r) => r.textContent ?? "");
     expect(rows.map((r) => /Ask (\w+?)Ada/.exec(r)?.[1])).toEqual(["old", "mid", "new"]);
+    // Each row is a button inside its list item, so it is said to be a button.
+    expect(root.querySelectorAll('[aria-label="Requests"] > [role="listitem"] > button:not([role])')).toHaveLength(3);
     expect(rows[0]).toContain("Waiting 3 days");
     expect(rows[1]).toContain("Waiting 5 hours");
     expect(rows[2]).toContain("Waiting 3 minutes");

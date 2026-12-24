@@ -12,10 +12,10 @@ import { healthRow, waitingRow } from "../overviewRows";
 import "./admin.css";
 import { Panel } from "../moves";
 
-function StatCard({ onClick, label, children }: { onClick?: () => void; label: string; children?: ComponentChildren }) {
+function StatCard({ onClick, children }: { onClick?: () => void; children?: ComponentChildren }) {
   const card = <Card style={{ padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", boxShadow: "inset 0 0 0 var(--bw) var(--hair)", height: "100%", boxSizing: "border-box" }}>{children}</Card>;
   // A count that opens nothing is a figure, not a button that does nothing.
-  return onClick ? <button type="button" class="adm-stat" onClick={onClick} aria-label={label}>{card}</button> : <div class="adm-stat">{card}</div>;
+  return onClick ? <button type="button" class="adm-stat" onClick={onClick}>{card}</button> : <div class="adm-stat">{card}</div>;
 }
 
 const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "rgba(219,102,15,.66)", "rgba(219,102,15,.92)"];
@@ -93,17 +93,17 @@ function OverviewNumbers() {
         {(d) => {
           // A count of nothing says nothing: only the cards with something in them show.
           const cards = [
-            d.members > 0 && <StatCard key="members" label="Members" onClick={() => s.go("members")}><Stat size={20} n={d.members} label={`${d.members === 1 ? "member" : "members"}${d.invited > 0 ? ` · ${d.invited} invited` : ""}`} /></StatCard>,
+            d.members > 0 && <StatCard key="members" onClick={() => s.go("members")}><Stat size={20} n={d.members} label={`${d.members === 1 ? "member" : "members"}${d.invited > 0 ? ` · ${d.invited} invited` : ""}`} /></StatCard>,
             d.devices > 0 && (
-              <StatCard key="devices" label="Devices" onClick={() => s.go("devices")}>
+              <StatCard key="devices" onClick={() => s.go("devices")}>
                 <Stat size={20} n={d.devices} label={`${d.devices === 1 ? "device" : "devices"}${d.devicesWaiting > 0 ? ` · ${d.devicesWaiting} waiting` : ""}`} />
                 {d.devicesWaiting > 0 && <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>}
               </StatCard>
             ),
-            week > 0 && <StatCard key="week" label="Activity this week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label="events this week" /></StatCard>,
-            waitingTotal !== 0 && <StatCard key="approvals" label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingTotal} label={waitingTotal === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
+            week > 0 && <StatCard key="week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label="events this week" /></StatCard>,
+            waitingTotal !== 0 && <StatCard key="approvals" onClick={() => s.go("approvals")}><Stat size={20} n={waitingTotal} label={waitingTotal === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
             ((d.listings.approved ?? 0) > 0 || (d.listings.pending ?? 0) > 0) && (
-              <StatCard key="catalog" label="Catalog" onClick={() => s.go("catalog")}>
+              <StatCard key="catalog" onClick={() => s.go("catalog")}>
                 <Stat size={20} n={d.listings.approved ?? 0} label={(d.listings.approved ?? 0) === 1 ? "app in the catalog" : "apps in the catalog"} />
               </StatCard>
             ),

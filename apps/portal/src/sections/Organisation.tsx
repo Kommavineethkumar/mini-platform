@@ -13,7 +13,7 @@ import { SsoSection, WebhooksSection } from "./Governance";
 import { IdentityGroupsSection } from "./IdentityGroups";
 import { Rows, answered } from "../moves";
 
-const SWATCHES = ["#1f4fd1", "#2c9f6b", "#d9822b", "#c2477d", "#8a5cd6", "#2b8fbd", "#141416", "#6d7a86"];
+const SWATCHES: Record<string, string> = { "#1f4fd1": "blue", "#2c9f6b": "green", "#d9822b": "orange", "#c2477d": "pink", "#8a5cd6": "purple", "#2b8fbd": "light blue", "#141416": "black", "#6d7a86": "grey" };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 export function Organisation() {
   const s = useSession();
@@ -108,7 +108,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
           <div>
             <div class="lbl">Colour</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-              {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
+              {Object.entries(SWATCHES).map(([c, colour]) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${colour}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
               <input class="inp mono" aria-label="Colour as hex" aria-invalid={colorBad || undefined} aria-describedby={colorBad ? "org-colour-e" : undefined} placeholder="#1f4fd1" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
               {color && editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => edit({ color: "" })}>Clear</Button>}
             </div>
