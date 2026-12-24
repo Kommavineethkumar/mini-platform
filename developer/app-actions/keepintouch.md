@@ -839,7 +839,7 @@ const out = await ctx.invoke("keepintouch.people.import.v1", { people: [ { name:
 
 `keepintouch.reminder.set.v1`
 
-Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is near, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is today or tomorrow, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
