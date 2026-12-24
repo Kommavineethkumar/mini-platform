@@ -379,6 +379,23 @@ describe("answering the sidebar", () => {
     expect(await S.wakeSnoozed(soon + 2)).toEqual([]);
   });
 
+  it("a tab that the worker or another view brought back first is not told of again here", async () => {
+    await open("a"); await open("b");
+    const soon = Date.now() + 40_000, asked = soon + 30;
+    await S.dispatch({ type: "snooze", id: "a", until: soon, now: Date.now() });
+    S.noteSnoozed();
+    const held = store.get("browser.tabs") as import("./core/types").TabsState;
+    store.set("browser.tabs", { ...(await import("./core/tabs")).tabsReducer(held, { type: "wakeDue", now: soon + 5 }) });
+    await S.refreshTabs();
+    const back = await S.wakeSnoozed(asked);
+    expect(back.map((t) => t.id)).toEqual(["a"]); // the new tab page still names it
+    expect(S.backByThisView(back, asked)).toEqual([]);
+    // One that this view brings back itself is told of here.
+    await S.dispatch({ type: "snooze", id: "b", until: soon + 60_000, now: Date.now() });
+    S.noteSnoozed();
+    expect(S.backByThisView(await S.wakeSnoozed(soon + 60_001), soon + 60_001).map((t) => t.id)).toEqual(["b"]);
+  });
+
   it("move puts a tab in a group (made on the fly), and null takes it out: the Stacks pile operations", async () => {
     await open("a"); await open("b");
     await cmd("sidebar.move", { id: "a", groupId: "pile1" });
