@@ -6,7 +6,7 @@ import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconBut
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
-import { runWasPrivate } from "../core/run-card";
+import { runMayShare, runWasPrivate } from "../core/run-card";
 import { keptSources } from "../core/sources";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
@@ -1332,7 +1332,7 @@ export function Chat({ c }: { c: Controller }) {
                       onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
                     } : {})}
-                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
+                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} />}
