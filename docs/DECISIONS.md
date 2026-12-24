@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Reaching the menu bar window (see "Opening it" in `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
+
+The owner asked for the window to be useful from anywhere. The details are the builder's calls.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D130 | A key opens the menu bar window from any app | ⌃⌘M on a Mac, Ctrl+Alt+J on Windows and Linux. It is one of the person's shortcuts (Settings › Shortcuts, also shown in Settings › Menu bar): changed, removed and reset like any other. The same key closes it. | Mini registers a second system-wide key beside search. When another app holds the key, it works only inside Mini and Settings says so. On a Mac the window takes the keyboard without bringing Mini forward, as the palette does, so closing it leaves the person in the app they were in. |
+
 ## 2026-12-24: Open apps in the sidebar (see `docs/design/open-apps.md`)
 
 Builder's calls, made while making open apps easy to switch between.

@@ -79,7 +79,9 @@ import { kitAdoptions } from "../state/kitActions";
 import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
-import { PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
+import { toggleMenubarWindow } from "../state/desktopBridge";
+import { isDesktop } from "../state/popWindows";
+import { MENUBAR_COMMAND, PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
 import { stepPane } from "../state/gesturesModel";
 import { announce } from "../state/announce";
@@ -182,6 +184,8 @@ export const COMMANDS: Record<string, () => void> = {
   openLauncher,
   /** Start a voice session (or open Voice; a toast says so when it is not installed). */
   voice: () => startVoice("native"),
+  // The menu bar window is the desktop's: a browser has none, so the command is not there to run, list or give a key.
+  ...(isDesktop() ? { [MENUBAR_COMMAND]: toggleMenubarWindow } : {}),
   // Stage modes (state/stageMode.ts), windows and runtimes.
   stageStrip: enterStrip,
   stageFull: attachStage,
@@ -352,6 +356,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "openBuilder", title: "Open visual Builder", sub: "Make or change an app", keywords: ["builder", "visual builder", "build", "make", "create", "app", "widget", "compose"], icon: "box", available: builderInstalled },
   { name: "buildWithAgent", title: "Build an app with the Agent", sub: "Start a chat that follows the Mini app skill", keywords: ["agent", "build", "make", "create", "app", "skill", "claude", "code"], icon: "box", available: agentInstalled },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
+  { name: MENUBAR_COMMAND, title: "Open the menu bar window", sub: "Chat, build or note from any app", keywords: ["menu bar", "tray", "quick", "small window", "popover", "chat", "ask", "note", "control panel"], icon: "dock", available: isDesktop },
   { name: "stageStrip", title: "Sidebar only", sub: "Opening an app attaches the workspace", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
   { name: "stageFull", title: "Show full workspace", sub: "Leave the launcher strip", keywords: ["workspace", "attach", "stage", "strip", "expand"], icon: "lay1", available: () => shellStageMode.value === "launcher-strip" },
   { name: "toggleSkin", title: "Fill window (Full skin)", sub: "The focused view takes the whole window", keywords: ["full", "skin", "fill", "fullscreen", "zoom", "maximize"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value !== "full-skin" && !!focused.value },

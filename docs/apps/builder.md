@@ -18,7 +18,7 @@ home in place, and `Surprise me` puts a random idea in the box.
 `Open now`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
 the last day says `New` before when it was edited. `Continue <name>` shows only for work that is not an app yet. With no apps, one
 line says where they will be. `Start from a template`, which opens the developer studio's template picker, and `Keyboard
-shortcuts` are at the foot of the page.
+shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
 
 ## The working screen
 

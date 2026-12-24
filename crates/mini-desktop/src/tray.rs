@@ -48,6 +48,12 @@ impl Tray {
         Ok(Tray { icon: built, shown: entries, mark: TrayMark::None })
     }
 
+    /// Where the icon is on screen (physical), when the system says: Linux trays never do.
+    pub fn rect(&self) -> Option<(f64, f64, f64, f64)> {
+        let r = self.icon.rect()?;
+        (r.size.width > 0 && r.size.height > 0).then(|| (r.position.x, r.position.y, f64::from(r.size.width), f64::from(r.size.height)))
+    }
+
     /// Redraw the menu when the snapshot changed what it says.
     pub fn update(&mut self, snap: &Snapshot) {
         let entries = menu_model(snap);
