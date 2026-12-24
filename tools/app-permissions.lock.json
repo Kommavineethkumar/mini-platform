@@ -411,7 +411,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.9.1",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
