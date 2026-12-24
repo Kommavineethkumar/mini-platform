@@ -5,7 +5,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { App } from "@mini/types";
 import type { SbEntry } from "../state/sidebarModel";
 import { presenting } from "../state/audience";
 import { emptyLayout, type ShellLayout } from "../state/layout";
@@ -233,7 +232,7 @@ it("a request of the chat on screen has no toast on top of its card; it gets one
   layout.value = pane(NOTES);
   expect(requestToasts(false, NOW)).toHaveLength(1);
   // The Agent's panel beside another app has the card too.
-  const agent = apps.value[0] as App;
+  const agent = apps.value[0];
   apps.value = [{ ...agent, manifest: { ...agent.manifest, views: [...agent.manifest.views, { id: "panel", title: "Agent", entry: "ui/index.html", slots: ["pane", "sidebar-panel"] }] } } as never, ...apps.value.slice(1)];
   layout.value = pane(AGENT, "panel");
   expect(requestToasts(false, NOW)).toEqual([]);
