@@ -486,7 +486,7 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
   };
   const again = () => void loadIndex(s.scope);
   const toNew = useFirstNew(box, ROWS);
-  useRowStops(() => box.current, ROWS, total > STOPS_FROM);
+  useRowStops(() => box.current, ROWS, (filter === "decided" ? decided : rows).length > STOPS_FROM);
   return (
     <>
       <Head titleId={titleId} title={title} sub={place}>
@@ -497,7 +497,7 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
           : index.status === "failed" ? connection.value === "online"
             ? <StatePanel kind="error" title="Mini cannot load the discussions" message="Check the connection to your Portal, then try again." action={{ label: "Try again", onClick: again }} />
             : <StatePanel kind="offline" title="You are offline" message="The discussions show again when Mini is connected." action={{ label: "Try again", onClick: again }} />
-            : filter === "decided" ? decided.length ? <DecidedList entries={decided} place={place} max={ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
+            : filter === "decided" ? decided.length ? <DecidedList box={box} entries={decided} place={place} max={ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
               : <Empty icon="check" title="No decisions" sub="Choose Mark as decided on a comment, and it is kept here with its item." />
             : !rows.length ? filter === "yours" ? <Empty icon="bell" title="Nothing here is yours now" sub="What you comment on, what is handed to you, and what you choose Tell me what is new for shows here." />
               : (filter === "open"
