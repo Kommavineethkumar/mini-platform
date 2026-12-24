@@ -391,3 +391,32 @@ describe("A laser stroke stays within one active board view", () => {
     expect(await stored()).toEqual(before);
   });
 });
+
+it("retires a held laser before paint when its switch goes Off then On", async () => {
+  await mount();
+  const before = await stored();
+  const laserPresence = expect.objectContaining({ live: expect.objectContaining({ laser: expect.anything() }) });
+  await key("k");
+  await pointer("pointerdown", 126, 50);
+  await move(151, 66);
+  expect(presences).toHaveBeenCalledWith(laserPresence);
+  presences.mockClear();
+  await act(() => {
+    for (const fn of settings) fn({ labsBorrow: true, labsSprout: true, labsTurn: true, labsLaser: false });
+    // The held pointer lifts before the settings update paints, and before the user enables the lab again.
+    canvas().dispatchEvent(new PointerEvent("pointerup", { clientX: 246, clientY: 110, bubbles: true, button: 0, pointerId: 1, pointerType: "mouse" }));
+    for (const fn of settings) fn({ labsBorrow: true, labsSprout: true, labsTurn: true, labsLaser: true });
+  });
+  await tick(60);
+  expect(presences).toHaveBeenCalledWith({ live: null });
+  expect(presences).not.toHaveBeenCalledWith(laserPresence);
+  expect(el.querySelector(".laser-pill")).toBeNull();
+  presences.mockClear();
+  await key("k");
+  await pointer("pointerdown", 126, 50);
+  await move(151, 66);
+  await pointer("pointerup", 151, 66);
+  expect(presences).toHaveBeenCalledWith(laserPresence);
+  expect(await stored()).toEqual(before);
+  expect(undo()?.disabled).toBe(true);
+});

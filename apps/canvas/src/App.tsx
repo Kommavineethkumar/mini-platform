@@ -459,7 +459,16 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = gapsLab(s); if (on !== gapsRef.current) { gapsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
-  useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
+  useEffect(() => mini.on("settings", (s) => {
+    const on = laserLab(s);
+    laserLabRef.current = on;
+    if (!on) {
+      laserRef.current = false;
+      retireLaser.current();
+      setLaserOn(false);
+    }
+    setLaserLabOn(on);
+  }), []);
   useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
 
   const setSelection = (ids: ShapeId[]) => {
@@ -616,8 +625,11 @@ export function App() {
   /** Laser (Labs): K turns it on or off, Escape (`"off"`) only off; false when the key is not the laser's. */
   const laserKey = (what?: "off"): boolean => {
     if (!laserLabRef.current) return false;
-    if (what === "off") { if (!laserRef.current) return false; setLaserOn(false); return true; }
-    setLaserOn(!laserRef.current);
+    if (what === "off" && !laserRef.current) return false;
+    const on = what !== "off" && !laserRef.current;
+    laserRef.current = on;
+    if (!on) retireLaser.current();
+    setLaserOn(on);
     return true;
   };
   const laserAct = useRef(laserKey);
@@ -1503,7 +1515,7 @@ export function App() {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
       } } : null}
-      laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
+      laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => { laserKey("off"); } } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
