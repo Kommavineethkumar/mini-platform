@@ -124,6 +124,16 @@ const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
+/**
+ * An app that did not come with Mini (made in Builder, or added) asks before every website it opens, whatever its page says: an
+ * address can carry what the app knows to that site, and the page alone decides when it is sent. `firstParty` is the host's word; a
+ * host too old to send it has no other apps, and an app the shell does not know asks. File and mail links stay on this computer.
+ */
+export function asksForSite(app: { firstParty?: boolean } | undefined, intent: string, data: Record<string, unknown>): boolean {
+  if (intent !== "open.url" || (app && app.firstParty !== false)) return false;
+  const kind = linkKind(data.url);
+  return kind !== "mail" && kind !== "file";
+}
 /** The one handler a sender named (a Lasso shortcut's `handler`) opens a view: it is used at once, with no chooser of one. */
 export const pinnedView = (handlers: readonly IntentHandler[]) => handlers.length === 1 && handlers[0]?.kind === "view";
 /**
