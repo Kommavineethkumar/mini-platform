@@ -59,7 +59,7 @@ describe("the marks on the page", () => {
     expect(quiet.page(2)[0]).toMatchObject({ n: 2 });
     expect(quiet.of("a")).toMatchObject({ n: 1 }); // the panel's own number
     expect(shown.page(1)[0]).toMatchObject({ n: 1, resolved: true });
-    expect(markWords(shown.page(1)[0]!)).toBe("Mark 1, 2 comments from Ben on page 1, resolved");
+    expect(markWords(shown.page(1)[0] as never)).toBe("Mark 1, 2 comments from Ben on page 1, resolved");
   });
 });
 
