@@ -169,6 +169,8 @@ async function start() {
     // Labs, Say no to cookie notices: loads and watches the page in front only while its switch is on.
     watchNotices();
     startPageLinks();
+    // An offer to watch the page in front (watchOffer.ts): it looks at nothing until somebody has settled on a page.
+    void import("./watchOfferLink").then((m) => m.startWatchOffers()).catch(() => { /* no offers this time */ });
   } catch (e) {
     startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);

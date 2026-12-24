@@ -13,6 +13,8 @@
 .creative-app .picked-n { margin-inline-end: var(--sp-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .creative-app .work:has(> .picked-bar):not(:has(> .lane-switch)) { grid-template-rows: minmax(0, 1fr) auto; }
 .creative-app .work > .picked-bar { grid-row: 2; }
+/* In a middling window the board beside People is narrower than the row: it takes the whole width, so its X stays on its line. */
+@media (min-width: 761px) and (max-width: 1000px) { .creative-app .work > .picked-bar { grid-column: 1 / -1; } }
 .creative-app .work:has(> .lane-switch) > .picked-bar { grid-row: auto; position: sticky; bottom: calc(var(--safe-bottom, 0px) + var(--sp-2)); z-index: 5; /* style-ok: above the cards it floats over, below menus */ }
 .creative-app .work:has(> .picked-bar) > .thumb-dock { display: none; }
 @media (max-height: 560px) { .creative-app .work > .picked-bar { position: sticky; bottom: var(--sp-2); z-index: 5; /* style-ok: above the cards it floats over, below menus */ } }

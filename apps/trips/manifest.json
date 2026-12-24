@@ -1811,7 +1811,7 @@
             "items": {
               "type": "string"
             },
-            "description": "With movePlan, the ids of the only things to move. Left out: everything"
+            "description": "With movePlan, the ids of the only things to move. Left out: everything that can move"
           }
         },
         "required": [
