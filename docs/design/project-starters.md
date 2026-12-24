@@ -203,7 +203,8 @@ last row of "Here now" › More, name nine everyday jobs in three groups, each o
 * **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it. The
   welcome mentions it once, only when it has nothing better to offer.
 * **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
-* **Nine is the most.** A new feature takes the place of a line, or waits in the command bar.
+* **Nine is the most.** A new feature takes the place of a line, is named in the line under the job it belongs to, or waits in the command
+  bar. Decisions and open questions are in the list of discussions, and the recap of the week opens from the goals.
 
 ## First steps
 
