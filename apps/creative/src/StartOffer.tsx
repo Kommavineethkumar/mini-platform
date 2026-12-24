@@ -92,7 +92,7 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
         <Field label="Title" value={title} onInput={setTitle} onEnter={start} autoFocus />
         <div class="offer-kind">
           <span class="offer-label" aria-hidden="true">Kind of session</span>
-          <Segmented label="Kind of session" items={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} value={kind} onChange={setKind} />
+          <Segmented kind="choice" label="Kind of session" items={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} value={kind} onChange={setKind} />
         </div>
         {seeds.length > 0 && (
           <Picks legend={`Cards about what differs, in ${seedLane}`} cards={seeds.map((c) => c.text)} picked={seedPicked}

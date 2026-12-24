@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.55.0",
-    "sha256": "8a88dfdebbb5ac98bd0524b9d0f073081425a071ab2f854e46f3904a6fabaa7d",
-    "size": 2218423,
+    "version": "1.56.0",
+    "sha256": "e7edd7b59174a14c8d2db739b307805df7b5e2621858a34911555d55379b8456",
+    "size": 2218543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.55.0",
+      "version": "1.56.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5871,8 +5871,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.3.1",
-    "sha256": "8b85f9bbbcaac7a11d4c0183a30c7e255166db48dcd24b8a69f09445e8e66050",
-    "size": 328598,
+    "sha256": "05b7171fd294932ac7d5dcb260ceb9bd2f56b6135a47bd4b29ff566e6eb5f7c6",
+    "size": 328957,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7882,8 +7882,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.14.0",
-    "sha256": "24cbe0f7a8869c27929374a277c2be4c744f522a615d84aea7089d533e997b25",
-    "size": 293217,
+    "sha256": "729a6e53021cfeb62f113a924b7cfce4f2f2c52a896e32eacd42aad0050ad468",
+    "size": 293239,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -11136,8 +11136,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.17.0",
-    "sha256": "29e5ef26f0f0da8e5adc008e53d04596012388f18b0fd7931d6080fe045019d3",
-    "size": 298550,
+    "sha256": "b2ab931c223f63e930561fbd4c5a41eb0af06b3c4c2451be83ea14b9a204f19f",
+    "size": 298622,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -15010,8 +15010,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.45.0",
-    "sha256": "fc810c7be92e9b9bfc878e7faab463614484f99e79052a322edc5258da6fb013",
-    "size": 1294915,
+    "sha256": "d0beaf85003ae01518f721d86b17723c835c70ca412b5e2714877236b7adb4d0",
+    "size": 1295201,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -20640,8 +20640,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.20.0",
-    "sha256": "18f5b666ba6ee44ee240620a80193a7cb21c2d77f22eeeaedd7e43f4e8642f09",
-    "size": 819708,
+    "sha256": "18c5e385dce52f692a2a9f596866b4710647fb98f76ed9576706ad9e986513ce",
+    "size": 821501,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -22566,8 +22566,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.10.0",
-    "sha256": "f1ecb4090b6d9b1edb0b844ce334adaa848bc3126d77e77bb255bd2f66568312",
-    "size": 253507,
+    "sha256": "0f63efb4dd64c5e2f33d27b695cd7f6cc2b32e0f8d483ecd960e65ba0fe8108e",
+    "size": 254073,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -23600,8 +23600,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.18.0",
-    "sha256": "90ad13911c4ae3b4f9d371b8de4029e24dd52ca2939b7cf0f2517d924d8bb230",
-    "size": 313631,
+    "sha256": "c8c8f7ff3d228fc47636ca0f7517d73ce95fcad14b5590d4b90d6df47edc542f",
+    "size": 313746,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -24100,8 +24100,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.16.0",
-    "sha256": "b50587312364a3f192103e8ea4e2a2e45bbd10451bcf48ce8bac5ed612f01ff4",
-    "size": 270060,
+    "sha256": "2c37a5b1a11b5b694843bcd8abfad64263f3c127b7287fabedb0a193b6cd1dc2",
+    "size": 270117,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -26895,8 +26895,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.15.0",
-    "sha256": "36b5246af21cd42d870f6ad318ac38f8f84afe6c5fe25782e377fc2763631579",
-    "size": 323883,
+    "sha256": "f421992d8c75d27042a2ecbe363a6073e46fa9cafafc903dcb4cb08504fea7dc",
+    "size": 323881,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -30267,8 +30267,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.29.0",
-    "sha256": "09a7ee6826eb4778ef1000e4b846fa82efc8ac5863b3af7ff0728805669442b9",
-    "size": 829127,
+    "sha256": "00d8c30715568ea768e993f96dc3342fb4551f67ba882f17eccd549671c3b2f8",
+    "size": 829123,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -31683,8 +31683,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.17.0",
-    "sha256": "b9f9a1bf9ac165b8e7e166e89eed12bcfc97e789f5ad0b1a46f6f5d7875a3c1e",
-    "size": 1164664,
+    "sha256": "4881a7d687215f38e8f73553e6e4b09b6fe3cb972fb6e821f2c78c09f505eed1",
+    "size": 1164719,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -32931,8 +32931,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.20.0",
-    "sha256": "725b9de5483f377d3b1ec7a51aee39b1a53a4977220f299d4d865c9d3abfeda5",
-    "size": 1213643,
+    "sha256": "4ddfb1b4ff35c8d269931b78d0c198e4fb825b404cf0812e4b9e702c8629294a",
+    "size": 1213689,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -35739,8 +35739,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.16.0",
-    "sha256": "9ebfe61bf5fa835bbb84adc31bc22ae7ac6c5a71e28b14deef6976ddc6017a7e",
-    "size": 276205,
+    "sha256": "52293a44f06af3c6c6d0b320bb9c32a275ef9d0153b4f86e0d28069a87a681fc",
+    "size": 276221,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -38607,8 +38607,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.22.0",
-    "sha256": "4a54dc926eee3882491a73b4811d77851f9203cbc5a7bfcaa78253abfd340356",
-    "size": 280877,
+    "sha256": "51484a7080327c7d0d4f85fcc2821cd5884ad65bb0d2608bc87dcd4b0a2a28bb",
+    "size": 281162,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -43363,8 +43363,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.6.0",
-    "sha256": "6b087871b1c31c96070f27cef8757367db581334f58bb05ca790ae4081fd7af5",
-    "size": 248671,
+    "sha256": "f887dd6d1472f12c8084dc84685ee0a58da17452be05c1bc5e18690e38f746d2",
+    "size": 248700,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -47147,8 +47147,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.48.0",
-    "sha256": "a29d5cb3275bb02de247071803cd50683e040795699a7322cf567ea0aa45e025",
-    "size": 878198,
+    "sha256": "64bb2dc836ca7ae6b7981014929a81a844fcc559181c96b8e6b23940971c1d54",
+    "size": 878269,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -50351,8 +50351,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.8.0",
-    "sha256": "02471d903ce309cb62d4dfb324514d763f4c2e21a4db90faef37e4f150fe7ade",
-    "size": 317121,
+    "sha256": "19d861e6d76a5108601aab26b4df34bdab34f19160fc6d63bf10b26144cb5cd9",
+    "size": 317757,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -57729,8 +57729,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.20.0",
-    "sha256": "3b09667e969589651f0c0338efe44f83261faa4cd3942b2ea61f938df69e9040",
-    "size": 870390,
+    "sha256": "a47aac62b4efe20449be403d2ebf2d6154281b9c9f6934e3ae5fe283510ccdf5",
+    "size": 873330,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -59673,14 +59673,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.22.0",
-    "sha256": "e39157950c90d532f40f4859d96a707d4c54012f09965efec14cf7627f12fd2d",
-    "size": 472635,
+    "version": "1.23.0",
+    "sha256": "3fa96f387b5ac2767556c3ede2b6c5ef39e66d6e5a74cde055bc957e0c3f5225",
+    "size": 486193,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.22.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59982,7 +59982,7 @@
         {
           "id": "recipes.run.v1",
           "title": "Run a recipe",
-          "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background).",
+          "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background). A recipe with a question to the person comes back with status waiting: only the person can answer it, in Recipes, and the run goes on from there.",
           "input": {
             "type": "object",
             "properties": {
@@ -60043,6 +60043,67 @@
             "kind": "text",
             "template": "Runs the recipe {id} now: its steps in order, skipping any that ask first, then returns its prompt for the agent"
           },
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "recipes.run.answer.v1",
+          "title": "Answer a run's question",
+          "description": "The person's answer to a run that stopped to ask them something (status waiting): the run goes on from the next step with the recipe and the inputs it began with, and no step runs twice. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A run waits for a day, and does not go on if its recipe changed meanwhile.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "description": "The run's id"
+              },
+              "step": {
+                "type": "integer",
+                "description": "The question's step, by index from 0 (waiting.step of the run)"
+              },
+              "text": {
+                "type": "string",
+                "description": "The answer in words"
+              },
+              "choice": {
+                "type": "integer",
+                "description": "The place of the chosen one, from 0, in waiting.choices"
+              },
+              "yes": {
+                "type": "boolean",
+                "description": "Yes or no"
+              },
+              "stop": {
+                "type": "boolean",
+                "description": "End the run at the question instead"
+              }
+            },
+            "required": [
+              "runId",
+              "step"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "steps": {
+                "type": "array"
+              },
+              "waiting": {
+                "type": "object"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "local",
           "handler": "worker",
           "timeoutMs": 600000
         },
@@ -60220,7 +60281,7 @@
             "properties": {
               "recipe": {
                 "type": "object",
-                "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first)."
+                "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first). A step with action recipes.question.v1 stops the run and asks the person something, for up to a day: its input is { question, kind: 'words' | 'yesno' | 'choice' | 'list', options? (for choice), from?: '{{steps.0.output.files}}' (for list: what to choose from), start? (words to begin with) }, and later steps use {{steps.1.output.answer}}, {{steps.1.output.picked.id}} (a thing chosen from a list) and {{steps.1.output.yes}}. Only the person can answer."
               }
             },
             "required": [
@@ -64147,8 +64208,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.14.0",
-    "sha256": "5632f6ffe7d7f679659a1db1936b5c881b059750adc00824ee5ee4a41f9f6722",
-    "size": 326277,
+    "sha256": "f9ff291c79af61f5efb719aa1b9f68ebae5e2e5b61500c79990a96ebd23669b2",
+    "size": 326407,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -70728,8 +70789,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "fac4d7e431ace13ddfe10bb5f4fb7a0edeef329e5b0f9d3119ba64acad6ba586",
-    "size": 250732,
+    "sha256": "82cb7f444605bff2bf686f39ae966314564446e37a0fec32ca1788c38661522a",
+    "size": 250927,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -72900,8 +72961,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.5.1",
-    "sha256": "35abf65a5f17782b42c6b02d6c43d9e8e1536c4b40d9f5f080de279779d958ec",
-    "size": 346038,
+    "sha256": "466a7cd774454b73d0d6b7d373e2e957e7031e1cb4fec72f29fcfbe2b618d4d2",
+    "size": 346579,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -73356,8 +73417,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.30.0",
-    "sha256": "7aaa2890862c1cae00f2770336ce18513e72051d5850a803d365dd2f10bf7a1e",
-    "size": 684584,
+    "sha256": "843ec3afa9ed21474f5c87f82b218aea26bd7245fe2aa971d1377b4137aa75fc",
+    "size": 684615,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -75514,8 +75575,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.27.0",
-    "sha256": "57299176e3fe05a55c3efc62e91ec6131560e8857a2f68644048e619743b792c",
-    "size": 619824,
+    "sha256": "a613cbd2bb2b659d0ed2859988ffe5fce4f925a24614aa1428616444353f75d3",
+    "size": 619944,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
