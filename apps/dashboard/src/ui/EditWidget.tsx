@@ -6,6 +6,7 @@ import { useMemo } from "preact/hooks";
 import { Button, Disclosure, Popover, RadioGroup, Segmented } from "@mini/kit";
 import { normalizeWidgetStyle, type WidgetStyleMode, type WidgetStyleTint } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
+import { toTop } from "../core/doc";
 import { fieldsOf } from "../core/schemaForm";
 import { SIZES, type Instance, type Size } from "../core/types";
 import { teamLinks } from "../teamLinksState";
@@ -70,6 +71,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
           {(links || inst.ref.t !== "action") && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "settings", instance: inst }; }}>
             {links ? "Edit links…" : fields.length > 0 ? "Rename and settings…" : "Rename…"}</Button>}
           {custom && <Button size="sm" kind="ghost" haspopup="dialog" label={`Rebuild ${title}`} onClick={() => { onClose(); modal.value = { t: "builder", edit: { custom, instanceId: inst.id } }; }}>Rebuild…</Button>}
+          {!store.fixed.value && toTop(store.doc.value?.items ?? [], inst.id) && <Button size="sm" kind="ghost" onClick={() => { onClose(); store.moveToTop(inst.id); }}>Move to top</Button>}
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={onClose}>Done</Button>
         </div>

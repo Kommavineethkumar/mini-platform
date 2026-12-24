@@ -13,6 +13,8 @@ const own = (): boolean => isPersonalWorkspaceId(mini.context?.workspace);
 
 export interface Often {
   list: readonly string[];
+  /** What is kept has been looked up: until then an empty list says nothing. */
+  read: boolean;
   /** Keeps a request; answers why it could not, or "" when it is kept. */
   add(text: string, at?: number): Promise<string>;
   /** False when it could not be taken out. */
@@ -23,12 +25,13 @@ export interface Often {
 export function useOften(): Often | undefined {
   const [list, setList] = useState<readonly string[]>([]);
   const [here, setHere] = useState(own);
+  const [looked, setLooked] = useState(false);
   useEffect(() => {
     let live = true;
     const read = () => {
       setHere(own());
       if (!own()) { setList([]); return; }
-      void mini.kv.get(OFTEN_KEY).then((raw) => { if (live) setList(own() ? readOften(raw) : []); }, () => { /* keep what is shown */ });
+      void mini.kv.get(OFTEN_KEY).then((raw) => { if (live) setList(own() ? readOften(raw) : []); }, () => { /* keep what is shown */ }).then(() => { if (live) setLooked(true); });
     };
     read();
     const offs = [mini.on("storage.changed", (e) => { if (e.key === OFTEN_KEY) read(); }), mini.on("context", () => { setList([]); read(); })];
@@ -42,7 +45,7 @@ export function useOften(): Often | undefined {
     return done;
   };
   return here ? {
-    list,
+    list, read: looked,
     async add(text, at) {
       let why = FAILED;
       const done = await change((now) => { why = oftenProblem(now, text); return withOften(now, text, at); }).catch(() => { why = FAILED; return false; });

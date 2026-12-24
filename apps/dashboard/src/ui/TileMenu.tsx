@@ -2,6 +2,7 @@
 import { signal } from "@preact/signals";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { asDashError } from "../client";
+import { toTop } from "../core/doc";
 import { isPin } from "../core/pins";
 import { tileSend, type TileSend } from "../core/tileText";
 import type { Instance } from "../core/types";
@@ -60,6 +61,7 @@ export function TileMenu({ store }: { store: Store }) {
       {send && <MenuItem icon="send" onClick={() => { close(); void sendOn(store, send); }}>Send to…</MenuItem>}
       {send && canEdit && <MenuSep />}
       {canEdit && <MenuItem icon="edit" onClick={() => { close(); editSignal.value = { id: inst.id, x: left, y: m.y }; }}>Edit widget…</MenuItem>}
+      {canEdit && toTop(store.doc.value?.items ?? [], inst.id) && <MenuItem icon="up" onClick={() => { close(); store.moveToTop(inst.id, nameOf(store, inst)); }}>Move to top</MenuItem>}
       {canEdit && <MenuItem icon="trash" onClick={() => { close(); takeOff(store, inst); }}>Remove</MenuItem>}
     </Popover>
   );

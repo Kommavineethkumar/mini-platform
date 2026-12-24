@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildBriefing, type AppSource, type BriefingInput } from "../src/core/briefing";
+import { timeOfDay } from "../src/core/format";
 import type { WidgetData, WidgetItem } from "../src/core/types";
 
 const src = (data: WidgetData, extra: Partial<AppSource> = {}): AppSource => ({ installed: true, data, ...extra });
@@ -134,10 +135,10 @@ describe("Daily briefing degrades gracefully", () => {
 describe("Daily briefing meetings line", () => {
   const line = (meetings: AppSource, now = NOW) => by(buildBriefing({ ...full(), meetings, now }), "meetings");
 
-  it("says the next meeting today in plain words", () => {
+  it("says the next meeting today in plain words, at the time the clock beside it would say", () => {
     const s = by(buildBriefing(full()), "meetings");
-    expect(s).toMatchObject({ state: "ok", headline: "Next: Weekly sync, 10:30", badge: "Today", attention: 0, open: SCHEDULE });
-    expect(s.items.map((i) => [i.title, i.badge])).toEqual([["Weekly sync", "10:30"], ["Planning", "14:00"]]);
+    expect(s).toMatchObject({ state: "ok", headline: `Next: Weekly sync, ${timeOfDay(at(10, 30))}`, badge: "Today", attention: 0, open: SCHEDULE });
+    expect(s.items.map((i) => [i.title, i.badge])).toEqual([["Weekly sync", timeOfDay(at(10, 30))], ["Planning", timeOfDay(at(14))]]);
     expect(s.items.every((i) => i.open?.app === "dev.mini.schedule")).toBe(true);
   });
 
@@ -162,7 +163,7 @@ describe("Daily briefing meetings line", () => {
   });
 
   it("does not call a later-day row today's", () => {
-    expect(line(meetingsOf(row("e1", "Offsite prep", at(9, 30, 6)), row("e2", "Planning", at(14)))).headline).toBe("Next: Planning, 14:00");
+    expect(line(meetingsOf(row("e1", "Offsite prep", at(9, 30, 6)), row("e2", "Planning", at(14)))).headline).toBe(`Next: Planning, ${timeOfDay(at(14))}`);
     const running = line(meetingsOf(row("e1", "Weekly sync", at(8, 30)), row("e2", "Offsite prep", at(9, 30, 6))));
     expect(running.headline).toBe("Now: Weekly sync");
     expect(running.items.map((i) => i.title)).toEqual(["Weekly sync"]);
@@ -176,7 +177,7 @@ describe("Daily briefing meetings line", () => {
 
   it("ignores rows without a usable time and keeps going", () => {
     const s = line(meetingsOf(row("a", "No time", undefined), row("b", "Not a number", NaN), row("c", "A string", "10:30"), row("d", "Weekly sync", at(10, 30))));
-    expect(s).toMatchObject({ state: "ok", headline: "Next: Weekly sync, 10:30" });
+    expect(s).toMatchObject({ state: "ok", headline: `Next: Weekly sync, ${timeOfDay(at(10, 30))}` });
     expect(s.items.map((i) => i.title)).toEqual(["Weekly sync"]);
     const junk = { kind: "list", items: [null, { title: 5 }, { title: "Real", time: at(11) }] } as unknown as WidgetData;
     expect(line(src(junk)).items.map((i) => i.title)).toEqual(["Real"]);

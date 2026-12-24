@@ -15,10 +15,10 @@ export function columnsFor(width: number): Cols {
 }
 
 /** Cells a size covers in a grid that is `cols` wide: wider widgets shrink to the grid, never overflow it. `low`: what it shows is
- *  one line across a full row (the Greeting), so extra large takes a single row where the grid has all its columns. */
+ *  one line across a full row (the Greeting), so extra large takes a single row, and a narrow grid does not open on empty space. */
 export function cellsFor(size: Size, cols: Cols, low = false): { w: number; h: number } {
   const [w, h] = SIZE_CELLS[size];
-  return { w: Math.min(w, cols), h: low && size === "xl" && cols === 4 ? 1 : h };
+  return { w: Math.min(w, cols), h: low && size === "xl" ? 1 : h };
 }
 
 export interface Placed { id: string; col: number; row: number; w: number; h: number }

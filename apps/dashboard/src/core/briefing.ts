@@ -2,7 +2,7 @@
 // Pure: the store gathers the sources (`BriefingInput`), this file turns them into seven lines a person can scan.
 // An app that is not installed, is hidden for the audience, or failed to answer becomes a quiet line, never an error card.
 import type { RequestsResult } from "../client";
-import { clip } from "./format";
+import { clip, timeOfDay } from "./format";
 import type { OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
 
 /** One other app's widget, as far as the store could read it. */
@@ -150,8 +150,6 @@ function recipesLine(s: AppSource): BriefSection {
   return line(base, failed ? "attention" : "ok", failed ? `${headline} · ${plural(failed, "routine")} failed last time` : `${headline}${ran}`, failed ? `${failed} failed` : `${all.length} scheduled`, failed, brief(all));
 }
 
-const hhmm = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-
 /** Schedule's widget refreshes about every minute; data older than this (a stale or paused host) is no longer safe to read as Now or Next. */
 const MEETINGS_MAX_AGE_MS = 10 * 60 * 1000;
 
@@ -171,8 +169,8 @@ function meetingsLine(s: AppSource, now: number): BriefSection {
     .filter((e) => e.time <= now || new Date(e.time).toDateString() === today);
   if (!kept.length) return line(base, "idle", "No meetings today", "None");
   const first = kept[0];
-  const headline = first.time <= now ? `Now: ${clip(first.item.title, 60)}` : `Next: ${clip(first.item.title, 60)}, ${hhmm(first.time)}`;
-  return line(base, "ok", headline, "Today", 0, brief(kept.map((e) => ({ ...e.item, badge: hhmm(e.time) }))));
+  const headline = first.time <= now ? `Now: ${clip(first.item.title, 60)}` : `Next: ${clip(first.item.title, 60)}, ${timeOfDay(first.time)}`;
+  return line(base, "ok", headline, "Today", 0, brief(kept.map((e) => ({ ...e.item, badge: timeOfDay(e.time) }))));
 }
 
 /** The briefing, always the same seven lines in the same order, so the card never jumps around. */

@@ -6,12 +6,13 @@ import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptio
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData, undoAnswer } from "./core/data";
-import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
+import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom, toTop } from "./core/doc";
 import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
 import { NO_HISTORY, back, carry, forget, forward, record, sameLayout, type History, type Step } from "./core/history";
 import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
+import { ACTIVITY_ASK, shownActivity } from "./core/shownActivity";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { DayParts } from "./dayPartsState";
 import { Captures } from "./capturesState";
@@ -521,6 +522,14 @@ export class Store {
   writer: { press(id: string): void } | null = null;
   /** `moved`: the tile the person took hold of. */
   reorder(ids: string[], moved?: string): void { this.edit((d) => setOrder(d, ids), moved ? { said: `${this.name(moved)} is back where it was.`, tile: moved } : { said: "Back to the order from before." }); }
+  /** Bring a tile to the top in one step, show where it went, and offer Undo. */
+  moveToTop(id: string, called = this.name(id)): void {
+    const d = this.doc.value, ids = d && !this.fixed.value ? toTop(d.items, id) : null;
+    if (!ids) return;
+    this.showId = id;
+    this.reorder(ids, id);
+    this.did(`${called} is at the top.`);
+  }
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size), { said: `${this.name(id)} is its old size again.`, tile: id }); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input), { said: `${this.name(id)} has its old settings again.`, tile: id }); }
   rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) }), { said: `${this.name(id)} has its old name again.`, tile: id }); }
@@ -742,7 +751,7 @@ export class Store {
     const r = inst.ref;
     // `look`: the person's own Refresh on a stopped tile asks once, past the stop, to see whether the area is back.
     if (this.pins.refOf(inst)) return this.pins.read(inst);
-    if (r.t === "builtin") return look && r.id === "activity" ? this.host.activity(30) : this.loadBuiltin(r.id);
+    if (r.t === "builtin") return this.loadBuiltin(r.id, look);
     if (r.t === "app") {
       const d = this.decl(inst);
       if (!d) {
@@ -792,7 +801,18 @@ export class Store {
     try { this.pinnable.value = (await this.host.actions()).filter((a) => a.sideEffect !== "none" && a.appId !== "dev.mini.dashboard"); } catch { this.pinnable.value = []; }
   }
 
-  async loadBuiltin(id: string): Promise<unknown> {
+  /** One of the briefing's sources: an app that is missing or failing is said so, never thrown. */
+  private async readSource(key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> {
+    const s = BRIEFING_SOURCES[key];
+    const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
+    if (!d) return { installed: false };
+    try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
+    catch (e) { return { installed: true, privacy: d.privacy, ...(e instanceof NotYet ? {} : { error: asDashError(e).message }) }; }
+  }
+  /** What Schedule says is next, for the greeting. */
+  readNext(): Promise<AppSource> { return this.readSource("meetings"); }
+
+  async loadBuiltin(id: string, look = false): Promise<unknown> {
     switch (id) {
       case "needs-you": {
         const [requests, runs, conversations] = await Promise.all([
@@ -802,17 +822,15 @@ export class Store {
         ]);
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
-      case "activity": return this.cachedActivity(30);
+      case "activity": {
+        const [rows, defs] = await Promise.all([look ? this.host.activity(ACTIVITY_ASK) : this.cachedActivity(ACTIVITY_ASK), this.actionDefs ?? this.host.actions().catch(() => null)]);
+        this.actionDefs = defs;
+        return shownActivity(rows, defs ?? []);
+      }
       case "today": {
         const boardScope = this.boardScope();
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
-        const source = async (key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> => {
-          const s = BRIEFING_SOURCES[key];
-          const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
-          if (!d) return { installed: false };
-          try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
-          catch (e) { return { installed: true, privacy: d.privacy, ...(e instanceof NotYet ? {} : { error: asDashError(e).message }) }; }
-        };
+        const source = (key: keyof typeof BRIEFING_SOURCES) => this.readSource(key);
         const agentInstalled = this.decls.value.some((w) => w.appId === AGENT_APP);
         const runs = async (): Promise<Pick<BriefingInput, "runs" | "runsError">> => {
           try {

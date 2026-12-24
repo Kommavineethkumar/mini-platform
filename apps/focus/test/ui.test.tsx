@@ -169,16 +169,17 @@ describe("Focus chrome", () => {
     expect(days.map(d => d.querySelector("i")?.style.height)).toEqual(["0%", "50%", "0%", "100%"]);
   });
 
-  it("sets a recent block up again: its title as the intention and a preset of the same length", async () => {
+  it("sets a recent block up again: its title as the intention, the length it was set to, and Start next to press", async () => {
     hostInShell(false);
     mocks.presets = [{ title: "Short", minutes: 25 }, { title: "Deep work", minutes: 50 }];
-    mocks.digests = [{ id: "d1", title: "Write spec", completedAt: new Date().toISOString(), focusedMin: 50, summary: "" }];
+    mocks.digests = [{ id: "d1", title: "Write spec", completedAt: new Date().toISOString(), focusedMin: 47, plannedMin: 50, summary: "" }];
     await mount();
     expect(host.querySelector(".cta")?.textContent).toContain("Start 25m focus");
     const again = need(host.querySelector<HTMLButtonElement>("button[aria-label='Set up Write spec again']"), "again chip");
     await act(async () => { again.click(); });
     expect(host.querySelector<HTMLInputElement>(".intention input")?.value).toBe("Write spec");
     expect(host.querySelector(".cta")?.textContent).toContain("Start 50m focus");
+    expect(document.activeElement).toBe(host.querySelector(".cta"));
   });
 
   it("names paused and completed sessions", () => {
@@ -920,6 +921,7 @@ it("identifies two same-duration presets by name without starting a Focus timer"
   ];
   await mount();
   const chips = [...host.querySelectorAll<HTMLButtonElement>("button.duration")];
+  expect(chips.pop()?.textContent).toBe("Other"); // a length for one block (onceLength.ui.test.tsx)
   expect(chips.map(chip => chip.textContent?.trim())).toEqual(["25m", "25m", "50m"]);
   expect(chips.map(chip => chip.getAttribute("aria-label"))).toEqual(["25m, Deep work", "25m, Code review", "50m, Quiet reading"]);
   expect(chips.map(chip => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);

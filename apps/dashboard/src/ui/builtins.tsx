@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
 import { activityBy, activityTitle } from "../client";
+import { appNameOf } from "../core/shownActivity";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
@@ -16,6 +17,7 @@ import { buildBriefing, type AppSource, type BriefingInput, type SectionState } 
 import { audience, redact } from "./Redacted";
 import { Capture, Composer, Lately } from "./Capture";
 import { Countdown } from "./Countdown";
+import { NextLine } from "./NextLine";
 import { PinTile } from "./PinTiles";
 import { Resume } from "./Resume";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
@@ -100,10 +102,13 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const fresh = !!flags && !flags.dismissed && !agentTried({ flags, runs: store.pulse.value?.runs ?? null, activity: store.pulse.value?.activity ?? null });
   return (
     <div class="greet">
-      <div class="g-top">
-        <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
-        <span class="g-date num">{c.date} · {c.time}</span>
-        {!preview && inst.input?.back !== false && <Resume />}
+      <div class="g-head">
+        <div class="g-top">
+          <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
+          <span class="g-date num">{c.date}<span class="g-time"> · {c.time}</span></span>
+          {!preview && inst.input?.back !== false && <Resume />}
+        </div>
+        {!preview && <NextLine id={inst.id} />}
       </div>
       <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
         idle={(ask, busy) => (
@@ -235,7 +240,7 @@ function Activity({ state }: { state: WState }) {
           <li class="li" key={r.id}>
             <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity", params: { id: r.id } })} title="Open this in Activity">
               <span class="li-ic" style={{ color: r.result === "denied" || r.result === "error" ? "var(--danger)" : undefined }}><Icon name={ACTOR_ICON[r.actorKind] ?? "box"} size={14} /></span>
-              <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{activityBy(r)}</span></span>
+              <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{activityBy(r, (id) => appNameOf(id, store.decls.value))}</span></span>
               <span class="li-time num">{ago(r.at)}</span>
             </button>
           </li>

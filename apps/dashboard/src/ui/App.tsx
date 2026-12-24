@@ -42,8 +42,10 @@ const loadGoal = () => import("./GoalPanel");
 const loadGoalEdit = () => import("./GoalDialog");
 const loadParts = () => import("./DayPartsLine");
 
-/** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
-export const catalogOpen = signal(true);
+/** Beside the grid the catalog takes nothing from it. In a narrow pane it stands above it (styles.css, 700px) and would push the widgets a person came to change out of sight. */
+const besideGrid = (): boolean => { try { return !window.matchMedia("(max-width: 700px)").matches; } catch { return true; } };
+/** The catalog panel in edit mode (open by default where it fits beside the grid; "Add widget" shows or hides it). */
+export const catalogOpen = signal(besideGrid());
 
 /** True when "E" should enter or leave edit mode: a bare E typed outside any text field. */
 export function isEditKey(e: KeyboardEvent): boolean {

@@ -481,7 +481,7 @@ export default defineWorker<FilesActions>({
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git" || inTrash(rel)) continue;
         if (entry.name.includes("\\")) { stopped = true; continue; }
         if (entry.kind === "dir") {
-          if (input.folders === true && foldSearchCase(entry.name).includes(query)) results.push({ path: rel, kind: "dir", size: 0, ...when(entry), match: "name" });
+          if (input.folders === true && !timed && foldSearchCase(entry.name).includes(query)) results.push({ path: rel, kind: "dir", size: 0, ...when(entry), match: "name" });
           if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 });
           else stopped = true;
           continue;
