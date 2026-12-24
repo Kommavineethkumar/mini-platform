@@ -22,7 +22,7 @@ import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { LiveBoard } from "./liveboard/board";
 import { isRiskyClass } from "./liveboard/edits";
-import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "./virtual-names";
+import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
 import { runWasPrivate } from "./run-card";
 import { stampTodo } from "./todoTimes";
 import { stainForHost } from "./stain";
@@ -2935,7 +2935,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
       const action = resolveTool(tools, tu.name);
       // No `action` unless a declared tool resolved: the model wrote `tu.name`, so it only ever reaches the title.
-      const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
+      const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? toolNameWords(tu.name), input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
       run.steps.push(step);
       run.segments.push({ type: "step", stepId: step.id });
       await saveRun();
@@ -2968,7 +2968,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (virtual) {
       if (denial) {
-        const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: tu.name, status: "denied", cause: stepCause, error: denial, startedAt: now(), endedAt: now() };
+        const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: toolNameWords(tu.name), status: "denied", cause: stepCause, error: denial, startedAt: now(), endedAt: now() };
         run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); await saveRun();
         return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
       }

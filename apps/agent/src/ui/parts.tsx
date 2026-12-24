@@ -13,6 +13,7 @@ import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
+import { plainFailure } from "../core/failureWords";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
@@ -787,11 +788,14 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   // plain words.
   // Engine ids ("id n_mxkw…") are not words a person reads: they are left out of the line.
   const summary = masked && step.summary ? shownMasked(step.summary) : step.summary;
+  // The row says an address without its `http://`; the tooltip has it whole.
+  const at = rec(step.input).url;
+  const address = typeof at === "string" && /^https?:/i.test(at) && !title.includes(at) ? (masked ? shownMasked(at) : at) : "";
   const said = nested ? "" : withoutEngineIds(step.subRunId && summary ? childLine(summary) : summary);
   // A tool whose server is not running says so in words (and offers the Tools list); other failures keep the host's message.
   // Keyed on the action, not the family: a tool that takes a `command` argument is a "command" step but still an MCP call.
   const toolWords = step.kind === "tool" && step.status === "error" && shortAction(step.action).startsWith("mcp.") ? mcpFailureWords(step.error) : undefined;
-  const errorWords = toolWords ?? step.error;
+  const errorWords = toolWords ?? (step.error === undefined ? undefined : plainFailure(step.error));
   const error = masked && errorWords ? shownMasked(errorWords) : errorWords;
   const openTools = !compact && toolWords && c
     ? <Button size="sm" kind="ghost" icon="gear" onClick={() => openView(c, { app: "core", view: "settings", params: { section: "mcp-servers" } })}>Open tools</Button>
@@ -808,7 +812,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
     <>
       <button type="button" class={`step ${shownStatus}`} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} aria-controls={hasDetail && open ? detailId : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={shownStatus} step={step} c={c} small={compact} />
-        <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
+        <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}${address ? `\n${address}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
         {/* Held on the person, it says so. The row keeps no clock of its own: the run's foot and a sub-agent's head hold the time. */}
         {held && !cardBelow && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
@@ -831,6 +835,8 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
           {detail && <>
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {error && <div class="step-error">{error}</div>}
+          {/* The words the app gave, when the line above says them another way: for a report or a search. */}
+          {!toolWords && step.error && errorWords !== step.error.trim() && <div class="step-id">{masked ? shownMasked(step.error) : step.error}</div>}
           {openTools}
           {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
@@ -1355,18 +1361,18 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         <div class="run-working" role="status">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
-      {run.status === "interrupted" && (
-        <div class="run-stopped" role="status">
-          <span>Interrupted. Resume from the last saved step?</span>
-          <TranscriptRunRecovery c={c} run={run} />
-        </div>
-      )}
       {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
           {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
           {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
+        </div>
+      )}
+      {run.status === "interrupted" && (
+        <div class="run-stopped" role="status">
+          <span>Interrupted. Resume from the last saved step?</span>
+          <TranscriptRunRecovery c={c} run={run} />
         </div>
       )}
       {run.status === "error" && (
