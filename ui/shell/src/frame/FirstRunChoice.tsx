@@ -5,7 +5,7 @@
 import type { StartGoal } from "@mini/types";
 import { Button, ErrorNote, Icon, Kbd, Spinner, formatShortcut } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { finishFirstRunChoice, firstRunGoals, firstRunOffer, firstRunShown, layout, openView } from "../state/store";
+import { finishFirstRunChoice, firstRunGoals, firstRunOffer, firstRunShown, layout, openView, ownViewOpen } from "../state/store";
 import { goalAdds, startGoalNow } from "../state/startGoals";
 import { focusFrontView } from "./focusReturn";
 
@@ -21,8 +21,9 @@ export function FirstRunChoice() {
     const a = document.activeElement;
     if (empty && (!a || a === document.body || !a.isConnected || !!a.closest(".first-run"))) first.current?.focus();
   }, [empty, goals[0]?.id]);
-  // Something else opened (palette, launcher): the choice has been made for them.
-  useEffect(() => { if (!empty) finishFirstRunChoice(); }, [empty]);
+  // An app opened another way (command bar, Library): the choice has been made. One of Mini's own pages only covers it.
+  const begun = ownViewOpen(layout.value);
+  useEffect(() => { if (begun) finishFirstRunChoice(); }, [begun]);
   const pick = (appId: string) => { finishFirstRunChoice(); openView({ appId }); focusFrontView(); };
   const start = async (g: StartGoal) => {
     if (starting) return;

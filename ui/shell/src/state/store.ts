@@ -1915,9 +1915,19 @@ function seedRuntimeLayout(reopen: boolean): ShellLayout {
 /** The first context load of this window is the launch: only it can be a restore or a first run. */
 let firstRunHandled = false;
 
-/** The first-run choice was made (or skipped): never show it again on this profile. */
+/**
+ * "Skip for now" was pressed and nothing of the person's own is open yet: the goals come back at every launch until something is.
+ * Only that press sets it, so somebody who already uses Mini never has it.
+ */
+const FIRST_GOALS_WAIT = "mini.firstGoalsWait";
+const goalsStillWait = (): boolean => !isRuntimeWindow && !isAuxiliaryWindow && ls.get<boolean>(FIRST_GOALS_WAIT, false);
+/** A view of an app, not one of Mini's own pages: the Library or Settings is on the way to something, not the thing itself. */
+export const ownViewOpen = (l: ShellLayout): boolean => l.items.some((i) => i.appId !== CORE);
+
+/** The first-run choice was made: never show it again on this profile. */
 export function finishFirstRunChoice(): void {
   firstRunChoice.value = false;
+  if (ls.get(FIRST_GOALS_WAIT, false)) ls.set(FIRST_GOALS_WAIT, false);
   ls.set("mini.firstRunSeen", true);
 }
 
@@ -2024,6 +2034,11 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     const restored = prune(initialLayout, available);
     let l = restored;
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
+    else if (!rsid && (firstRunChoice.peek() || (!firstRunHandled && goalsStillWait()))) {
+      // The goals wait for the person's own first thing, so nothing opens by itself before it.
+      if (ownViewOpen(l)) finishFirstRunChoice();
+      else { firstRunChoice.value = true; void loadBundledApps(); }
+    }
     else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
       const trueFirst = !firstRunHandled && !rsid && firstRunOffer.value.length > 0 && (firstRunForced(location.search) || isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 }));
@@ -2722,6 +2737,7 @@ export function skipOnboarding(): void {
   finishOnboarding();
   if (layout.peek().items.length) return;
   firstRunChoice.value = true;
+  ls.set(FIRST_GOALS_WAIT, true);
   void loadBundledApps();
 }
 export function finishOnboarding() {
