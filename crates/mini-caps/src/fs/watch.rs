@@ -21,6 +21,7 @@
 //!
 //! The host itself watches folders through the same hub ([`FolderWatch`], for "when a file arrives"). Such a watch only says
 //! "look again": the host reads [`folder_files`] and decides. It belongs to no app, so it takes none of an app's watches.
+use super::replace::is_temp;
 use crate::util::*;
 use mini_contract::*;
 use serde_json::{json, Value};
@@ -212,11 +213,12 @@ fn snapshot(path: &Path, host: bool) -> Snap {
         }
         if let Ok(rd) = std::fs::read_dir(path) {
             for ent in rd.flatten().take(if host { MAX_FOLDER_ENTRIES + 1 } else { MAX_ENTRIES }) {
+                let name = ent.file_name().to_string_lossy().into_owned();
+                if is_temp(&name) {
+                    continue;
+                }
                 if let Ok(m) = ent.metadata() {
-                    out.insert(
-                        ent.file_name().to_string_lossy().into_owned(),
-                        (m.len(), ms(m.modified()), m.is_dir()),
-                    );
+                    out.insert(name, (m.len(), ms(m.modified()), m.is_dir()));
                 }
             }
         }
@@ -371,8 +373,9 @@ pub fn folder_files(folder: &Path) -> Listing {
         }
         let Ok(entry) = entry else { return Listing::Missing };
         let Ok(md) = entry.metadata() else { continue };
-        if md.is_file() {
-            out.push(FolderFile { name: entry.file_name().to_string_lossy().into_owned(), size: md.len() });
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if md.is_file() && !is_temp(&name) {
+            out.push(FolderFile { name, size: md.len() });
         }
     }
     Listing::Files(out)
