@@ -3,6 +3,10 @@
 import { useCollabRoom } from "@mini/kit";
 import { mini, type CollabRoom, type CollabScope } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
+import { dayOf } from "./days";
+import { keepMe } from "./teamCopy";
+
+export const placeName = ({ label }: CollabScope): string => label.project || label.workspace || "your team";
 
 export const problem = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
 /** A room's own error says which it is in `collabCode`; any other error in `code`. */
@@ -41,6 +45,8 @@ export function useTeamRoom<T>(name: string, place: string | undefined, validate
         if (!live || r.scope.key !== place) { r.close(); return; }
         opened = r;
         setRoom(r);
+        // For what is said of it while Cookbook is not open. Not kept: that then says nothing about this team.
+        if (r.scope.self) keepMe(mini.cap, r.scope.key, { id: r.scope.self.id, name: placeName(r.scope) }, dayOf(new Date())).catch(() => {});
       },
       () => { if (live) setUnopened(true); },
     );

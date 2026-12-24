@@ -5,7 +5,9 @@ import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { entryProblem, morningOf as teamMorning, ROOM, type Value } from "./equipment";
 import { comingWidget, findScreen } from "./glances";
+import { addPart, addPhoto, imports, PART_MAX, takeBackImport } from "./importRun";
 import { insuranceList, type InsuranceList } from "./insurance";
+import type { GivenThing } from "./listFile";
 import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
@@ -42,6 +44,10 @@ export type Actions = {
   "belongings.deleted.v1": { input: Record<string, never>; output: { deleted: Deleted[] } };
   "belongings.restore.v1": { input: { id: string }; output: { name: string } };
   "belongings.deleted.clear.v1": { input: Record<string, never>; output: { cleared: number } };
+  "belongings.import.v1": { input: { import?: string; name?: string; things: GivenThing[] }; output: { import?: string; /** The id each thing got, in the order given, or null for one that is there already. */ ids: (string | null)[]; undo?: Undo } };
+  "belongings.import.photo.v1": { input: { import: string; id: string; photo: string; thumb: string }; output: { added: boolean } };
+  "belongings.import.last.v1": { input: Record<string, never>; output: { last: { id: string; name: string; at: number; things: number } | null } };
+  "belongings.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
   "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
   "belongings.kept.list.v1": { input: KeptListInput; output: KeptList };
   "belongings.remind.v1": { input: Record<string, never>; output: { sent: boolean; text?: string } };
@@ -312,6 +318,27 @@ export default defineWorker<Actions>({
   async "belongings.deleted.clear.v1"(_input, ctx) {
     return { cleared: await empty(ctx, () => true) };
   },
+
+  async "belongings.import.v1"(input, ctx) {
+    const things: unknown = input?.things;
+    if (!Array.isArray(things) || !things.length || things.length > PART_MAX) throw problem(`Import 1 to ${PART_MAX} things at a time.`);
+    const name = (typeof input.name === "string" ? input.name.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 120) : "") || "a file";
+    const [all, { code }] = await Promise.all([readAll(ctx), currencyIn(ctx)]);
+    const { id, ids } = await addPart(ctx, { import: input.import, name, things, all, day: today(), currency: code, newId });
+    return { ids, ...(id ? { import: id, undo: { action: "belongings.import.undo.v1", input: { import: id }, title: `Take back the things from ${name}`.slice(0, 80) } } : {}) };
+  },
+
+  async "belongings.import.photo.v1"(input, ctx) {
+    await addPhoto(ctx, input ?? {}, newId());
+    return { added: true };
+  },
+
+  async "belongings.import.last.v1"(_input, ctx) {
+    const [last] = await imports(ctx);
+    return { last: last ? { id: last.id, name: last.name, at: last.at, things: last.things.length } : null };
+  },
+
+  async "belongings.import.undo.v1"(input, ctx) { return takeBackImport(ctx, input?.import); },
 
   async "belongings.currency.set.v1"(input, ctx) {
     const code = typeof input?.currency === "string" ? input.currency.trim().toUpperCase() : "";

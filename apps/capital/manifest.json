@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -851,7 +851,7 @@
           {
             "id": "h1",
             "title": "Draft the launch note",
-            "subtitle": "Now · 25 min left",
+            "subtitle": "Now, until 15:00",
             "tint": "accent",
             "action": {
               "id": "capital.hour.done.v1",
@@ -879,7 +879,7 @@
           {
             "id": "h2",
             "title": "Read the pricing research",
-            "subtitle": "15:00 · in 40 min",
+            "subtitle": "15:00 · in 25 min",
             "icon": "clock",
             "open": {
               "app": "dev.mini.capital",

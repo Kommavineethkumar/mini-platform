@@ -2,7 +2,8 @@
 // show it to the person in plain words, plan a large change against it, and check the finished app against its DONE WHEN
 // list. The meta-prompt that writes the first plan is in prompt.ts; everything here reads or extends that plan.
 // Pure: no DOM, no Preact.
-import { notesText } from "../appnotes";
+import { BLOCKS } from "./blocks";
+import { type Minded, notesText } from "../appnotes";
 import { MAX_CHANGE_PLAN_CHARS } from "./history";
 import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer } from "./planread";
 import { jobsOf, jobWords } from "./jobs";
@@ -177,7 +178,7 @@ export function changeSystemPrompt(): string {
  * what the app may read from other apps (`catalogText`), when the change is about any of it. `now` is what the app's file holds
  * today (`appNow`), which the plan may have fallen behind.
  */
-export function changePlanMessages(brief: string, change: string, notes?: readonly string[], catalog?: string, now = ""): PromptMessage[] {
+export function changePlanMessages(brief: string, change: string, notes?: Minded, catalog?: string, now = ""): PromptMessage[] {
   const asked = `${now ? `${now}\n\n` : ""}The change the person asked for:\n${change}${notesText(notes)}${catalog ? `\n\n${catalog}` : ""}\n\nWrite the change plan.`;
   const intro = "The plan the app was built from:";
   const fitted = fitBrief(brief, estimateTokens(CHANGE_SYSTEM_PROMPT) + estimateTokens(intro) + estimateTokens(asked) + CHANGE_PLAN_MAX_TOKENS);
@@ -218,7 +219,7 @@ REPLY WITH EXACTLY ONE OF THESE
 RULES
 - Fix only what a statement needs. Do not restyle, rename, reorder or add anything that is not asked for.
 - SEARCH text must match the file character for character and be unique in it; keep each block small; use several blocks. Do not rewrite the whole file. Do not write a header.
-- Keep the app's rules: everything inline, no external requests, records through mini.table() as the page declares them and settings under "app:" keys, events attached in the script, every function called, colours only through the CSS variables, no emoji and no alert(), the file no larger than the change needs.
+- Keep the app's rules: everything inline, no external requests, records through mini.table() as the page declares them and settings under "app:" keys, events attached in the script, every function called (${Object.keys(BLOCKS).join("(), ")}() are Mini's own and work, though the file does not define them), colours only through the CSS variables, no emoji and no alert(), the file no larger than the change needs.
 - This whole prompt is kept inside a ${EDIT_PROMPT_TOKEN_BUDGET}-token budget, and your reply must be short: at most a few small edit blocks.`;
 
 export function reviewSystemPrompt(): string {

@@ -1,5 +1,7 @@
 // Views are data. A view builds a `ViewSpec` from a live value; the UI renders specs and never needs to know whether a view came
 // from the app or from a script a person wrote. Items inside specs keep their live `value` so activating one inspects it.
+import { COLUMNS_FROM, COLUMN_HEADS, columnRows } from "./columns";
+import { SPREAD_FROM, countsOf, spreadOf } from "./spread";
 
 /** How a change made by talking (core/molds.ts) marks a row, item, bar or node; the `note` word always goes with the colour. */
 export type Tone = "danger" | "warn" | "ok";
@@ -51,6 +53,13 @@ export interface ViewDef {
 export const typeName = (v: unknown): string =>
   v === null ? "null" : v === undefined ? "undefined" : typeof v === "object" ? Object.prototype.toString.call(v).slice(8, -1) : typeof v;
 
+/**
+ * A list as an array of the app's own. A script can put a `map` or an `every` of its own on a list it returns: called here, it would
+ * be handed the app's functions and could answer anything. So a script's list is read with `for…of` or copied first, never asked.
+ */
+const plainList = <T>(v: Iterable<T>): T[] => [...v];
+const every = <T>(v: Iterable<T>, is: (x: T) => boolean): boolean => { for (const x of v) if (!is(x)) return false; return true; };
+
 const isPlain = (v: unknown): v is Record<string, unknown> => typeName(v) === "Object";
 const isContainer = (v: unknown): boolean => ["Object", "Array", "Map", "Set"].includes(typeName(v));
 
@@ -77,7 +86,7 @@ export function preview(v: unknown, max = 60): string {
 /** The parts of a value the Raw view and tables walk: own entries of objects, arrays, maps and sets. */
 export function entriesOf(v: unknown, limit = Infinity): [string, unknown][] {
   const t = typeName(v);
-  if (t === "Array") return (v as unknown[]).slice(0, limit).map((x, i) => [String(i), x]);
+  if (t === "Array") return plainList(v as unknown[]).slice(0, limit).map((x, i) => [String(i), x]);
   if (t === "Set") return [...(v as Set<unknown>)].slice(0, limit).map((x, i) => [String(i), x]);
   if (t === "Map") return [...(v as Map<unknown, unknown>)].slice(0, limit).map(([k, x]) => [preview(k, 30), x]);
   if (t === "Object") return Object.entries(v as object).slice(0, limit);
@@ -102,7 +111,7 @@ export const list = (items: Iterable<unknown>, label?: Fn<unknown>, detail?: Fn<
 export function table(rows: Iterable<unknown>, columns?: string[] | Record<string, Fn<unknown>>): ViewSpec {
   const all = [...rows];
   const cols: [string, Fn<unknown>][] = Array.isArray(columns)
-    ? columns.map((c) => [c, (r: any) => r?.[c]])
+    ? plainList(columns).map((c) => [c, (r: any) => r?.[c]])
     : columns ? Object.entries(columns)
     : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 24).map((c) => [c, (r: any) => r?.[c]]);
   return { kind: "table", columns: cols.map(([c]) => c), rows: all.map((r) => ({ cells: cols.map(([, f]) => str(f(r))), value: r })) };
@@ -151,8 +160,9 @@ const LINES_MAX = 3;
  * A list that runs over time, as lines: records with a column of dates (in order, whichever way) and up to three number columns that
  * fit one scale, so none is squashed flat by another. Undefined for anything else; the numbers left out are in the table.
  */
-export function overTime(v: unknown): Extract<ViewSpec, { kind: "line" }> | undefined {
-  if (!Array.isArray(v) || v.length < LINE_FROM || !v.every(isPlain)) return undefined;
+export function overTime(value: unknown): Extract<ViewSpec, { kind: "line" }> | undefined {
+  if (!Array.isArray(value) || value.length < LINE_FROM || !every(value, isPlain)) return undefined;
+  const v = plainList(value as Record<string, unknown>[]);
   const keys = Object.keys(v[0] as object);
   const when = keys.find((k) => v.every((r) => isWhen(r[k])));
   if (!when) return undefined;
@@ -167,8 +177,9 @@ export function overTime(v: unknown): Extract<ViewSpec, { kind: "line" }> | unde
   const fit = numbers.filter((k) => k === first || (size(k) <= top * 10 && size(k) * 10 >= top)).slice(0, LINES_MAX);
   return line(rows, Object.fromEntries(fit.map((k) => [k, (r) => r[k]])), (r) => whenSaid(r[when])) as Extract<ViewSpec, { kind: "line" }>;
 }
+const wordsOnly = (v: unknown): v is string[] => Array.isArray(v) && every(v, (x) => typeof x === "string");
 /** A plain list of numbers. */
-const numbersOnly = (v: unknown): v is number[] => Array.isArray(v) && v.length >= LINE_FROM && v.every((x) => typeof x === "number" && Number.isFinite(x));
+const numbersOnly = (v: unknown): v is number[] => Array.isArray(v) && v.length >= LINE_FROM && every(v, (x) => typeof x === "number" && Number.isFinite(x));
 
 export const treemap = (items: Iterable<unknown>, size: Fn<number>, label?: Fn<unknown>): ViewSpec =>
   ({ kind: "treemap", items: [...items].map((v) => ({ label: str(label ? label(v) : v), size: Math.max(0, Number(size(v)) || 0), value: v })) });
@@ -257,8 +268,9 @@ export function isSpec(x: unknown): x is ViewSpec {
 }
 
 // --- built-in views ------------------------------------------------------------------------------------------------------
-const builtin = (id: string, title: string, priority: number, when: ViewDef["when"], build: ViewDef["build"]): ViewDef =>
-  ({ id: `builtin:${id}`, title, priority, origin: "builtin", when, build });
+/** What it builds holds parts of a script's value, so it is copied like a script's own drawing. */
+const builtin = (id: string, title: string, priority: number, when: ViewDef["when"], build: (v: unknown) => unknown): ViewDef =>
+  ({ id: `builtin:${id}`, title, priority, origin: "builtin", when, build: (v) => asSpec(build(v)) });
 
 const node = (key: string, v: unknown): TreeNode => {
   const kids = isContainer(v) && sizeOf(v) ? () => entriesOf(v).map(([k, x]) => node(k, x)) : undefined;
@@ -268,16 +280,21 @@ const node = (key: string, v: unknown): TreeNode => {
 export const RAW_ID = "builtin:raw";
 /** Offered for a list of numbers, and for records that run over time. */
 export const LINE_ID = "builtin:line";
+/** Offered for a list of words that repeat. */
+export const COUNTS_ID = "builtin:counts";
 /** Offered only for a list of plain records, where it says the most at a glance. */
 export const TABLE_ID = "builtin:table";
 
 function builtinViews(viewsFor: (v: unknown) => ViewDef[]): ViewDef[] {
-  const arrayOfObjects = (v: unknown) => Array.isArray(v) && v.length > 0 && v.slice(0, 50).every(isPlain);
+  const arrayOfObjects = (v: unknown) => Array.isArray(v) && v.length > 0 && plainList(v).slice(0, 50).every(isPlain);
   const numericObject = (v: unknown) => isPlain(v) && Object.keys(v).length > 0 && Object.values(v).every((x) => typeof x === "number");
   return [
-    builtin("drawing", "Drawing", -9, isSpec, asSpec),
+    builtin("drawing", "Drawing", -9, isSpec, (v) => v),
     builtin("table", "Table", -10, arrayOfObjects, (v) => table(v as unknown[])),
     builtin("line", "Line", -10.5, (v) => numbersOnly(v) || overTime(v) !== undefined, (v) => overTime(v) ?? line(v as number[])),
+    builtin("spread", "Spread", -10.6, (v) => numbersOnly(v) && v.length >= SPREAD_FROM && new Set(v).size > 1, (v) => ({ kind: "bars", items: spreadOf(plainList(v as number[])) })),
+    builtin("counts", "Counts", -10.7, (v) => wordsOnly(v) && countsOf(v) !== null, (v) => ({ kind: "bars", items: countsOf(plainList(v as string[])) ?? [] })),
+    builtin("columns", "Columns", -10.8, (v) => arrayOfObjects(v) && (v as unknown[]).length >= COLUMNS_FROM, (v) => ({ kind: "table", columns: [...COLUMN_HEADS], rows: columnRows(plainList(v as unknown[]).filter(isPlain), { isWhen, whenSaid, said: str }) })),
     builtin("items", "Items", -11, (v) => (Array.isArray(v) || v instanceof Set || v instanceof Map) && sizeOf(v) !== 0, (v) => list(entriesOf(v).map(([, x]) => x))),
     builtin("chart", "Chart", -12, numericObject, (v) => bars(Object.entries(v as object), (e) => e[1], (e) => e[0])),
     builtin("text", "Text", -13, (v) => typeof v === "string" && v.includes("\n"), (v) => text(v)),

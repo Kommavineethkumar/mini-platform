@@ -1,55 +1,59 @@
 // Settings › General › Your launcher: everything the person changed about the launcher (core setting `launcher`, CONTRACT
-// § 3.17), in one place, each with its way back: their own commands, aliases, hidden rows, the pins (PalettePins.tsx) and
-// "Reset the launcher". They are made in the launcher itself (a row's Actions menu) or by the agent. A list with nothing in it
+// § 3.17), in one place, each with its way back: their own commands, their own words, hidden rows, the apps that see what they type, the
+// pins (PalettePins.tsx) and "Reset the launcher". They are made in the launcher itself (a row's Actions menu) or by the agent. A list with nothing in it
 // is not drawn. Rows go by the launcher's own names (launcherTitles.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Toggle, formatShortcut } from "@mini/kit";
 import { LAUNCHER_ALIAS_MAX, type LauncherChange, type LauncherOwnCommand, type LauncherSettings } from "@mini/types/launcherSettings";
 import { shellAppActions } from "../../state/nativeAppMenu";
-import { changeLauncherSettings, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
-import { keepOpened, openedOn, reloadOpened } from "../../state/openedLately";
+import { changeLauncherSettings, forgetLauncherRow, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
+import { clearFoundWords, foundWords, reloadFoundWords, setFoundWord, type FoundWord } from "../../state/foundWords";
+import { hitOf, keepOpened, openedOn, reloadOpened } from "../../state/openedLately";
+import { readWord, type WordFor, type Words } from "../../frame/palette/ownWords";
 import { pinName } from "../../frame/palette/pins";
+import { thingsAppOf } from "../../frame/picker/appThings";
 import { ownSentence, plain } from "../../frame/picker/rows";
+import { appById } from "../../state/store";
 import type { PageProps } from "../common/shell";
 import { useLauncherTitles } from "./launcherTitles";
 import { PalettePins } from "./PalettePins";
 import { Setting, SettingGroup } from "./SettingsUi";
 
 const count = (n: number, one: string, many = `${one}s`): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
-/** What was changed, in words: "2 commands, 1 alias"; empty when nothing was. */
-export const launcherSummary = (s: LauncherSettings): string => [
-  ...count(s.commands.length, "command"), ...count(Object.keys(s.aliases).length, "alias", "aliases"),
-  ...count(s.hidden.length, "hidden row"), ...count(s.shown.length, "row you chose to show", "rows you chose to show"), ...count(s.pins.length, "pin"),
+/** What was changed, in words: "2 commands, 1 word of your own"; empty when nothing was. `found`: words for found things. */
+export const launcherSummary = (s: LauncherSettings, found = 0): string => [
+  ...count(s.commands.length, "command"), ...count(Object.keys(s.aliases).length + found, "word of your own", "words of your own"),
+  ...count(s.hidden.length, "hidden row"), ...count(s.shown.filter(thingsAppOf).length, "app that sees what you type", "apps that see what you type"), ...count(s.shown.filter((r) => !thingsAppOf(r)).length, "row you chose to show", "rows you chose to show"), ...count(s.pins.length, "pin"),
 ].join(", ");
 
-/** The changes that bring a deleted command back as it was, with its alias, its place among the pins and its hiding. */
+/** The changes that bring a deleted command back as it was, with its word, its place among the pins and its hiding. */
 export function bringBack(s: LauncherSettings, c: LauncherOwnCommand): LauncherChange[] {
   const row = `own:${c.id}`, at = s.pins.indexOf(row);
   return [{ do: "command", command: c }, ...(s.aliases[row] ? [{ do: "alias" as const, row, alias: s.aliases[row]! }] : []),
     ...(at >= 0 ? [{ do: "pin" as const, row, at }] : []), ...(s.hidden.includes(row) ? [{ do: "hide" as const, row }] : [])];
 }
 
-function AliasRow({ row, name, alias, change }: { row: string; name: string; alias: string; change: (done: string, c: LauncherChange) => Promise<string | null> }) {
+function AliasRow({ row, name, alias, save: keep }: { row: string; name: string; alias: string; /** Keep another word, or take it off; answers why not. */ save: (word: string | null) => Promise<string | null> }) {
   const [text, setText] = useState(alias);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { setText(alias); setError(null); }, [alias]);
   const errorId = `alias-error-${row.replace(/[^\w-]/g, "-")}`;
   const save = async () => {
     const next = text.trim().toLowerCase();
-    // An emptied field is not a way to lose an alias by accident: Remove is.
+    // An emptied field is not a way to lose a word by accident: Remove is.
     if (!next || next === alias) { setText(alias); setError(null); return; }
-    setError(await change(`${name} is now “${next}”.`, { do: "alias", row, alias: next }));
+    setError(await keep(next));
   };
   return (
     <div class="set-row" data-alias={row}>
       <div class="tx"><div class="ti">{name}</div>{error && <div class="su" id={errorId} role="alert">{error}</div>}</div>
-      <input class="inp" size={12} maxLength={LAUNCHER_ALIAS_MAX} value={text} aria-label={`Alias for ${name}`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} autocomplete="off" spellcheck={false}
+      <input class="inp" size={12} maxLength={LAUNCHER_ALIAS_MAX} value={text} aria-label={`Your word for ${name}`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} autocomplete="off" spellcheck={false}
         onInput={(e) => { setText(e.currentTarget.value); setError(null); }} onBlur={() => void save()}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); void save(); }
           if (e.key === "Escape" && text !== alias) { e.preventDefault(); e.stopPropagation(); setText(alias); setError(null); }
         }} />
-      <Button size="sm" label={`Remove the alias of ${name}`} onClick={() => void change(`Removed the alias of ${name}.`, { do: "alias", row, alias: null })}>Remove</Button>
+      <Button size="sm" label={`Remove your word for ${name}`} onClick={() => void keep(null)}>Remove</Button>
     </div>
   );
 }
@@ -59,12 +63,31 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState("");
   const keep = useRef<HTMLButtonElement>(null);
-  useEffect(() => { wireLauncherSettings(); reloadOpened(); }, []);
+  useEffect(() => { wireLauncherSettings(); reloadOpened(); reloadFoundWords(); }, []);
   useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
   const aliases = Object.entries(s.aliases);
   const titles = useLauncherTitles(aliases.length + s.hidden.length > 0);
-  const nameOf = (row: string) => pinName(row, titles).name;
+  const appOf = (row: string): string | null => { const id = thingsAppOf(row); return id && plain(appById.value.get(id)?.manifest.name ?? id); };
+  const nameOf = (row: string) => { const app = appOf(row); return app ? `Things from ${app}` : pinName(row, titles).name; };
+  const seeing = s.shown.filter(thingsAppOf);
   const change = async (done: string, ...c: LauncherChange[]) => { const no = await changeLauncherSettings(...c); setSaid(no ?? done); return no; };
+  const found = foundWords.value;
+  const ownName = (row: string) => s.commands.find((c) => `own:${c.id}` === row)?.title ?? nameOf(row);
+  // Before the launcher's names are here, a row is not called by its id.
+  const words: Words = { aliases: s.aliases, found, name: (row) => (row.startsWith("own:") || pinName(row, titles).listed ? ownName(row) : "another row") };
+  /** Keep a word where its kind is kept, once it is free. */
+  const saveWord = async (name: string, f: WordFor, typed: string | null) => {
+    const r = readWord(typed, f, words);
+    if ("problem" in r) { setSaid(r.problem); return r.problem; }
+    const done = r.word ? `${name} is now “${r.word}”.` : `Removed your word for ${name}.`;
+    if ("row" in f) return change(done, { do: "alias", row: f.row, alias: r.word });
+    const no = setFoundWord(f.hit, f.ws, r.word);
+    setSaid(no ?? done);
+    return no;
+  };
+  const foundRow = (o: FoundWord) => <AliasRow key={`${o.ws} ${o.id}`} row={`${o.ws}-${o.id}`} name={o.title} alias={o.word} save={(w) => saveWord(o.title, { hit: hitOf(o), ws: o.ws }, w)} />;
+  /** An app's things go back to how they come: not to "always", which would let it see what is typed. */
+  const forget = async (done: string, row: string) => setSaid((await forgetLauncherRow(row)) ?? done);
   const remove = async (c: LauncherOwnCommand) => {
     const before = launcherSettings.peek(), done = `Deleted ${c.title}.`;
     if (await change(done, { do: "remove", id: c.id })) return;
@@ -74,10 +97,11 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   const reset = async () => {
     setAsking(false);
     const no = await resetLauncherSettings();
+    if (!no) clearFoundWords();
     setSaid(no ?? "The launcher is as it came.");
     if (!no) toast("The launcher is as it came.");
   };
-  const summary = launcherSummary(s);
+  const summary = launcherSummary(s, found.length);
   return (
     <>
       <SettingGroup id="launcher" title="Your launcher" sub={`What you changed in ${formatShortcut("Mod+K")}. To change more, pick a row there and press ${formatShortcut("Mod+K")} again.`}>
@@ -102,7 +126,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
             <div class="set-row" key={c.id} data-own={c.id}>
               <div class="tx">
                 <div class="ti">{c.title}</div>
-                <div class="su">{ownSentence(c, shellAppActions.value)}</div>
+                <div class="su" style={{ whiteSpace: "pre-line" }}>{ownSentence(c, shellAppActions.value)}</div>
                 {c.madeBy && <div class="su">Made by {plain(c.madeBy.name)}. Mini asks you before it runs the first time.</div>}
               </div>
               <Button size="sm" icon="trash" label={`Delete ${c.title}`} onClick={() => void remove(c)}>Delete</Button>
@@ -110,9 +134,10 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
           ))}
         </SettingGroup>
       )}
-      {aliases.length > 0 && (
-        <SettingGroup id="launcher-aliases" title="Aliases" sub="Type one in the launcher and its row comes first.">
-          {aliases.map(([row, alias]) => <AliasRow key={row} row={row} name={s.commands.find((c) => `own:${c.id}` === row)?.title ?? nameOf(row)} alias={alias} change={change} />)}
+      {aliases.length + found.length > 0 && (
+        <SettingGroup id="launcher-aliases" title="Your own words" sub="Type one in the launcher and what it is for comes first.">
+          {aliases.map(([row, alias]) => <AliasRow key={row} row={row} name={ownName(row)} alias={alias} save={(w) => saveWord(ownName(row), { row }, w)} />)}
+          {found.map(foundRow)}
         </SettingGroup>
       )}
       {s.hidden.length > 0 && (
@@ -120,7 +145,17 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
           {s.hidden.map((row) => { const name = nameOf(row); return (
             <div class="set-row" key={row} data-hidden-row={row}>
               <div class="tx"><div class="ti">{name}</div></div>
-              <Button size="sm" label={`Show ${name}`} onClick={() => void change(`${name} is in the launcher again.`, { do: "show", row })}>Show</Button>
+              <Button size="sm" label={`Show ${name}`} onClick={() => { const done = `${name} ${appOf(row) ? "are" : "is"} in the launcher again.`; void (appOf(row) ? forget(done, row) : change(done, { do: "show", row })); }}>Show</Button>
+            </div>
+          ); })}
+        </SettingGroup>
+      )}
+      {seeing.length > 0 && (
+        <SettingGroup id="launcher-apps" title="Apps that see what you type" sub="Mini asks these apps as you type in the launcher, and shows what they find.">
+          {seeing.map((row) => { const name = appOf(row)!; return (
+            <div class="set-row" key={row} data-seeing-row={row}>
+              <div class="tx"><div class="ti">{name}</div></div>
+              <Button size="sm" label={`Stop asking ${name} as you type`} onClick={() => void forget(`${name} no longer sees what you type.`, row)}>Stop</Button>
             </div>
           ); })}
         </SettingGroup>

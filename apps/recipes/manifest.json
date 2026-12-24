@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.15.0",
+  "version": "1.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’ suggest changes to theirs and share what a run made.",
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -284,6 +284,10 @@
             "type": "object",
             "description": "Input values by name"
           },
+          "alone": {
+            "type": "boolean",
+            "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
+          },
           "headless": {
             "type": "boolean",
             "description": "Run the agent part in the background instead of handing it to the Agent view"
@@ -431,6 +435,10 @@
           "routineId": {
             "type": "string"
           },
+          "alone": {
+            "type": "boolean",
+            "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
+          },
           "manual": {
             "type": "boolean",
             "description": "Set when you ran it by hand: a failure is recorded but not counted towards auto-pause."
@@ -446,6 +454,10 @@
           "calendarRefresh": {
             "type": "boolean",
             "description": "Set by the host when it needs more future dates. Refreshes the schedule without running the routine."
+          },
+          "event": {
+            "type": "object",
+            "description": "Set by the host when files arrived in the folder the routine watches: which ones, by name, path and size. Taken only from the host."
           }
         },
         "required": [
@@ -999,8 +1011,10 @@
             "enum": [
               "none",
               "toast",
-              "island"
-            ]
+              "island",
+              "when-needed"
+            ],
+            "description": "What a run tells the person: toast (a pop-up after every run), island (that and the island), when-needed (only a run that did not finish or that found what it was to tell) or none (nothing but a failure). If you leave it out: when-needed for a routine that runs only when something happens, else the person's setting."
           },
           "mode": {
             "type": "string",
@@ -1019,17 +1033,33 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, teamboard.task.assigned, teamboard.task.moved or teamboard.task.done."
+            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+          },
+          "after": {
+            "type": "object",
+            "description": "With triggerOnEvent recipes.recipe.finished: run after another recipe. Give recipeId (however that one is run) or routineId (only that routine). Refused when the two would start each other, or for more than 5 in a row.",
+            "properties": {
+              "recipeId": {
+                "type": "string"
+              },
+              "routineId": {
+                "type": "string"
+              },
+              "evenIfFailed": {
+                "type": "boolean",
+                "description": "Also when the first one did not work. Left out, only when it worked."
+              }
+            }
           },
           "eventInputs": {
             "type": "object",
-            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved).",
+            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
             "additionalProperties": {
               "type": "string"
             }
           },
           "cooldownSec": {
-            "description": "Seconds to leave between two runs the event starts. Left out, 30 to 60 depending on the event.",
+            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event.",
             "type": "number",
             "minimum": 0
           },
@@ -1152,6 +1182,59 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.routine.skip.v1",
+      "title": "Skip a routine's next run",
+      "description": "Leaves out the next run of a routine that is on, or every run due before a time you give; it then goes on by itself. With skip false it stops leaving runs out. The routine is not paused, and Run now still works.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "skip": {
+            "type": "boolean",
+            "description": "true to skip (the default), false to run as planned again"
+          },
+          "until": {
+            "type": "number",
+            "description": "Skip every run due before this time, in milliseconds, at most a year ahead, in place of only the next one"
+          },
+          "expectedRoutine": {
+            "type": "object",
+            "description": "The routine as you last saw it (its updatedAt and whether it is on); the action refuses if it has changed since."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "routine": {
+            "type": "object"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.routine.resume.v1",
       "title": "Resume a routine",
       "description": "Turns a paused routine back on and clears its failure count.",
@@ -1235,6 +1318,10 @@
           "id": {
             "type": "string"
           },
+          "alone": {
+            "type": "boolean",
+            "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
+          },
           "wait": {
             "type": "boolean",
             "description": "Answer once the run has finished, with its record. Off: answer as soon as it starts."
@@ -1266,6 +1353,43 @@
         "kind": "text",
         "template": "Runs the routine {id} once now with its saved inputs, even if paused; skipped if it is already running"
       },
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.routine.again.v1",
+      "title": "Run a routine again on the same thing",
+      "description": "Runs a routine that starts when something happens once more on the file, event or download a kept run was for. Only for the person, from Mini or Recipes; never for an agent, a recipe's step or another app. Offered for a run that failed or was partly done, while its record still holds what it was for. It runs as one the event started: what the event said is quoted for the agent, which asks first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The routine's id"
+          },
+          "runId": {
+            "type": "string",
+            "description": "The run in its history to do again"
+          }
+        },
+        "required": [
+          "id",
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "object",
+            "description": "The new run"
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "worker",
       "timeoutMs": 600000
     },
@@ -1394,12 +1518,67 @@
           "started": {
             "type": "number",
             "description": "How many routines were started."
+          },
+          "busy": {
+            "type": "number",
+            "description": "How many wait for this and could not take it now, because one of their runs is still going."
           }
         }
       },
       "sideEffect": "local",
       "handler": "worker",
       "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.events.wanted.v1",
+      "title": "List the events routines wait for",
+      "description": "The names of the events that routines which are on wait for, like browser.download.finished. An app asks this first, so it tells Recipes only what somebody asked for.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routine.arm.v1",
+      "title": "Register a routine again",
+      "description": "Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it reads Schedule again for the routines that start before an event. Recipes and Mini call it themselves.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "armed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "armed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     },
     {
       "id": "recipes.note.run.v1",
@@ -1844,7 +2023,7 @@
           {
             "id": "r2",
             "title": "Morning briefing",
-            "subtitle": "Every day at 08:00",
+            "subtitle": "Daily",
             "icon": "clock",
             "open": {
               "app": "dev.mini.recipes",
@@ -1853,12 +2032,47 @@
                 "tab": "routines",
                 "routineId": "r2"
               }
-            }
+            },
+            "more": [
+              {
+                "id": "recipes.routine.run.v1",
+                "label": "Run now",
+                "icon": "play",
+                "input": {
+                  "id": "r2"
+                },
+                "done": "Started. It says so when it is done"
+              },
+              {
+                "id": "recipes.routine.skip.v1",
+                "label": "Skip the next run",
+                "icon": "right",
+                "input": {
+                  "id": "r2"
+                },
+                "done": "The next run is skipped"
+              },
+              {
+                "id": "recipes.routine.pause.v1",
+                "label": "Pause",
+                "icon": "pause",
+                "input": {
+                  "id": "r2"
+                },
+                "done": "Paused",
+                "undo": {
+                  "id": "recipes.routine.resume.v1",
+                  "input": {
+                    "id": "r2"
+                  }
+                }
+              }
+            ]
           },
           {
             "id": "r3",
             "title": "Tidy the inbox",
-            "subtitle": "Weekdays at 18:30",
+            "subtitle": "Weekdays",
             "icon": "clock",
             "open": {
               "app": "dev.mini.recipes",
@@ -1941,6 +2155,14 @@
       "reason": "Run your routines on time."
     },
     {
+      "id": "host.fs",
+      "roots": [
+        "${workspace}"
+      ],
+      "mode": "r",
+      "reason": "Notice when a file arrives in a folder you chose, in this workspace. Only names, sizes and times are read."
+    },
+    {
       "id": "shell.sidebar",
       "create": "New recipe",
       "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
@@ -1952,10 +2174,11 @@
       "key": "notify",
       "type": "enum",
       "title": "When a routine finishes",
-      "description": "Show a short pop-up, show a pop-up and add it to the island, or show no message.",
+      "description": "Show a short pop-up, show a pop-up and add it to the island, show one only when the routine needs you, or show no message. A new routine that runs when something happens starts with a message only when it needs you.",
       "options": [
         "toast",
         "island",
+        "when-needed",
         "none"
       ],
       "default": "toast"
@@ -2007,6 +2230,13 @@
       "type": "boolean",
       "title": "Labs: Check a web page by itself",
       "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWhen",
+      "type": "boolean",
+      "title": "Labs: Start a recipe from a file, an event or a download",
+      "description": "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it, and every run says why it started. It works while Mini is open. Turned off, the routines you made keep working. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

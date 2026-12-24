@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, MenuItem, RollingNumber, Segmented, useListMotion } from "@mini/kit";
 import { HUES, STUDY_LIMITS, depthOf, mapOrder, moveUnder, removeExcerpt, restoreExcerpt, setHue, setNote, siblingAbove, type Excerpt, type Hue, type MapCard } from "./model";
 import type { StudyApi } from "./useStudy";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import type { AllApi } from "./useAllStudies";
 import type { ShareApi } from "./useShare";
 import { AllExcerpts, AllFoot } from "./AllExcerpts";
@@ -177,7 +178,9 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
             <MenuItem icon="note" onClick={() => { close(); share.toNotes(thisPdf()); }}>Send to Notes</MenuItem>
             <MenuItem icon="agent" onClick={() => { close(); share.ask(thisPdf()); }}>Ask the Agent about these</MenuItem>
             <MenuItem icon="grid" onClick={() => { close(); share.toBoard(thisPdf()); }}>Put on a board</MenuItem>
+            {share.session && <MenuItem icon="users" onClick={() => { close(); share.session?.(thisPdf()); }}>Talk about these in a session</MenuItem>}
             <MenuItem icon="copy" onClick={() => { close(); share.copy(thisPdf()); }}>Copy excerpts</MenuItem>
+            <MenuItem icon="send" onClick={() => { close(); share.send(thisPdf()); }}>{SEND_TO}</MenuItem>
           </>}</MoreMenu>
           {count >= STUDY_LIMITS.excerpts * 0.9 && <span class="study-room">{STUDY_LIMITS.excerpts - count} left</span>}
         </div>

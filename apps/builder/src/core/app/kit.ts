@@ -20,7 +20,9 @@
 // tokens.css reaches into a generated app through them.
 // Pure: no DOM, no Preact.
 
+import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS } from "./blocks";
 import { attrsOf, readStyle, styleElements } from "./look";
+import { namesIn } from "./scope";
 
 /** Marks the kit's <style>, so it is told apart from the app's own and from the theme bridge. */
 export const APP_KIT_ATTR = "data-mini-app-kit";
@@ -429,93 +431,32 @@ const HELPER_NEEDS: Readonly<Record<string, readonly string[]>> = { demo: ["uid"
 /**
  * The helper source to add to `script` (at its end, so the model's line numbers stay as they were; function
  * declarations are hoisted): each helper the script calls and does not declare itself, with what that one needs. A
- * script that declares a name of its own (`const uid = …`, `function save() {…}`) keeps it and gets no second one.
+ * script that declares a name of its own (`const uid = …`, `function save() {…}`) keeps it and gets no second one; a
+ * name it only uses inside one function, as an object key or as a method is no clash (scope.ts).
  */
 export function helpersFor(script: string): string {
-  // A plain declaration, a destructured one (`const { save } = store`), one later in a list (`let items = [], uid = …`)
-  // or an import: adding a second would not parse, and then none of the script would run.
-  let listed: Set<string> | undefined;
-  const listedOnce = () => {
-    listed ??= listedNames(script);
-    return listed;
-  };
-  const declares = (name: string) =>
-    new RegExp(`\\b(?:function\\*?|const|let|var|class)\\s+${name}\\b`).test(script) ||
-    new RegExp(`\\b(?:const|let|var)\\s*[{[][^=;]*(?<![\\w$.])${name}\\b[^=;]*[}\\]]\\s*=`).test(script) ||
-    new RegExp(`\\bimport\\b[^;]*(?<![\\w$.])${name}\\b[^;]*\\bfrom\\b`).test(script) ||
-    listedOnce().has(name);
-  const wanted = new Set<string>();
-  const want = (name: string) => {
-    if (wanted.has(name) || declares(name)) return;
-    wanted.add(name);
-    for (const need of HELPER_NEEDS[name] ?? []) want(need);
-  };
-  for (const name of Object.keys(APP_HELPERS)) if (new RegExp(`(?<![\\w$.])${name}\\s*\\(`).test(script)) want(name);
-  return Object.keys(APP_HELPERS)
-    .filter((name) => wanted.has(name))
-    .map((name) => APP_HELPERS[name])
+  return sources(script, APP_HELPERS, APP_HELPERS, HELPER_NEEDS).join("\n");
+}
+
+/** The blocks (blocks.ts) `script` calls and does not declare itself, with the pieces they share: what preview.ts `appPage` adds to the page. */
+export function blocksFor(script: string): string {
+  return sources(script, BLOCKS, { ...BLOCK_PARTS, ...BLOCKS }, BLOCK_NEEDS)
+    .map((source) => source.replace(/\n +/g, "\n"))
     .join("\n");
 }
 
-/**
- * The names declared after a comma in a `const`, `let` or `var` list (`let items = [], uid = () => …`). Each list is read
- * from its keyword to its end at bracket depth 0: a `;`, a closing bracket, or a line break with no comma or operator
- * beside it. Strings, template text and comments are skipped. When unsure it errs towards "declared": a missing helper
- * fails one call, a second declaration stops the whole script.
- */
-function listedNames(script: string): Set<string> {
-  const names = new Set<string>();
-  const after = /\s*([A-Za-z_$][\w$]*)[ \t]*(?:=(?![=>])|,|;|\r?\n|$)/y;
-  for (const k of script.matchAll(/(?<![\w$.])(?:const|let|var)\s/g)) {
-    let depth = 0;
-    let last = "";
-    for (let i = k.index + k[0].length; i < script.length; i++) {
-      const c = script[i] ?? "";
-      if (c === '"' || c === "'" || c === "`") {
-        i = closingQuote(script, i);
-        last = c;
-      } else if (c === "/" && script[i + 1] === "/") {
-        const end = script.indexOf("\n", i);
-        if (end < 0) break;
-        i = end - 1;
-      } else if (c === "/" && script[i + 1] === "*") {
-        const end = script.indexOf("*/", i + 2);
-        if (end < 0) break;
-        i = end + 1;
-      } else if (c === "(" || c === "[" || c === "{") {
-        depth += 1;
-        last = c;
-      } else if (c === ")" || c === "]" || c === "}") {
-        depth -= 1;
-        if (depth < 0) break;
-        last = c;
-      } else if (depth === 0 && c === ";") {
-        break;
-      } else if (depth === 0 && c === "\n") {
-        // A list goes on over a line break only beside a comma or an operator that needs more.
-        const next = /\S/.exec(script.slice(i, i + 200))?.[0] ?? "";
-        if (!",=+-*/%?:|&<>.".includes(last) && !",.?:".includes(next)) break;
-      } else if (depth === 0 && c === ",") {
-        after.lastIndex = i + 1;
-        const m = after.exec(script);
-        if (m?.[1]) names.add(m[1]);
-        last = c;
-      } else if (!/\s/.test(c)) {
-        last = c;
-      }
-    }
-  }
-  return names;
-}
+/** Every function an app may call without writing it. */
+export const HELPER_NAMES: readonly string[] = [...Object.keys(APP_HELPERS), ...Object.keys(BLOCKS)];
 
-/** The index of the quote that closes the string or template text opened at `start` (the last index when it never closes). */
-function closingQuote(text: string, start: number): number {
-  const quote = text[start];
-  for (let i = start + 1; i < text.length; i++) {
-    const c = text[i];
-    if (c === "\\") i += 1;
-    else if (c === quote) return i;
-    else if (c === "\n" && quote !== "`") return i - 1;
-  }
-  return text.length - 1;
+type Sources = Readonly<Record<string, string>>;
+function sources(script: string, offered: Sources, all: Sources, needs: Readonly<Record<string, readonly string[]>>): string[] {
+  const names = namesIn(script);
+  const wanted = new Set<string>();
+  const want = (name: string) => {
+    if (wanted.has(name) || names.takes(name)) return;
+    wanted.add(name);
+    for (const need of needs[name] ?? []) want(need);
+  };
+  for (const name of Object.keys(offered)) if (names.calls(name)) want(name);
+  return Object.keys(all).flatMap((name) => (wanted.has(name) ? [all[name] ?? ""] : []));
 }

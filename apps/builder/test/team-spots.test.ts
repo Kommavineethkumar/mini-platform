@@ -28,7 +28,7 @@ describe("the marks in the frame", () => {
   function boot() {
     document.body.innerHTML = '<h1 id="t">Habits</h1><div id="box" style="overflow:auto"><button id="in">In</button><button id="below">Below</button></div><p id="none">Hidden</p>';
     const at: Record<string, DOMRect> = { t: rect(20, 30, 200, 40), box: rect(0, 100, 300, 50), in: rect(10, 110, 80, 30), below: rect(10, 400, 80, 30), none: rect(0, 0, 0, 0) };
-    for (const [id, r] of Object.entries(at)) vi.spyOn(document.getElementById(id) as HTMLElement, "getBoundingClientRect").mockImplementation(() => at[id]);
+    for (const id of Object.keys(at)) vi.spyOn(document.getElementById(id) as HTMLElement, "getBoundingClientRect").mockImplementation(() => at[id]);
     const posted: unknown[] = [], parent = { postMessage: (m: { payload: string }) => posted.push(JSON.parse(m.payload)) }, heard: [string, EventListener, unknown][] = [];
     const win = {
       document, parent, innerWidth: 400, innerHeight: 600, setTimeout: (f: () => void, ms: number) => window.setTimeout(f, ms), getComputedStyle: window.getComputedStyle.bind(window),
@@ -53,6 +53,43 @@ describe("the marks in the frame", () => {
     expect(f.marks().map((m) => [m.textContent, m.style.left])).toEqual([["1", "378px"], ["3", "80px"]]);
     f.cmd("spots", { paths: [] });
     expect(f.marks()).toEqual([]);
+    f.stop();
+  });
+  it("rings what others have selected, under their names, and brings a part into view", () => {
+    const f = boot(), names = () => [...document.querySelectorAll<HTMLElement>("[data-person]")], below = document.getElementById("below") as HTMLElement, into = vi.fn();
+    f.cmd("people", { people: [{ path: "#t", name: "● Ben <b>", colour: "#1d63d8", on: "#ffffff" }, { path: "#below", name: "■ Chen", colour: "#15803d", on: "#ffffff" }] });
+    // Chen's is scrolled out of its box, so only Ben's is to be seen.
+    expect(names().map((n) => [n.textContent, n.style.left, n.style.top])).toEqual([["● Ben <b>", "17px", "7px"]]);
+    const ring = names()[0].previousElementSibling as HTMLElement;
+    expect([ring.style.left, ring.style.width, ring.style.height, ring.style.pointerEvents]).toEqual(["17px", "206px", "46px", "none"]);
+    expect(f.marks()).toEqual([]);
+    for (const id of ["below", "t"]) (document.getElementById(id) as HTMLElement).scrollIntoView = into;
+    f.cmd("reach", { path: "#t" }); f.cmd("reach", { path: "#gone" });
+    expect(into).not.toHaveBeenCalled();
+    f.cmd("reach", { path: "#below" });
+    expect(into).toHaveBeenCalledTimes(1); expect(below.isConnected).toBe(true);
+    f.cmd("people", { people: [] });
+    expect(names()).toEqual([]);
+    f.stop();
+  });
+  it("shows other words in the place of a part's own, and gives those back", async () => {
+    vi.useFakeTimers();
+    const f = boot(), button = document.getElementById("in") as HTMLElement, title = document.getElementById("t") as HTMLElement, turn = async () => { await Promise.resolve(); vi.advanceTimersByTime(80); await Promise.resolve(); };
+    button.textContent = " In ";
+    f.cmd("reword", { path: "#in", was: "In", to: "Come <b>in</b>" });
+    expect([button.textContent, button.children.length]).toEqual([" Come <b>in</b> ", 0]);
+    f.cmd("reword", { path: "#in", was: "In", to: "Come" });
+    expect(button.textContent).toBe(" Come ");
+    // The app draws the button again, and later writes something else into it: that stays.
+    button.textContent = "In"; await turn();
+    expect(button.textContent).toBe("Come");
+    f.cmd("reword", { path: "#t", was: "Habits", to: "My habits" });
+    expect([button.textContent, title.textContent]).toEqual(["In", "My habits"]);
+    title.textContent = "3 habits"; await turn();
+    f.cmd("reword", {});
+    expect(title.textContent).toBe("3 habits");
+    for (const bad of [{ path: "((", was: "In", to: "Out" }, { path: "#gone", was: "In", to: "Out" }, { path: "#in", was: "Not this", to: "Out" }]) f.cmd("reword", bad);
+    expect(button.textContent).toBe("In");
     f.stop();
   });
   it("says which mark was pressed, and the app hears nothing of it", () => {

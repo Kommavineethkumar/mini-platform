@@ -9,10 +9,10 @@ import worker from "../src/worker";
 describe("manifest", () => {
   it("is valid, and is what the code says it is", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    expect(manifest).toMatchObject({ id: APP_ID, name: "Tests", version: "1.0.0", category: "developer" });
+    expect(manifest).toMatchObject({ id: APP_ID, name: "Tests", version: "1.2.0", category: "developer" });
   });
-  it("asks for the network, a vault, the Browser's page checks and storage, and nothing else", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["net.fetch", "vault", "actions.invoke", "shell.views", "storage.kv"]);
+  it("asks for the network, a vault, the Browser's page checks, a schedule, a notice and storage, and nothing else", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["net.fetch", "vault", "actions.invoke", "shell.views", "schedule", "notify", "storage.kv"]);
     expect(manifest.capabilities[2]).toMatchObject({ actions: ["browser.checks.list.v1", "browser.checks.run.v1"] });
     expect(manifest.capabilities[0]).toMatchObject({ hosts: ["*", "localhost", "127.0.0.1", "::1"], askLocal: true });
   });

@@ -46,7 +46,7 @@ it("the first-run choice replaces the empty pane instead of sitting on top of it
 });
 
 it("is not shown when there is nothing to offer, so the empty pane stays", () => {
-  apps.value = [app("dev.mini.notes", "Notes", "productivity")];
+  apps.value = [app("dev.mini.vault", "Vault", "security")];
   firstRunChoice.value = true;
   act(() => render(h(Panes, {}), root));
   expect(firstRunShown.value).toBe(false);

@@ -32,12 +32,17 @@ export function comingWidget(cards: readonly Card[], today: string, total: numbe
   const more = Math.max(0, coming.length - DATES_SHOWN) + Math.max(0, hello.length - HELLO_SHOWN);
   const open = (id: string) => ({ app: APP, view: "main", params: { person: id } });
   return {
-    kind: "list", title: "Keep in touch", unit: "coming up", subtitle: coming.length ? `${coming.length} ${coming.length === 1 ? "date" : "dates"} in the next ${COMING_DAYS} days` : `No dates in the next ${COMING_DAYS} days`, glance,
+    kind: "list", title: "Keep in touch", unit: "coming up", glance,
     items: [
       ...coming.slice(0, DATES_SHOWN).map((c, i) => ({ id: `date-${i}-${c.id}`, title: c.kind === "birthday" ? c.title : `${c.title} · ${c.name}`, subtitle: comingLine(c, today), icon: "cal", private: true, open: open(c.id) })),
       ...hello.slice(0, HELLO_SHOWN).map((r) => ({
         id: `hello-${r.id}`, title: `Say hello to ${r.name}`, subtitle: capital(talkFacts(r).join(" · ")), icon: "chat", private: true, open: open(r.id),
         action: { id: "keepintouch.talked.v1", label: "Talked today", icon: "check", input: { id: r.id, date: today }, done: "Noted that you talked today", undo: { id: "keepintouch.talked.v1", input: { id: r.id, date: today, talked: false } } },
+        // The answer says how to take it back, so Undo is offered for these too.
+        more: [
+          { id: "keepintouch.notnow.v1", label: "Not now, for a week", icon: "clock", input: { id: r.id, for: "week" }, done: "Back in a week" },
+          { id: "keepintouch.notnow.v1", label: "Not now, for a month", icon: "clock", input: { id: r.id, for: "month" }, done: "Back in a month" },
+        ],
       })),
     ],
     ...(more ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),

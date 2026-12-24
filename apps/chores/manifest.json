@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.5.0",
+  "version": "0.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1861,6 +1861,79 @@
       "handler": "worker"
     },
     {
+      "id": "chores.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the day each chore is next due. Schedule asks only when the person picked Chores there; other apps and assistants are refused. To answer a question, use chores.list.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "chores.remind.v1",
       "title": "Send the morning reminder",
       "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, also when it is their turn on a shared one, at most once a day. Only Chores itself can run it.",
@@ -1929,9 +2002,39 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "chores.launcher.find.v1",
+      "title": "Find a chore in the launcher",
+      "description": "The chores as a screen of Mini's launcher, opened first and marked done second. To read them, use chores.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "chores.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "done",
@@ -2063,11 +2166,11 @@
         "items": [
           {
             "title": "Change the water filter",
-            "subtitle": "Due 3 days ago",
+            "subtitle": "Overdue 3 days",
             "icon": "bell",
             "action": {
               "id": "chores.done.v1",
-              "label": "Done today",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "chore-1"
@@ -2080,7 +2183,29 @@
                   "date": "2026-12-24"
                 }
               }
-            }
+            },
+            "more": [
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a day",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-1",
+                  "to": "2026-12-25"
+                },
+                "done": "Put off a day"
+              },
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a week",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-1",
+                  "by": "week"
+                },
+                "done": "Put off a week"
+              }
+            ]
           },
           {
             "title": "Wash the bed sheets",
@@ -2088,7 +2213,7 @@
             "icon": "bell",
             "action": {
               "id": "chores.done.v1",
-              "label": "Done today",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "chore-2"
@@ -2101,7 +2226,29 @@
                   "date": "2026-12-24"
                 }
               }
-            }
+            },
+            "more": [
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a day",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-2",
+                  "to": "2026-12-25"
+                },
+                "done": "Put off a day"
+              },
+              {
+                "id": "chores.putoff.v1",
+                "label": "Put off a week",
+                "icon": "clock",
+                "input": {
+                  "id": "chore-2",
+                  "by": "week"
+                },
+                "done": "Put off a week"
+              }
+            ]
           },
           {
             "title": "Service the car",
@@ -2109,7 +2256,7 @@
             "icon": "clock",
             "action": {
               "id": "chores.done.v1",
-              "label": "Done today",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "chore-3"
@@ -2140,6 +2287,23 @@
     {
       "id": "notify",
       "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Show the time you set aside for a chore in Schedule",
+      "actions": [
+        "schedule.about.list.v1"
+      ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Schedule when you set time aside for a chore"
+    }
+  ],
+  "provides": [
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
     }
   ],
   "settings": [

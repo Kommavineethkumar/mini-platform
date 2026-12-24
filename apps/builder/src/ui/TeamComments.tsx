@@ -5,12 +5,14 @@ import { answerLines, olderAnswers } from "../core/teamAnswers";
 import { pickLines, type TeamPick } from "../core/teamPicks";
 import type { Spot } from "../core/teamSpots";
 import { MAX_COMMENT, type TeamAnswer, type TeamComment } from "../core/teamApps";
+import { workLine } from "../core/teamWork";
 import { useEnterSend } from "./useEnterSend";
 
 export interface TeamCommentsProps {
   comments: readonly TeamComment[];
   /** The version on screen: a comment on another one says which. */
   number: number;
+  version: string;
   /** Show the part of the app that a comment is about. */
   onPart?: (c: TeamComment) => void;
   /** The marks on the app, whose numbers stand beside the comments, and the comments of the one that was pressed last. */
@@ -21,6 +23,16 @@ export interface TeamCommentsProps {
   onDone?: (c: TeamComment, done: boolean) => void;
   /** Answer a comment; true once it went. */
   onReply?: (c: TeamComment, text: string) => Promise<boolean>;
+  /** A teammate's: do what a comment asks for, in a copy of their own; and say that they don't after all. */
+  onDo?: (c: TeamComment) => void;
+  /** For a comment that suggests other words: show them in the app on screen, which can for those in `seeable`; and put them in the maker's
+   *  own app, which has those in `worded`. */
+  onSee?: (c: TeamComment) => void;
+  seeable?: ReadonlySet<string>;
+  seeing?: string;
+  onWords?: (c: TeamComment) => void;
+  worded?: ReadonlySet<string>;
+  onLeave?: (c: TeamComment) => void;
   /** Take back a comment of one's own. */
   onUnsay?: (c: TeamComment) => void;
 }
@@ -34,7 +46,7 @@ export function threads(comments: readonly TeamComment[]): Thread[] {
   return [...top.filter((t) => !t.c.done), ...top.filter((t) => t.c.done)];
 }
 
-export function TeamComments({ comments, number, onPart, spots = [], lit, onChange, onDone, onUnsay, onReply }: TeamCommentsProps) {
+export function TeamComments({ comments, number, version, onPart, spots = [], lit, onChange, onDone, onUnsay, onReply, onDo, onLeave, onSee, seeable, seeing, onWords, worded }: TeamCommentsProps) {
   const [replying, setReplying] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => { if (lit) list.current?.querySelector("[data-lit]")?.scrollIntoView?.({ block: "nearest" }); }, [lit?.key]);
@@ -48,14 +60,19 @@ export function TeamComments({ comments, number, onPart, spots = [], lit, onChan
         <li key={c.id} class="bd-say" {...(c.done ? { "data-done": "" } : {})} {...(lit?.ids.includes(c.id) ? { "data-lit": "" } : {})}>
           <Avatar name={c.by} size={24} />
           <div class="bd-say-body">
-            <SayHead c={c} number={number} />
+            <SayHead c={c} number={number} version={version} />
             {c.part && (onPart
               ? <button type="button" class="bd-say-part" title="Show this part in the app" onClick={() => onPart(c)}>{mark}{c.part.label}</button>
               : <span class="bd-say-part">{c.part.label}</span>)}
             <p class="bd-say-text">{c.text}</p>
-            {((onChange && !c.done) || onDone || onReply || (onUnsay && c.mine)) && (
+            {c.work && <p class="muted small">{workLine(c.work)}</p>}
+            {((onChange && !c.done) || seeable?.has(c.id) || onDo || onDone || onReply || (onUnsay && c.mine)) && (
               <div class="bd-say-acts">
-                {onChange && !c.done && <Button size="sm" onClick={() => onChange(c)}>Change this</Button>}
+                {onWords && c.words && !c.done ? <Button size="sm" disabled={worded?.has(c.id)} title="Changes only these words in your app, without a model" onClick={() => onWords(c)}>{worded?.has(c.id) ? "In your app" : "Use these words"}</Button>
+                  : onChange && !c.done && <Button size="sm" onClick={() => onChange(c)}>Change this</Button>}
+                {onSee && seeable?.has(c.id) && <Button kind="ghost" size="sm" pressed={seeing === c.id} onClick={() => onSee(c)}>See it in the app</Button>}
+                {onDo && !c.done && (!c.work || (c.work.mine && !c.work.made)) && <Button size="sm" title="In a copy of your own, which you can suggest when it is ready" onClick={() => onDo(c)}>{c.work ? "Go on with it" : "I'll do this"}</Button>}
+                {onLeave && c.work?.mine && !c.work.made && <Button kind="ghost" size="sm" onClick={() => onLeave(c)}>Leave it to others</Button>}
                 {onReply && <span data-reply={c.id}><Button kind="ghost" size="sm" expanded={replying === c.id} onClick={() => (replying === c.id ? close(c.id) : setReplying(c.id))}>Reply</Button></span>}
                 {onDone && <Button kind="ghost" size="sm" onClick={() => onDone(c, !c.done)}>{c.done ? "Not done yet" : "Mark as done"}</Button>}
                 {onUnsay && c.mine && <Button kind="ghost" size="sm" onClick={() => onUnsay(c)}>Delete</Button>}
@@ -65,7 +82,7 @@ export function TeamComments({ comments, number, onPart, spots = [], lit, onChan
               <ul class="bd-say-replies" aria-label={`Replies to ${c.mine ? "you" : c.by}`}>
                 {replies.map((r) => (
                   <li key={r.id}>
-                    <SayHead c={r} number={number} />
+                    <SayHead c={r} number={number} version={version} />
                     <p class="bd-say-text">{r.text}</p>
                     {onUnsay && r.mine && <div class="bd-say-acts"><Button kind="ghost" size="sm" onClick={() => onUnsay(r)}>Delete</Button></div>}
                   </li>
@@ -81,17 +98,27 @@ export function TeamComments({ comments, number, onPart, spots = [], lit, onChan
   );
 }
 
-const SayHead = ({ c, number }: { c: TeamComment; number: number }) => (
-  <p class="bd-say-head"><b>{c.by}</b> <span class="muted small num">{[c.waiting ? "Waiting to send" : ago(c.at), c.number !== number && `on version ${c.number}`, c.done && (c.doneIn ? `done in version ${c.doneIn}` : "done")].filter(Boolean).join(", ")}</span></p>
+/** Undo gives a number out again: a comment on the version that had it before says so. */
+const onWhich = (c: TeamComment, number: number, version: string) => (c.number !== number ? `on version ${c.number}` : c.version !== version && `on an earlier version ${c.number}`);
+const SayHead = ({ c, number, version }: { c: TeamComment; number: number; version: string }) => (
+  <p class="bd-say-head"><b>{c.by}</b> <span class="muted small num">{[c.waiting ? "Waiting to send" : ago(c.at), c.from ? `on ${c.from === "You" ? "your" : `${c.from}'s`} version ${c.number}` : onWhich(c, number, version), c.done && (c.doneIn ? `done in version ${c.doneIn}` : "done")].filter(Boolean).join(", ")}</span></p>
 );
+
+/** What was typed on while `sent` was on its way: that stays in the box. */
+export const unsent = (now: string, sent: string): string => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now);
 
 /** Enter sends, as in the box for a comment. What was typed stays when it could not be sent. */
 function ReplyBox({ to, onSend, onClose }: { to: string; onSend: (text: string) => Promise<boolean>; onClose: () => void }) {
-  const [text, setText] = useState(""), [busy, setBusy] = useState(false);
+  const [text, setText] = useState(""), [busy, setBusy] = useState(false), typed = useRef(text);
+  typed.current = text;
   const send = () => {
     if (!text.trim() || busy) return;
     setBusy(true);
-    void onSend(text).then((went) => { if (went) onClose(); else setBusy(false); });
+    void onSend(text).then((went) => {
+      const more = went ? unsent(typed.current, text) : typed.current;
+      if (went && !more.trim()) { onClose(); return; }
+      setText(more); setBusy(false);
+    });
   };
   const box = useEnterSend(send);
   useEffect(() => { box.current?.querySelector("textarea")?.focus(); }, [box]);
@@ -114,8 +141,8 @@ export function TeamPicked({ picks }: { picks: readonly TeamPick[] }) {
 }
 
 /** Who says that this version looks good and who wants changes; what was said of an older one stands under it. Nothing when nobody has. */
-export function TeamAnswers({ answers, version }: { answers: readonly TeamAnswer[]; version: string }) {
-  const now = answerLines(answers, version), before = olderAnswers(answers, version);
+export function TeamAnswers({ answers, version, number }: { answers: readonly TeamAnswer[]; version: string; number: number }) {
+  const now = answerLines(answers, version), before = olderAnswers(answers, version, number);
   if (!now.length && !before.length) return null;
   return (
     <ul class="bd-answers" aria-label="What the team thinks">

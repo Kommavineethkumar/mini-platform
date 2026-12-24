@@ -3,7 +3,9 @@
 // Ben, as Asha and as Vic, who may only view. Skips itself without MINI_E2E_BINARY (tools/e2e/two-people.ts).
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
-import type { ScheduleEvent } from "../src/model";
+import { dayKey, type ScheduleEvent } from "../src/model";
+import type { TalkEntry } from "../src/talk";
+import { readTurns, swapId, type TurnsValue } from "../src/turns";
 
 const APP = "dev.mini.schedule";
 const need = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`Missing ${what}`); return v; };
@@ -488,6 +490,109 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does
     await t.end();
   }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Asha turns on taking turns, she and Ben swap and undo it, two at once end the same for both, and who leaves is out", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cat", { name: "Vic", role: "viewer" }], apps: [APP, "dev.mini.teamboard"], project: "Launch" });
+  const pages: { end: () => void }[] = [];
+  const show = async (mini: unknown) => { const p = await page(mini); pages.push(p); await until("the event", () => p.label()); return p; };
+  const turns = () => document.querySelector<HTMLElement>(".turns");
+  const says = () => turns()?.querySelector(".turns-now")?.textContent ?? "";
+  const find = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.turns button, [role="menu"] button, [role="menuitem"]')].find((b) => b.textContent?.startsWith(text) && !b.disabled);
+  const press = async (text: string) => (await until(`“${text}”`, () => find(text))).click();
+  const told = async (who: { action: (a: string, i: unknown) => Promise<{ events?: { leads?: string }[] }> }, days: { from: string; to: string }) => (await who.action("schedule.events.list.v1", days)).events?.map((e) => e.leads).join();
+  try {
+    const [asha, ben, cat, vic] = ["Asha", "Ben", "Cat", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb, mv] = [await asha.mini(APP), await ben.mini(APP), await vic.mini(APP)];
+    // Weekly since last week, so tonight's is the next one, and last week's is over.
+    const HOUR = 3_600_000, date = (n: number) => { const d = new Date(); d.setDate(d.getDate() + 7 * n); return d.setHours(22, 0, 0, 0); };
+    const start = date(-1), days = { from: dayKey(date(-1)), to: dayKey(date(3)) };
+    const event: ScheduleEvent = { title: "Planning", kind: "meeting", start, end: start + HOUR, repeat: "weekly", host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }, { id: cat.id, name: "Cat" }] };
+    await (await ma.collab.room<ScheduleEvent>("schedule")).update("plan", event);
+    const [forAsha, forBen] = [await ma.collab.room<TurnsValue>("schedule-talk"), await mb.collab.room<TurnsValue>("schedule-talk")];
+    const events = new Map([["plan", event]]);
+    /** Who leads tonight and the two after it, as one person's own copy has it. */
+    const order = (room: typeof forAsha) => { const all = readTurns(room.entries() as TalkEntry[], events, { now: Date.now() }); return [0, 1, 2].map((n) => all.of("plan", dayKey(date(n)))?.leader?.name).join(); };
+
+    // Nothing is assigned before somebody turns it on, and then everyone sees it.
+    const a = await show(ma);
+    await a.open();
+    expect(says()).toBe("");
+    expect(a.label()).not.toContain("you lead this one");
+    await press("Take turns leading");
+    await press("Start taking turns");
+    await until("Asha to lead tonight", () => says() === "You lead this one");
+    await until("Ben to have it", () => order(forBen) === "Asha,Ben,Cat");
+    expect(forBen.get("g~plan")?.by).toBe(asha.id);
+    // Last week's is over, and nobody is said to have led it.
+    // From the copy on her own device.
+    await until("the Agent to be told", async () => await told(asha, days) === ",Asha,Ben,Cat,Asha");
+
+    // She cannot, and trades with Ben for his next one.
+    await press("Swap with…");
+    await press("Ben");
+    await until("the swap, for Asha", () => says() === "Ben leads" && !!turns()?.textContent?.includes("Swapped with you: you lead") && !!find("Undo the swap"));
+    await a.close();
+    await until("the swap, for Ben", () => order(forBen) === "Ben,Asha,Cat");
+
+    // Ben sees it on the event and in it, and takes it back.
+    const b = await show(mb);
+    await until("Ben's event to say it", () => b.label().includes("you lead this one"));
+    await b.open();
+    expect(says()).toBe("You lead this one");
+    expect(turns()?.textContent).toContain("Swapped with Asha, who leads");
+    await press("Undo the swap");
+    await until("the undo, for Ben", () => says() === "Asha leads");
+    await b.close();
+    await until("the undo, on Asha's event", () => a.label().includes("you lead this one"));
+    expect(order(forAsha)).toBe("Asha,Ben,Cat");
+
+    // At once: Asha gives tonight to Ben, and Ben gives his next one to Cat. Only the one stored first can count.
+    await a.open();
+    await press("Swap with…");
+    const his = readTurns(forBen.entries() as TalkEntry[], events, { now: Date.now() }).of("plan", dayKey(date(1)));
+    const crossing = forBen.batch([{ op: "set", id: swapId(crypto.randomUUID(), ben.id), value: { turns: need(his, "Ben's turn").key, a: 1, b: 2, from: { id: ben.id, name: "Ben" }, to: { id: cat.id, name: "Cat" }, name: "Ben", at: Date.now() } }]);
+    await Promise.all([press("Ben"), crossing]);
+    const ended = await until("both to have the same", () => { const [x, y] = [order(forAsha), order(forBen)]; return x === y && x !== "Asha,Ben,Cat" && turns()?.querySelector("button:not([disabled])") ? x : ""; });
+    expect(["Ben,Asha,Cat", "Asha,Cat,Ben"]).toContain(ended);
+    if (ended === "Asha,Cat,Ben") {
+      // Hers came second, or was never made: she still leads, and is told so in words that stay.
+      await until("the plain sentence", () => /Someone else changed the turns at the same moment|The turns changed a moment ago/.test(turns()?.textContent ?? ""));
+      expect(says()).toBe("You lead this one");
+    } else expect(says()).toBe("Ben leads");
+    await a.close();
+
+    // Vic reads who leads, and has nothing to press. The Portal would refuse it too.
+    const v = await show(mv);
+    await v.open();
+    await until("Vic to read it", () => says() === `${ended.split(",")[0]} leads`);
+    expect(turns()?.querySelectorAll("button, input")).toHaveLength(0);
+    const forVic = await mv.collab.room<TurnsValue>("schedule-talk");
+    await expect(forVic.batch([{ op: "del", id: "g~plan" }])).rejects.toThrow();
+    await v.close();
+
+    // Cat leaves the workspace and its project, where she has a role of her own: the first Schedule that opens after it takes her out
+    // of the turns, and nobody leads silently.
+    await t.admin("DELETE", `/projects/${t.project}/members/${cat.id}`);
+    await t.admin("DELETE", `/workspaces/${t.workspace}/members/${cat.id}`);
+    const again = await show(await asha.mini(APP));
+    await until("Cat to be out for everyone", () => order(forBen) && !order(forBen).includes("Cat"), 30_000);
+    expect(new Set(order(forBen).split(","))).toEqual(new Set(["Asha", "Ben"]));
+    expect(await until("the Agent to know", async () => { const x = await told(asha, days); return x?.includes("Cat") ? "" : x; })).toBe(`,${order(forBen)},${order(forBen).split(",")[1]}`);
+
+    // Turned off, nothing of it is left on the event.
+    await again.open();
+    await press("Change who takes turns");
+    await press("Stop taking turns");
+    await until("it to be off for Ben", () => !forBen.get("g~plan"));
+    await until("the words to go", () => says() === "" && find("Take turns leading"));
+    await again.close();
+    expect(b.label()).not.toContain("you lead this one");
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 120_000);
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("the key Asha's open event has opens the same event for Ben", async () => {
   const t = await team({ people: ["Asha", "Ben"], apps: [APP], project: "Launch" });

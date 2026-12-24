@@ -96,7 +96,7 @@
       "preview": { "kind": "chart", "glance": { "text": "CPU 4%", "icon": "cpu" }, "chart": "area", "title": "System use", "subtitle": "Running smoothly · 612 MB memory · 1.2 GB on disk", "value": 4, "unit": "%", "caption": "Running smoothly", "series": [{ "name": "Processor use", "points": [["10:00", 2], ["10:01", 5], ["10:02", 3], ["10:03", 8], ["10:04", 4]] }], "footer": { "text": "Free up 380 MB of disk", "open": { "app": "dev.mini.sysmon", "view": "diagnostics", "params": { "show": "caches" } } } } },
     { "id": "groups", "title": "Memory use", "description": "The parts of Mini that use the most memory", "action": "sysmon.widget.groups.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 30,
       "placements": ["sidebar", "dashboard"], "needs": ["host.metrics"],
-      "preview": { "kind": "list", "title": "Memory use", "subtitle": "612 MB of memory in all", "items": [{ "title": "Agent", "subtitle": "3% processor", "badge": "210 MB" }, { "title": "Browser", "subtitle": "1% processor", "badge": "180 MB" }, { "title": "Mini", "subtitle": "0% processor", "badge": "95 MB" }] } }
+      "preview": { "kind": "list", "title": "Memory use", "value": "612", "unit": "MB in use", "items": [{ "title": "Agent", "subtitle": "3% processor", "badge": "210 MB", "icon": "cpu" }, { "title": "Browser", "subtitle": "1% processor", "badge": "180 MB", "icon": "cpu" }, { "title": "Mini", "subtitle": "0% processor", "badge": "95 MB", "icon": "cpu" }] } }
   ],
   "surfaces": [
     { "id": "diagnostics", "type": "settings-page", "title": "Diagnostics", "description": "Live charts, disk use and the support report, in Settings.", "view": "diagnostics", "section": "diagnostics", "defaultOn": true, "privacy": "public", "needs": ["host.metrics:manage"] }
@@ -106,7 +106,7 @@
   ],
   "settings": [
     { "key": "refresh", "type": "enum", "title": "Refresh every", "description": "How often the open view looks again. This controls open views; widgets refresh separately.", "options": ["2 seconds", "5 seconds", "10 seconds"], "default": "2 seconds" },
-    { "key": "labsPond", "type": "boolean", "title": "Labs: System Monitor as a pond", "description": "Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use; a part using more than Mini expects sinks and glows warm, and a plain sentence says what it is using and why. List shows the same as text, and Numbers is the usual page. It only reads. Off by default; also in Settings › Labs.", "default": false }
+    { "key": "labsPond", "type": "boolean", "title": "Labs: See what is heavy in Mini", "description": "Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use; a part using more than Mini expects sinks and glows warm, and a plain sentence says what it is using and why. List shows the same as text, and Numbers is the usual page. It only reads. Off by default; also in Settings › Labs.", "default": false }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

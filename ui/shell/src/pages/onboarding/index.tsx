@@ -12,7 +12,7 @@ import { LeadTile } from "../../frame/LeadTile";
 import { type ComponentChildren, Fragment, isValidElement, toChildArray } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx, useScrollEdges } from "@mini/kit";
-import type { AccountNode, CatalogEntry } from "@mini/types";
+import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
 import { loadContext, onboarded, relaySessionId } from "../../state/store";
@@ -25,7 +25,12 @@ import { useAction, useLoad } from "../common/hooks";
 import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
 import { JoinResult } from "../common/JoinApps";
-import { type PageProps, leaveOnboarding, leaveOnboardingInPlace } from "../common/shell";
+import { type PageProps, leaveOnboarding, leaveOnboardingInPlace, shellNavigate } from "../common/shell";
+import { noteBundledApps } from "../../state/bundledApps";
+import { goalsNow } from "../../state/startGoals";
+import { FirstGoals } from "./FirstGoals";
+import { installQueue, type InstallQueue } from "./installQueue";
+import { leaveToGoal } from "./leaveToGoal";
 import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { ConnectFields, ConnectProgress, useConnect } from "../settings/Accounts";
@@ -46,7 +51,7 @@ import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
 import { Preview, type PreviewApp, previewView } from "./Preview";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
-  DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, appLine, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
+  DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, appLine, askCount, autoConnectName, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
   agentSummary, destinationKey, foundSummary, notReadySummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
   settledCount, sortFirstParty, stepInfo, workspacePlan, WELCOME_PATHS, moveChoice, teamDestinations, type JoinedDestination, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
 } from "./logic";
@@ -122,6 +127,9 @@ export function OnboardingPage(props: PageProps) {
   const [connectedAccount, setConnectedAccount] = useState(saved?.connectedAccount);
   const [joinedDestination, setJoinedDestination] = useState(saved?.joinedDestination);
   const [quickNote, setQuickNote] = useState<string | undefined>();
+  const [modelsLooked, setModelsLooked] = useState(0);
+  /** The goal in hand on the last step: the picture shows the apps it opens. */
+  const [goal, setGoal] = useState<StartGoal | undefined>();
   const [portal, setPortal] = useState<{ initialPortal: string; setupCode?: string; email?: string; password?: string }>();
   const dir = useRef<1 | -1>(1);
   const [cheer, setCheer] = useState(false);
@@ -151,13 +159,15 @@ export function OnboardingPage(props: PageProps) {
   }, [naming, name, pending.map((p) => `${p.entry.packageId}:${p.state}`).join(" ")]);
   useEffect(() => clearSetupDraft, []);
 
-  /** Quick start: connect a model if one is found, then the full starter pack on the last screen. Personal only. */
+  /** Quick start: straight to the last screen, which installs the starter pack. A model is looked for meanwhile. Personal only. */
   const quickStart = async () => {
     clearPending(); // a sentence kept earlier (then Back) is not what this path asked for
     try { await applyWorkspaceName(name); } catch { /* keeps the default name; Settings can rename it */ }
+    setStart("me"); setExpress(true); setPicked(undefined); go("done", 1);
+    // Looking for a model can take seconds and nothing on the last screen waits for it, so the person is not made to.
     const connected = await autoConnectModel(setQuickNote);
     if (connected) props.toast(`Connected ${connected}. The agent is ready.`);
-    setStart("me"); setExpress(true); setPicked(undefined); go("done", 1);
+    setModelsLooked((n) => n + 1);
   };
   /** A Welcome card's Continue (or For me's Get started): the guided steps of that path, starting with the workspace name. */
   const begin = (s: Start = start) => {
@@ -222,6 +232,8 @@ export function OnboardingPage(props: PageProps) {
     return { id: e.packageId, name: e.name, state: installing && !has ? "busy" : "on", art: <AppIcon icon={e.icon} name={e.name} category={e.category} size={64} /> };
   });
 
+  const inHand = step === "done" && goal ? { id: goal.id, panes: goal.open.flatMap((o) => { const e = offered.find((x) => x.packageId === o.app); return e ? [{ id: o.app, name: e.name, art: <AppIcon icon={e.icon} name={e.name} category={e.category} size={64} /> }] : []; }) } : undefined;
+
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
     <Page ownFocus>
@@ -231,7 +243,7 @@ export function OnboardingPage(props: PageProps) {
         <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} />
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
-            {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} onLook={setLooking} note={quickNote} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
+            {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} onLook={setLooking} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
             {step === "team" && <Team {...ctx} value={start} onChange={(value) => { if (value !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); } setStart(value); }} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
@@ -241,11 +253,11 @@ export function OnboardingPage(props: PageProps) {
             {step === "managed" && <Managed {...ctx} accountId={connectedAccount} joinedDestination={joinedDestination}
               onChoose={(id, dest) => { setConnectedAccount(id); setJoinedDestination(dest); }} />}
             {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode, login) => { setPortal((prev) => ({ initialPortal, setupCode, ...(login ?? (prev && prev.initialPortal === initialPortal ? { email: prev.email, password: prev.password } : undefined)) })); next(); }} />}
-            {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} onCheer={setCheer} />}
+            {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} onCheer={setCheer} onGoal={setGoal} modelNote={quickNote} modelsLooked={modelsLooked} />}
           </fieldset>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
         </div>
-        {!labBackdrop.value && <Preview view={previewView(step, step === "welcome" ? looking : start, installing)} name={naming ? name : tree?.local.find((w) => w.id === tree.active.workspace)?.name ?? name} apps={drawn} />}
+        {!labBackdrop.value && <Preview view={inHand ? "goal" : previewView(step, step === "welcome" ? looking : start, installing)} goal={inHand} name={naming ? name : tree?.local.find((w) => w.id === tree.active.workspace)?.name ?? name} apps={drawn} />}
       </div>
     </Page>
   );
@@ -324,7 +336,7 @@ export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size
 // For me is the large lead card and starts chosen and open, so Quick start stays one press away. The cards are one radio
 // group: the arrow keys (and Home, End) move the choice, Enter, Space or a click opens the chosen card in place with its
 // short detail and its buttons, and Enter on an open card runs its first button.
-function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => void; onQuick: () => Promise<void>; note?: string; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
+function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => void; onQuick: () => Promise<void>; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<Start>(c.start);
   const [open, setOpen] = useState<Start>(c.start);
@@ -370,14 +382,14 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
                       <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-quick aria-describedby="onb-quick-what" onClick={() => void quick()} disabled={busy}>
                         {busy ? <><Spinner size={12} />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}
                       </button>
-                      <button type="button" class="btn onb-act onb-press" data-onb-guided onClick={() => c.onPath("me")} disabled={busy} aria-describedby="onb-guided-what">Get started</button>
+                      <button type="button" class="btn ghost onb-act onb-press" data-onb-guided onClick={() => c.onPath("me")} disabled={busy} aria-describedby="onb-guided-what">Choose each step</button>
                     </div>
                   ) : (
                     <div class="onb-hello-acts">
                       <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-continue={p.v} onClick={() => c.onPath(p.v)} disabled={busy}>Continue<Icon name="right" size={13} /></button>
                     </div>
                   )}
-                  {p.v === "me" && <p class="muted onb-desc onb-fine"><span id="onb-quick-what">{p.detail}</span> <span id="onb-guided-what">Get started walks you through the workspace name, browser engine, starter apps and model.</span></p>}
+                  {p.v === "me" && <p class="muted onb-desc onb-fine"><span id="onb-quick-what">{p.detail}</span> <span id="onb-guided-what" class="sr-only">Pick the workspace name, how Mini browses, the starter apps and the model yourself.</span></p>}
                 </div>
               )}
             </div>
@@ -385,7 +397,6 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
         })}
       </div>
       {labBackdrop.value && <LookPicker />}
-      <div class="muted onb-desc onb-fine" role="status" aria-live="polite">{c.note}</div>
       {labFifteen.value && c.onFifteen && <FifteenSentence entries={c.catalog ?? []} installed={c.installed ?? []} onKeep={c.onFifteen} busy={busy} />}
     </div>
   );
@@ -1299,10 +1310,10 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
   );
 }
 
-export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (rows: Record<string, RowState>) => void; onCheer?: (on: boolean) => void }) {
+export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (rows: Record<string, RowState>) => void; onCheer?: (on: boolean) => void; onGoal?: (g: StartGoal | undefined) => void; modelNote?: string; modelsLooked?: number }) {
   const cat = useLoad(() => api.catalog(), []);
-  const prov = useLoad(() => api.providers(), []);
-  const det = useLoad(() => api.detected(), []);
+  const prov = useLoad(() => api.providers(), [c.modelsLooked]);
+  const det = useLoad(() => api.detected(), [c.modelsLooked]);
   const [rows, setRows] = useState<Record<string, RowState>>({});
   // The locked sidebar turns each download mark into a spinner as its app installs.
   useEffect(() => { c.onRows?.(rows); }, [rows]);
@@ -1315,31 +1326,38 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   const wanted = c.picked ?? defaultSelection(localEntries(cat.data ?? []));
   const todo: CatalogEntry[] = sortFirstParty((cat.data ?? []).filter((e) => e.source === "local" && wanted.includes(e.packageId) && !e.installed && !installedIds.includes(e.packageId)));
 
+  // A goal can be picked while the apps go in, and the person may be gone before the last one is: the queue goes on by itself.
+  const queue = useRef<InstallQueue>();
+  const here = useRef(true);
+  useLayoutEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   useEffect(() => {
     if (!cat.data || started.current) return;
     started.current = true;
+    noteBundledApps(cat.data);
+    queue.current = installQueue({
+      explain: humanError,
+      // Bundled apps are trusted first-party installs.
+      install: async (e) => {
+        const r = await api.install(installSource(e), { kind: "user", ...(e.source === "local" ? { trustFirstParty: true } : {}) });
+        return r.status === "installed" ? null : r.review;
+      },
+      onState: (id, s) => setRows((x) => ({ ...x, [id]: s })),
+      onIdle: ({ reviews: revs, failed }) => {
+        void (async () => {
+          await refreshApps().catch(() => {});
+          if (!here.current) {
+            const missed = [...failed.map((f) => f.name), ...revs.map((r) => r.app.name)];
+            if (missed.length) c.toast(`${agentSummary(missed.map((name) => ({ name })))} could not be added. Add ${missed.length === 1 ? "it" : "them"} from the Library.`, { label: "Open the Library", run: () => shellNavigate("library") }, "error");
+            return;
+          }
+          setErrors((x) => [...x, ...failed.map((f) => `${f.name}: ${f.error}`)]);
+          if (revs.length) { setReviews(revs); setPhase("review"); } else setPhase("done");
+        })();
+      },
+    });
     if (!todo.length) { setPhase("done"); return; }
     setPhase("running");
-    setRows(Object.fromEntries(todo.map((e) => [e.packageId, "waiting" as RowState])));
-    const set = (id: string, s: RowState) => setRows((x) => ({ ...x, [id]: s }));
-    void (async () => {
-      const revs: InstallReview[] = [];
-      const errs: string[] = [];
-      // Small concurrent batches: fast, without flooding the host. Bundled apps are trusted first-party installs.
-      for (const group of batches(todo, 3)) {
-        await Promise.all(group.map(async (e) => {
-          set(e.packageId, "installing");
-          try {
-            const r = await api.install(installSource(e), { kind: "user", ...(e.source === "local" ? { trustFirstParty: true } : {}) });
-            if (r.status === "installed") set(e.packageId, "installed");
-            else { revs.push(r.review); set(e.packageId, "review"); }
-          } catch (err) { errs.push(`${e.name}: ${humanError(err)}`); set(e.packageId, "failed"); }
-        }));
-      }
-      await refreshApps().catch(() => {});
-      setErrors(errs);
-      if (revs.length) { setReviews(revs); setPhase("review"); } else setPhase("done");
-    })();
+    queue.current.add(todo);
   }, [cat.data]);
 
   // No catalog, nothing to install: finish anyway and say why, instead of turning for ever.
@@ -1395,61 +1413,130 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
       if (r?.entered) leaveOnboardingInPlace(); else leaveOnboarding();
     });
   };
+  // "What do you want to do first?" With a sentence from the first screen that is answered already, so it keeps its own finish.
+  const goals = fifteen ? [] : goalsNow();
+  const [chosen, setChosen] = useState<StartGoal | "look" | undefined>();
+  const [stopped, setStopped] = useState<string | undefined>();
+  const leaving = useRef(false);
+  const nameOf = (id: string) => cat.data?.find((e) => e.packageId === id)?.name ?? "The app";
+  const enabledIds = apps.filter((a) => a.enabled).map((a) => a.id);
+  // Looking around starts on the Dashboard: as soon as that one is in, or on whatever there is once the work is over.
+  const waitsFor = !chosen || (chosen === "look" && (dash || !busy)) ? [] : chosen === "look" ? Object.keys(rows).filter((id) => dashboardId([id])) : goalMissing(chosen, enabledIds);
+  const lookWaits = chosen === "look" && !dash && busy;
+  const pick = (g: StartGoal | "look") => {
+    if (leaving.current) return;
+    setStopped(undefined);
+    setChosen(g);
+    if (g !== "look") c.onGoal?.(g);
+    if (g === "look") return;
+    queue.current?.add(goalMissing(g, enabledIds).flatMap((id) => (cat.data ?? []).filter((e) => e.source === "local" && e.packageId === id)), true);
+  };
+  // Open what was picked as soon as its own apps are in, whatever else is still installing.
+  useEffect(() => {
+    if (!chosen || leaving.current) return;
+    if (!waitsFor.length && !lookWaits) {
+      leaving.current = true;
+      if (chosen === "look") { finish(); return; }
+      clearOnboardingProgress();
+      if (leaveToGoal(chosen)) return;
+      leaving.current = false;
+      setStopped(`Mini could not open “${chosen.title}”. Pick something else, or look around.`);
+      setChosen(undefined);
+      return;
+    }
+    const failed = waitsFor.filter((id) => rows[id] === "failed" || rows[id] === "skipped");
+    if (failed.length && chosen !== "look") { setStopped(`${agentSummary(failed.map((id) => ({ name: nameOf(id) })))} could not be added, so “${chosen.title}” cannot open yet. Pick it again to retry, or pick something else.`); setChosen(undefined); return; }
+    // In, but not in the app list yet: read the list now instead of when the last starter app is done.
+    if (waitsFor.length && waitsFor.every((id) => rows[id] === "installed")) void checkInventory();
+  }, [chosen, rows, apps, busy]);
   const steps = c.info.total - 1;
   useEffect(() => { c.onCheer?.(!busy); return () => c.onCheer?.(false); }, [busy]);
+  const progressLine = <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: "var(--sp-15)" }} />;
+  const installs = total > 0 && (
+    <fieldset class="onb-list" aria-label="Starter apps">
+      {busy && goals.length === 0 && progressLine}
+      <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
+      <div class="onb-rows">
+        {sortFirstParty((cat.data ?? []).filter((e) => rows[e.packageId])).map((e) => {
+          const st = rows[e.packageId]!;
+          return (
+            <div class="onb-row" data-state={st} data-app={e.packageId}>
+              <AppIcon icon={e.icon} name={e.name} category={e.category} size={44} />
+              <span class="onb-row-nm" title={e.name}>{e.name}</span>
+              <span class="onb-st">
+                {st === "installing" ? <Breath size={6} />
+                  : st === "installed" ? <span style={{ color: "var(--ok)", display: "flex" }}><SwapIcon k="ok" name="check" size={12} /></span>
+                  : null}
+                {/* Once every app is in, twelve "Ready" words say nothing the check marks do not, and they cut long names short: the word stays for screen readers. */}
+                <span class={st === "waiting" || st === "skipped" ? "faint" : st === "review" ? "onb-st-review" : st === "failed" ? "onb-st-fail" : st === "installed" && !busy ? "sr-only" : undefined}>{ROW_TEXT[st]}</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+  const refreshFailed = inventory === "failed" && (
+    <div class="onb-note" role="status">
+      <span>Could not refresh the app list. Your setup choices have not changed.</span>
+      <Button size="sm" onClick={() => void checkInventory()}>Retry app list</Button>
+    </div>
+  );
+  const summary = (
+    <div class="onb-sum">
+      {[
+        { icon: "grid", text: inventory !== "ready" ? (inventory === "checking" ? "Refreshing the app list…" : "App list not current.") : apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready${busy ? " so far" : ""}: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
+        { icon: "cpu", text: c.modelNote ?? (hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings › Agent › Models.`) },
+        ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
+        ...(fifteenPlan.data ?? []).map((x) => ({ icon: x.id === "room" ? "columns" : x.id === "quiet" ? "bell" : x.id === "leash" ? "shield" : "window", text: `From your sentence: ${x.sentence}` })),
+      ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
+    </div>
+  );
+  const pills = (
+    <div class="onb-pills">
+      <RecoveryPill toast={c.toast} />
+      {/* With no app there is nothing for "Start using Mini" to open, so the one place to get an app is a click away. */}
+      {!busy && apps.length === 0 && <Button size="sm" icon="grid" onClick={() => { finish(); c.navigate("library"); }}>Open Library</Button>}
+      {(!busy || goals.length > 0) && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
+      {!busy && labMoving.value && apps.some((a) => a.id === "dev.mini.browser") && <Button size="sm" icon="box" onClick={() => { finish(); c.navigate("moving"); }}>Move in from another browser</Button>}
+    </div>
+  );
+  const problems = (
+    <>
+      {!cat.data && cat.error && <ErrorNote error={cat.error} />}
+      {errors.map((n) => <ErrorNote error={n} />)}
+      {reviews && <CombinedReview reviews={reviews} onClose={() => finishReview([], true)} onDone={(failed) => finishReview(failed, false)} />}
+    </>
+  );
+  if (goals.length > 0) {
+    const art = (id: string) => { const e = cat.data?.find((x) => x.packageId === id); return <AppIcon icon={e?.icon} name={e?.name ?? id} category={e?.category} size={32} />; };
+    return (
+      <Frame title="What do you want to do first?" sub="Pick one and Mini opens it, ready to work."
+        left={<span class="onb-count">{busy ? (total ? `Adding your starter apps, ${settled} of ${total}` : "Adding your starter apps") : "You’re all set"}</span>}
+        right={<><Button kind="ghost" onClick={c.back} disabled={busy || !!chosen}>Back</Button><Button onClick={() => pick("look")} disabled={chosen === "look"}>{chosen === "look" ? <><Spinner size={12} />Opening…</> : "Just look around"}</Button></>}>
+        <div class="onb-goals-progress" data-done={busy ? undefined : ""}>{progressLine}</div>
+        <FirstGoals goals={goals} art={art} chosen={chosen === "look" ? undefined : chosen?.id} waitingFor={agentSummary(waitsFor.map((id) => ({ name: nameOf(id) })))} onPick={pick} onLook={(g) => c.onGoal?.(g)} />
+        {stopped && <ErrorNote error={stopped} />}
+        {refreshFailed}
+        {problems}
+        <div class="onb-later">
+          {pills}
+          <details class="onb-setup"><summary>What was set up<Icon name="down" size={12} /></summary>{summary}</details>
+        </div>
+        {installs}
+      </Frame>
+    );
+  }
   return (
     <Frame title={busy ? "Setting up Mini" : "You’re all set"} sub={busy ? "Installing your starter apps." : "Mini is ready. Change anything in Settings."}
       left={busy ? <span class="onb-count">{total ? `${settled} of ${total} apps` : ""}</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
       right={busy ? <Button kind="ghost" onClick={c.back} disabled>Back</Button>
         : <><Button kind="ghost" onClick={c.back} disabled={finishing.busy}>Back</Button><Button kind="primary" onClick={finish} disabled={finishing.busy}>{fifteenRoom && fifteenRoom.id === "room" ? `Open ${fifteenRoom.name}` : dash ? "Open Dashboard" : "Start using Mini"}<Icon name="right" size={13} /></Button></>}>
-      {total > 0 && (
-        <fieldset class="onb-list" aria-label="Starter apps">
-          {busy && <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: "var(--sp-15)" }} />}
-          <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
-          <div class="onb-rows">
-            {sortFirstParty((cat.data ?? []).filter((e) => rows[e.packageId])).map((e) => {
-              const st = rows[e.packageId]!;
-              return (
-                <div class="onb-row" data-state={st} data-app={e.packageId}>
-                  <AppIcon icon={e.icon} name={e.name} category={e.category} size={44} />
-                  <span class="onb-row-nm" title={e.name}>{e.name}</span>
-                  <span class="onb-st">
-                    {st === "installing" ? <Breath size={6} />
-                      : st === "installed" ? <span style={{ color: "var(--ok)", display: "flex" }}><SwapIcon k="ok" name="check" size={12} /></span>
-                      : null}
-                    {/* Once every app is in, twelve "Ready" words say nothing the check marks do not, and they cut long names short: the word stays for screen readers. */}
-                    <span class={st === "waiting" || st === "skipped" ? "faint" : st === "review" ? "onb-st-review" : st === "failed" ? "onb-st-fail" : st === "installed" && !busy ? "sr-only" : undefined}>{ROW_TEXT[st]}</span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
-      {inventory === "failed" && <div class="onb-note" role="status">
-        <span>Could not refresh the app list. Your setup choices have not changed.</span>
-        <Button size="sm" onClick={() => void checkInventory()}>Retry app list</Button>
-      </div>}
-      {!busy && (
-        <div class="onb-sum">
-          {[
-            { icon: "grid", text: inventory !== "ready" ? (inventory === "checking" ? "Refreshing the app list…" : "App list not current.") : apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
-            { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings › Agent › Models.` },
-            ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
-            ...(fifteenPlan.data ?? []).map((x) => ({ icon: x.id === "room" ? "columns" : x.id === "quiet" ? "bell" : x.id === "leash" ? "shield" : "window", text: `From your sentence: ${x.sentence}` })),
-          ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
-        </div>
-      )}
-      <div class="onb-pills">
-        <RecoveryPill toast={c.toast} />
-        {/* With no app there is nothing for "Start using Mini" to open, so the one place to get an app is a click away. */}
-        {!busy && apps.length === 0 && <Button size="sm" icon="grid" onClick={() => { finish(); c.navigate("library"); }}>Open Library</Button>}
-        {!busy && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
-        {!busy && labMoving.value && apps.some((a) => a.id === "dev.mini.browser") && <Button size="sm" icon="box" onClick={() => { finish(); c.navigate("moving"); }}>Move in from another browser</Button>}
-      </div>
-      {!cat.data && cat.error && <ErrorNote error={cat.error} />}
-      {errors.map((n) => <ErrorNote error={n} />)}
-      {reviews && <CombinedReview reviews={reviews} onClose={() => finishReview([], true)} onDone={(failed) => finishReview(failed, false)} />}
+      {installs}
+      {refreshFailed}
+      {!busy && summary}
+      {pills}
+      {problems}
     </Frame>
   );
 }

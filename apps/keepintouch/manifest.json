@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.2.1",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2809,6 +2809,79 @@
       "handler": "worker"
     },
     {
+      "id": "keepintouch.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: birthdays, other dates and the days to say hello, by name. Never a note, a gift idea or how to reach someone. Schedule asks only when the person picked Keep in touch there; other apps and assistants are refused. To answer a question, use keepintouch.coming.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "keepintouch.remind.v1",
       "title": "Send the morning reminder",
       "description": "Scheduled once a day while the person has the morning reminder on: tells them, without names, that a birthday or another date is today or tomorrow and, on Mondays if they want it, how many people to say hello to. Only Keep in touch itself can run it.",
@@ -2871,6 +2944,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "keepintouch.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "find",
@@ -2943,7 +3019,7 @@
         "kind": "list",
         "unit": "coming up",
         "title": "Keep in touch",
-        "subtitle": "2 dates in the next 30 days",
+        
         "glance": {
           "text": "Birthday tomorrow",
           "icon": "cal"
@@ -2981,7 +3057,29 @@
                   "talked": false
                 }
               }
-            }
+            },
+            "more": [
+              {
+                "id": "keepintouch.notnow.v1",
+                "label": "Not now, for a week",
+                "icon": "clock",
+                "input": {
+                  "id": "leena",
+                  "for": "week"
+                },
+                "done": "Back in a week"
+              },
+              {
+                "id": "keepintouch.notnow.v1",
+                "label": "Not now, for a month",
+                "icon": "clock",
+                "input": {
+                  "id": "leena",
+                  "for": "month"
+                },
+                "done": "Back in a month"
+              }
+            ]
           }
         ]
       }
@@ -3006,6 +3104,12 @@
       "actions": [
         "schedule.event.create.v1"
       ]
+    }
+  ],
+  "provides": [
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
     }
   ],
   "settings": [

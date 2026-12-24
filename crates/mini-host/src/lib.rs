@@ -425,6 +425,7 @@ impl HostBuilder {
             links: links::Inbox::default(),
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
+            watching: schedule::Watching::default(),
             proactive: proactive::Hub::default(),
             remote: remote::Hub::default(),
             event_sync_started: std::sync::atomic::AtomicBool::new(false),
@@ -893,6 +894,11 @@ impl RunningHost {
             let _ = r.await;
         }
         n
+    }
+    /// For tests: how long a file must keep its size before it counts as arrived, for schedules set from now on.
+    #[doc(hidden)]
+    pub fn set_arrival_settle(&self, ms: i64) {
+        self.state.watching.set_settle(ms)
     }
     /// Fire the background triggers due at `now_ms` right away (as the host's own loop does) and wait for those runs. Returns how many ran.
     /// For tests and tools.

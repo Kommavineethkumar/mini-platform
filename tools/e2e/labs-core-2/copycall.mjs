@@ -46,10 +46,10 @@ const topbarFocus = async () => { await page.locator("[data-tbact]").first().hov
 const checks = [
   ["quick start installs the apps", async () => {
     await page.getByRole("button", { name: /Quick start/ }).first().click();
-    await page.getByRole("button", { name: /Open Dashboard/ }).waitFor({ timeout: 60000 });
-    await page.getByRole("button", { name: /Open Dashboard/ }).click(); await wait(1500);
+    await page.getByRole("button", { name: /Just look around/ }).waitFor({ timeout: 60000 });
+    await page.getByRole("button", { name: /Just look around/ }).click(); await wait(1500);
   }],
-  ["flag off: palette has no Show calls button, Alt changes no row", async () => {
+  ["flag off: palette has no Show commands button, Alt changes no row", async () => {
     await setLab(page, LAB, false); await page.keyboard.press("Escape"); await wait(300);
     await openPalette(); await search("note");
     const before = await state(); assert(!before.toggle && before.copyBtns === 0, `off: footer button present ${JSON.stringify(before)}`);
@@ -67,7 +67,7 @@ const checks = [
   ["flag on: Alt over palette rows shows call lines, release hides them", async () => {
     await setLab(page, LAB, true); await page.keyboard.press("Escape"); await wait(300);
     await openPalette(); await search("note");
-    const idle = await state(); assert(idle.toggle, "Show calls button missing with the flag on"); assert(idle.described === 0, "calls shown while idle");
+    const idle = await state(); assert(idle.toggle, "Show commands button missing with the flag on"); assert(idle.described === 0, "calls shown while idle");
     await hold(async () => {
       const d = await state(); const t = await callText();
       assert(d.described > 0 && t.some((x) => x.startsWith("mini call")), `no call lines under Alt: ${JSON.stringify([d, t.slice(0, 3)])}`);
@@ -75,9 +75,9 @@ const checks = [
     });
     const after = await state(); assert(after.described === 0, `calls stuck after release: ${after.described}`);
   }],
-  ["flag on: Show calls toggles the same lines on and off", async () => {
+  ["flag on: Show commands toggles the same lines on and off", async () => {
     await page.locator(".pal-call-toggle").click(); await wait(300);
-    const on = await callText(); assert(on.length > 0 && on.every((x) => x.startsWith("mini call")), `Show calls: ${JSON.stringify(on.slice(0, 3))}`);
+    const on = await callText(); assert(on.length > 0 && on.every((x) => x.startsWith("mini call")), `Show commands: ${JSON.stringify(on.slice(0, 3))}`);
     await shot(page, "copycall-on-show-calls");
     await page.locator(".pal-call-toggle").click(); await wait(300);
     assert((await callText()).length === 0, "calls still shown after pressing again");
