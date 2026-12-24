@@ -38,7 +38,7 @@ describe("worker actions", () => {
     expect(b.attempts).toEqual([b.attempts[0], b.attempts[0]]);
     expect(b.attempts[0]).not.toBe(a.attempts[0]);
   });
-  it("posts locally and exposes the latest update in the widget", async () => { const { ctx } = context(); await worker["checkin.post.v1"]({ done: "Shipped", health: "on_track" }, ctx); const widget = await worker["checkin.widget.latest.v1"]({}, ctx); expect(widget).toMatchObject({ kind: "list", items: [{ title: "You", subtitle: "On track" }] }); });
+  it("posts locally and exposes the latest update in the widget", async () => { const { ctx } = context(); await worker["checkin.post.v1"]({ done: "Shipped", health: "on_track" }, ctx); const widget = await worker["checkin.widget.latest.v1"]({}, ctx); expect(widget).toMatchObject({ kind: "list", items: [{ title: "Shipped", subtitle: "On track" }] }); });
 });
 describe("recurring project check actions", () => {
   it("declares the schedule capability and keeps delivery inside Mini", () => {
