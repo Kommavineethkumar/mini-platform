@@ -1,3 +1,4 @@
+import { lastSplit } from "../src/costs";
 import { describe, expect, it } from "vitest";
 import { EXACT_UP_TO, type Move, settle, shareOut } from "../src/split";
 
@@ -94,5 +95,19 @@ describe("settling", () => {
     }
     const pairs = Array.from({ length: 20 }, (_, i) => (i % 2 ? -1 : 1) * (1 + Math.floor(i / 2)));
     expect(settle(pairs)).toHaveLength(10);
+  });
+});
+
+describe("the split of the last cost with a name", () => {
+  const people = [{ id: "me", name: "Me", me: true as const }, { id: "a", name: "Ana" }], shares = [{ person: "Me", value: 40 }, { person: "Ana", value: 60 }];
+  const rent = { kind: "cost", what: "Rent", date: "2026-11-01", split: "percent" as const, shares };
+  it("is the newest one's, whatever the case", () => {
+    expect(lastSplit([rent, { ...rent, date: "2026-10-01", split: "parts" }], " rent ", people)).toEqual({ what: "Rent", date: "2026-11-01", split: "percent", values: { me: "40", a: "60" } });
+  });
+  it("is nothing to go by for exact amounts, for a payment, or once somebody in it has left", () => {
+    expect(lastSplit([{ ...rent, split: "amounts" }, rent], "Rent", people)).toBeNull();
+    expect(lastSplit([{ ...rent, kind: "payment" }], "Rent", people)).toBeNull();
+    expect(lastSplit([rent], "Rent", people.slice(0, 1))).toBeNull();
+    expect(lastSplit([rent], "", people)).toBeNull();
   });
 });
