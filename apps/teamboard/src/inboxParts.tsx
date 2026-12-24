@@ -1,4 +1,4 @@
-// The small pieces an Inbox screen is drawn from, shared by the plain list and thread (Inbox.tsx) and the brief ones (InboxBrief.tsx).
+// The small pieces an Inbox screen is drawn from, shared by the plain list and thread (Inbox.tsx) and the brief ones (@mini/briefs).
 import type { ComponentChildren } from "preact";
 import { Avatar, Icon } from "@mini/kit";
 import { Words as BriefWords } from "@mini/briefs";
