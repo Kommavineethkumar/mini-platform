@@ -19,6 +19,7 @@ import { copyHeld, libraryTarget } from "./accessTaken";
 import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { usePlaces } from "./usePlaces";
+import { useOpenPdfs } from "./useOpenPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
 import type { ActiveReview, EarlierRevisions, ProjectChoice, ReviewPanelProps } from "./ReviewPanel";
@@ -656,6 +657,37 @@ export function App() {
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice,
   });
   placesRef.current = places;
+
+  // ---- open PDFs as sidebar rows (openPdfs.ts, useOpenPdfs.ts) ------------------------------------------------------
+  /** A comment or a reply is written in the review panel and not sent. */
+  const unsentComment = useRef(false);
+  const closePdf = (ownsFocus: boolean) => {
+    setPopover(""); setReview(null);
+    const hadPath = !!session.state.path;
+    const recentAtClose = recentRequest.current;
+    const context = activeContext(), visit = commentsContextVisit.current;
+    const progressSettled = session.close();
+    const idleGeneration = session.state.generation;
+    if (ownsFocus) setFocusAfterClose({ generation: idleGeneration, visit });
+    // Close now, but refresh from the stored page only after its queued write has settled.
+    if (hadPath && recentAtClose) void progressSettled.then(() => {
+      if (recentRequest.current === recentAtClose && commentsContextVisit.current === visit &&
+          session.state.generation === idleGeneration && session.state.status === "idle" &&
+          sameWorkspace(context, activeContext())) loadRecent(context);
+    });
+  };
+  useOpenPdfs({
+    session, isPinned: places.isPinned, readPins: places.readPins, problem: setNotice,
+    close: () => {
+      // The panel keeps the words while this view lives, but Mini may let a view with nothing open go.
+      if (unsentComment.current) { mini.ui.toast("You have a comment you haven't sent. Send or discard it, then close this PDF."); return false; }
+      // Leaving the field saves the words still being typed on an excerpt, while its PDF is open.
+      const field = rootRef.current?.ownerDocument.activeElement;
+      if (field instanceof HTMLElement && isTyping(field)) field.blur();
+      closePdf(false);
+      return true;
+    },
+  });
 
   // ---- Study (Labs: the Reader's `labsStudy`; study/) --------------------------------------------------------------------
   // Excerpts of the PDF become cards beside the pages, under its chapters, and a mind map in Canvas. Off, nothing is read.
@@ -1509,19 +1541,7 @@ export function App() {
           <hr />
           <button type="button" role="menuitem" onClick={event => {
             if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
-            const ownsFocus = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
-            setPopover(""); setReview(null);
-            const recentAtClose = recentRequest.current;
-            const context = activeContext(), visit = commentsContextVisit.current;
-            const progressSettled = session.close();
-            const idleGeneration = session.state.generation;
-            if (ownsFocus) setFocusAfterClose({ generation: idleGeneration, visit });
-            // Close now, but refresh from the stored page only after its queued write has settled.
-            if (s.path && recentAtClose) void progressSettled.then(() => {
-              if (recentRequest.current === recentAtClose && commentsContextVisit.current === visit &&
-                  session.state.generation === idleGeneration && session.state.status === "idle" &&
-                  sameWorkspace(context, activeContext())) loadRecent(context);
-            });
+            closePdf(event.currentTarget.ownerDocument.activeElement === event.currentTarget);
           }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
       )}
@@ -1539,7 +1559,7 @@ export function App() {
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to an organisation, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
           active={activeReview} page={s.page} commentRefresh={commentRefresh}
           linkedNote={linkedReviewNote && currentLinkedReviewNote() ? { ref: linkedReviewNote, current: currentLinkedReviewNote } : undefined} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
-          draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
+          unsent={unsentComment} draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
           projects={projectChoices} selection={() => picked?.generation === s.generation && picked.page === s.page ? picked.text : ""} onOpen={(r) => void openReview(r)}
