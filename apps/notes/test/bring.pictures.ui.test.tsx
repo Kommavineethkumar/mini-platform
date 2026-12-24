@@ -96,6 +96,19 @@ describe("pictures come along", () => {
     expect(sdk.toast).toHaveBeenLastCalledWith("1 note and 1 picture added from Obsidian. You stopped it, so the rest was not added.", "Take them back");
   });
 
+  it("a stop before any note is whole is no error: the window stays, and the next try keeps no picture twice", async () => {
+    let go = () => {}; gate = new Promise((ok) => { go = ok; });
+    await open(); await choose(zip("Trip.zip", [["Day.md", "# Day\n\n![[harbour.png]] ![[tower.png]]"], ["harbour.png", png(1)], ["tower.png", png(2)]]));
+    await press("Add 1 note and 2 pictures"); await press("Stop"); go(); await tick(20);
+    expect(said()).toContain("Stopped. No notes were added. 1 picture is in your Pictures folder already, and is not kept twice when you try again.");
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    expect(texts()).toEqual([]);
+    await tick(); expect(document.activeElement?.textContent).toBe("Add 1 note and 2 pictures");
+    await press("Add 1 note and 2 pictures");
+    expect(FILES().filter((c) => (c[2] as Args).action === "files.picture.keep.v1")).toHaveLength(2);
+    expect(texts()).toEqual(["# Day\n\n![harbour](Pictures/harbour.png) ![tower](Pictures/tower.png)"]);
+  });
+
   it("adds every note when no picture can be kept, and says why", async () => {
     fail = true;
     await open(); await choose(TRIP); await press("Add 2 notes and 2 pictures");

@@ -42,10 +42,12 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
   /** How far the pictures are, while they are kept. */
   const [part, setPart] = useState<number | undefined>();
   const [stopping, setStopping] = useState(false);
+  /** A stop before anything was added: the person's own wish, so it is said and is no error. */
+  const [halted, setHalted] = useState<string | null>(null);
   const stop = useRef(false);
   const chosenFiles = useRef<{ files: BroughtFile[]; dropped: boolean } | null>(null);
   const asked = useRef(0);
-  const folder = useRef<HTMLInputElement>(null);
+  const folder = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null);
   // Closing the window ends what is being read.
   useEffect(() => () => { asked.current++; }, []);
   useEffect(() => { api.importCheck([], workspace).then((r) => setLast(r.last), () => undefined); }, [workspace]);
@@ -69,7 +71,7 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
     chosenFiles.current = { files, dropped };
     const mine = ++asked.current, now = () => mine === asked.current;
     setChosen(files.length === 1 || !files[0]?.path.includes("/") ? files.map((f) => f.file.name) : [files[0].path.split("/")[0] ?? "Folder"]);
-    setReading(null); setChecked(null); setError(null); setCopies(false); setFolderTags(true); setCut(dropped && files.length >= DROP_FILES_MAX); setProgress("Reading the files…");
+    setReading(null); setChecked(null); setError(null); setHalted(null); setCopies(false); setFolderTags(true); setCut(dropped && files.length >= DROP_FILES_MAX); setProgress("Reading the files…");
     try {
       const r = await readNotes(files, { pictures: withPictures, stopped: () => !now(), onProgress: (n) => { if (now()) setProgress(`Reading the files… ${notesWord(n)} so far`); } });
       await r.pictures?.found.settleKinds(canRedraw);
@@ -88,7 +90,7 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
 
   const run = async (): Promise<void> => {
     if (!plan || !reading || busy || stale) return;
-    setBusy(true); setError(null); setStopping(false); stop.current = false;
+    setBusy(true); setError(null); setHalted(null); setStopping(false); stop.current = false;
     let added = 0;
     const total = coming?.come ?? 0;
     const say = (): void => {
@@ -99,14 +101,16 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
       ? new PictureKeeper(reading.pictures.found, workspace, { stopped: () => stop.current, onTurn: () => say() }) : undefined;
     if (total) say();
     /** Nothing was added, so the window stays: what is in the folder by now is said, and found there by the next try. */
-    const nothing = (why: string): void => {
+    const nothing = (why?: string): void => {
       const there = keeper?.there.size ?? 0;
-      setError(`No notes were added. ${why}${there ? ` ${count(there, "picture")} ${there === 1 ? "is" : "are"} in your Pictures folder already, and ${there === 1 ? "is" : "are"} not kept twice when you try again.` : ""}`);
+      (why === undefined ? setHalted : setError)(`${why === undefined ? "Stopped. No notes were added." : `No notes were added. ${why}`}${there ? ` ${count(there, "picture")} ${there === 1 ? "is" : "are"} in your Pictures folder already, and ${there === 1 ? "is" : "are"} not kept twice when you try again.` : ""}`);
       setBusy(false); setProgress(null); setPart(undefined);
+      // The button that was pressed is gone by now: the keyboard goes back to the one that tries again.
+      requestAnimationFrame(() => { if (why === undefined || document.activeElement === document.body) box.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(".btn.primary")?.focus(); });
     };
     try {
       const done = await addNotes(plan, reading.tool, copies, api, { workspace, keeper, onProgress: (n) => { added = n; say(); } });
-      if (done.stopped && !done.added) { nothing("You stopped it."); return; }
+      if (done.stopped && !done.added) { nothing(); return; }
       onAdded(done);
       onClose();
     } catch (e) { nothing(explain(e)); }
@@ -121,7 +125,7 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
           : <Button disabled={busy} onClick={onClose}>{plan && !adds ? "Close" : "Cancel"}</Button>}
         {adds > 0 && <BusyButton kind="primary" busy={busy} disabled={stale} busyLabel="Adding…" onClick={() => void run()}>{`Add ${notesWord(adds)}${coming?.come ? ` and ${count(coming.come, "picture")}` : ""}`}</BusyButton>}
       </>}>
-      <div class="bring">
+      <div class="bring" ref={box}>
         <BringFiles label="Files from another notes app" accept={withPictures ? `${ACCEPT},${ACCEPT_PICTURES}` : ACCEPT} multiple disabled={busy} fileNames={chosen} buttonLabel={chosen.length ? "Choose other files" : "Choose files"} onFiles={(f) => void choose(f, true)}
           hint={<>
             Obsidian, Notion, Evernote, Google Keep or Apple Notes: ZIP, Markdown, ENEX, text or web page files. <LinkButton size="inline" disabled={busy} onClick={() => folder.current?.click()}>Choose a folder</LinkButton>
@@ -129,6 +133,7 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
               onChange={(e) => { const el = e.currentTarget, files = Array.from(el.files ?? [], (file) => ({ file, path: file.webkitRelativePath || file.name })); el.value = ""; void choose(files); }} />
           </>} />
         <ErrorNote error={error} />
+        {halted && <p role="status">{halted}</p>}
         {waiting && <div class="bring-wait"><ProgressLine label="Import" value={part} color="var(--sys-accent)" /><p class="muted">{progress ?? "Looking for notes that are already here…"}</p></div>}
         <div role="status" class="bring-found">
           {plan && ready && reading && <>
