@@ -533,14 +533,14 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
           <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copyFrom(items, items.length === 1 ? "Highlight" : "Highlights")} />
           <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => toNotes(items)} />
-          <IconButton icon="lay1" size={14} label="Put on a board" onClick={() => toBoard(highlightsBoard([{ url: page.url, title: page.title, items }]))} />
+          <IconButton icon="grid" size={14} label="Put on a board" onClick={() => toBoard(highlightsBoard([{ url: page.url, title: page.title, items }]))} />
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
           <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
           {/* No Kin link here: these are many pages' highlights, and no one tab shows them. */}
           <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={readingToNotes} />
-          <IconButton icon="lay1" size={14} label="Put these on a board" onClick={() => toBoard(highlightsBoard(pages, readingNoteTitle(q, onSite)))} />
+          <IconButton icon="grid" size={14} label="Put these on a board" onClick={() => toBoard(highlightsBoard(pages, readingNoteTitle(q, onSite)))} />
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">

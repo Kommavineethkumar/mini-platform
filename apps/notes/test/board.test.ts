@@ -10,7 +10,7 @@ const shape = (md: string, id: string | undefined = "n_1") => noteBoard(md, "Har
 describe("noteBoard", () => {
   it("takes the note apart under its headings and leaves the title to name the board", () => {
     expect(noteBoard("# Harbours\n\nWhat the papers say.\n\n## To do\n\n- [ ] Ask **Ada**\n  - on Monday\n- [x] Read", "Harbours", "n_1")).toEqual({
-      from: "notes", title: "Harbours", about: "From a note", groups: [
+      from: "notes", title: "Harbours", groups: [
         { title: "Harbours", items: [{ text: "What the papers say.", from: NOTE }] },
         { title: "To do", items: [{ text: "Ask Ada\n• on Monday", from: NOTE }, { text: "Read", from: NOTE }] },
       ],
@@ -46,6 +46,6 @@ describe("noteBoard", () => {
   it("a long note stays inside what Canvas takes and says how many were left out", () => {
     const put = boardHandoff(noteBoard(`Harbours\n\n${Array.from({ length: 200 }, (_, i) => `- Point ${i}`).join("\n")}`, "Harbours", "n_1") as never);
     expect([put?.count, put?.left]).toEqual([150, 50]);
-    expect(put?.params.handoff.about).toBe("From a note\n50 more did not fit on the board.");
+    expect(put?.params.handoff.about).toBe("50 more did not fit on the board.");
   });
 });

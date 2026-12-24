@@ -1,5 +1,6 @@
 // "Put on a board" from the Browser, the Reader, Notes and the Agent (handoff.ts): notes that say where each came from, read as strictly
 // as the hand-offs from Creative and Builder, which stay exactly as they were.
+import { BOARD_PUT_LIMITS, boardHandoff } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
 import { arrivalOps, arrivalSize, BOARD_LIMITS, readBoardArrival, selectionOutline, sourceLine, type BoardArrival } from "../src/handoff";
 import { buildTree, transact, validShape, type BoxShape, type Doc, type ShapeId } from "../src/model";
@@ -58,4 +59,17 @@ it("puts each place on its own sticky, and the heading is not one of the ideas",
   for (const [id, s] of after) expect(validShape(id, s)).toBeNull();
   const l = new Layout(after);
   expect(selectionOutline({ doc: l.doc, tree: l.tree, bounds: (id) => l.bounds(id) }, made.top, () => "Frame 1")).toEqual({ title: "Coffee", items: ["plain", "roasted"] });
+});
+
+describe("what the SDK builds for the research apps", () => {
+  it("is inside Canvas's limits, and even the most it sends is read whole", () => {
+    expect(BOARD_PUT_LIMITS).toEqual(BOARD_LIMITS);
+    const words = "word ".repeat(400);
+    const put = boardHandoff({ from: "reader", title: words, about: words, groups: Array.from({ length: 12 }, () => ({ title: words, items: Array.from({ length: 60 }, () => ({ text: words, from: { kind: "document" as const, path: "papers/cells.pdf", page: 3 } })) })) }, { at: NOW });
+    const got = value(put?.params);
+    expect([got.groups.length, got.groups.reduce((n, g) => n + g.items.length, 0)]).toEqual([BOARD_LIMITS.groups, put?.count]);
+    expect(got.groups.map((g) => g.items)).toEqual(put?.params.handoff.groups.map((g) => g.items.map((i) => i.text)));
+    expect(got.groups.every((g) => g.sources?.every((s) => s?.kind === "document"))).toBe(true);
+    expect(got.about).toBe(put?.params.handoff.about);
+  });
 });

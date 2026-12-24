@@ -267,7 +267,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
               )}
               {stickies && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
-                  <span class="l"><Icon name="lay1" size={13} />Put on a board</span>
+                  <span class="l"><Icon name="grid" size={13} />Put on a board</span>
                   <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
                 </button>
               )}

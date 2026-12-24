@@ -40,7 +40,7 @@ export function noteBoard(text: string, title: string, id?: string): BoardPutInp
       return { text: i.text, from: (i.from === i.to && i.kind !== "code" && named(lines[i.from] ?? "", /^sources$/i.test(s.title))) || note };
     }),
   })).filter((g) => g.items.length > 0);
-  return groups.length ? { from: "notes", title, about: "From a note", groups } : null;
+  return groups.length ? { from: "notes", title, groups } : null;
 }
 
 let sending = false;

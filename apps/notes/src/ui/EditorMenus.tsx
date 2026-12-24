@@ -97,7 +97,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   </>;
   const placeRows = <>
     {/* The words say what lands, so it is not taken for the Team board, or for "Also on…", which keeps the note whole. */}
-    {onStickies && <MenuItem icon="lay1" sub="Quotes and points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>}
+    {onStickies && <MenuItem icon="grid" sub="Its points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>}
     {canAlso && <MenuItem icon="link" disabled={!current} onClick={() => { close(); if (!at) return; setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
     {canShare && <MenuItem icon="note" disabled={!draft.trim()} onClick={() => { close(); onShareBrief(); }}>Share as project brief…</MenuItem>}
   </>;
