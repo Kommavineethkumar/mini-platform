@@ -55,8 +55,8 @@ export async function writeCoreRoom(scope: CollabScope, room: CoreRoom, session:
   return { applied: Array.isArray(r?.applied) ? r.applied : [], rejected: Array.isArray(r?.rejected) ? r.rejected : [] };
 }
 
-/** One heartbeat: relayed to teammates, never stored. The Portal adds who sent it from the person's own token. */
-export async function beatCoreRoom(scope: CollabScope, room: CoreRoom, body: { session: string; live?: Record<string, unknown>; bye?: true }): Promise<void> {
+/** One heartbeat: relayed to teammates, never stored. The Portal adds who sent it from the person's own token. `last` outlives the page. */
+export async function beatCoreRoom(scope: CollabScope, room: CoreRoom, body: { session: string; live?: Record<string, unknown>; bye?: true }, last = false): Promise<void> {
   const path = coreRoomPath(scope, room, "/presence");
-  if (path) await req("POST", path, body);
+  if (path) await req("POST", path, body, last ? { keepalive: true } : undefined);
 }

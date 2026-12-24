@@ -46,7 +46,8 @@ export interface InboxView {
 
 export interface InboxGroup { id: "new" | "earlier"; label: string; items: InboxView[] }
 
-const bare = (id: string | null | undefined): string => (id ? id.slice(id.lastIndexOf("/") + 1) : "");
+/** An id without the account the host puts in front of it. */
+export const bare = (id: string | null | undefined): string => (id ? id.slice(id.lastIndexOf("/") + 1) : "");
 
 export const itemKey = (account: string, org: string, id: string): string => `${account}\u0000${org}\u0000${id}`;
 
