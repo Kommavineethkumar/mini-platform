@@ -4319,7 +4319,7 @@
         },
         {
           "id": "agent.widget.bots.v1",
-          "title": "Bot fleet widget",
+          "title": "Bots widget",
           "description": "Bots that need attention (circuit open, failing, dead letters) first, then active and paused ones, as a Dashboard widget.",
           "input": {
             "type": "object",
@@ -4520,7 +4520,7 @@
         {
           "id": "runs",
           "title": "Agent runs",
-          "description": "The latest runs and what they are doing",
+          "description": "What the agent is doing now and for how long, with Pause and a box to ask it something",
           "action": "agent.widget.runs.v1",
           "sizes": [
             "s",
@@ -4550,23 +4550,95 @@
             "title": "Agent runs",
             "items": [
               {
+                "id": "r1",
                 "title": "Summarise this week's notes",
-                "subtitle": "Step 3 of 5",
+                "subtitle": "4 min · Step 3 of 5: Group them by project",
+                "tint": "agent",
                 "icon": "agent",
-                "badge": "running"
+                "open": {
+                  "app": "dev.mini.agent",
+                  "view": "main",
+                  "params": {
+                    "conversationId": "c1"
+                  }
+                }
               },
               {
+                "id": "r2",
                 "title": "Tidy the downloads folder",
-                "subtitle": "Finished",
-                "icon": "check"
+                "subtitle": "Ran for 2 min",
+                "badge": "Done",
+                "tint": "ok",
+                "icon": "agent",
+                "open": {
+                  "app": "dev.mini.agent",
+                  "view": "main",
+                  "params": {
+                    "conversationId": "c2"
+                  }
+                }
+              },
+              {
+                "id": "r3",
+                "title": "Find flights to Pune",
+                "subtitle": "The page asked to sign in",
+                "badge": "Failed",
+                "tint": "danger",
+                "icon": "agent",
+                "open": {
+                  "app": "dev.mini.agent",
+                  "view": "main",
+                  "params": {
+                    "conversationId": "c3"
+                  }
+                }
               }
-            ]
+            ],
+            "actions": [
+              {
+                "id": "agent.run.pause.v1",
+                "label": "Pause run",
+                "icon": "pause",
+                "input": {
+                  "task": "r1"
+                },
+                "done": "Pauses at its next step",
+                "undo": {
+                  "id": "agent.run.pause.v1",
+                  "input": {
+                    "task": "r1",
+                    "resume": true
+                  }
+                }
+              }
+            ],
+            "add": {
+              "id": "agent.ask.v1",
+              "label": "Ask the agent",
+              "field": "prompt",
+              "placeholder": "Ask the agent",
+              "done": "The answer is in its chat"
+            },
+            "footer": {
+              "text": "Open the Agent",
+              "open": {
+                "app": "dev.mini.agent",
+                "view": "main"
+              }
+            },
+            "glance": {
+              "text": "1 running",
+              "icon": "agent",
+              "tint": "agent"
+            },
+            "value": 1,
+            "subtitle": "going now"
           }
         },
         {
           "id": "needs-you",
           "title": "Needs you",
-          "description": "Agent steps waiting for your decision",
+          "description": "What the agent asks of you, the one that runs out first on top",
           "action": "agent.widget.needs.v1",
           "sizes": [
             "s",
@@ -4596,18 +4668,56 @@
             "title": "Needs you",
             "items": [
               {
-                "title": "Send the weekly report?",
-                "subtitle": "The agent wants to email your team",
-                "icon": "bell",
-                "tint": "warn"
+                "id": "q1",
+                "title": "Send mail to your team",
+                "subtitle": "Runs out in 8 min · Weekly report",
+                "badge": "Decide",
+                "tint": "warn",
+                "icon": "hand",
+                "open": {
+                  "app": "core",
+                  "view": "requests",
+                  "params": {
+                    "id": "q1"
+                  }
+                }
+              },
+              {
+                "id": "q2",
+                "title": "Which folder should the photos go in?",
+                "subtitle": "Tidy the downloads folder",
+                "badge": "Answer",
+                "tint": "warn",
+                "icon": "hand",
+                "open": {
+                  "app": "core",
+                  "view": "requests",
+                  "params": {
+                    "id": "q2"
+                  }
+                }
               }
-            ]
+            ],
+            "footer": {
+              "text": "Open Requests",
+              "open": {
+                "app": "core",
+                "view": "requests"
+              }
+            },
+            "glance": {
+              "text": "2 waiting for you",
+              "icon": "hand",
+              "tint": "warn"
+            },
+            "value": 2,
+            "subtitle": "waiting"
           }
         },
         {
           "id": "bots",
-          "title": "Bot fleet",
-          "description": "Active bots, circuit health and dead-letter alerts.",
+          "title": "Bots",
+          "description": "Your bots, and which ones need a look",
           "action": "agent.widget.bots.v1",
           "sizes": [
             "s",
@@ -4633,23 +4743,53 @@
           ],
           "preview": {
             "kind": "list",
-            "title": "Bot fleet",
+            "title": "Bots",
             "items": [
               {
+                "id": "b1",
                 "title": "Inbox triage",
-                "subtitle": "Asks first · 2 triggers",
+                "subtitle": "Stopped after repeated failures",
+                "badge": "Stopped",
+                "tint": "danger",
                 "icon": "agent",
-                "badge": "Stopped after repeated failures",
-                "tint": "danger"
+                "open": {
+                  "app": "dev.mini.agent",
+                  "view": "main",
+                  "params": {
+                    "conversationId": "b1"
+                  }
+                }
               },
               {
+                "id": "b2",
                 "title": "Morning briefing",
-                "subtitle": "Read only · 1 trigger",
+                "subtitle": "Reads the news · Runs by itself",
+                "badge": "Ready",
+                "tint": "ok",
                 "icon": "agent",
-                "badge": "Active",
-                "tint": "ok"
+                "open": {
+                  "app": "dev.mini.agent",
+                  "view": "main",
+                  "params": {
+                    "conversationId": "b2"
+                  }
+                }
               }
-            ]
+            ],
+            "footer": {
+              "text": "Open the Agent",
+              "open": {
+                "app": "dev.mini.agent",
+                "view": "main"
+              }
+            },
+            "glance": {
+              "text": "1 needs a look",
+              "icon": "agent",
+              "tint": "danger"
+            },
+            "value": 1,
+            "subtitle": "needs a look"
           }
         }
       ],
@@ -17091,7 +17231,7 @@
         {
           "id": "boards",
           "title": "Canvas",
-          "description": "How many shapes are on your canvas and when you last changed it. Names and text stay hidden when Mini is locked.",
+          "description": "Your boards, the one changed last first, each opening where you changed it. Names and text stay hidden when Mini is locked.",
           "action": "canvas.widget.boards.v1",
           "sizes": [
             "s",
@@ -17111,15 +17251,17 @@
             "kind": "list",
             "title": "Recent boards",
             "private": true,
+            "value": 3,
+            "subtitle": "boards",
             "glance": {
-              "text": "41 shapes",
+              "text": "49 shapes",
               "icon": "lay1"
             },
             "items": [
               {
-                "id": "personal-0",
-                "title": "Personal canvas",
-                "subtitle": "28 shapes · 3 frames",
+                "id": "canvas.copy.a",
+                "title": "Kitchen plan",
+                "subtitle": "8 shapes",
                 "time": 1700000000000,
                 "icon": "lay1",
                 "private": true,
@@ -17129,10 +17271,22 @@
                 }
               },
               {
-                "id": "workspace-1",
-                "title": "Team canvas",
+                "id": "personal-0",
+                "title": "Personal canvas",
+                "subtitle": "28 shapes · 3 frames",
+                "time": 1699991000000,
+                "icon": "lay1",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.canvas",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "canvas.copy.b",
+                "title": "Workshop, second try",
                 "subtitle": "13 shapes · 1 frame",
-                "time": 1699990000000,
+                "time": 1699810000000,
                 "icon": "lay1",
                 "private": true,
                 "open": {
@@ -34587,14 +34741,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.18.0",
+    "version": "1.22.0",
     "sha256": "0e68b1922013861fdffef1ed6617ca82f64b5777aadfb474c291c12becf99d2e",
     "size": 458152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.18.0",
+      "version": "1.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -35012,6 +35166,130 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.todo.set.v1",
+          "title": "Tick a to-do in a note",
+          "description": "Ticks one checkbox line of a note, or opens it again with done false. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The line the to-do was on, 0 for the first"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The words after the box, exactly as written"
+              },
+              "done": {
+                "type": "boolean",
+                "description": "true to tick it (the default), false to open it again"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "line",
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "note"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Ticks “{text}” in note {id}"
+          }
+        },
+        {
+          "id": "notes.todo.add.v1",
+          "title": "Add a to-do to your To-dos note",
+          "description": "Adds one open checkbox line to the To-dos note, after the last one there. The note is made the first time. A day written in the words (12 Jan, 2027-01-12) is when it is due.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "What there is to do, in one line"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "note"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the to-do “{text}” to your To-dos note"
+          }
         },
         {
           "id": "notes.todos.ticked.v1",
@@ -35827,6 +36105,34 @@
           "handler": "worker"
         },
         {
+          "id": "notes.widget.todos.v1",
+          "title": "To-dos in notes widget",
+          "description": "The open checkboxes of the notes edited last, today's and overdue first, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "notes.new.v1",
           "title": "Start a new note",
           "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
@@ -36105,6 +36411,8 @@
           "preview": {
             "kind": "list",
             "title": "Pinned notes",
+            "value": 2,
+            "subtitle": "pinned",
             "items": [
               {
                 "title": "Plan for the week",
@@ -36122,7 +36430,7 @@
         {
           "id": "recent",
           "title": "Recent notes",
-          "description": "The notes you edited last, pinned or not",
+          "description": "The notes you edited last, pinned or not, and a line to write a new one",
           "action": "notes.widget.recent.v1",
           "sizes": [
             "s",
@@ -36150,6 +36458,8 @@
           "preview": {
             "kind": "list",
             "title": "Recent notes",
+            "value": 24,
+            "subtitle": "notes",
             "items": [
               {
                 "title": "Meeting notes",
@@ -36166,7 +36476,234 @@
                 "subtitle": "Three things that matter",
                 "icon": "pin"
               }
-            ]
+            ],
+            "add": {
+              "id": "notes.create.v1",
+              "label": "Write a note",
+              "field": "text",
+              "placeholder": "Write a note",
+              "done": "Note saved"
+            }
+          }
+        },
+        {
+          "id": "todos",
+          "title": "To-dos in notes",
+          "description": "The open to-dos in your notes, today's and overdue first. Tick one and it is ticked in its note.",
+          "action": "notes.widget.todos.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "title": "How many",
+                "minimum": 1,
+                "maximum": 20,
+                "default": 8
+              }
+            }
+          },
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "preview": {
+            "kind": "list",
+            "title": "To-dos in notes",
+            "value": 6,
+            "subtitle": "to-dos, 2 due",
+            "glance": {
+              "text": "2 due, 6 open",
+              "icon": "check",
+              "tint": "warn"
+            },
+            "items": [
+              {
+                "id": "n_a:4",
+                "title": "Send the agenda",
+                "subtitle": "Today · Meeting notes",
+                "icon": "note",
+                "private": true,
+                "tint": "warn",
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 4,
+                    "text": "Send the agenda",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 4,
+                      "text": "Send the agenda",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_b:2",
+                "title": "Reply to the landlord",
+                "subtitle": "Overdue since 18 Dec · Moving house",
+                "icon": "note",
+                "private": true,
+                "tint": "danger",
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_b",
+                    "line": 2,
+                    "text": "Reply to the landlord",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_b",
+                      "line": 2,
+                      "text": "Reply to the landlord",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_c:3",
+                "title": "Book the train",
+                "subtitle": "29 Dec · Trip ideas",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_c",
+                    "line": 3,
+                    "text": "Book the train",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_c",
+                      "line": 3,
+                      "text": "Book the train",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_a:5",
+                "title": "Share the notes with the team",
+                "subtitle": "Meeting notes",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_a",
+                    "line": 5,
+                    "text": "Share the notes with the team",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_a",
+                      "line": 5,
+                      "text": "Share the notes with the team",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_d:1",
+                "title": "Return the library books",
+                "subtitle": "Errands",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_d",
+                    "line": 1,
+                    "text": "Return the library books",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_d",
+                      "line": 1,
+                      "text": "Return the library books",
+                      "done": false
+                    }
+                  }
+                }
+              },
+              {
+                "id": "n_d:2",
+                "title": "Fix the bike light",
+                "subtitle": "Errands",
+                "icon": "note",
+                "private": true,
+                "action": {
+                  "id": "notes.todo.set.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "n_d",
+                    "line": 2,
+                    "text": "Fix the bike light",
+                    "done": true
+                  },
+                  "done": "Ticked in the note",
+                  "undo": {
+                    "id": "notes.todo.set.v1",
+                    "input": {
+                      "id": "n_d",
+                      "line": 2,
+                      "text": "Fix the bike light",
+                      "done": false
+                    }
+                  }
+                }
+              }
+            ],
+            "add": {
+              "id": "notes.todo.add.v1",
+              "label": "Add a to-do",
+              "field": "text",
+              "placeholder": "Add a to-do",
+              "done": "Added to your To-dos note"
+            }
           }
         }
       ],
@@ -36248,7 +36785,7 @@
       "capabilities": [
         {
           "id": "shell.views",
-          "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it"
+          "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
         },
         {
           "id": "storage.kv",
@@ -38103,11 +38640,12 @@
           "preview": {
             "kind": "list",
             "title": "Waiting for approval",
-            "subtitle": "Acme",
+            "value": 3,
+            "subtitle": "waiting",
             "items": [
               {
                 "title": "Run a shell command on the build server",
-                "subtitle": "Priya Nair · high risk",
+                "subtitle": "High risk · waiting 3 h · Priya Nair",
                 "icon": "hand",
                 "tint": "danger",
                 "private": true,
@@ -38115,13 +38653,14 @@
                   "app": "dev.mini.portal",
                   "view": "main",
                   "params": {
-                    "section": "approvals"
+                    "section": "approvals",
+                    "request": "req_1"
                   }
                 }
               },
               {
                 "title": "Install the Reports app for the design team",
-                "subtitle": "Sam Ortiz · medium risk",
+                "subtitle": "Medium risk · runs out in 20 min · Sam Ortiz",
                 "icon": "hand",
                 "tint": "warn",
                 "private": true,
@@ -38129,26 +38668,28 @@
                   "app": "dev.mini.portal",
                   "view": "main",
                   "params": {
-                    "section": "approvals"
+                    "section": "approvals",
+                    "request": "req_2"
                   }
                 }
               },
               {
                 "title": "Share the launch notes with a guest",
-                "subtitle": "Lee Chen · low risk",
+                "subtitle": "Low risk · waiting 2 days · Lee Chen",
                 "icon": "hand",
                 "private": true,
                 "open": {
                   "app": "dev.mini.portal",
                   "view": "main",
                   "params": {
-                    "section": "approvals"
+                    "section": "approvals",
+                    "request": "req_3"
                   }
                 }
               }
             ],
             "footer": {
-              "text": "Open approvals",
+              "text": "Open approvals · Acme",
               "open": {
                 "app": "dev.mini.portal",
                 "view": "main",

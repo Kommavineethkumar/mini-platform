@@ -69,9 +69,11 @@ const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const buttons = (label: string) => [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent?.trim() === label);
 const press = (label: string) => act(() => { buttons(label).at(-1)?.click(); });
+let goTo: ((params: Record<string, string>) => void) | undefined;
 function Harness({ active = true, account = "acct" }: { active?: boolean; account?: string }) {
   const { boot } = useBoot(account, "acme", { section: "approvals", params: {} }, () => {});
   if (boot.state !== "ready") return null;
+  goTo = (params) => boot.session.go("approvals", params);
   return h(SessionProvider, { session: boot.session }, active ? h(Approvals, {}) : null, h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const listing = (id: string, name: string) => ({
@@ -127,6 +129,18 @@ describe("the agent request being read", () => {
     expect(buttons("Allow once")).toHaveLength(0);
     expect(buttons("Don't allow")).toHaveLength(0);
     await pick("Ask b");
+    expect(shown()).toBe("Ask b");
+  });
+
+  it("is the one the widget asked for, also when the page was already open on another", async () => {
+    await open();
+    expect(shown()).toBe("Ask a");
+    await act(async () => goTo?.({ id: "c" }));
+    await settle();
+    expect(shown()).toBe("Ask c");
+    expect(state.posts).toEqual([]);
+    await pick("Ask b");
+    await reread();
     expect(shown()).toBe("Ask b");
   });
 

@@ -797,6 +797,8 @@ export class Store {
     try {
       await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
+      const back = a.undo;
+      if (a.done) this.say(a.done, "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
   }

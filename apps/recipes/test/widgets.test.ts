@@ -3,7 +3,7 @@ import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { KEY, nextRoutinesWidget, type Routine } from "../src/core";
+import { KEY, nextRoutinesWidget, type Routine, type RunRecord, whyFailed } from "../src/core";
 import { fakeCtx } from "./fake-ctx";
 
 const NOW = Date.UTC(2026, 10, 7, 6, 0); // Sat 2026-11-07 06:00 UTC
@@ -18,29 +18,55 @@ describe("Recipes: Next routines widget", () => {
     expect(manifest.actions.find((a) => a.id === "recipes.widget.next.v1")!.sideEffect).toBe("none");
   });
 
-  it("orders enabled routines by next run, flags failures, skips paused ones", () => {
+  const failedRun = (over: Partial<RunRecord> = {}): RunRecord => ({ id: "x", recipeId: "daily-digest", at: NOW - 1, durationMs: 1, via: "schedule", status: "error", summary: "Failed", steps: [{ action: "notes.create.v1", label: "Write the note", status: "error", error: "The disk is full.", ms: 1 }], ...over });
+
+  it("puts what needs a look first and says why, then what runs next, then the paused ones", () => {
     const w = nextRoutinesWidget([
       routine("r1", { schedule: { kind: "daily", at: "09:00" } }),
-      routine("r2", { schedule: { kind: "hours", every: 1 }, history: [{ status: "error" } as any] } as any),
+      { ...routine("r2", { schedule: { kind: "hours", every: 1 } }), history: [failedRun()] },
       routine("r3", { enabled: false }),
       routine("r4", { schedule: { kind: "cron", cron: "0 9 * * 1" } }),
+      routine("r5", { enabled: false, pausedReason: "It failed 5 times in a row." }),
     ], () => "Daily digest", undefined, NOW);
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items!.map((i) => i.id)).toEqual(["r2", "r1", "r4"]);
-    expect(w.items![0]).toMatchObject({ tint: "danger", badge: "Today 07:00", subtitle: "Every hour · last run failed" });
-    expect(w.items![1]).toMatchObject({ badge: "Today 09:00", time: Date.UTC(2026, 10, 7, 9, 0) });
-    expect(w.items![2]!.badge).toBe("Custom");
-    expect(w.items![0]!.open).toEqual({ app: "dev.mini.recipes", view: "main", params: { tab: "routines", routineId: "r2" } });
-    expect(w.footer!.text).toBe("3 on · 1 paused");
+    expect(w.items?.map((i) => [i.id, i.tint, i.action?.label])).toEqual([["r2", "danger", "Run again"], ["r5", "danger", "Resume"], ["r1", undefined, undefined], ["r4", undefined, undefined], ["r3", undefined, "Resume"]]);
+    expect(w.items?.[0]?.subtitle).toBe("Failed. Write the note: The disk is full.");
+    expect(w.items?.[1]?.subtitle).toBe("It failed 5 times in a row.");
+    expect(w.items?.[2]).toMatchObject({ time: Date.UTC(2026, 10, 7, 9, 0) });
+    expect(w.items?.[0]?.open).toEqual({ app: "dev.mini.recipes", view: "main", params: { tab: "routines", routineId: "r2" } });
+    expect([w.value, w.subtitle, w.glance?.text, w.actions]).toEqual([2, "need a look", "2 need a look", undefined]);
   });
 
-  it("with nothing on, says so and opens the place to change it", () => {
-    const paused = nextRoutinesWidget([routine("x", { enabled: false })], () => undefined, undefined, NOW), none = nextRoutinesWidget([], () => undefined, undefined, NOW);
-    for (const w of [paused, none]) { expect(w.kind).toBe("empty"); expect(checkWidgetData(w)).toBeNull(); }
-    expect(paused.empty?.text).toBe("Every routine is paused.");
-    expect(paused.footer).toEqual({ text: "Open routines", open: { app: "dev.mini.recipes", view: "main", params: { tab: "routines" } } });
-    expect(none.empty?.text).toBe("Nothing runs by itself yet.");
-    expect(none.footer).toEqual({ text: "Pick a recipe to schedule", open: { app: "dev.mini.recipes", view: "main", params: { tab: "recipes" } } });
+  it("with one that needs a look, its button is the widget's own", () => {
+    const w = nextRoutinesWidget([routine("r1"), { ...routine("r2"), history: [failedRun()] }], () => undefined, undefined, NOW);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.actions).toMatchObject([{ id: "recipes.routine.run.v1", label: "Run again", input: { id: "r2" } }]);
+    expect(w.actions?.[0]).not.toHaveProperty("undo");
+    expect(w.items?.some((i) => i.action)).toBe(false);
+  });
+
+  it("runs or pauses the next one from its buttons, and only the pause can be undone", () => {
+    const w = nextRoutinesWidget([routine("r1", { schedule: { kind: "daily", at: "10:00" } }), routine("r2")], () => undefined, undefined, NOW);
+    expect(w.actions?.map((a) => [a.id, a.input, a.undo?.id])).toEqual([["recipes.routine.run.v1", { id: "r2" }, undefined], ["recipes.routine.pause.v1", { id: "r2" }, "recipes.routine.resume.v1"]]);
+    expect([w.value, w.subtitle, w.glance?.text]).toEqual([2, "routines on", "Next: Today 09:00"]);
+    const ids = new Set(manifest.actions.map((a) => a.id));
+    for (const a of [...(w.actions ?? []), ...(w.items ?? []).flatMap((i) => i.action ?? [])]) { expect(ids.has(a.id)).toBe(true); expect(JSON.stringify([a.label, a.done])).not.toContain("Routine r"); }
+  });
+
+  it("when all are paused, offers each back; with none, says what a routine is", () => {
+    const w = nextRoutinesWidget([routine("x", { enabled: false })], () => undefined, undefined, NOW);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items?.[0]?.action).toMatchObject({ id: "recipes.routine.resume.v1", input: { id: "x" }, undo: { id: "recipes.routine.pause.v1" } });
+    expect([w.actions, w.glance?.text]).toEqual([undefined, "All paused"]);
+    const none = nextRoutinesWidget([], () => undefined, undefined, NOW);
+    expect(checkWidgetData(none)).toBeNull();
+    expect(none).toMatchObject({ kind: "empty", empty: { text: "Nothing runs by itself yet." }, footer: { text: "Pick a recipe to schedule", open: { params: { tab: "recipes" } } } });
+  });
+
+  it("says a run's own words when no step says what went wrong", () => {
+    expect(whyFailed(failedRun({ steps: [], error: "The chat was deleted." }))).toBe("The chat was deleted.");
+    expect(whyFailed({ steps: [], summary: "" })).toBe("it did not say why");
+    expect(whyFailed(failedRun({ steps: [], error: "a".repeat(300) })).length).toBeLessThanOrEqual(140);
   });
 
   it("the worker action reads the stored routines", async () => {
