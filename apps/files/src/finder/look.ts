@@ -3,31 +3,35 @@
 // what it is handed (list a folder, read a file).
 import { kindOf as readingKind } from "../askfolder/gather";
 import { walk, type Ended, type ListedEntry } from "../space/walk";
+import { isOffice, type Inside } from "./inside";
 import { fitsFilters, isEmpty, isUnder, kindOf, missingWords, plural, rootLengthOf, type FileFact, type Hit, type Query } from "./model";
 import { fold, holds, lineWith } from "./words";
 
-export interface LookLimits { items: number; depth: number; ms: number; at: number; /** Words inside files: one file, all of them, how many, how long. */ file: number; total: number; files: number; readMs: number; /** Text kept in memory. */ keep: number }
-export const LIMITS: LookLimits = { items: 60_000, depth: 24, ms: 60_000, at: 8, file: 1024 * 1024, total: 40 * 1024 * 1024, files: 4000, readMs: 45_000, keep: 24 * 1024 * 1024 };
+export interface LookLimits { items: number; depth: number; ms: number; at: number; /** Words inside files: one file, all of them, how many, how long. */ file: number; total: number; files: number; readMs: number; /** Text kept in memory. */ keep: number; /** Word, Excel and PowerPoint files: how large one may be, and how many are read. */ office: number; offices: number }
+export const LIMITS: LookLimits = { items: 60_000, depth: 24, ms: 60_000, at: 8, file: 1024 * 1024, total: 40 * 1024 * 1024, files: 4000, readMs: 45_000, keep: 24 * 1024 * 1024, office: 100 * 1024 * 1024, offices: 400 };
 
 type Entry = ListedEntry & { mtime?: number | null };
 export interface LookIo {
   list(folder: string): Promise<{ entries: readonly Entry[] }>;
   /** The file as text, or nothing when it is not text. */
   read(path: string): Promise<string | undefined>;
+  /** The words of a Word, Excel or PowerPoint file (inside.ts). It throws for one that cannot be read. */
+  office?(file: FileFact): Promise<Inside>;
   /** Let the window draw. */
   breathe(): Promise<void>;
   now?(): number;
 }
 interface Listing { root: string; files: Map<string, FileFact>; ended: Ended; /** Folders that could not be looked into, and ones full of program parts. */ shut: number; parts: number; at: number }
 /** What was not looked into while looking for words inside files. */
-export interface Left { large: number; documents: number; failed: number; rest: number }
+export interface Left { large: number; documents: number; failed: number; rest: number; /** Office files whose beginning alone was read, and has not all of the words. */ partly: number }
 export interface LookState {
   root: string;
   phase: "idle" | "listing" | "reading";
   /** Files under the folder that were looked at by name. */
   seen: number;
-  /** Text files read for the words of this search. */
+  /** Files read for the words of this search, and how many of them are Word, Excel or PowerPoint files. */
   read: number;
+  offices: number;
   toRead: number;
   hits: readonly Hit[];
   /** The whole folder was listed at least once. */
@@ -40,7 +44,7 @@ export interface LookState {
   /** The folder itself could not be read. */
   failed?: unknown;
 }
-const NOTHING: Left = { large: 0, documents: 0, failed: 0, rest: 0 };
+const NOTHING: Left = { large: 0, documents: 0, failed: 0, rest: 0, partly: 0 };
 
 /** Folders that hold the parts of programs, thousands at a time, and nothing a person put there. */
 const PARTS = new Set(["node_modules", "bower_components", "__pycache__", "site-packages"]);
@@ -54,6 +58,8 @@ export interface Look {
   /** Look in this folder for this. It goes on from what is known, and stops what it was doing for an earlier question. */
   ask(root: string, query: Query): void;
   stop(): void;
+  /** Read no more files until it is asked again: nobody is looking. */
+  rest(): void;
   /** List the folder again, quietly: what is shown stays until the new list is there. */
   recheck(): void;
   /** Every file known under a folder, or nothing while it is not all listed. */
@@ -65,13 +71,13 @@ export interface Look {
 
 export function createLook(io: LookIo, limits: LookLimits = LIMITS): Look {
   const now = io.now ?? (() => Date.now());
-  let state: LookState = { root: "", phase: "idle", seen: 0, read: 0, toRead: 0, hits: [], listed: false, ended: "all", shut: 0, parts: 0, left: NOTHING, stopped: false };
-  let query: Query = { words: [], kinds: [] }, asked = false, disposed = false;
+  let state: LookState = { root: "", phase: "idle", seen: 0, read: 0, offices: 0, toRead: 0, hits: [], listed: false, ended: "all", shut: 0, parts: 0, left: NOTHING, stopped: false };
+  let query: Query = { words: [], kinds: [] }, asked = false, resting = false, disposed = false;
   let listings: Listing[] = [], walking: { root: string; listing: Listing; quiet: boolean } | undefined, reading = 0, again = false;
-  const texts = new Map<string, { size: number; mtime: number; text: string }>();
+  const texts = new Map<string, { size: number; mtime: number } & Inside>();
   let kept = 0;
   /** For the words asked now: what reading each file said. */
-  let checked = new Map<string, { size: number; mtime: number; line?: string; found: boolean; failed?: true }>(), checkedFor = "";
+  let checked = new Map<string, { size: number; mtime: number; line?: string; found: boolean; failed?: true; partly?: true; office?: true }>(), checkedFor = "";
   const listeners = new Set<() => void>();
   const put = (next: Partial<LookState>) => { if (disposed) return; state = { ...state, ...next }; for (const fn of listeners) fn(); };
 
@@ -84,7 +90,7 @@ export function createLook(io: LookIo, limits: LookLimits = LIMITS): Look {
   /** Which files fit by what is known, and which would have to be read to tell. */
   const sort = () => {
     const listing = listingFor(state.root), hits: Hit[] = [], unread: FileFact[] = [], length = rootLengthOf(state.root), left = { ...NOTHING }, nothing = isEmpty(query);
-    let seen = 0;
+    let seen = 0, offices = 0;
     if (listing) for (const file of listing.files.values()) {
       if (!isUnder(file.path, state.root)) continue;
       seen++;
@@ -92,61 +98,69 @@ export function createLook(io: LookIo, limits: LookLimits = LIMITS): Look {
       const missing = missingWords(file, query.words, length);
       if (!missing.length) { hits.push({ file }); continue; }
       const known = checked.get(file.path);
-      if (known && known.size === file.size && known.mtime === file.mtime) { if (known.found) hits.push({ file, line: known.line }); if (known.failed) left.failed++; continue; }
+      if (known && known.size === file.size && known.mtime === file.mtime) { if (known.found) hits.push({ file, line: known.line }); if (known.failed) left.failed++; else if (known.partly && !known.found) left.partly++; if (known.office && !known.failed) offices++; continue; }
+      if (io.office && isOffice(file.name) && file.size > 0) { if (file.size > limits.office) left.large++; else unread.push(file); continue; }
       const kind = readingKind(file.path);
       if (kind === "document") left.documents++;
       else if (kind === "text" && file.size > limits.file) left.large++;
       else if (kind === "text" && file.size > 0 && kindOf(file.name) !== "zip") unread.push(file);
     }
-    return { listing, hits, unread, seen, left };
+    return { listing, hits, unread, seen, left, offices };
   };
   const show = (more: Partial<LookState> = {}) => {
     const s = sort();
-    put({ hits: s.hits, seen: s.seen, left: { ...s.left, rest: state.left.rest }, ended: s.listing?.ended ?? "all", shut: s.listing?.shut ?? 0, parts: s.listing?.parts ?? 0, listed: isKnown(state.root), ...more });
+    put({ hits: s.hits, seen: s.seen, offices: s.offices, left: { ...s.left, rest: state.left.rest }, ended: s.listing?.ended ?? "all", shut: s.listing?.shut ?? 0, parts: s.listing?.parts ?? 0, listed: isKnown(state.root), ...more });
     return s;
   };
 
-  const keepText = (file: FileFact, text: string) => {
+  const keepText = (file: FileFact, { text, partly }: Inside) => {
     if (text.length > limits.keep / 4) return;
-    texts.set(file.path, { size: file.size, mtime: file.mtime, text });
+    texts.set(file.path, { size: file.size, mtime: file.mtime, text, partly });
     kept += text.length;
     for (const [path, old] of texts) { if (kept <= limits.keep) break; texts.delete(path); kept -= old.text.length; }
   };
+  const readNow = () => { let n = 0; for (const one of checked.values()) if (!one.failed) n++; return n; };
   const readAll = async () => {
     const run = ++reading, words = [...query.words];
     const { unread } = sort();
     const stopped = listingFor(state.root)?.ended === "stopped";
-    if (!words.length || !unread.length) { state = { ...state, left: NOTHING }; show({ phase: walking && !walking.quiet ? "listing" : "idle", toRead: 0, read: words.length ? checked.size : 0, stopped }); return; }
+    if (!words.length || !unread.length || resting) { state = { ...state, left: NOTHING }; show({ phase: walking && !walking.quiet ? "listing" : "idle", toRead: 0, read: words.length ? readNow() : 0, stopped }); return; }
     // The newest first: they are what is shown first, and what is most often looked for.
     unread.sort((a, b) => b.mtime - a.mtime);
     const began = now(), length = rootLengthOf(state.root), live = () => run === reading && !disposed;
-    let total = 0, drawn = now(), read = 0, at = 0, breathed = now();
+    let total = 0, drawn = now(), read = 0, at = 0, breathed = now(), offices = 0, passed = 0;
     state = { ...state, left: NOTHING };
     show({ phase: "reading", read: 0, toRead: unread.length, stopped });
     for (; at < unread.length; at += limits.at) {
       if (total >= limits.total || read >= limits.files || now() - began >= limits.readMs) break;
       await Promise.all(unread.slice(at, at + limits.at).map(async (file) => {
-        const had = texts.get(file.path);
-        let text: string | undefined;
-        if (had && had.size === file.size && had.mtime === file.mtime) text = had.text;
+        const had = texts.get(file.path), office = io.office && isOffice(file.name) ? io.office : undefined;
+        let got: Inside | undefined;
+        if (had && had.size === file.size && had.mtime === file.mtime) got = had;
         else {
-          total += file.size;
-          try { text = await io.read(file.path); } catch { if (live()) checked.set(file.path, { size: file.size, mtime: file.mtime, found: false, failed: true }); return; }
+          if (office && ++offices > limits.offices) { passed++; return; }
+          // Of an Office file only its words are read, however many pictures are in it.
+          total += office ? Math.min(file.size, limits.file) : file.size;
+          try {
+            if (office) got = await office(file);
+            else { const text = await io.read(file.path); got = text === undefined ? undefined : { text }; }
+          } catch { if (live()) checked.set(file.path, { size: file.size, mtime: file.mtime, found: false, failed: true }); return; }
           if (disposed) return;
           if (had) { texts.delete(file.path); kept -= had.text.length; }
-          if (text !== undefined) keepText(file, text);
+          if (got) keepText(file, got);
         }
         if (!live()) return;
+        const text = got?.text;
         read++;
         const missing = missingWords(file, words, length), folded = text === undefined ? "" : fold(text), found = !!folded && missing.every((w) => holds(folded, w));
-        checked.set(file.path, { size: file.size, mtime: file.mtime, found, ...(found && text !== undefined ? { line: lineWith(text, missing) } : {}) });
+        checked.set(file.path, { size: file.size, mtime: file.mtime, found, ...(found && text !== undefined ? { line: lineWith(text, missing) } : {}), ...(got?.partly ? { partly: true as const } : {}), ...(office ? { office: true as const } : {}) });
       }));
       if (!live()) return;
       if (now() - drawn > 150) { show({ read }); drawn = now(); }
       if (now() - breathed > 16) { await io.breathe(); breathed = now(); if (!live()) return; }
     }
-    state = { ...state, left: { ...state.left, rest: Math.max(0, unread.length - at) } };
-    show({ phase: "idle", read: checked.size });
+    state = { ...state, left: { ...state.left, rest: Math.max(0, unread.length - at) + passed } };
+    show({ phase: "idle", read: readNow() });
   };
 
   const list = async (root: string, quiet: boolean) => {
@@ -192,7 +206,7 @@ export function createLook(io: LookIo, limits: LookLimits = LIMITS): Look {
     ask: (root, next) => {
       const words = JSON.stringify([root, next.words]);
       if (words !== checkedFor) { checked = new Map(); checkedFor = words; }
-      query = next; asked = true; reading++;
+      query = next; asked = true; resting = false; reading++;
       const moved = root !== state.root;
       if (moved) state = { ...state, root, stopped: false, failed: undefined, left: NOTHING };
       if (walking && !walking.quiet && (walking.root === root || isUnder(root, walking.root))) { show({ phase: "listing" }); return; }
@@ -210,8 +224,9 @@ export function createLook(io: LookIo, limits: LookLimits = LIMITS): Look {
       reading++;
       show({ phase: "idle", stopped: true });
     },
+    rest: () => { resting = true; reading++; if (state.phase === "reading") show({ phase: "idle" }); },
     recheck: () => {
-      if (disposed || !asked) return;
+      if (disposed || !asked || resting) return;
       // One that is running may have passed the change already, so it is done once more after it.
       if (walking) { again = walking.root === state.root; return; }
       const held = listingFor(state.root), quiet = isKnown(state.root) && !state.failed && !state.stopped;
@@ -229,13 +244,14 @@ export function createLook(io: LookIo, limits: LookLimits = LIMITS): Look {
 export function lookedWords(s: LookState, words: boolean): { main: string; more: string[] } {
   const files = plural(s.seen, "file");
   const main = s.phase === "listing" ? `Looked at ${files} so far` : s.phase === "reading" ? `Looking inside files, ${s.read.toLocaleString("en-US")} of ${s.toRead.toLocaleString("en-US")}`
-    : s.stopped ? `Stopped after ${files}` : s.ended === "items" || s.ended === "time" ? `Looked at the first ${files}` : `Looked at ${files}${words && s.read ? `, ${s.read.toLocaleString("en-US")} of them inside` : ""}`;
+    : s.stopped ? `Stopped after ${files}` : s.ended === "items" || s.ended === "time" ? `Looked at the first ${files}` : `Looked at ${files}${words && s.read ? `, ${s.read.toLocaleString("en-US")} of them inside${s.offices ? ` (${s.offices.toLocaleString("en-US")} Word, Excel or PowerPoint)` : ""}` : ""}`;
   const more: string[] = [];
   if (s.phase !== "idle") return { main, more };
   if (s.ended === "items" || s.ended === "time") more.push("There is more here than that. Look in a folder inside it for the rest.");
   if (words && s.left.large) more.push(`${plural(s.left.large, "large file was", "large files were")} not read.`);
-  if (words && s.left.rest) more.push(`${plural(s.left.rest, "text file was", "text files were")} not read, to keep this quick.`);
-  if (words && s.left.documents) more.push(`${plural(s.left.documents, "PDF or Office file was", "PDF and Office files were")} not read inside.`);
+  if (words && s.left.rest) more.push(`${plural(s.left.rest, "file was", "files were")} not read inside, to keep this quick.`);
+  if (words && s.left.partly) more.push(`Only the beginning of ${plural(s.left.partly, "long Office file")} was read.`);
+  if (words && s.left.documents) more.push(`${plural(s.left.documents, "PDF or older Office file was", "PDF and older Office files were")} not read inside.`);
   if (s.left.failed + s.shut) more.push(`${plural(s.left.failed + s.shut, "item")} could not be read.`);
   if (s.parts) more.push(`${plural(s.parts, "folder of program parts was", "folders of program parts were")} left out.`);
   return { main, more };

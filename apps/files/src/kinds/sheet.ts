@@ -1,6 +1,6 @@
 // The sheets of an Excel workbook, read one at a time and only as far as is shown. A long sheet is cut in its text before any of
 // it is parsed, so 100,000 rows cost no more than 500. Reads through pack.ts; makes no HTML.
-import { attr, clean, first, flag, kids, PackError, parseXml, type Pack, relId } from "./pack";
+import { attr, clean, first, flag, keeping, kids, optional, PackError, parseXml, type Pack, relId } from "./pack";
 import { codeOf, isDateCode, writeCell } from "./numbers";
 
 export const MAX_ROWS = 500, MAX_COLS = 60;
@@ -10,7 +10,7 @@ export interface SheetName { name: string; hidden: boolean; /** Where its cells 
 export interface SheetCell { text: string; /** Numbers and dates stand to the right. */ right?: true; bold?: true; /** A formula whose answer is not in the file. */ formula?: true; across?: number; down?: number }
 export interface SheetRow { n: number; hidden?: true; /** By column. A gap is an empty cell, `null` one that another cell covers. */ cells: (SheetCell | null | undefined)[] }
 export interface Sheet { rows: SheetRow[]; columns: number; hiddenColumns: ReadonlySet<number>; hiddenRows: number; /** Rows and columns with something in them past what is shown. */ moreRows: number; moreColumns: number; formulas: boolean }
-export interface Book { sheets: SheetName[]; read: (sheet: SheetName) => Promise<Sheet> }
+export interface Book { sheets: SheetName[]; read: (sheet: SheetName) => Promise<Sheet>; /** The bytes that would have to be unpacked to read this one: none when it was read. */ weight: (sheet: SheetName) => number }
 
 /** 0 is "A", 26 is "AA". */
 export function columnName(i: number): string { let out = ""; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(65 + ((n - 1) % 26)) + out; return out; }
@@ -23,19 +23,22 @@ export function placeOf(ref: string | undefined): { column: number; row: number 
 const TAG = (name: string) => new RegExp(`<((?:[\\w.-]+:)?)${name}(?=[\\s/>])`, "g");
 /** The first `most` rows as XML of their own, how many rows with cells come after them, and what follows the rows. */
 export function cutRows(text: string, most: number): { xml: string; more: number; after: string } {
-  const open = /<((?:[\w.-]+:)?)sheetData(\s[^>]*)?>/.exec(text), prefix = open?.[1] ?? "";
+  const open = /<((?:[\w.-]+:)?)sheetData(\s[^<>]*)?>/.exec(text), prefix = open?.[1] ?? "";
   if (!open || open[0].endsWith("/>")) return { xml: "<none/>", more: 0, after: "" };
   const from = open.index + open[0].length, close = text.indexOf(`</${prefix}sheetData>`, from), end = close < 0 ? text.length : close, row = TAG("row");
   row.lastIndex = from;
+  // Each is looked for once from where it was last: a sheet may end in a million rows that hold no cell to find.
+  const ahead = (mark: string) => { let at = -2; return (place: number) => { if (at !== -1 && at < place) at = text.indexOf(mark, place); return at; }; };
+  const cellFrom = ahead(`<${prefix}c`), overFrom = ahead(`</${prefix}row>`);
   let seen = 0, stop = end, more = 0;
   for (let m = row.exec(text); m && m.index < end; m = row.exec(text)) {
     if (seen < most) { seen++; continue; }
     if (seen === most) { stop = m.index; seen++; }
     // A row that only carries a height is no row to a person.
-    const next = text.indexOf("<", m.index + 1), cell = text.indexOf(`<${prefix}c`, m.index), over = text.indexOf(`</${prefix}row>`, m.index);
+    const next = text.indexOf("<", m.index + 1), cell = cellFrom(m.index), over = overFrom(m.index);
     if (next >= 0 && cell >= 0 && (over < 0 || cell < over) && !text.slice(m.index, next).trimEnd().endsWith("/>")) more++;
   }
-  const root = /<(?:[\w.-]+:)?worksheet[^>]*>/.exec(text)?.[0].replace(/\/?>$/, ">") ?? "<worksheet>", name = /<([\w.:-]+)/.exec(root)?.[1] ?? "worksheet";
+  const root = /<(?:[\w.-]+:)?worksheet[^<>]*>/.exec(text)?.[0].replace(/\/?>$/, ">") ?? "<worksheet>", name = /<([\w.:-]+)/.exec(root)?.[1] ?? "worksheet";
   return { xml: `${root}${open[0]}${text.slice(from, stop)}</${prefix}sheetData></${name}>`, more, after: text.slice(end) };
 }
 
@@ -52,7 +55,7 @@ export function sharedWords(text: string, wanted: ReadonlySet<number>): Map<numb
     start.lastIndex = end;
     at = start.exec(text)?.index ?? -1;
   }
-  const root = /<(?:[\w.-]+:)?sst[^>]*>/.exec(text)?.[0] ?? "<sst>", name = /<([\w.:-]+)/.exec(root)?.[1] ?? "sst";
+  const root = /<(?:[\w.-]+:)?sst[^<>]*>/.exec(text)?.[0] ?? "<sst>", name = /<([\w.:-]+)/.exec(root)?.[1] ?? "sst";
   kids(parseXml(`${root}${pieces.join("")}</${name}>`), "si").forEach((si, i) => { found.set(order[i] ?? -1, wordsIn(si)); });
   return found;
 }
@@ -83,7 +86,7 @@ export async function openBook(pack: Pack): Promise<Book> {
 
   let looks: Promise<{ code: string; date: boolean; bold: boolean }[]> | undefined;
   const readLooks = async () => {
-    const part = partOf("styles", "styles.xml"), styles = part ? await pack.xml(part).catch(() => undefined) : undefined;
+    const part = partOf("styles", "styles.xml"), styles = part ? await optional(pack.xml(part)) : undefined;
     const own = new Map(kids(first(styles, "numFmts"), "numFmt").map((el) => [Number(attr(el, "numFmtId")), attr(el, "formatCode") ?? "General"]));
     const bold = kids(first(styles, "fonts"), "font").map((el) => flag(first(el, "b")) === true);
     return kids(first(styles, "cellXfs"), "xf").map((el) => { const code = codeOf(Number(attr(el, "numFmtId") ?? 0), own); return { code, date: isDateCode(code), bold: bold[Number(attr(el, "fontId") ?? 0)] ?? false }; });
@@ -93,7 +96,7 @@ export async function openBook(pack: Pack): Promise<Book> {
     const text = sheet.part ? await pack.text(sheet.part) : undefined;
     if (text === undefined) throw new PackError("damaged");
     if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new PackError("damaged");
-    looks ??= readLooks();
+    looks ??= readLooks().catch((e) => { looks = undefined; throw e; });
     const cut = cutRows(text, MAX_ROWS), data = first(parseXml(cut.xml), "sheetData"), known = await looks;
     const raw = kids(data, "row").map((el, i) => ({ el, i })), wanted = new Set<number>();
     const cellsOf = (el: Element) => { const out: { c: Element; column: number }[] = []; let at = -1; for (let c = el.firstElementChild; c && out.length < MAX_CELLS_SEEN; c = c.nextElementSibling) if (c.localName === "c") { at = placeOf(attr(c, "r"))?.column ?? at + 1; out.push({ c, column: at }); } return out; };
@@ -129,14 +132,14 @@ export async function openBook(pack: Pack): Promise<Book> {
     while (rows.length && !rows.at(-1)?.cells.some(Boolean)) rows.pop();
 
     const hiddenColumns = new Set<number>(), head = text.slice(0, text.search(/<(?:[\w.-]+:)?sheetData/) >>> 0);
-    for (const m of head.matchAll(/<(?:[\w.-]+:)?col\s([^>]*)>/g)) {
+    for (const m of head.matchAll(/<(?:[\w.-]+:)?col\s([^<>]*)>/g)) {
       const said = m[1] ?? "", at = (name: string) => new RegExp(`\\b${name}="(\\w+)"`).exec(said)?.[1] ?? "";
       if (/^(1|true)$/i.test(at("hidden"))) for (let i = Number(at("min")) - 1; i < Math.min(Number(at("max")), last + 1); i++) if (i >= 0) hiddenColumns.add(i);
     }
     // Merged cells: the first one covers the others.
     const byNumber = new Map(rows.map((row, i) => [row.n, i]));
     let merges = 0;
-    for (const m of cut.after.matchAll(/<(?:[\w.-]+:)?mergeCell\s[^>]*ref="([^"]+)"/g)) {
+    for (const m of cut.after.matchAll(/<(?:[\w.-]+:)?mergeCell\s[^<>]*ref="([^"<]+)"/g)) {
       if (++merges > MAX_MERGES) break;
       const [a, b] = (m[1] ?? "").split(":").map(placeOf), from = a && byNumber.get(a.row);
       if (!a || !b || from === undefined || a.column > last) continue;
@@ -154,7 +157,10 @@ export async function openBook(pack: Pack): Promise<Book> {
     return { rows, columns: last + 1, hiddenColumns, hiddenRows: rows.filter((row) => row.hidden).length, moreRows: cut.more, moreColumns: beyond, formulas };
   };
   const kept = new Map<SheetName, Promise<Sheet>>();
-  return { sheets, read: (sheet) => { const got = kept.get(sheet) ?? read(sheet); kept.set(sheet, got); return got; } };
+  return {
+    sheets, read: keeping(kept, read),
+    weight: (sheet) => kept.has(sheet) || !sheet.part ? 0 : pack.size(sheet.part),
+  };
 }
 
 /** The rows shown, with tabs between the cells, as a spreadsheet takes them. */

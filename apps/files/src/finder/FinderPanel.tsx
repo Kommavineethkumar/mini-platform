@@ -5,9 +5,11 @@ import { mini } from "@mini/sdk";
 import { Button, Chip, ChipGroup, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { api, explain } from "../api";
 import { followFolder } from "../followFolder";
+import { openBytes } from "../kinds/read";
 import { pathSafety, WORKSPACE } from "../policy";
 import { firstDayOf, midnight, spanWords, type Clock } from "./dates";
-import { addKept, KEPT_KEY, MAX_KEPT, MAX_NAME, nameFor, noFilters, readKept, sameSearch, summaryOf, type Asked, type Kept } from "./kept";
+import { addKept, KEPT_KEY, MAX_KEPT, MAX_NAME, nameFor, noFilters, queryOf, readKept, sameSearch, summaryOf, type Asked, type Kept } from "./kept";
+import { officeText, textOf } from "./inside";
 import { createLook, lookedWords, type Look } from "./look";
 import { arrange, fitsFilters, isEmpty, KINDS, kindOf, kindWords, missingWords, plural, rootLengthOf, SIZES, SORTS, starters, whenOf, type Kind, type KindPick, type Query, type WhenPick } from "./model";
 import { understand, without, type Part } from "./phrases";
@@ -31,22 +33,19 @@ export interface FinderHost {
   here: () => void;
 }
 
-const textOf = (base64: string): string | undefined => {
+const bytesOf = (base64: string): Uint8Array => {
   const bin = atob(base64), bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  try { const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); return text.includes("\0") ? undefined : text; } catch { return undefined; }
+  return bytes;
 };
-const makeLook = (here: () => void): Look => createLook({
+const makeLook = (here: () => void, workspace: string | undefined): Look => createLook({
   list: async (folder) => { here(); return api.list(folder); },
-  read: async (path) => { here(); return pathSafety(path).blocked ? undefined : textOf(await mini.fs.read(`${WORKSPACE}/${path}`, { encoding: "base64" })); },
+  read: async (path) => { here(); return pathSafety(path).blocked ? undefined : textOf(bytesOf(await mini.fs.read(`${WORKSPACE}/${path}`, { encoding: "base64" }))); },
+  office: async ({ path, size }) => { here(); return officeText(path, size, openBytes(path, workspace).range); },
   breathe: () => new Promise((done) => setTimeout(done, 0)),
 });
 const clockNow = (): Clock => { const locale = navigator.language || undefined; return { now: Date.now(), firstDay: firstDayOf(locale), locale }; };
 const placeName = (path: string) => path ? path.slice(path.lastIndexOf("/") + 1) : "Workspace";
-const queryOf = (a: Asked, clock: Clock): Query => {
-  const p = understand(a.text, clock);
-  return { words: p.words.map((w) => w.text), kinds: p.kinds.length ? p.kinds : a.kinds, when: p.when ?? (a.when && whenOf(a.when, clock)), size: p.size ?? SIZES.find((s) => s.id === a.size)?.size };
-};
 
 type Menu = { at: "kind" | "when" | "dates-before" | "dates-between" | "size" | "in" | "sort" | "keep"; x: number; y: number };
 /** How long typing rests before the files are looked at, and how long the keys rest before a file opens. */
@@ -74,9 +73,14 @@ function Keep({ start, full, onKeep }: { start: string; full: boolean; onKeep: (
 
 export function FinderPanel({ host }: { host: FinderHost }) {
   const { held, narrow } = host;
-  const [look] = useState<Look>(() => held.look ??= makeLook(host.here));
+  const [look] = useState<Look>(() => held.look ??= makeLook(host.here, held.workspace));
   const [found, setFound] = useState(look.state);
-  useEffect(() => { setFound(look.state); return look.on(() => setFound(look.state)); }, [look]);
+  useEffect(() => {
+    setFound(look.state);
+    const off = look.on(() => setFound(look.state));
+    // Closed, it reads nothing more. What it knows is kept, and it goes on from there when it opens again.
+    return () => { off(); look.rest(); };
+  }, [look]);
   const [asked, setAsked] = useState<Asked>({ text: held.text, kinds: held.kinds, when: held.when, size: held.size });
   const [root, setRoot] = useState(held.root), [sort, setSort] = useState(held.sort), [cursor, setCursor] = useState(held.cursor), [moved, setMoved] = useState(0);
   Object.assign(held, asked, { when: asked.when, size: asked.size, root, sort, cursor });
