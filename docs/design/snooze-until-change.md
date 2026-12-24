@@ -10,7 +10,9 @@ This page says what was decided and where it is. The page watcher that reads the
 * **Choosing.** "When it changes" is one row in the snooze menu, beside Tonight and Tomorrow. One press is enough: the page has a month at
   most, and the notice says so ("snoozed until it changes, or Jan 23 9:00 AM at the latest"), with Undo. The picker has the same choice with
   a day of the person's own, or none. The row is there only for pages Mini may look at by itself.
-* **Coming back.** One notice, with the page's own words ("Hall changed: “Buy tickets”"), also as a system notification. Over the page, one
+* **Coming back.** One notice, with the page's own words ("Hall changed: “Buy tickets”"), also as a system notification. In quiet
+  hours and while Do Not Disturb is on the page comes back without a word, and the notice waits for their end; a page opened or closed by
+  then gets none. Over the page, one
   line says why it is back. **Show** marks the first change in the page, **Next** goes on. What went from the page is said in the line.
 * **The latest day.** When nothing changed until then, the page is back and says that Mini saw no change.
 * **The place on the page.** Every snoozed page opens where it was left, found by the passage that stood there. When that passage is gone, it
@@ -57,6 +59,13 @@ A page Mini could never read is said at once, while the person is still there.
 * **An open Browser view** loads pages ahead (`loadAhead.ts`): a timed one a minute before its time, one that changed as soon as it is back.
   One at a time, silent, and three at most that nobody has looked at yet; the rest load when they are opened. `loadAhead(tabs)` is there for
   other things that open pages at a chosen time.
+
+## A page that is also watched
+
+* **One look for both.** Whoever loads the page, the watch and the snooze that are due go by that look (`shareLook` in `watch/worker.ts`).
+* **One notice.** When the page is back, the watches of that page take the same look too (`catchUp`), and the notice that it is back counts
+  as theirs, also for the daily summary (`tellBack` in `watch/updates.ts`). When the watch was first, the page comes back without a notice.
+* A watch of one part, of a price or for an answer loads the page in its own way and speaks for itself.
 
 ## Not done, and known
 

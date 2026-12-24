@@ -7,7 +7,7 @@ import { PackForm, StartPacking } from "./PackingForms";
 import { groupsOf, progressText, type PackGroup } from "./packs";
 import { useLineOpens } from "./motion";
 import { AddSection, useTicks } from "./parts";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { attempt, bring, moveRows, trips, under, type Desk } from "./shared";
 import type { TripOut } from "./worker";
 
