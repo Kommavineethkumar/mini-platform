@@ -7,8 +7,8 @@
 import { PATH_FN } from "../elementView";
 import { MARK_ATTRS, MAX_ROWS, type CardPart } from "./siteCards";
 
-/** Shared by both scripts: finding text the page draws, without anything typed. */
-const COMMON = `
+/** Shared by the scripts here and core/siteCopyScript.ts: finding text the page draws, without anything typed. */
+export const COMMON = `
   var TYPED = "input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox]";
   var HIDDEN = "script,style,noscript,template,iframe,object,embed";
   var cut = function(v, n){ return String(v == null ? "" : v).slice(0, n); };
@@ -40,14 +40,8 @@ const COMMON = `
     return out;
   };`;
 
-/**
- * Read a page for its card: the places in `parts`, and with none, the facts ready-made cards go by. An expression, as `evalIn`
- * takes them. `parts` must have passed `cardOf`; they go in as JSON.
- */
-export function readCardScript(parts: readonly Pick<CardPart, "find">[]): string {
-  return `(function(parts){
-  try {${COMMON}
-  var find = function(f){
+/** `find(f)`: the part at a card's place, or null when it is gone. Needs `COMMON`. */
+export const FIND = `var find = function(f){
     var at = null;
     try { at = document.querySelector(f.path); } catch (e) {}
     if (!f.mark) return at;
@@ -55,7 +49,16 @@ export function readCardScript(parts: readonly Pick<CardPart, "find">[]): string
     if (at && at.localName === f.mark.tag && at.getAttribute(f.mark.attr) === f.mark.value) return at;
     var marked = withMark(f.mark);
     return marked.length === 1 ? marked[0] : null;
-  };
+  };`;
+
+/**
+ * Read a page for its card: the places in `parts`, and with none, the facts ready-made cards go by. An expression, as `evalIn`
+ * takes them. `parts` must have passed `cardOf`; they go in as JSON.
+ */
+export function readCardScript(parts: readonly Pick<CardPart, "find">[]): string {
+  return `(function(parts){
+  try {${COMMON}
+  ${FIND}
   var shown = function(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   var out = { title: cut(document.title, 400), signIn: false, parts: [] };
   var pw = document.querySelectorAll("input[type=password]");
@@ -140,7 +143,7 @@ export function pickedPartScript(selector: string): string {
     var v = el.getAttribute(ATTRS[i]);
     if (v && v.length <= 100 && withMark({ tag: tag, attr: ATTRS[i], value: v }).length === 1) mark = { tag: tag, attr: ATTRS[i], value: v };
   }
-  return { text: text, rows: rowsOf(el), label: label === text ? "" : label, mark: mark };
+  return { text: text, rows: rowsOf(el), label: label === text ? "" : label, mark: mark, pictured: el.matches("img,canvas,video,svg") || !!el.querySelector("img,canvas,video,svg") };
   } catch (e) { return null; }
 })(${JSON.stringify(selector).replace(/</g, "\\u003c")})`;
 }
@@ -148,12 +151,15 @@ export function pickedPartScript(selector: string): string {
 /**
  * Where the page shows each of these words, for a card the agent suggests: one selector per entry, or null when the words are not
  * there or are there more than once with nothing beside them that is like the label. `text` is matched whole, spaces aside.
+ * With `to`, the last words of a larger part, the answer is the smallest part of the page that holds both.
  */
-export function findWordsScript(words: readonly { label: string; text: string }[]): string {
+export function findWordsScript(words: readonly { label: string; text: string; to?: string }[]): string {
   return `(function(words){
   try {${COMMON}
   ${PATH_FN}
   var tidy = function(v){ return String(v == null ? "" : v).replace(/\\s+/g, " ").trim(); };
+  var asked = words; words = [];
+  for (var w = 0; w < asked.length; w++) { words.push(asked[w]); if (asked[w].to) words.push({ label: "", text: asked[w].to, end: true }); }
   var hits = words.map(function(){ return []; });
   var walk = document.createTreeWalker(document.body, 4), n, seen = 0;
   while ((n = walk.nextNode()) && seen++ < 50000) {
@@ -167,16 +173,30 @@ export function findWordsScript(words: readonly { label: string; text: string }[
       hits[i].push(el);
     }
   }
-  return hits.map(function(found, i){
-    if (found.length === 1) return path(found[0]);
+  var one = function(found, i){
+    if (found.length === 1) return found[0];
     var label = words[i].label.toLowerCase();
     if (!found.length || !label) return null;
     // What stands right before the words settles it first, then what is around them.
     var says = function(n, max){ var t = tidy((n || {}).textContent).toLowerCase(); return t.length < max && t.indexOf(label) >= 0; };
     var near = found.filter(function(el){ return says(el.previousElementSibling, 80); });
     if (!near.length) near = found.filter(function(el){ return says(el.parentElement, 200); });
-    return near.length === 1 ? path(near[0]) : null;
-  });
+    return near.length === 1 ? near[0] : null;
+  };
+  var out = [];
+  for (var q = 0; q < words.length; q++) {
+    var start = one(hits[q], q);
+    if (!words[q + 1] || !words[q + 1].end) { out.push(start && path(start)); continue; }
+    // The smallest part that holds the first words and the nearest last words after them; never the whole page.
+    var ends = hits[++q], best = null;
+    for (var z = 0; start && z < ends.length; z++) {
+      if (!(start.compareDocumentPosition(ends[z]) & 4)) continue;
+      var up = start; while (up && !up.contains(ends[z])) up = up.parentElement;
+      if (up && up !== document.body && up !== document.documentElement && (!best || best.contains(up))) best = up;
+    }
+    out.push(best && path(best));
+  }
+  return out;
   } catch (e) { return null; }
-})(${JSON.stringify(words.map((w) => ({ label: w.label, text: w.text }))).replace(/</g, "\\u003c")})`;
+})(${JSON.stringify(words.map((w) => ({ label: w.label, text: w.text, ...(w.to ? { to: w.to } : {}) }))).replace(/</g, "\\u003c")})`;
 }
