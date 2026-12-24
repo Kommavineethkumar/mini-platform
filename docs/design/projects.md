@@ -88,7 +88,7 @@ from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
 ## From inside an app
 
 A thing goes into a project from where the person sees it, not only from the sidebar. "Add to project…" is in Files (a row's menu, the More of
-the open file and of several picked rows) and in Reader's More for a PDF of the workspace. Mini's own picker takes the menu's place, with
+the open file and of several picked rows), in Reader's More for a PDF of the workspace, and in the Browser, below. Mini's own picker takes the menu's place, with
 the projects of that workspace, a mark on those that have all of it already, and "New project". A row of the Files list can also be dragged onto
 a project in the sidebar.
 
@@ -105,6 +105,58 @@ a project in the sidebar.
   because nothing could open it again.
 
 Code: `sdk/types/projectPick.ts` (shape and what is refused, shared), `frame/projectPickFrames.ts`, and `@mini/kit` `projectPick.ts` for any app.
+
+### In the Browser
+
+One row, "Add to project…", beside the one most like it:
+
+| Where | What goes |
+| --- | --- |
+| More, after "Read page later" | The page in front |
+| The menu of a link, after "Read link later" | The link's page, without opening it |
+| A row's menu in History, Bookmarks and Read later | That page |
+| Bookmarks: "Select", and a folder that is open | The ticked ones; the folder's pages |
+| A tab's menu in the Browser's own tab strip, under "More…" | The tab; with "Add this group to a project…", its group |
+
+* **A page with no tab goes by its address.** An open tab goes by its id, as its sidebar row does. Anything else is named by its address, and is
+  then what a bookmark found with the project's own plus is: a page that is not open (`page:<address>`), which takes the tab's id once a tab
+  shows it. Only the Browser may name an address. It is cleaned there and checked again by the shell, which refuses one with a sign-in part
+  in it and gives the page its id itself.
+* **Never from a private or an agent's tab.** The row is not there, in a list shown in such a tab either, nor for a visit an agent made. The
+  shell also hears nothing of the Browser while such a tab is in front.
+* **What has no address to keep** (a mail link, a file, `data:`, one of Mini's own pages) has no row. When some of several can't go, the Browser
+  says how many were left out.
+* **Fifty at a time.** With more, the row says "Add the first 50 to a project…" before it is pressed.
+* **Its profile stays.** A page from a project profile opens there again. The Browser keeps that by the page's id, in the list it keeps of closed
+  pages, and only once Mini says the page is in a project. Mini is not told of the profile.
+
+Code: `apps/browser/src/core/toProject.ts` (pure), `toProject.ts`, `ui/ToProject.tsx`.
+
+## Keep pages I open here
+
+A thing is never put in a project by itself. A person can choose otherwise for one project, for pages: "Keep pages I open here" is a tick in the
+project's menu, off until they turn it on.
+
+* **Which pages.** One the person opens in the Browser themselves while they are in the project: a new tab, an address typed in an empty tab, a
+  link pressed that opens a tab. Not a private or an agent's tab, not one from another app or from Mini's command bar, not one a live
+  walkthrough or a page check opened, not one brought back from closed tabs, and nothing that was open before. Those are offered under the list
+  as before.
+* **When.** After ten seconds in front at one address without a break. Going to another page or tab, or hiding the window, starts the ten
+  seconds again, so a page that is only passed through does not go in. Once in, the page is followed like any other.
+* **What is said.** The first time in a visit to the project, one line with Undo. After that nothing, until the person comes in again. While
+  the choice is on, the Browser's piece of the project's band has a small mark and says so in its name, before the first page too.
+* **Taking one out is final.** A page taken out, undone or turned down with "Not now" is not put back in during that visit, in the tab it is in or
+  in another at the same address. A tab goes in by itself once at most, so one taken out in another window stays out too.
+* **A team's project.** Putting a page in one changes only the person's own side of it, on this device; the team sees what someone presses Share on
+  and nothing else (see "Sharing"). So the choice is there as well, and its row says "Only you see them, not your team".
+* **Who decides.** The Browser hears only that the choice is on (`labs.projects.keep {on}`), and answers with a tab's id when the person opens one
+  (`project.opened`): only it can tell the person's press from another app's link. The time, the page and the project are the shell's.
+  While presenting, locked, or with someone beside the person it is told that the choice is off, and nothing goes in.
+* **Kept** as `keep` on the project, on this device. A Mini from before this drops it when it next saves the project: the choice is then off, and the
+  pages stay.
+* The Agent can look up the names of kept pages like those of anything else in the project ("What the Agent sees").
+
+Code: `state/projectKeep.ts` (pure), `frame/projectKeepFrames.ts`, and `personOpened` in `apps/browser/src/toProject.ts`.
 
 ## Environments
 
@@ -237,13 +289,13 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   "more". In the tabs-only sidebar the shelf is one folded line, which opens by itself when a tab is held over it.
 * **Going in.** The tile glides from its row to the top, and the list becomes the project: the band, now made of buttons that open
   each app, then its things by app, open ones first. "Everything" goes back.
-* **Adding.** From an app, see "From inside an app". Here: drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
+* **Adding.** From an app, see "From inside an app"; pages by themselves, see "Keep pages I open here". Here: drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
   The plus in a project lists what is open and the apps, and from two letters on also finds notes, chats, files, tasks, bookmarks
   and visited pages that are not open, with the search the palette uses. A file is listed once, with its folder and the app that opens
   it: Reader for a PDF it knows, else Files, else the Editor, unless the project has it under one of them already. "New note" inside a
   project puts the note in it.
 * **Not in this project yet.** What is in front, and what was opened since the person came in, is offered under the list with one
-  press to add it. It is never put in by itself.
+  press to add it. It is never put in by itself, but for pages where the person chose "Keep pages I open here".
 * **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again. They stay in the
   project either way, and a pinned page is left open. See "Picked up as it was left".
 * **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a

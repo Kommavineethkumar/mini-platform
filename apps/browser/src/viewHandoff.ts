@@ -3,6 +3,7 @@ import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { owners, pages, takePageCommitted } from "./pages";
 import { activate, openTab as openTabHere, reopenClosedTab, switchableTabs } from "./tabActions";
 import { recentTabs } from "./core/recentTabs";
+import { notThePerson } from "./openedBy";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
 import { STORE_PREFIX, validKey } from "./core/identity";
@@ -17,7 +18,7 @@ import { APP_ID } from "./widgets";
 import { passageQuote, tabShowing } from "./core/openQuote";
 
 /** A tab opened here was asked for elsewhere: another app, another view or Mini itself. It is not one the person opened in the Browser. */
-const openTab = (url: string, opts: Parameters<typeof openTabHere>[1] = {}) => openTabHere(url, { ...opts, elsewhere: true });
+const openTab: typeof openTabHere = (...args) => notThePerson(() => openTabHere(...args));
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again

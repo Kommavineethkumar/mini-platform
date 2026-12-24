@@ -15,18 +15,19 @@ export const projectTabIds = signal<ReadonlySet<string> | null>(null);
 export const watchProjectTabs = (m: LabCommandSource): (() => void) =>
   m.on("command", (cmd) => {
     if (cmd?.name !== PROJECT_PAGES_COMMAND) return;
+    const before = projectTabIds.peek();
     projectTabIds.value = parseProjectPages(cmd.args);
-    settleAsked();
+    settleAsked(before);
   });
 
 /** Pages the person asked to put in a project, by the id they get there: kept only once the shell says one is in. The last ask counts. */
 let asked: { workspace: string | undefined; recs: readonly ProjectTab[] } | null = null;
 export function rememberIfAdded(recs: readonly ProjectTab[]): void { asked = recs.length ? { workspace: mini.context?.workspace, recs } : null; }
-function settleAsked(): void {
+function settleAsked(before: ReadonlySet<string> | null): void {
   const ids = projectTabIds.peek();
   if (!asked || !ids) return;
   if (asked.workspace !== mini.context?.workspace) { asked = null; return; }
-  const inside = asked.recs.filter((r) => ids.has(r.tabId));
+  const inside = asked.recs.filter((r) => ids.has(r.tabId) && !before?.has(r.tabId)); // just now, by that ask
   if (!inside.length) return;
   asked = null;
   void rememberProjectTabs(inside);

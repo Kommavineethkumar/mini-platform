@@ -15,6 +15,7 @@ import { ensurePage, evalIn, navigate, pages, webviewIdOf } from "../pages";
 import { hostOf } from "../core/url";
 import { activeTab, dispatch, tabs } from "../state";
 import { activate, closeTab, openTab } from "../tabActions";
+import { notThePerson } from "../openedBy";
 import { warnedTabs } from "../linkWarn";
 import { heldTabs } from "../profileState";
 import { wv } from "../webview";
@@ -64,7 +65,7 @@ function pageDriver(tabId: string | undefined, profile: string | undefined, onTa
       const before = tab ? await ask<unknown>("hello").then((r) => r.doc, () => "") : "";
       const from = Date.now();
       if (!tab) {
-        tab = await openTab(url, { profile: profile ?? null, elsewhere: true });
+        tab = await notThePerson(() => openTab(url, { profile: profile ?? null }));
         onTab(tab);
         const t = tabs.peek().tabs.find((x) => x.id === tab);
         // A Browser that is not on screen opens no page by itself.

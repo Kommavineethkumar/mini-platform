@@ -4,6 +4,7 @@
 import { isWebUrl } from "./core/url";
 import { KV } from "./core/types";
 import { openTab } from "./tabActions";
+import { notThePerson } from "./openedBy";
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { mini } from "./mini";
 import { webviewIdOf } from "./pages";
@@ -31,8 +32,9 @@ export async function openAction(input: { url?: unknown }, ctx?: UiHandlerCtx) {
     const result = await navigateAction({ url: input.url, newTab: true });
     return { opened: true, tabId: result.tabId };
   }
-  await assertAllowed(input.url, { agent: false });
-  return { opened: true, tabId: await openTab(input.url, { elsewhere: true }) };
+  const { url } = input;
+  await assertAllowed(url, { agent: false });
+  return { opened: true, tabId: await notThePerson(() => openTab(url)) };
 }
 
 /** Every UI-handled agent action, registered at boot before its code loads. A test checks this against `WRAPPED` and the manifest. */

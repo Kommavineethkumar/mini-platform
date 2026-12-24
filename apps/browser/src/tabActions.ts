@@ -3,6 +3,7 @@ import { signal } from "@preact/signals";
 import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, tabsBefore, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { projectTabOf, withOpenNeighbour, type ProjectTab } from "./core/projectTabs";
 import { projectTabIds, rememberProjectTabs } from "./projectTabs";
+import { isThePerson } from "./openedBy";
 import { personOpened } from "./toProject";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import { findTab, groupTail, tabName, type TabAction } from "./core/tabs";
@@ -35,7 +36,8 @@ const titleKnownFor = (url: string, profile: string | undefined) => knownTitle(u
  * Open a tab. `profile` is the project profile (`project-<key>`); without one a tab opens in the profile the person chose for
  * new tabs, or, when it opens next to another tab (`after`), in that tab's profile, so "open beside" stays in its project.
  */
-export async function openTab(url: string, opts: { private?: boolean; after?: string; activate?: boolean; group?: string | null; parentId?: string | null; profile?: string | null; privateZoom?: number; openedBy?: OpenedBy; /** Not the person's own press here: another app's link, a check or a shared session. */ elsewhere?: true } = {}) {
+export async function openTab(url: string, opts: { private?: boolean; after?: string; activate?: boolean; group?: string | null; parentId?: string | null; profile?: string | null; privateZoom?: number; openedBy?: OpenedBy } = {}) {
+  const theirs = isThePerson() && !opts.openedBy;
   const id = uid("t");
   if (!opts.private && opts.activate !== false) preconnectUrl(url);
   const beside = opts.after ? findTab(tabs.value.tabs, opts.after) : undefined;
@@ -51,7 +53,7 @@ export async function openTab(url: string, opts: { private?: boolean; after?: st
     actions.push({ type: "update", id, patch: { zoom: cleanZoom(opts.privateZoom) } });
   }
   await dispatch(...actions);
-  if (!opts.elsewhere && !opts.openedBy) personOpened({ id, private: opts.private });
+  if (theirs) personOpened({ id, private: opts.private });
   return id;
 }
 

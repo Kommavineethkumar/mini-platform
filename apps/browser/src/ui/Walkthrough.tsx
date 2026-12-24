@@ -13,6 +13,7 @@ import { mini } from "../mini";
 import { evalIn, findIn, navigate, pages, waitLoaded, webviewIdOf } from "../pages";
 import { activeTab, tabs } from "../state";
 import { activate, copyText, openTab } from "../tabActions";
+import { notThePerson } from "../openedBy";
 import { wv } from "../webview";
 import {
   follow, identityFor, inviteCode, newWalkthroughRoomName, openWalkthroughRoom, parseInviteCode, present,
@@ -193,7 +194,7 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
         if (!current() || !stillWalkthroughTab()) return;
         await navigate(tabId, step.url);
       }
-    } else tabId = await openTab(step.url, { private: identityFor(room.scope).private, elsewhere: true });
+    } else tabId = await notThePerson(() => openTab(step.url, { private: identityFor(room.scope).private }));
     nav.tab = tabId;
     if (!current()) return;
     const loaded = await waitLoaded(tabId, STEP_LOAD_MS);
