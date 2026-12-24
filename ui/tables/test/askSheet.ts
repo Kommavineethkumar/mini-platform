@@ -84,6 +84,27 @@ export const bank = (): Sheet => sheetOf([date("Date"), "Description", money("Mo
   2026-03-02 | Rent       | $900.00 |           | $3,164.45
   2026-03-15 | Salary     |         | $2,000.00 | $5,164.45`));
 
+export const household = (): Sheet => sheetOf([date("Date"), "Type", "Category", "Account", money("Amount")], lines(`
+  2026-01-05 | Income  | Salary | Joint | $3,000.00
+  2026-01-06 | Expense | Rent   | Joint | $1,200.00
+  2026-01-09 | Expense | Food   | Visa  | $88.00
+  2026-02-05 | Income  | Salary | Joint | $3,000.00
+  2026-02-06 | Expense | Rent   | Joint | $1,200.00
+  2026-03-08 | Expense | Food   | Visa  | $92.00`));
+
+export const staff = (): Sheet => sheetOf(["First name", "Last name", "Department", "Job title", date("Start date"), money("Salary"), number("Age"), yesno("Remote")], lines(`
+  Ann | Lee  | Sales | Rep      | 2020-02-01 | $50,000.00 | 34 | Yes
+  Bo  | Park | Sales | Manager  | 2018-05-01 | $80,000.00 | 45 | No
+  Cat | Orr  | IT    | Engineer | 2021-09-15 | $70,000.00 | 29 | Yes
+  Dan | Fox  | IT    | Manager  | 2016-03-01 | $95,000.00 | 51 | No
+  Eve | Lee  | IT    | Engineer | 2024-06-01 | $72,000.00 | 31 | Yes`));
+
+export const tasks = (): Sheet => sheetOf(["Task", "Assignee", "Status", "Priority", date("Due date"), date("Completed"), number("Estimate")], lines(`
+  Write brief | Kim | Done        | High   | 2026-04-01 | 2026-04-02 | 3
+  Build page  | Raj | In progress | High   | 2026-04-25 |            | 8
+  Test page   | Kim | To do       | Low    | 2026-05-02 |            | 5
+  Call client | Raj | Done        | Medium | 2026-03-10 | 2026-03-09 | 1`));
+
 export const contacts = (): Sheet => sheetOf(["Name", "Email", "Phone", "City", "Group", "Notes"], lines(`
   Ada Poe   | ada@x.io  | +1 555 0101 | Leeds | Family | Allergic to nuts
   Ben Orr   | ben@x.io  |             | Leeds | Work   |

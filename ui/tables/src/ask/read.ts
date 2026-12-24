@@ -5,9 +5,9 @@ import type { Every, Filter, Measure, Question, Sheet } from "../types";
 import { keysOf, NUMBER, once, wordsOf } from "./cells";
 import { canAdd, canAverage, fits } from "./fits";
 import { calendarOf } from "./groups";
-import { ALIKE, COMMON, MONEY_ROW, NUMBERS, QUIET, ROW, ROW_OF, SAME, SPENDING } from "./lexicon";
+import { ALIKE, COMMON, MEMBERS, MONEY_ROW, NUMBERS, PEOPLE, QUIET, ROW, ROW_OF, SAME, SPENDING } from "./lexicon";
 import { type Hit, Line, lineOf, plain, type Ref } from "./line";
-import { isId, isLevel, isMoneyColumn, isWho, single, splitName, spread } from "./names";
+import { isId, isLevel, isMoneyColumn, isPieces, isWho, outgoing, single, splitName, spread } from "./names";
 import { stepOf } from "./say";
 import { dayOf, MONTHS, monthOf, placed, type Span, shifted, todayOf, whole } from "./time";
 import { monthStart, startOf } from "./show";
@@ -39,21 +39,21 @@ class Reader {
   private order: Question["order"];
   private top: number | undefined;
   private readonly only: { at: number; filter: Filter }[] = [];
-  /** A figure asked for by its size but not by its column: "how much", "the most". */
-  private readonly named = new Set<number>();
   private torn = false;
   private typed = "";
 
   constructor(private readonly sheet: Sheet, private readonly today: number) {}
 
   read(typed: string): Reading {
-    this.line = lineOf(typed, dayOf, NUMBERS);
+    this.line = lineOf(typed.replace(new RegExp(`\\b(${MONTHS})[-–](?=(?:${MONTHS})\\b)`, "giu"), "$1 - "), dayOf, NUMBERS);
     this.typed = typed.toLowerCase();
     this.phrases();
     this.entities(2);
     this.times();
     this.entities(1);
     this.loose();
+    // "Total for it", where a team is called IT: the word may be the value, or no more than a word.
+    if (this.line.marks.some((w) => QUIET.has(w) && /^\p{Ll}+$/u.test(w) && valueNamed(this.sheet, [w === "as" ? "a" : w]))) this.doubt = true;
     this.line.marks = this.line.marks.map((w) => SAME.get(w) ?? w);
     this.slipsOfTheGrammar();
     this.torn = this.line.marks.some((w, i, all) => w[0] === "C" && /[ ](in|on|by|for|from|to|of)$/i.test(this.line.raws[i]) && (/^T/.test(all[i + 1] ?? "") || (/^V/.test(all[i + 1] ?? "") && !this.line.ref(all[i + 1], "value")?.hits.some((h) => this.line.ref(w, "col")?.cols.includes(h.col)))));
@@ -116,17 +116,20 @@ class Reader {
     if (namedInFull(sheet, [word]).length) {
       if (/^(by|per|each|every|across)$/.test(back(b))) return true;
       if (/^(average|avg|mean|median|highest|lowest|biggest|smallest|largest|max|maximum|min|minimum|different|distinct|unique|earliest|latest|sum|up|value|values)$/.test(back(b))) return true;
-      if (/^(where|only|whose|with|and)$/.test(back(1)) && !!next) return true;
+      if (/^(where|only|whose|with|and)$/.test(back(1)) && next) return true;
       // "month is march", but "what is the total".
-      if (/^(is|are|=|over|under|above|below|between|contains|>|<|>=|<=)$/.test(next) && !/^(what|who|when|where|how|which|total|count|average|sum|add|by)$/.test(word)) return true;
+      if (/^(is|are|=|over|under|above|below|more|less|between|contains|>|<|>=|<=)$/.test(next) && !/^(what|who|when|where|how|which|total|count|average|sum|add|by)$/.test(word)) return true;
       if (/^(day|week|month|quarter|year)s?$/.test(word) && /^(which|what|per|each|every|by|for)$/.test(back(1))) return true;
       // "Paid orders", "not paid": a yes/no column called by its name.
       if (namedInFull(sheet, [word]).some((c) => this.kind(c) === "yesno") && (/^(not|is|are|were|un)$/.test(back(1)) || ROW.has(single(next)) || ROW_OF.has(single(next)) || (next && namedInPart(sheet, [next]).length > 0))) return true;
       if (/^(spent|cost|costs|paid|price|value|order|title)$/.test(word) && /^(total|much)$/.test(back(1))) return true;
     }
+    // "US" and "IT" are no "us" and "it".
+    if (/^\p{Lu}+$/u.test(line.raws[i]) && /\p{Ll}/u.test(line.raws.join("")) && word !== "i" && valueNamed(sheet, [word])) return true;
     // A value that is an everyday word: only straight after the column it is in.
     const col = line.ref(back(b), "col") ?? (b === 2 && line.ref(back(3), "col"));
-    return !!col && !!valueNamed(sheet, [word])?.hits.some((h) => col.cols.includes(h.col));
+    const beside = [...(col ? col.cols : []), ...namedInPart(sheet, [next || "?"])];
+    return !!valueNamed(sheet, [word])?.hits.some((h) => beside.includes(h.col));
   }
 
   /** Words that are part of a name or a value, another word for one, or one with a slip in it. */
@@ -137,19 +140,21 @@ class Reader {
       if (!/^[\p{Ll}\p{Lo}\p{M}\p{N}]+$/u.test(w) || ((COMMON.has(w) || ROW.has(single(w))) && w !== "who")) continue;
       if (w === "who") {
         const cols = namedAlike(sheet, w);
-        if (cols.length && line.marks[i - 1] !== "people") { line.marks[i] = "which"; line.marks.splice(i + 1, 0, line.mark({ is: "col", cols })); line.raws.splice(i + 1, 0, ""); line.at.splice(i + 1, 0, line.at[i]); i++; }
+        // "The people who" only says which people.
+        if (line.marks[i - 1]?.[0] === "C") { line.marks[i] = "that"; continue; }
+        if (cols.length) { line.marks[i] = "which"; line.marks.splice(i + 1, 0, line.mark({ is: "col", cols })); line.raws.splice(i + 1, 0, ""); line.at.splice(i + 1, 0, line.at[i]); i++; }
         continue;
       }
       let n = 1;
       while (i + n < line.marks.length && /^\p{Ll}+$/u.test(line.marks[i + n]) && !COMMON.has(line.marks[i + n]) && namedInPart(sheet, line.marks.slice(i, i + n + 1)).length) n++;
       const run = line.marks.slice(i, i + n), part = namedInPart(sheet, run), value = n === 1 ? valueWith(sheet, w) : null;
-      const rowish = ROW_OF.has(single(w));
+      const rowish = ROW_OF.has(single(w)), alike = n === 1 ? namedAlike(sheet, w) : [], pieces = /^(unit|piece)$/.test(single(w)) ? alike.filter((c) => !part.includes(c)) : [];
       let ref: Ref | null = null;
       // "Units" are the quantity, though "Unit price" has the word too.
-      if (part.length) ref = { is: "col", cols: n === 1 ? [...new Set([...part, ...namedAlike(sheet, w)])] : part, part: n === 1 && rowish, ...(value ? { doubt: true } : {}) };
+      if (part.length) ref = { is: "col", cols: pieces.length ? pieces : part, part: n === 1 && rowish, ...(value ? { doubt: true } : {}) };
       else if (value) ref = value;
       else if (rowish || SPENDING.has(w)) continue;
-      else { const alike = namedAlike(sheet, w); ref = alike.length ? { is: "col", cols: alike } : misspelt(sheet, w); }
+      else ref = alike.length ? { is: "col", cols: alike } : misspelt(sheet, w);
       if (ref) line.put(i, i + n, line.mark(ref));
     }
   }
@@ -181,6 +186,13 @@ class Reader {
     line.take(`${M} ${N} (?:, )?${N}`, (m) => isYear(m[3]) ? on(m[2], m[1], m[3]) : null);
     line.take(`${M} (?:of |in )?${N}`, (m) => isYear(m[2]) ? time(whole(monthStart(num(m[2]), monthOf(m[1])), "month")) : on(m[2], m[1]));
     line.take(`${N} (?:of )?${M}`, (m) => on(m[1], m[2]));
+    // "1 to 15 March": the first day waits for the month of the second.
+    line.take(`(?:from |between )?${N} (?:to|until|till|through|and|-) (T\\d+)`, (m) => {
+      const t = line.ref(m[2], "time")?.span, first = num(m[1]);
+      if (!t || !day(m[1]) || t.unit !== "day" || line.at[line.marks.indexOf(m[1])] === undefined) return null;
+      if ("from" in t) { const d = new Date(t.from), a = dayOf(d.getUTCFullYear(), d.getUTCMonth(), first); return a && "from" in a && a.from <= t.from ? time({ from: a.from, to: t.to, unit: "day" }) : null; }
+      return t.day && first <= t.day ? time({ ...t, day: first, last: t.day }) : null;
+    });
     line.take(`${M} (last|this|next) year`, (m) => time(whole(monthStart(new Date(today).getUTCFullYear() + { last: -1, this: 0, next: 1 }[m[2] as "last"], monthOf(m[1])), "month")));
     line.take(`week of (T\\d+)`, (m) => { const t = line.ref(m[1], "time"); return t && "from" in t.span && t.span.unit === "day" ? time(whole(t.span.from, "week")) : null; });
 
@@ -190,7 +202,11 @@ class Reader {
     line.take(`${N} quarter(?: (?:of |in )?${N})?`, (m) => { const q = NTH[line.ref(m[1], "number")?.text ?? ""]; return q && (!m[2] || isYear(m[2])) ? quarter(q, m[2]) : null; });
 
     line.take("(?:year to date|ytd|so far this year|this year so far)", () => time({ from: startOf(today, "year"), to: whole(today, "day") && today + 86_399_999, unit: "month" }));
-    line.take(`(?:the )?(last|past|previous|this|current|next) (day|week|month|quarter|year)`, (m) => time(shifted(today, m[2] as Every, /^(this|current)$/.test(m[1]) ? 0 : m[1] === "next" ? 1 : -1)));
+    line.take(`(?:the )?(last|past|previous|this|current|next) (day|week|month|quarter|year)`, (m) => {
+      const span = shifted(today, m[2] as Every, /^(this|current)$/.test(m[1]) ? 0 : m[1] === "next" ? 1 : -1);
+      // "The past week" may be the seven days up to now.
+      return time(m[1] === "past" && "from" in span ? { ...span, doubt: true } : span);
+    });
     line.take(`(?:the )?(?:last|past|previous) ${N} (days|weeks|months|quarters|years)`, (m) => {
       const n = num(m[1]), unit = unitOf(m[2]), end = today + 86_399_999;
       if (!Number.isInteger(n) || n < 1 || n > 5_000) return null;
@@ -240,7 +256,11 @@ class Reader {
       // "Shipped in March" is the ship date, or at least may be.
       const own = from.filter((c) => names(c).some((w) => [...said].some((x) => x === w || (w.length > 2 && x.startsWith(w)))));
       const main = from.filter((c) => !names(c).some((w) => /^(ship|shipped|shipping|due|delivery|delivered|end|ended|expiry|expires|updated|modified|birth|birthday|return|returned|closed|paid|completed)$/.test(w)));
-      if (own.length === 1) from = own; else if (!own.length && main.length === 1) from = main;
+      if (own.length === 1) {
+        from = own;
+        // "Shipped" may have been the status all the while.
+        if (this.line.marks.some((m, i) => m[0] === "V" && plain(this.line.raws[i]).some((x) => names(own[0]).some((w) => x.startsWith(w))))) this.doubt = true;
+      } else if (!own.length && main.length === 1) from = main;
     }
     if (from.length > 1) this.doubt = true;
     return from[0] ?? null;
@@ -251,6 +271,8 @@ class Reader {
     // "Except March" is a span with a hole in it, which a question cannot hold.
     if (line.has(`(?:not|except|without|outside|apart|other)(?: (?:in|for|on|from|than|the|of))* T\\d+`)) { this.doubt = true; return; }
     const during = (at: number, beside: string, use: (col: number) => { from?: number; to?: number; doubt: boolean } | null): string | null => {
+      // "Orders before 2026": the orders are what is asked for, and only the dates are a condition.
+      if (line.ref(beside, "col")?.part) return null;
       const c = beside || undefined, year = this.yearColumn(), col = this.dateColumn(c);
       if (col === null) {
         // A table with a column of years and no dates: "since 2024" is about that column.
@@ -305,7 +327,6 @@ class Reader {
     const ref = this.line.ref(mark, "col"), cols = ref?.cols.filter(will) ?? [];
     if (!ref || !cols.length) return null;
     if (cols.length > 1 || ref.doubt) this.doubt = true;
-    this.named.add(cols[0]);
     return cols[0];
   }
   /** The words a yes/no column writes its answers in. */
@@ -317,19 +338,22 @@ class Reader {
 
   /** What is said of a column that is named: "status is open", "amount over 500", "no category", "what contains lunch". */
   private conditions(): void {
-    const { line } = this, C = "(C\\d+)", N = "(N\\d+)", V = "(V\\d+)", intro = "(?:(?:where|only|with|whose|if|that|which|and) )?(?:the )?";
+    const { line } = this, C = "(C\\d+)", N = "(N\\d+)", V = "(V\\d+)", intro = "(?:(?:where|only|with|whose|if|when|that|which|and) )?(?:the )?";
     // Dollars after a number say what kind of number it is, and no more.
     line.take(`${N} (?:dollars?|euros?|pounds?|rupees?|yen|usd|eur|gbp|inr|cents?)`, (m) => m[1]);
     // "Average order total" is a total; "order" only says of what.
     line.take(`${C} (?=C\\d+ )`, (m) => { const ref = line.ref(m[1], "col"), next = line.ref(this.next(m[1]), "col"); return ref?.part && next?.cols.some((i) => this.kind(i) === "number") ? ";" : null; });
+    line.take(`${C} (?:value|amount|worth)`, (m) => line.ref(m[1], "col")?.part ? "amount" : null);
     line.take(`${N} percent`, (m) => { const n = line.ref(m[1], "number"); return n && line.mark({ ...n, percent: true }); });
 
     line.take(`${intro}${C} (not )?(?:do(?:es)? (not )?)?(?:contains|has|with|says?)(?: the word)? (Q\\d+|V\\d+|\\p{L}+)`, (m, at) => {
       const col = this.line.ref(m[1], "col"), text = line.ref(m[4], "quote")?.text ?? line.ref(m[4], "value")?.has ?? (line.ref(m[4], "value") ? line.raws[line.marks.indexOf(m[4])] : /^\p{Ll}/u.test(m[4]) && !COMMON.has(m[4]) ? m[4] : undefined);
-      if (m[2] || m[3] || !text || !col || (/ (has|with) /.test(m[0]) && this.kind(col.cols[0]) !== "text")) return null;
+      if (m[2] || m[3] || !text || !col) return null;
+      // "People who had lunch" are not people called Lunch.
+      if (/ (has|with) /.test(m[0]) && m[4][0] !== "Q") return null;
       const c = this.col(m[1]);
       if (c === null) return null;
-      if (m[4][0] !== "Q") this.partOfWords(c, text);
+      this.partOfWords(c, text, m[4][0] === "Q");
       return this.where(at, { column: c, is: "has", text });
     });
     line.take(`(?:with |has )?(Q\\d+) in (?:the )?${C}`, (m, at) => { const q = line.ref(m[1], "quote"), c = this.col(m[2]); return q && c !== null ? this.where(at, { column: c, is: "has", text: q.text }) : null; });
@@ -338,18 +362,27 @@ class Reader {
       if (cols.length !== 1) return null;
       return this.where(at, { column: cols[0], is: "has", text });
     });
-    line.take(`contains ${V}`, (m, at) => { const v = line.ref(m[1], "value"); if (!v || v.hits.length !== 1) return null; this.partOfWords(v.hits[0].col, v.has ?? plain(v.hits[0].value).join(" ")); return this.where(at, { column: v.hits[0].col, is: "has", text: v.has ?? plain(v.hits[0].value).join(" ") }); });
+    line.take(`contains ${V}`, (m, at) => {
+      const v = line.ref(m[1], "value");
+      if (v?.hits.length !== 1) return null;
+      const { col, value } = v.hits[0], text = v.has ?? value;
+      this.partOfWords(col, text);
+      return this.where(at, { column: col, is: "has", text });
+    });
 
     // Its column beside it settles which value is meant.
     line.take(`${intro}${C} (?:is )?(not |except )?(?:is )?(?:in |for )?${V}((?: (?:,|or|and|, or|, and) V\\d+)*)`, (m, at) => {
       const col = line.ref(m[1], "col"), hits = [m[3], ...(m[4].match(/V\d+/g) ?? [])].map((v) => ({ v, hit: line.ref(v, "value")?.hits.find((h) => col?.cols.includes(h.col)) }));
       const c = hits[0].hit?.col;
       if (c === undefined || hits.some((h) => h.hit?.col !== c)) return null;
+      // "By country, excluding France" still asks for the countries.
+      if (m[2] && /^(by|per|which|what|across)$/.test(this.beforeAny(at))) return null;
       return this.values(at, c, hits.map((h) => h.v), !!m[2]);
     });
-    line.take(`${intro}(?:in |for )?(?:the )?${V} ${C}`, (m, at) => {
-      const c = line.ref(m[2], "col"), hit = line.ref(m[1], "value")?.hits.find((h) => c?.cols.includes(h.col));
-      return hit && !/^(over|under|more|less|between)$/.test(this.next(m[2])) ? this.values(at, hit.col, [m[1]], false) : null;
+    line.take(`${intro}(?:in |for )?(?:the )?(V\\d+(?: (?:,|or|and|, or|, and) V\\d+)*) ${C}`, (m, at) => {
+      const c = line.ref(m[2], "col"), marks = m[1].match(/V\d+/g) ?? [], col = line.ref(marks[0], "value")?.hits.find((h) => c?.cols.includes(h.col))?.col;
+      if (col === undefined || !marks.every((v) => line.ref(v, "value")?.hits.some((h) => h.col === col))) return null;
+      return /^(over|under|more|less|between)$/.test(this.next(m[2])) ? null : this.values(at, col, marks, false);
     });
 
     line.take(`${intro}${C} (?:is )?(not )?(yes|no|true|false)`, (m, at) => {
@@ -378,9 +411,10 @@ class Reader {
     this.limitPatterns((cmp) => [`${intro}${C} (?:is )?(?:of )?${cmp}`, `${intro}${cmp} ${C}`]);
   }
   /** "Tea" is also in "team" and "steak". Unless it was put in quotation marks, finding those is not what was meant. */
-  private partOfWords(col: number, text: string): void {
+  private partOfWords(col: number, text: string, quoted = false): void {
     const { folds } = wordsOf(this.sheet, col), t = text.toLowerCase();
-    if (folds.some((f) => f.includes(t) && !` ${plain(f).join(" ")} `.includes(` ${plain(t).join(" ")} `))) this.doubt = true;
+    if (!folds.some((f) => f.includes(t))) this.doubt = true;
+    if (!quoted && folds.some((f) => f.includes(t) && !` ${plain(f).join(" ")} `.includes(` ${plain(t).join(" ")} `))) this.doubt = true;
   }
   private next(mark: string): string { return this.line.marks[this.line.marks.indexOf(mark) + 1] ?? ""; }
 
@@ -403,6 +437,8 @@ class Reader {
       const marks = m.slice(1).filter(Boolean), c = marks.find((x) => x[0] === "C"), ns = marks.filter((x) => x[0] === "N").map((x) => line.ref(x, "number"));
       const [a, b] = ns;
       if (!a || (ns.length > 1 && !b)) return null;
+      const last = marks[marks.length - 1];
+      if (last[0] === "N" && /^(to|-)$/.test(this.next(last))) return null;
       const percent = ns.some((n) => n?.percent), money = ns.some((n) => n?.money), bare = cmp.startsWith("(?:exactly");
       // "Top 5 categories" and "5 hours" are not "category is 5".
       if (bare && (!c || (!m[0].includes(`${c} `) && !/exactly/.test(m[0])) || /^(top|bottom|first|last|highest|lowest|most|fewest)$/.test(this.before(marks[1] ?? "")))) return null;
@@ -415,7 +451,7 @@ class Reader {
         if (/^(rows?|entries|records?|times?|days?|weeks?|months?|years?)$/.test(this.next(marks[marks.length - 1])) || new RegExp(`^(${ROWS})$`).test(this.next(marks[marks.length - 1]))) return null;
         // "At least 2 lunches" is a number of rows too.
         if (/^V/.test(this.next(marks[marks.length - 1]))) return null;
-        const main = this.figure(money);
+        const main = this.onlyFigure() ?? this.figure(money);
         if (!main) return null;
         // Without a sign on it, 5 may be dollars or pieces.
         if (!main.sure || (!money && this.sheet.columns.some((k, i) => i !== main.col && canAdd(k) && !isId(this.sheet, i)))) this.doubt = true;
@@ -428,14 +464,16 @@ class Reader {
       if (cmp.includes(` or (N`) && keysOf(this.sheet, col).digits !== 0) return null;
       // "Which people spent over 500" is about each person's sum, and "customers over 500" may be: only a plain "where" is about the rows.
       const said = line.raws.filter((_, i) => line.at[i] <= at).join(" ").toLowerCase();
-      const opens = c ? this.beforeAny(m[0].trim().split(" ")[0], at) : "";
+      const opens = c ? this.beforeAny(at) : "";
       if (!/\b(where|only|whose|if)\b(?!.*\b(which|who|what)\b)/.test(`${said} ${m[0]}`) && !(c && opens === "for" && !this.which)) this.unsaidLimit = true;
+      // "How many hours over 7": the hours past the seventh, or the rows with more than seven?
+      if (/^(many|much)$/.test(opens) && !/^(where|only|with|that|which)/.test(m[0]) && !isLevel(this.sheet, col)) this.doubt = true;
       return this.where(at, { column: col, is: "between", ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) });
     });
   }
   private unsaidLimit = false;
   /** The mark before the one that stands at a place in what was typed. */
-  private beforeAny(_: string, at: number): string { return this.line.marks[this.line.at.indexOf(at) - 1] ?? ""; }
+  private beforeAny(at: number): string { return this.line.marks[this.line.at.indexOf(at) - 1] ?? ""; }
   private before(mark: string): string { return this.line.marks[this.line.marks.indexOf(mark) - 1] ?? ""; }
   private limits(): void { this.limitPatterns((cmp) => [`(?:(?:where|only|with|that|which) )?(?:is |costs? |cost |of )?${cmp}`]); }
 
@@ -526,6 +564,8 @@ class Reader {
     // "The top people by number of orders": the figure, not another group.
     line.take("by (?=(?:the )?(?:total|average|median|number|count|how)\\b)(the|total|average|median|number|count|how)", (m) => { if (!this.by) return null; this.order ??= "most"; return m[1] === "the" ? ";" : m[1]; });
 
+    // "Which 3 people spent the most", "the three teams with the lowest hours".
+    line.take(`(?:which |what |the )?${N} ${C}(?= (?:.* )?(?:${MOST}|${LEAST}) )`, (m) => { const c = group(m[2]); if (c === null || this.by || !this.few(m[1])) return null; set(c); this.which = true; return ";"; });
     // "The team with the most hours" asks which team.
     const sized = `(?: (?:with|that|which|has|is))+(?= (?:the )?(?:${MOST}|${LEAST}) )`;
     if (!line.has("which C\\d+")) {
@@ -639,12 +679,18 @@ class Reader {
   private counted(mark: string): Measure | null {
     const { sheet } = this, ref = this.line.ref(mark, "col");
     if (!ref) return null;
+    // First and last names say who somebody is only together: such a table has a row for each.
+    const parts = ref.cols.filter((i) => isWho(sheet, i) && /\b(first|last|sur|given|family)[ _-]?names?\b/i.test(sheet.columns[i].name));
+    if (parts.length > 1) {
+      const whole = new Set(Array.from({ length: sheet.rows }, (_, r) => parts.map((i) => sheet.text(r, i).trim().toLowerCase()).join("\n")));
+      if (whole.size < sheet.rows) this.doubt = true;
+      return { of: "rows" };
+    }
     const ids = ref.cols.filter((i) => isId(sheet, i) && this.kind(i) !== "date"), things = ref.cols.filter((i) => this.kind(i) === "text" && !ids.includes(i));
     const pool = ref.part && !ids.length ? [] : ids.length ? ids : things;
     if (!pool.length) return ref.part ? { of: "rows" } : null;
     if (pool.length > 1 || ref.doubt) this.doubt = true;
     const column = pool[0], { different, filled } = spread(sheet, column);
-    this.named.add(column);
     return filled === sheet.rows && different === sheet.rows ? { of: "rows" } : { of: "different", column };
   }
   /** Whether the table shows some sign that its rows are these. */
@@ -656,6 +702,11 @@ class Reader {
     return MONEY_ROW.has(w) && this.sheet.columns.some((_, i) => isMoneyColumn(this.sheet, i));
   }
 
+  /** The one column of figures, when a table has no other. */
+  private onlyFigure(): { col: number; sure: boolean } | null {
+    const all = this.sheet.columns.flatMap((c, i) => canAverage(c) && !isId(this.sheet, i) ? [i] : []);
+    return all.length === 1 ? { col: all[0], sure: true } : null;
+  }
   /** The figure a table is mostly about, for "how much". `sure` when no other column could be meant. */
   private figure(money: boolean, spending = false): { col: number; sure: boolean } | null {
     const { sheet } = this, name = (i: number, words: RegExp): boolean => splitName(sheet.columns[i].name).some((w) => words.test(single(w)));
@@ -710,10 +761,11 @@ class Reader {
       if (m[1] && !mark && !SPENDING.has(m[1]) && !this.rowsAre(m[1])) return null;
       // "Average order" is an amount; "average orders" may be how many.
       if (m[1] && !mark && /s$/.test(m[1]) && ROW_OF.has(single(m[1]))) this.doubt = true;
-      const c = mark ? this.col(mark, (i) => canAverage(this.sheet.columns[i])) : main(!!m[1] && SPENDING.has(m[1]), !!m[1] && SPENDING.has(m[1]));
+      const c = mark ? this.col(mark, (i) => canAverage(this.sheet.columns[i])) : this.onlyFigure()?.col ?? main(!!m[1] && SPENDING.has(m[1]), !!m[1] && SPENDING.has(m[1]));
       if (c === null) return null;
       if (this.by?.every && of === "average" && !isLevel(this.sheet, c)) this.doubt = true;
-      if (this.by && m[1] && !mark) this.doubt = true;
+      // "Average per person" may be each person's average, or the average of what the people add up to.
+      if (this.by && !mark) this.doubt = true;
       this.measure = { of: of === "average" ? "average" : "middle", column: c };
       return ";";
     });
@@ -753,6 +805,7 @@ class Reader {
       if (ref?.cols.some((i) => this.kind(i) === "yesno")) { this.measure = { of: "rows" }; return m[1]; }
       const counted = this.counted(m[1]);
       if (!counted) return null;
+      if (/^count (?!of )/.test(m[0]) && counted.of === "different" && single(line.raws[line.marks.indexOf(m[1])].toLowerCase()) === line.raws[line.marks.indexOf(m[1])].toLowerCase()) this.doubt = true;
       // "Count the statuses" by status is the rows of each.
       this.measure = counted.of === "different" && this.by?.column === counted.column ? { of: "rows" } : counted;
       return ";";
@@ -778,8 +831,17 @@ class Reader {
       this.measure = { of: "sum", column: c };
       return ";";
     };
+    // "The total value of stock" is no number of pieces.
+    line.take(`total ${THE}(value|cost|amount|price|worth) ${THE}(C\\d+)`, (m) => { if (!line.ref(m[2], "col")?.cols.every((i) => isMoneyColumn(this.sheet, i))) this.doubt = true; return null; });
     line.take(`(?:add (?:up )?|total ${THE}(?:amount |value |cost )?(?:of )?${THE}|how much ${THE}(?:total )?(?:is )?${THE})${THE}${C}`, (m) => sum(m[1]));
     line.take(`${C} (?:in )?total`, (m) => sum(m[1]));
+    line.take(`total ${THE}(?:number of )?${C}`, (m) => {
+      const counted = has() ? null : this.counted(m[1]);
+      if (!counted) return null;
+      if (!/ number /.test(m[0])) this.doubt = true;
+      this.measure = counted;
+      return ";";
+    });
     // "Total orders" are counted; "total sales" is money.
     line.take(`total ${THE}(?:number of )?(${ROWS})`, (m) => {
       if (has() || SPENDING.has(m[1]) || m[1] === "sales") return null;
@@ -791,7 +853,7 @@ class Reader {
       if (has()) return null;
       const spends = line.has(SPEND) || SPENDING.has(m[1] ?? ""), named = m[0].startsWith("how") ? [] : namedInFull(this.sheet, ["total"]).filter((i) => canAdd(this.sheet.columns[i]));
       // What something costs, and what is left, are other questions than what was spent.
-      if (/^how much/.test(m[0]) && /\b(does|do) .*\bcosts?\b|\bhave\W*$|\bdo (i|we|you|they) have\b/.test(this.typed)) this.doubt = true;
+      if (/^how much/.test(m[0]) && /\bhow (much|many) of (the|our|my|this|it|that|all)\b|\b(does|do) .*\bcosts?\b|\bhave\W*$|\bdo (i|we|you|they) have\b/.test(this.typed)) this.doubt = true;
       const c = named.length === 1 && !m[1] ? named[0] : main(spends || /^(sales|money)$/.test(m[1] ?? ""), spends);
       if (c === null) return null;
       this.measure = { of: "sum", column: c };
@@ -811,11 +873,11 @@ class Reader {
       return ";";
     });
     // "Spending by person", "expenses by month".
-    if (this.by || this.only.length || line.has("compare")) line.take(`(${SPEND}|sales|revenue|turnover)`, (m) => {
+    if (this.by || this.only.length || line.has("compare")) line.take(`(${SPEND}|sales|revenue|turnover|amount|value)`, (m) => {
       if (has()) return null;
       const c = main(true, SPENDING.has(m[1]));
       if (c === null) return null;
-      if (!SPENDING.has(m[1]) || /^(buy|bought|purchases|payments|pay|paid)$/.test(m[1])) this.doubt = true;
+      if (!SPENDING.has(m[1]) || !this.by || /^(buy|bought|purchases|payments|pay|paid)$/.test(m[1])) this.doubt = true;
       this.measure = { of: "sum", column: c };
       return ";";
     });
@@ -836,17 +898,29 @@ class Reader {
   private leftovers(): void {
     const { line, sheet } = this;
     // "Paid orders", "how many are present": a yes/no column named on its own is a yes.
-    line.take("(?:(?:that|which|where|is|has|with) )*(C\\d+)", (m, at) => {
+    line.take("(?:(?:that|which|where|if|when|is|has|with) )*(C\\d+)", (m, at) => {
       const ref = line.ref(m[1], "col"), c = ref?.cols.find((i) => this.kind(i) === "yesno");
       if (c === undefined || this.by?.column === c) return null;
       // "How much was paid" may only be a way to ask how much.
       if (this.measure?.of === "sum" && SPENDING.has(line.raws[line.marks.indexOf(m[1])]?.toLowerCase())) this.doubt = true;
       return this.where(at, { column: c, is: "any", values: [this.yesno(c, true)] });
     });
+    // "The total of open orders": the orders are the rows. So are the people in "the average age of remote people".
+    if (this.measure) line.take("C\\d+", (m) => {
+      const ref = line.ref(m[0], "col"), raw = single(line.raws[line.marks.indexOf(m[0])]?.toLowerCase() ?? "");
+      return ref?.part || (this.measure?.of !== "rows" && this.measure?.of !== "different" && (PEOPLE.has(raw) || MEMBERS.has(raw)) && this.only.length) ? ";" : null;
+    });
+    // "Started since 2020", "due this week": the word that says which date.
+    for (const { filter } of this.only) if (this.kind(filter.column) === "date") {
+      const names = splitName(sheet.columns[filter.column].name).map(single).filter((w) => w.length > 2 && !/^(date|day|time)$/.test(w));
+      line.take("\\p{Ll}{3,}", (m) => names.some((w) => m[0].startsWith(w)) ? ";" : null);
+    }
     // The figure or the group named a second time.
     line.take("C\\d+", (m) => { const cols = line.ref(m[0], "col")?.cols ?? [], used = [this.by?.column, this.measure && "column" in this.measure ? this.measure.column : undefined]; return cols.length === 1 && used.includes(cols[0]) ? ";" : null; });
 
-    const of = this.measure && "column" in this.measure ? this.measure.column : null, money = of !== null ? isMoneyColumn(sheet, of) : sheet.columns.some((_, i) => isMoneyColumn(sheet, i));
+    const of = this.measure && "column" in this.measure ? this.measure.column : null, rich = sheet.columns.some((_, i) => isMoneyColumn(sheet, i)), counts = !this.measure || this.measure.of === "rows" || this.measure.of === "different", money = of !== null && !counts ? isMoneyColumn(sheet, of) : rich;
+    if (this.by) line.take("(?:break|broken|split|breakdown)(?: down)?", () => ";");
+    if (counts && rich) line.take("(?:ordered|purchased)", () => ";");
     if (this.measure && money) line.take(`(${SPEND}|money|amount)`, (m) => {
       // "How much was paid", in a table that says what is paid and what is not.
       if (namedInPart(sheet, [m[1]]).some((c) => this.kind(c) === "yesno")) this.doubt = true;
@@ -867,6 +941,13 @@ class Reader {
     line.take("F (?:only|alone|or) F", (m) => { if (/ or /.test(m[0])) { this.doubt = true; return null; } return "F"; });
     line.take("how(?= (?:is|did|do) )", () => null);
     if (this.which) line.take("which", () => ";");
+  }
+
+  /** Whether a condition was typed in the plural: "chairs", where the cells say "Chair". */
+  private manyOf(f: Filter): boolean {
+    if (f.is !== "any") return false;
+    const said = plain(this.typed);
+    return f.values.some((v) => { const last = plain(v).pop() ?? ""; return !said.includes(last) && said.some((w) => single(w) === last); });
   }
 
   private done(typed: string): Reading {
@@ -895,6 +976,27 @@ class Reader {
     } else if (this.sorted) { if (this.by) this.order = this.sorted; else missed.push("first"); }
     // The first five of nothing.
     if (this.top !== undefined && !this.by) missed.push(`top ${this.top}`);
+    // Chairs are pieces where a table knows how many pieces a row is.
+    if (this.measure.of === "rows" && !/\b(rows?|lines?|entries|records|times|often)\b/.test(this.typed) && this.only.some((o) => o.filter.is === "any" && this.manyOf(o.filter))) {
+      const pieces = sheet.columns.flatMap((_, i) => isPieces(sheet, i) ? [i] : []);
+      if (pieces.length) { this.doubt = true; this.measure = { of: "sum", column: pieces[0] }; }
+    }
+    // In a table of money in and money out, spending is what went out.
+    const out = outgoing(sheet);
+    if (out && this.measure.of !== "rows" && this.measure.of !== "different" && this.measure.column !== out.col && said.some((w) => /^(spen[dt]|spending|costs?|paid|pay)$/.test(w)) && this.by?.column !== out.col && !this.only.some((o) => o.filter.column === out.col)) {
+      if (said.some((w) => /^(costs?|paid|pay)$/.test(w))) this.doubt = true;
+      this.only.push({ at: -1, filter: { column: out.col, is: "any", values: [out.value] } });
+    }
+    // "Over 10 and under 50" is one span.
+    for (let i = 0; i < this.only.length; i++) for (let k = i + 1; k < this.only.length; k++) {
+      const a = this.only[i].filter, b = this.only[k].filter;
+      if (a.is !== "between" || b.is !== "between" || a.column !== b.column) continue;
+      const [low, high] = a.from !== undefined && a.to === undefined ? [a, b] : [b, a];
+      if (low.from === undefined || low.to !== undefined || high.to === undefined || high.from !== undefined || low.from > high.to) continue;
+      this.only[i].filter = { column: a.column, is: "between", from: low.from, to: high.to };
+      this.only.splice(k, 1);
+      k--;
+    }
     // The same column cannot be over 10 in one place and under 5 in another without someone having meant "or".
     const spans = this.only.filter((o) => o.filter.is === "between").map((o) => o.filter.column);
     if (new Set(spans).size < spans.length) this.doubt = true;

@@ -1,11 +1,11 @@
 // The questions worth asking of a table nobody has asked anything of yet. Each has to lead to an answer that says something:
 // more than one group, never a group for each row, and never a figure about an order number or a phone number.
 import type { Question, Sheet } from "../types";
-import { keysOf, NUMBER, once } from "./cells";
+import { keysOf, NUMBER, once, wordsOf } from "./cells";
 import { canAdd, canAverage, fits } from "./fits";
 import { calendarOf, split } from "./groups";
-import { values } from "./rows";
-import { isId, isLevel, isMoneyColumn, isWho, single, splitName, spread } from "./names";
+import { keep, values } from "./rows";
+import { isId, isLevel, isMoneyColumn, isWho, outgoing, single, splitName, spread } from "./names";
 
 const MOST = 4, MANY = 12;
 
@@ -51,6 +51,8 @@ function make(sheet: Sheet): Question[] {
     return filled >= sheet.rows * 0.5 && split(sheet, { column: i }, everything, false).labels.length > 1;
   }).sort((a, b) => Number(named(b.i, /^(date|day|when|created|ordered)$/)) - Number(named(a.i, /^(date|day|when|created|ordered)$/)) || Number(named(a.i, /^(birthday|birth|dob|due|expiry|updated)$/)) - Number(named(b.i, /^(birthday|birth|dob|due|expiry|updated)$/)) || a.i - b.i);
 
+  // Money in and money out added together say little; what went out is what people look for.
+  const went = outgoing(sheet), spent: Question["only"] = went && figures[0] && isMoneyColumn(sheet, figures[0].i) ? [{ column: went.col, is: "any", values: [went.value] }] : [];
   const out: Question[] = [], add = (q: Question): void => {
     const checked = fits(sheet, q);
     if (checked && !out.some((o) => JSON.stringify(o) === JSON.stringify(checked))) out.push(checked);
@@ -65,14 +67,18 @@ function make(sheet: Sheet): Question[] {
     const answers = new Map<number, { value: string; count: number }>();
     for (const v of values(sheet, flag.i)) { const at = everything.find((r) => sheet.text(r, flag.i).trim() === v.value), k = at === undefined ? null : sheet.key(at, flag.i); if (k !== null && !answers.has(k)) answers.set(k, v); }
     const [yes, no] = [answers.get(1), answers.get(0)];
-    if (yes && no) add({ measure: m, only: [{ column: flag.i, is: "any", values: [yes.count < no.count ? yes.value : no.value] }], ...by(who) });
+    if (!yes || !no) return;
+    const { code } = wordsOf(sheet, who.i), q: Question = { measure: m, only: [{ column: flag.i, is: "any", values: [yes.count < no.count ? yes.value : no.value] }], ...by(who) };
+    if (new Set(keep(sheet, q.only).map((r) => code[r])).size > 1) add(q);
   };
 
   if (measure) {
-    if (first) add({ measure, only: [], ...by(first) });
-    if (when) add({ measure, by: { column: when.i }, only: [], order: "own" });
+    const only = (k: { i: number }): Question["only"] => k.i === went?.col ? [] : spent;
+    if (first) add({ measure, only: only(first), ...by(first) });
+    // Salaries by the year people started add up to nothing anyone asks for; how many started does.
+    if (when) add({ measure: named(when.i, /^(start|started|end|ended|birth|birthday|hire|hired|join|joined|expiry)$/) ? { of: "rows" } : measure, by: { column: when.i }, only: spent, order: "own" });
     flagged(measure.of === "sum" && isMoneyColumn(sheet, measure.column) ? measure : { of: "rows" });
-    if (second) add({ measure, only: [], ...by(second) });
+    if (second) add({ measure, only: only(second), ...by(second) });
     if (other && (when || first)) add({ measure: { of: other.adds ? "sum" : "average", column: other.i }, only: [], ...(when && other.adds ? { by: { column: when.i }, order: "own" } : first ? by(first) : {}) });
     if (first) add({ measure: { of: "rows" }, only: [], ...by(first) });
     add({ measure, only: [] });

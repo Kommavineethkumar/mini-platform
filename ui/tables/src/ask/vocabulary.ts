@@ -1,7 +1,7 @@
 // What the words of a question can point at in one table: its columns by any part of their names, and the values in its cells.
 import type { Sheet } from "../types";
 import { once, wordsOf } from "./cells";
-import { ALIKE, COMMON, PEOPLE, REAL } from "./lexicon";
+import { ALIKE, COMMON, MEMBERS, PEOPLE, REAL } from "./lexicon";
 import { type Hit, plain, type Ref } from "./line";
 import { isId, isWho, single, splitName } from "./names";
 
@@ -32,7 +32,7 @@ const vocabulary = (sheet: Sheet): Vocabulary => once(sheet, "vocabulary", () =>
       if (words.length <= MOST_WORDS) { if (!hits) values.set(key, [{ col, value }]); else hits.push({ col, value }); }
       for (const w of new Set(words)) {
         let by = inside.get(w);
-        if (!by) inside.set(w, by = new Map());
+        if (!by) { by = new Map(); inside.set(w, by); }
         const list = by.get(col);
         if (list) list.push(value); else by.set(col, [value]);
       }
@@ -78,7 +78,9 @@ export function namedAlike(sheet: Sheet, word: string): number[] {
   const w = single(word);
   if (PEOPLE.has(w)) return sheet.columns.flatMap((_, i) => isWho(sheet, i) ? [i] : []);
   const line = ALIKE.find((l) => l.includes(w));
-  return line ? vocabulary(sheet).names.filter((n) => n.words.some((x) => line.includes(x)) && !(isId(sheet, n.col) && !/^(email|mail|phone|telephone|mobile)$/.test(w))).map((n) => n.col) : [];
+  const alike = line ? vocabulary(sheet).names.filter((n) => n.words.some((x) => line.includes(x)) && !(isId(sheet, n.col) && !/^(email|mail|phone|telephone|mobile)$/.test(w))).map((n) => n.col) : [];
+  if (alike.length || !MEMBERS.has(w)) return alike;
+  return vocabulary(sheet).names.filter((n) => isWho(sheet, n.col) && n.words.some((x) => /^(name|person|surname)$/.test(x))).map((n) => n.col);
 }
 
 /** How many slips (a letter wrong, left out, put in, or two swapped) lie between two words; more than 2 is not counted out. */

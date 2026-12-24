@@ -10,7 +10,7 @@ export const monthOf = (w: string): number => MONTH_NAMES.findIndex((m) => m.sli
 /** A span of time. Without a year it waits for the column it is asked of. */
 export type Span =
   | { from: number; to: number; unit: Every; doubt?: boolean }
-  | { month: number; months: number; day?: number; unit: Every };
+  | { month: number; months: number; day?: number; /** The last day, of a span within the month. */ last?: number; unit: Every };
 
 /** `now` as the clock on the wall reads, kept the way the tables keep theirs: as if it were UTC. */
 export const todayOf = (now: number): number => { const d = new Date(now); return monthStart(d.getFullYear(), d.getMonth(), d.getDate()); };
@@ -31,7 +31,7 @@ export function shifted(today: number, unit: Every, by: number): Span {
 export function placed(sheet: Sheet, col: number, span: Span, today: number, after?: number): { from: number; to: number; doubt: boolean } {
   if ("from" in span) return { from: span.from, to: span.to, doubt: !!span.doubt };
   const at = (year: number): { from: number; to: number } => span.day
-    ? { from: monthStart(year, span.month, span.day), to: monthStart(year, span.month, span.day + 1) - 1 }
+    ? { from: monthStart(year, span.month, span.day), to: monthStart(year, span.month, (span.last ?? span.day) + 1) - 1 }
     : { from: monthStart(year, span.month), to: monthStart(year, span.month + span.months) - 1 };
   if (after !== undefined) {
     const year = new Date(after).getUTCFullYear(), here = at(year);

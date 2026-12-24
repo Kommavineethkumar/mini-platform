@@ -115,7 +115,8 @@ export function split(sheet: Sheet, by: NonNullable<Question["by"]>, rows: reado
         const start = startOf(key[r], every);
         if (start < first) first = start;
         if (start > last) last = start;
-        days.set(day, g = group(start));
+        g = group(start);
+        days.set(day, g);
       }
       at[i] = g;
     }

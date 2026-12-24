@@ -61,12 +61,12 @@ export class Line {
 }
 
 const TOKEN = new RegExp([
-  String.raw`"(?<q1>[^"]*)"|“(?<q2>[^”]*)”`,
+  `"(?<q1>[^"]*)"|“(?<q2>[^”]*)”`,
   String.raw`(?<iso>\d{4}-\d{1,2}-\d{1,2})(?![\d-])`,
   String.raw`(?<dmy>\d{1,2}(?<sep>[/.-])\d{1,2}\k<sep>\d{4})(?!\d)`,
   String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>\d{1,3}(?:,\d{2,3})+(?!\d)|\d+)(?<f>\.\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th))?)(?![\p{L}\p{N}])`,
   String.raw`(?<word>[\p{L}\p{M}\p{N}]+(?:['’]\p{L}+)*['’]?)`,
-  String.raw`(?<mark>>=|<=|[≥≤><=,;&]| - )`,
+  `(?<mark>>=|<=|[≥≤><=,;&]| - )`,
 ].join("|"), "giu");
 
 const SHORT: Record<string, string[]> = { cant: ["can", "not"], cannot: ["can", "not"], wont: ["will", "not"], shant: ["not"], lets: [], im: ["i"], ive: ["i"], weve: ["we"], were: ["we"], whats: ["what", "is"], whos: ["who", "is"], hows: ["how", "is"], wheres: ["where", "is"], thats: ["that", "is"], isnt: ["is", "not"], arent: ["are", "not"], wasnt: ["was", "not"], werent: ["were", "not"], didnt: ["did", "not"], doesnt: ["does", "not"], dont: ["do", "not"], hasnt: ["has", "not"], havent: ["have", "not"] };

@@ -13,7 +13,7 @@ const formats = new Map<string, Intl.NumberFormat>();
 const format = (least: number, most: number, grouped: boolean): Intl.NumberFormat => {
   const name = `${least}/${most}/${grouped}`;
   let f = formats.get(name);
-  if (!f) formats.set(name, f = new Intl.NumberFormat("en-US", { minimumFractionDigits: least, maximumFractionDigits: most, useGrouping: grouped }));
+  if (!f) { f = new Intl.NumberFormat("en-US", { minimumFractionDigits: least, maximumFractionDigits: most, useGrouping: grouped }); formats.set(name, f); }
   return f;
 };
 

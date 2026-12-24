@@ -81,8 +81,8 @@ export function say(sheet: Sheet, question: Question): Part[] {
   const where = only.map((f, i) => ({ i, text: when(f) ? "" : sayFilter(sheet, f) })).filter((f) => f.text), dates = only.flatMap((f, i) => when(f) ? [{ i, text: between(sheet, f) }] : []);
   // "Month is March or April and Person is Lin" could be read two ways; a comma settles it.
   const and = where.some((f) => / or /.test(f.text)) ? ", and " : " and ";
-  where.forEach((f, n) => parts.push({ text: n ? and : ", only where " }, { text: f.text, slot: { filter: f.i } }));
-  dates.forEach((f, n) => parts.push({ text: n || where.length ? ", and only " : ", only " }, { text: f.text, slot: { filter: f.i } }));
+  where.forEach((f, n) => { parts.push({ text: n ? and : ", only where " }, { text: f.text, slot: { filter: f.i } }); });
+  dates.forEach((f, n) => { parts.push({ text: n || where.length ? ", and only " : ", only " }, { text: f.text, slot: { filter: f.i } }); });
 
   if (!by || !group) return parts;
   if (order) parts.push({ text: ", " }, { text: orderWords(sheet, question, order), slot: "order" });

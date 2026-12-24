@@ -27,7 +27,7 @@ interface Kept { keys: Map<number, Keys>; words: Map<number, Words>; ranks: Map<
 const kept = new WeakMap<Sheet, Kept>();
 const of = (sheet: Sheet): Kept => {
   let k = kept.get(sheet);
-  if (!k) kept.set(sheet, k = { keys: new Map(), words: new Map(), ranks: new Map(), more: new Map() });
+  if (!k) { k = { keys: new Map(), words: new Map(), ranks: new Map(), more: new Map() }; kept.set(sheet, k); }
   return k;
 };
 /** Anything else worth working out only once for a sheet. */
@@ -62,75 +62,119 @@ export function keysOf(sheet: Sheet, col: number): Keys {
 export function wordsOf(sheet: Sheet, col: number): Words {
   const { words } = of(sheet), had = words.get(col);
   if (had) return had;
-  const n = sheet.rows, code = new Int32Array(n);
-  const written = new Map<string, number>(), rawCode: number[] = [], rawCount: number[] = [], raws: string[] = [];
-  const known = new Map<string, number>([["", 0]]), folds = [""], counts = [0];
+  const n = sheet.rows, code = new Int32Array(n), known = new Map<string, number>([["", 0]]), folds = [""], labels = [""], counts = [0];
+  // Few words are written in more than one way, so only those that are have their ways counted.
+  const ways = new Map<number, Map<string, number>>();
   for (let r = 0; r < n; r++) {
-    const raw = sheet.text(r, col);
-    let w = written.get(raw);
-    if (w === undefined) {
-      const f = fold(raw);
-      let c = known.get(f);
-      if (c === undefined) { c = folds.length; known.set(f, c); folds.push(f); counts.push(0); }
-      w = raws.length; written.set(raw, w); raws.push(raw); rawCode.push(c); rawCount.push(0);
+    const raw = sheet.text(r, col).trim(), f = raw.toLowerCase();
+    let c = known.get(f);
+    if (c === undefined) { c = folds.length; known.set(f, c); folds.push(f); labels.push(raw); counts.push(0); }
+    else if (labels[c] !== raw) {
+      let w = ways.get(c);
+      if (!w) { w = new Map(); ways.set(c, w); }
+      w.set(raw, (w.get(raw) ?? 0) + 1);
     }
-    rawCount[w]++;
-    counts[rawCode[w]]++;
-    code[r] = rawCode[w];
+    counts[c]++;
+    code[r] = c;
   }
-  const labels = folds.slice(), best = new Array<number>(folds.length).fill(0);
-  for (let w = 0; w < raws.length; w++) { const c = rawCode[w]; if (c && rawCount[w] > best[c]) { best[c] = rawCount[w]; labels[c] = raws[w].trim(); } }
+  for (const [c, w] of ways) {
+    let best = counts[c];
+    for (const times of w.values()) best -= times;
+    for (const [raw, times] of w) if (times > best) { best = times; labels[c] = raw; }
+  }
   const made = { code, folds, labels, counts };
   words.set(col, made);
+  codes(sheet).set(col, known);
   return made;
 }
+const codes = (sheet: Sheet): Map<number, Map<string, number>> => once(sheet, "codes", () => new Map());
 
 /** Where a value (in any case, with any space around it) is among a column's words, or -1. */
-export const codeOf = (sheet: Sheet, col: number, value: string): number => {
-  const at = once(sheet, `codes:${col}`, () => new Map(wordsOf(sheet, col).folds.map((f, i) => [f, i])));
-  return at.get(fold(value)) ?? -1;
-};
+export const codeOf = (sheet: Sheet, col: number, value: string): number => { wordsOf(sheet, col); return codes(sheet).get(col)?.get(fold(value)) ?? -1; };
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 /** Words in the order of the alphabet, with "item 2" before "item 10". */
 export const compareWords = (a: string, b: string): number => collator.compare(a, b);
 
-// The same order for plain letters, as text that compares with `<`: asking the collator about 200,000 different names takes a
-// second. The marks stand in the order the collator gives them; a run of digits goes behind its own length.
+// The same order as bytes, for sorting many: asking the collator about 200,000 different names takes well over a second. The
+// marks stand in the order the collator gives them, and a run of digits goes behind its own length.
 const MARKS = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
-const PLACE = Array.from({ length: 128 }, (_, i) => { const m = MARKS.indexOf(String.fromCharCode(i)); return m >= 0 ? String.fromCharCode(1 + m) : String.fromCharCode(i); });
-const sortKey = (s: string): string | null => {
-  let out = "";
-  for (let i = 0; i < s.length; i++) {
+const PLACE = Uint8Array.from({ length: 128 }, (_, i) => { const m = MARKS.indexOf(String.fromCharCode(i)); return m >= 0 ? 1 + m : i < 32 || i === 127 ? 1 : i; });
+const LONGEST_KEY = 240, MANY = 20_000;
+const bytes = new Uint8Array(LONGEST_KEY + 260);
+const isDigit = (c: number): boolean => c >= 48 && c <= 57;
+/** The key of a word with its own number behind it (below 2 million), or null when it has letters only the collator can place. */
+function sortKey(s: string, index: number): string | null {
+  let n = 0;
+  for (let i = 0; i < s.length && n < LONGEST_KEY; i++) {
     const c = s.charCodeAt(i);
-    if (c < 32 || c > 126) return null;
-    if (c < 48 || c > 57) { out += PLACE[c]; continue; }
+    if (c > 127) return null;
+    if (!isDigit(c)) { bytes[n++] = PLACE[c]; continue; }
     let from = i;
-    while (from < s.length - 1 && s.charCodeAt(from) === 48 && isDigit(s.charCodeAt(from + 1))) from++;
+    while (s.charCodeAt(from) === 48 && isDigit(s.charCodeAt(from + 1))) from++;
     let to = from;
-    while (to < s.length && isDigit(s.charCodeAt(to))) to++;
-    if (to - from > 40) return null;
-    out += `0${String.fromCharCode(48 + to - from)}${s.slice(from, to)}`;
+    while (isDigit(s.charCodeAt(to))) to++;
+    if (to - from > 200) return null;
+    bytes[n++] = 48;
+    bytes[n++] = 48 + to - from;
+    for (i = from; i < to; i++) bytes[n++] = s.charCodeAt(i);
     i = to - 1;
   }
-  return out;
-};
-const isDigit = (c: number): boolean => c >= 48 && c <= 57;
+  bytes[n++] = 0;
+  bytes[n++] = index >> 14;
+  bytes[n++] = (index >> 7) & 127;
+  bytes[n++] = index & 127;
+  return String.fromCharCode.apply(null, bytes.subarray(0, n) as unknown as number[]);
+}
+/** "é" beside "e", a long dash beside a short one: where the collator of nearly every language puts them. */
+const simpler = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014\u2212]/g, "-").replace(/\u00a0/g, " ").replace(/\u2026/g, ".").replace(/\p{Sc}/gu, "$");
 
-/** For each word of a column, its place in the alphabet. Words the alphabet holds equal share one. */
+/** The place of each word in the alphabet. Words it holds equal share one. */
+function rankWords(list: readonly string[]): Int32Array {
+  const n = list.length, rank = new Int32Array(n), keys: string[] = new Array<string>(n);
+  let quick = n < 2 ** 21;
+  for (let i = 0; i < n && quick; i++) {
+    const key = sortKey(list[i], i) ?? (n > MANY ? sortKey(simpler(list[i]), i) : null);
+    if (key === null) quick = false; else keys[i] = key;
+  }
+  if (!quick) {
+    const by = Array.from(list, (_, i) => i).sort((a, b) => collator.compare(list[a], list[b]));
+    for (let i = 1; i < n; i++) rank[by[i]] = rank[by[i - 1]] + (collator.compare(list[by[i - 1]], list[by[i]]) ? 1 : 0);
+    return rank;
+  }
+  keys.sort();
+  let place = 0;
+  for (let i = 0; i < n; i++) {
+    const k = keys[i], end = k.length, before = i ? keys[i - 1] : k;
+    if (before.length !== end || (i > 0 && !before.startsWith(k.slice(0, end - 3)))) place++;
+    rank[(k.charCodeAt(end - 3) << 14) | (k.charCodeAt(end - 2) << 7) | k.charCodeAt(end - 1)] = place;
+  }
+  return rank;
+}
+/** For each word of a column, its place in the alphabet. */
 export function ranksOf(sheet: Sheet, col: number): Int32Array {
   const { ranks } = of(sheet), had = ranks.get(col);
   if (had) return had;
-  const { folds } = wordsOf(sheet, col), rank = new Int32Array(folds.length);
-  const quick: string[] = [];
-  for (const f of folds) { const k = sortKey(f); if (k === null) break; quick.push(k); }
-  const plain = quick.length === folds.length, by = Array.from(folds, (_, i) => i);
-  const compare = plain ? (a: number, b: number) => (quick[a] < quick[b] ? -1 : quick[a] > quick[b] ? 1 : 0) : (a: number, b: number) => collator.compare(folds[a], folds[b]);
-  by.sort(compare);
-  for (let i = 1; i < by.length; i++) rank[by[i]] = rank[by[i - 1]] + (compare(by[i - 1], by[i]) ? 1 : 0);
+  const rank = rankWords(wordsOf(sheet, col).folds);
   ranks.set(col, rank);
   return rank;
 }
+
+/** For each row, the place of its cell in the alphabet; -1 for an empty one. */
+export const rowRanks = (sheet: Sheet, col: number): Int32Array => once(sheet, `rows:${col}`, () => {
+  const n = sheet.rows, out = new Int32Array(n);
+  // Where nearly every cell is different, looking for equal ones first costs more than it saves.
+  const some = new Set<string>(), look = Math.min(n, 2_000);
+  for (let i = 0; i < look; i++) some.add(sheet.text(Math.floor((i * n) / look), col));
+  if (n > MANY && some.size > look * 0.7 && !of(sheet).words.has(col)) {
+    const folds = Array.from({ length: n }, (_, r) => fold(sheet.text(r, col))), rank = rankWords(folds);
+    for (let r = 0; r < n; r++) out[r] = folds[r] ? rank[r] : -1;
+    return out;
+  }
+  const { code } = wordsOf(sheet, col), rank = ranksOf(sheet, col);
+  for (let r = 0; r < n; r++) out[r] = code[r] ? rank[code[r]] : -1;
+  return out;
+});
 
 /** Each row as one piece of lower-case text, cells apart, so that a word is never found across two of them. */
 export function hayOf(sheet: Sheet): string[] {

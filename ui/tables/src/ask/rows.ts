@@ -1,6 +1,6 @@
 // Which rows, and in what order: the conditions of a question, the words typed in the find box, a heading pressed to sort.
 import type { Filter, RowSort, Sheet } from "../types";
-import { codeOf, EMPTY, fold, hayOf, keysOf, NUMBER, ranksOf, wordsOf } from "./cells";
+import { codeOf, EMPTY, fold, hayOf, keysOf, NUMBER, ranksOf, rowRanks, wordsOf } from "./cells";
 
 const YES = new Set(["yes", "y", "true"]), NO = new Set(["no", "n", "false"]);
 
@@ -70,24 +70,37 @@ export function find(sheet: Sheet, words: string, rows?: readonly number[]): num
   return out;
 }
 
+/** Rows by their rank, equals as they were in the file. */
+function byRank(rows: number[], rank: Int32Array, down: boolean): number[] {
+  let top = 0;
+  for (const r of rows) if (rank[r] > top) top = rank[r];
+  if (top > rows.length * 4 + 1_000) return rows.sort((a, b) => (down ? rank[b] - rank[a] : rank[a] - rank[b]) || a - b);
+  // Counted into place: no comparing at all.
+  let inOrder = true;
+  for (let i = 1; i < rows.length && inOrder; i++) inOrder = rows[i - 1] < rows[i];
+  if (!inOrder) rows.sort((a, b) => a - b);
+  const start = new Int32Array(top + 2), out = new Array<number>(rows.length);
+  for (const r of rows) start[(down ? top - rank[r] : rank[r]) + 1]++;
+  for (let i = 1; i < start.length; i++) start[i] += start[i - 1];
+  for (const r of rows) out[start[down ? top - rank[r] : rank[r]]++] = r;
+  return out;
+}
+
 /** Rows sorted by one column. What does not fit the column follows what does, empty cells are last both ways, and equals stay as they were in the file. */
 export function order(sheet: Sheet, rows: readonly number[], sort: RowSort | null): number[] {
   const column = sort ? sheet.columns[sort.column] : undefined;
   if (!sort || !column) return rows.slice();
-  const way = sort.down ? -1 : 1, fits: number[] = [], others: number[] = [], empties: number[] = [];
-  const byWords = (list: number[]): void => {
-    const { code } = wordsOf(sheet, sort.column), rank = ranksOf(sheet, sort.column);
-    list.sort((a, b) => way * (rank[code[a]] - rank[code[b]]) || a - b);
-  };
+  const way = sort.down ? -1 : 1, empties: number[] = [];
+  let fits: number[] = [], others: number[] = [];
   if (column.kind === "text") {
-    const { code } = wordsOf(sheet, sort.column);
-    for (const r of rows) (code[r] === 0 ? empties : fits).push(r);
-    byWords(fits);
+    const rank = rowRanks(sheet, sort.column);
+    for (const r of rows) (rank[r] < 0 ? empties : fits).push(r);
+    fits = byRank(fits, rank, sort.down);
   } else {
     const { key, state } = keysOf(sheet, sort.column);
     for (const r of rows) (state[r] === NUMBER ? fits : state[r] === EMPTY ? empties : others).push(r);
     fits.sort((a, b) => way * (key[a] - key[b]) || a - b);
-    if (others.length) byWords(others);
+    if (others.length) others = byRank(others, rowRanks(sheet, sort.column), sort.down);
   }
   empties.sort((a, b) => a - b);
   return fits.concat(others, empties);

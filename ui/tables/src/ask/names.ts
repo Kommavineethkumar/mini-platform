@@ -36,9 +36,29 @@ export const isMoneyColumn = (sheet: Sheet, col: number): boolean => {
   const c = sheet.columns[col];
   return canAdd(c) && (/\p{Sc}/u.test(c.look.prefix + c.look.suffix) || has(sheet, col, MONEY));
 };
+const LEVEL_WITHOUT_UNIT = /^(price|cost|rate|level|value)$/;
 const LEVEL = /^(price|rate|rating|score|age|balance|temperature|temp|grade|mark|height|weight|speed|percent|percentage|satisfaction|level|margin|discount|each|unit)$/;
-/** Adding these up is possible and pointless: a price each, a balance, an age, a mark out of ten. */
-export const isLevel = (sheet: Sheet, col: number): boolean => has(sheet, col, LEVEL) && !has(sheet, col, /^(total|subtotal)$/);
+const PIECES = /^(quantity|qty|unit|piece|stock)$/;
+/** How many pieces a row stands for. */
+export const isPieces = (sheet: Sheet, col: number): boolean => canAdd(sheet.columns[col]) && has(sheet, col, PIECES) && !has(sheet, col, LEVEL_WITHOUT_UNIT);
+/**
+ * Adding these up is possible and pointless: a price each, a balance, an age, a mark out of ten. So is a cost beside a number
+ * of pieces, which is most likely the cost of one.
+ */
+export const isLevel = (sheet: Sheet, col: number): boolean => !has(sheet, col, /^(total|subtotal)$/) && (has(sheet, col, LEVEL)
+  || (has(sheet, col, /^(cost|value)$/) && sheet.columns.some((_, i) => i !== col && isPieces(sheet, i))));
+
+/** A column that says of each row whether money came in or went out, with its word for going out. */
+export const outgoing = (sheet: Sheet): { col: number; value: string } | null => once(sheet, "outgoing", () => {
+  for (let col = 0; col < sheet.columns.length; col++) {
+    if (sheet.columns[col].kind !== "text") continue;
+    const { folds, labels } = wordsOf(sheet, col);
+    if (folds.length < 3 || folds.length > 8) continue;
+    const out = folds.findIndex((f) => /^(expenses?|expenditure|out|outgoings?|debits?|withdrawals?|spending|spent|money out)$/.test(f));
+    if (out > 0 && folds.some((f) => /^(incomes?|in|incoming|credits?|deposits?|earnings?|money in)$/.test(f))) return { col, value: labels[out] };
+  }
+  return null;
+});
 
 const WHO = /^(person|name|who|employee|staff|customer|client|member|assignee|owner|attendee|student|rep|salesperson|seller|buyer|colleague|guest|volunteer|user|author|teacher|player|patient|driver|payer|agent|worker|participant|respondent)$/;
 /** A column of people, for "who" and "which people". */

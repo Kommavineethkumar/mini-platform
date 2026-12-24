@@ -21,7 +21,7 @@ export const SAME = new Map<string, string>([
   ...say("atleast", ">="),
   ...say("atmost", "<="),
   ...say("is", "is are was were be been equals equal ="),
-  ...say("except", "except excluding exclude ignoring besides excepting"),
+  ...say("except", "except unless excluding exclude ignoring besides excepting"),
   ...say("until", "until till through thru"),
   ...say("empty", "empty blank missing unknown"),
   ...say("contains", "contains contain containing mentions mention mentioning including includes include"),
@@ -32,14 +32,14 @@ export const SAME = new Map<string, string>([
 ]);
 
 /** Words a question can hold without asking for anything more by them. Every other word has to be understood. */
-export const QUIET = new Set(("a an the of in on at for to with and , ; f F is has do did does done i we me my our us you your they them their he she his her it its there these those that " +
-  "please show tell give see can could would will want need know like just only also all everything overall altogether together so then now what as from here whole entire been being any some hey hi ok thanks thank by-f ever does'nt exactly really actually live lives living").split(" "));
+export const QUIET = new Set(("a an the of in on at for to with and , ; f F is has do did does i we me my our us you your they them their he she his her it its there these those that " +
+  "please show tell give see can could would will want need know like just only also all everything overall altogether together so then now what as from here whole entire been being any some hey hi ok thanks thank by-f ever does'nt exactly really actually live lives living column").split(" "));
 
 /** Words of the grammar and of plain talk. Never a misspelt column, and a value of the table only right after its column ("status is open") or in quotation marks. */
 export const COMMON = new Set([...SAME.keys(), ...QUIET, ...("who whom whose which how much many when where why while if or not no none nor without apart other others than between before after since during within up down out off into onto over " +
   "count counting number often times time add adding most least top bottom first last next past previous current this today yesterday tomorrow day days week weeks month months quarter quarters year years daily weekly monthly quarterly yearly annual annually " +
   "group grouped split broken breakdown sort sorted descending ascending alphabetical alphabetically common frequent popular expensive cheap cheapest spend spent spending cost costs pay paid paying money worth value values " +
-  "yes true false filled but only least half percent percentage share ratio proportion difference trend change growth low high still already yet one two three").split(" ")]);
+  "yes true false filled but only least half percent percentage share ratio proportion difference trend change growth still already yet one two three").split(" ")]);
 
 /** One small slip away from a word people do put at the head of a column, and a real word itself: "county" is not a misspelt "country". */
 export const REAL = new Set("county country contract contact prize price produce product state stage store score stone grade trade grape place plate plane rating ration mouth month moth course coarse source quality quantity costume custom customs party parts seller cellar teller holder folder order border older owner tower total totem sales scales sale scale house hours horse units unite items times title tithe tasks tanks teams terms notes votes cause clause region reason season session person parson prison device advice advise detail retail marked market manger manager meeting meting fleeting income outcome".split(" "));
@@ -60,6 +60,8 @@ export const ALIKE: string[][] = [
   "country nation".split(" "), "rating score stars".split(" "), "description detail what".split(" "), "company organisation organization business".split(" "), "hour hr".split(" "),
   "salary wage".split(" "), "email mail".split(" "), "phone telephone mobile".split(" "),
 ];
+/** People by what they are, in a table that only calls them by name. */
+export const MEMBERS = new Set("employee staff worker colleague member student guest attendee participant player volunteer patient".split(" "));
 export const PEOPLE = new Set("person people everybody everyone somebody someone who".split(" "));
 
 export const NUMBERS = new Map("two three four five six seven eight nine ten eleven twelve".split(" ").map((w, i) => [w, i + 2]));
