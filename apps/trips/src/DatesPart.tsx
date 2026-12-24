@@ -6,7 +6,7 @@ import { bestOf, type DatesOut } from "./dates";
 import { addDays, isDay } from "./days";
 import { dots, enterSaves, useSaving, useTicks } from "./parts";
 import { attempt, dates, moveRows, trips, under, type Desk } from "./shared";
-import { names } from "./Together";
+import { names } from "./people";
 import { Votes } from "./Wants";
 import type { TripOut } from "./worker";
 
@@ -33,15 +33,13 @@ export function DatesPart({ data, desk, onDates }: { data: TripOut; desk: Desk; 
     await desk.reload();
     desk.tell(`Suggested: ${r.text}`, r.undo);
   }} />;
-  if (!all.length) return fixed ? null : <>
-    <p class="tr-tip">Suggest dates, and everyone can say which suit them. <Button size="sm" haspopup="dialog" onClick={() => setAsking(true)}>Suggest dates</Button><Button size="sm" kind="ghost" haspopup="dialog" onClick={onDates}>Set the dates</Button></p>
-    {form}
-  </>;
+  const none = !fixed && <p class="tr-tip">Suggest dates, and everyone can say which suit them. <Button size="sm" haspopup="dialog" onClick={() => setAsking(true)}>Suggest dates</Button><Button size="sm" kind="ghost" haspopup="dialog" onClick={onDates}>Set the dates</Button></p>;
   // The answer in words, once there is one: whom the best dates suit.
   const who = best ? names([...(best.iCan ? ["you"] : []), ...best.can]) : "", { iGo = false, going = [] } = trip.shared ?? {};
   const everyone = !!best && going.length + (iGo ? 1 : 0) > 1 && (!iGo || best.iCan) && going.every((n) => best.can.includes(n));
-  return (
-    <section class="tr-part" aria-label="Which dates suit you?">
+  // The form keeps its place, and what is typed in it, when the first dates come from a teammate.
+  return <>
+    {!all.length ? none : <section class="tr-part" aria-label="Which dates suit you?">
       <header class="tr-part-head">
         <h3>Which dates suit you?</h3><span class="tr-grow" />
         {!fixed && <Button size="sm" kind="ghost" icon="plus" label="Suggest dates" haspopup="dialog" onClick={() => setAsking(true)}>Suggest</Button>}
@@ -60,9 +58,9 @@ export function DatesPart({ data, desk, onDates }: { data: TripOut; desk: Desk; 
         <MenuSep />
         <MenuItem icon="trash" danger onClick={pick(() => void remove(menu.at))}>Delete</MenuItem>
       </Popover>}
-      {form}
-    </section>
-  );
+    </section>}
+    {form}
+  </>;
 }
 
 /** `days`: how many days the suggestion before it has. The next one is likely as long. */

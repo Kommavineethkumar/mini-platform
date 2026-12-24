@@ -2,6 +2,7 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
+import { opens, watchHostQuiet } from "./hostQuiet";
 import { noteFrameAsk } from "./frameTiming";
 import { labKind, labPhoneShell, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
 import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
@@ -32,6 +33,8 @@ import { takeLayoutUndo } from "./layoutUndoFirst";
 import { pageIcon, pageTitle } from "./pages";
 import { canProbeWebPop, closeThisWindow, desktopRuntimeId, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, isPrimary, openNativeWindow, paramsFit, parseWindowMode, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, runtimeUrl, setWebPopRefusalHandler, shouldAnswerUi, showMainWindow, windowsMeta, windowsSupported, type WindowMode } from "./popWindows";
 import { postDesktop } from "./occlusion";
+import { unsavedQuestion, unsavedStays, unsavedViews, type EndKind } from "./unsaved";
+import { postWindowOp } from "./windowOps";
 import { protection, showsLock } from "./lock";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
@@ -1247,7 +1250,30 @@ export function closeView(id: string) {
   viewsClosed(r.closed);
   commit(r.layout, r.closed);
 }
+/** The names of the apps whose page here holds changes that are not saved, of the views `of` picks. */
+function unsavedNames(of: (viewId: string, appId: string) => boolean = () => true): string[] {
+  return [...unsavedViews.peek()].filter(([id, appId]) => of(id, appId)).map(([, appId]) => appById.peek().get(appId)?.manifest.name ?? "this app");
+}
+/**
+ * Before something that ends the pages of this window (state/unsaved.ts): with changes in them that are not saved, the person is asked,
+ * and `go` runs on their press. False when there is nothing to ask: the caller goes on. `also` is what else the same press would end.
+ */
+export function askUnsaved(kind: EndKind, go: () => void, o: { of?: (viewId: string, appId: string) => boolean; also?: { body: string; list?: readonly string[] } | null } = {}): boolean {
+  const names = unsavedNames(o.of);
+  if (!names.length) return false;
+  const q = unsavedQuestion(kind, names);
+  confirmDlg.value = {
+    ...q, ...(o.also ? { body: `${q.body} ${o.also.body}`, list: o.also.list } : {}), run: go,
+    // The window's own close button and Quit asked for this: they ask again the next time.
+    cancel: () => { if (unsavedViews.peek().size) postWindowOp("unsaved", true); },
+  };
+  return true;
+}
+/** Close and stop the app. Stopping ends its access too, so what is not saved could not be saved after it: that is asked first. */
 export function closeApp(appId: string) {
+  if (!askUnsaved("stop", () => stopApp(appId), { of: (_, id) => id === appId })) stopApp(appId);
+}
+function stopApp(appId: string) {
   let l = layout.value;
   const closed: ViewItem[] = [];
   for (const i of layout.value.items.filter((x) => x.appId === appId)) { const r = lClose(l, i.id); l = r.layout; closed.push(...r.closed); }
@@ -1458,7 +1484,9 @@ function runtimeItemId(): string { return popFrameId("", "", desktopWindowId(), 
 
 /** Close this runtime window and forget its stored layout. */
 export function closeRuntimeWindow() {
-  if (!isRuntimeWindow) return;
+  if (isRuntimeWindow && !askUnsaved("window", endRuntimeWindow)) endRuntimeWindow();
+}
+function endRuntimeWindow() {
   windowClosing = true;
   clearTimeout(saveTimer); saveTimer = undefined;
   dropRuntimeLayout(runtime.peek().id);
@@ -1540,6 +1568,8 @@ export function absorbViews(m: AbsorbMsg): number[] {
 export async function sendViews(ids: readonly string[], to: string, edge: AbsorbEdge = "auto", o: { closeSource?: boolean; quiet?: boolean } = {}): Promise<SendResult> {
   const items = ids.map((id) => findItem(layout.value, id)).filter((i): i is ViewItem => !!i).slice(0, MAX_TRANSFER_VIEWS);
   if (!items.length) return { accepted: [] };
+  const stays = staysForUnsaved(items, o.quiet);
+  if (stays) return { accepted: [], reason: stays };
   const views = items.map((i) => toTransfer(i, titles.value[i.id]));
   if (views.some((v) => !transferFits(v))) {
     const reason = "This view has too much open in it to move to another window.";
@@ -1561,6 +1591,16 @@ export async function sendViews(ids: readonly string[], to: string, edge: Absorb
     if (isDesktop() && to !== "main") bus.focus(to);
   }
   return r;
+}
+
+/** A view that holds changes that are not saved stays where it is: in another window it starts again, from what was saved. Says so. */
+export function staysForUnsaved(items: readonly ViewItem[], quiet = false): string | null {
+  const ids = new Set(items.map((i) => (isOtherItem(i) ? innerIdOf(i.id) : i.id)));
+  const names = unsavedNames((id) => ids.has(id));
+  if (!names.length) return null;
+  const why = unsavedStays(names);
+  if (!quiet) toast(why, { icon: "warn" });
+  return why;
 }
 
 /** Merge everything this window shows into another window. */
@@ -1586,11 +1626,18 @@ export async function dockInMainTopBar(id: string): Promise<boolean> {
 }
 const SIDE_TAKEN = "The main window's sidebar panel is in use. Close what is there, then try again.";
 const TOP_TAKEN = "The main window's top bar already holds a view. Remove it there, then try again.";
+/** A one-view window whose app holds changes that are not saved keeps it. Says so. */
+export function popStays(): boolean {
+  const names = unsavedNames();
+  if (names.length) toast(unsavedStays(names), { icon: "warn" });
+  return names.length > 0;
+}
 /**
  * From a one-view window (frame/PopWindow.tsx): hand its view to the main window's sidebar panel or top bar, and close
  * this window once the main window has it. Refused, the view stays here and a toast says why.
  */
 export async function dockPopInMain(v: ViewTransfer, edge: "side" | "top"): Promise<boolean> {
+  if (popStays()) return false;
   if (!transferFits(v)) { toast("This view has too much open in it to move to another window.", { icon: "warn" }); return false; }
   const r = await runtimeBus().send({ to: "main", edge, views: [v] });
   if (r.accepted.length) { closeThisWindow(); return true; }
@@ -1629,6 +1676,7 @@ export function tearOff(ids: readonly string[]): boolean {
   const first = items[0];
   if (!first) return false;
   if (isRuntimeWindow && items.length >= layout.value.items.length) { toast("This view is already in its own window."); return false; }
+  if (staysForUnsaved(items)) return false;
   if (items.some((i) => !paramsFit(i.params))) { toast("This view has too much open in it to move into a new window.", { icon: "warn" }); return false; }
   const rest = items.slice(1);
   if (isDesktop()) {
@@ -2485,7 +2533,8 @@ export async function init() {
     // route, is read from its own endpoint as before.
     const b = await readBootstrap();
     // Pending requests & sessions start alongside Wave 1 so they overlap with contexts/status/settings.
-    const reqsP = b && Array.isArray(b.requests) ? Promise.resolve(b.requests) : api.requests("pending").catch(() => [] as ApprovalRequest[]);
+    // The bootstrap brings at most 200: a full one is not all that waits.
+    const reqsP = b && Array.isArray(b.requests) && b.requests.length < 200 ? Promise.resolve(b.requests) : api.requests("pending").catch(() => [] as ApprovalRequest[]);
     const sessP = b && Array.isArray(b.sessions) ? Promise.resolve(b.sessions) : api.sessions().catch(() => [] as SessionInfo[]);
     const [st, settings, tree] = b
       ? [b.status, isObj(b.settings) ? b.settings : await api.coreSettings().catch(() => null), b.contexts] as const
@@ -2535,9 +2584,11 @@ export async function init() {
 
   /** The host came back as a new process: the open apps need new tokens before they hear they are connected again. */
   let newSession = false;
+  // Only for the Mini on this computer: over a network a slow answer is the network's.
+  const quiet = /^http:\/\/(127\.|localhost\b|\[::1\])/.test(hostUrl()) ? watchHostQuiet({ ask: () => api.status(), sure: () => opens(eventsUrl(hostUrl(), shellToken()), 1_500) }) : undefined;
   const events = createEventClient({
     url: () => eventsUrl(hostUrl(), shellToken()),
-    onEvent: handleEvent,
+    onEvent: (ev) => { quiet?.heard(); handleEvent(ev); },
     onBinary: forwardHostBinary,
     topics: shellTopics,
     onStatus: (online, again) => {

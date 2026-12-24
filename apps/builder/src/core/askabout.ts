@@ -9,7 +9,7 @@
 
 import type { EngineModel } from "./app/engine";
 import type { PromptMessage } from "./app/prompt";
-import { notesText } from "./appnotes";
+import { type Minded, notesText } from "./appnotes";
 
 export const ASK_SETTING = "labsAskAbout";
 
@@ -43,7 +43,7 @@ export function askSource(html: string): string {
 }
 
 /** The messages for one question: the app as it is now, the last few questions and answers, then the question. */
-export function askMessages(html: string, question: string, asked: readonly Asked[] = [], notes?: readonly string[]): PromptMessage[] {
+export function askMessages(html: string, question: string, asked: readonly Asked[] = [], notes?: Minded): PromptMessage[] {
   const earlier = asked.slice(-MAX_ASKED).flatMap((a): PromptMessage[] => [
     { role: "user", content: a.q },
     { role: "assistant", content: a.change ? `${a.say}\nChange: ${a.change}` : a.say },
@@ -88,7 +88,7 @@ function splitAnswer(text: string): { say: string; change?: string } {
 export async function askAbout(model: EngineModel, html: string, question: string, opts: {
   signal: AbortSignal;
   asked?: readonly Asked[];
-  notes?: readonly string[];
+  notes?: Minded;
   onText?: (soFar: string) => void;
 }): Promise<Asked> {
   let out = "";

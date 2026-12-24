@@ -3,10 +3,10 @@
 import type { CollabRoom } from "@mini/sdk";
 import { newId, type SharedCommand, type SharedSnippet } from "./commandShare";
 import { bookId, bookKey, isBookKey, markOf, readMark, readRunbook, renewSteps, startKey, tickKey, tidyBook, type BookDraft, type Mark, type Runbook, type Step } from "./runbook";
+import type { Suggestion, Worked } from "./suggest";
 
-/** Runbooks one person keeps shared, and all that are shown. */
+/** Runbooks one person keeps shared. */
 export const MY_BOOKS_MOST = 20;
-export const BOOKS_MOST = 100;
 
 /** Who did it, as they are called now ("You" for me), and when. */
 export interface Tick { by: string; mine: boolean; at: number; /** Kept on this device until there is a connection. */ waiting: boolean }
@@ -21,7 +21,7 @@ export interface TeamRunbook {
   /** Who started this run-through; null while it is the first. */
   started: Tick | null;
 }
-export type Shared = SharedCommand | SharedSnippet | Runbook | Mark;
+export type Shared = SharedCommand | SharedSnippet | Runbook | Mark | Suggestion | Worked;
 
 export interface RunbookRoom {
   /** Newest first. */
@@ -35,7 +35,7 @@ export interface RunbookRoom {
 }
 
 /** What it takes from shareRoom.ts, so whose an entry is and what an error says are decided in one place. */
-interface Rules {
+export interface Rules {
   me: string; name: string;
   called(id: string, name: string): string;
   since(s: { at: number }, e: { at: number }): number;
@@ -70,7 +70,7 @@ export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, 
       const id = bookId(e.id), steps = b.steps.map((s) => ({ ...s, ticks: (ticks.get(`${id}~${s.id}`) ?? []).sort((x, y) => x.at - y.at) }));
       all.push({ key: e.id, writer: e.by, by: called(e.by, b.by), mine: e.by === me, title: b.title, steps, at: since(b, e), got: e.at, seq: e.seq, waiting: !!e.pending, done: steps.filter((s) => s.ticks.length).length, started: start.get(id)?.tick ?? null });
     }
-    return fair(all.sort((a, b) => b.at - a.at || b.seq - a.seq), MY_BOOKS_MOST).slice(0, BOOKS_MOST);
+    return fair(all.sort((a, b) => b.at - a.at || b.seq - a.seq), MY_BOOKS_MOST);
   };
 
   /** My marks that no run-through counts any more: their runbook, step or run is gone. A teammate's are theirs to remove. */

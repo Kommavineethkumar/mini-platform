@@ -4,8 +4,8 @@ import * as api from "../portal";
 import { isForbidden, toPortalError } from "../host";
 import { Async, EmptyState, Page, Who, useResource } from "../kitx";
 import { useSession } from "../session";
-import { ROLE_LABEL, can, canOpenSection } from "../perms";
-import { jointToDecide, pendingDevices } from "../approvalsQueue";
+import { ROLE_LABEL, canOpenSection } from "../perms";
+import { readWaiting, waitingLines, waitingTotal } from "../waitingApprovals";
 import { bare, firstName, greeting, plural } from "../util";
 import { PackageIcon } from "../PackageIcon";
 import { ago } from "@mini/kit";
@@ -17,6 +17,7 @@ import { memberNews, snapshotIcon, snapshotLabel, snapshotWhere } from "../colla
 import { AccessNotices } from "./AccessNotices";
 import { isNeededTask } from "../whatNeedsMe";
 import { CollaborationInbox, type InboxLayoutProps } from "./CollaborationInbox";
+import { Elsewhere } from "./Elsewhere";
 import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
 import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
@@ -92,10 +93,10 @@ export function Home() {
   return <CollaborationInbox layout={HomeContent} />;
 }
 
-// Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "Your work",
-// "Work you gave out", "With your teams", "Your workspaces and projects", then "More on Home": one closed fold holding the rest
-// (apps, shared, team skills, news, the catalog and outside mail), which opens by itself when something in it failed or a
-// workspace was chosen.
+// Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "In your
+// other organisations" (only when something waits there), "Your work", "Work you gave out", "With your teams", "Your
+// workspaces and projects", then "More on Home": one closed fold holding the rest (apps, shared, team skills, news,
+// the catalog and outside mail), which opens by itself when something in it failed or a workspace was chosen.
 function HomeContent({ needs }: InboxLayoutProps) {
   const s = useSession();
   const org = bare(s.org.id);
@@ -159,13 +160,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const canApprove = canOpenSection("approvals", s.role, s.isOperator);
   const waiting = useResource(async () => {
     if (!canApprove) return undefined;
-    // The same kinds the Approvals page lists. A kind that cannot be read is left out, as it is there.
-    const some = async <T,>(read: Promise<T[]>): Promise<T[]> => { try { return await read; } catch { return []; } };
-    const [agent, listings, devices, joint, project] = await Promise.all([
-      api.agentRequests(org, "pending"), api.pendingListings(org),
-      can(s.role, "members.manage") ? some(api.devices(org)) : [], some(api.jointRuns(s.account, org)), some(api.projectAccessToDecide(org, s.account)),
-    ]);
-    return agent.length + listings.length + pendingDevices(devices, true).length + jointToDecide(joint).length + project.length;
+    return readWaiting(org, s.account, s.role);
   }, [org, canApprove, s.account, s.role], false, ["catalog", "members"]);
   // Policy you can read (Labs): the same published policy, as sentences.
   const readable = usePolicyReadSwitch();
@@ -226,8 +221,10 @@ function HomeContent({ needs }: InboxLayoutProps) {
 
       {needs({
         tasks: tasks.data, dueTaskCheck: tasks.error ? "unavailable" : tasks.loading ? "checking" : undefined,
-        today, approvals: canApprove ? waiting.data : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
+        today, approvals: canApprove && waiting.data ? waitingTotal(waiting.data) : undefined,
+        approvalLines: canApprove && waiting.data ? waitingLines(waiting.data, s.nameOf) : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
       })}
+      <Elsewhere ready={!tasks.loading && !waiting.loading && !effective.loading && !catalog.loading} />
 
       <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={visibleWork} rows={3}>

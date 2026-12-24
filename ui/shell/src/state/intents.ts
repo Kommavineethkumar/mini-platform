@@ -60,10 +60,12 @@ export function linkKind(url: unknown): LinkKind | null {
 // `open.file` is remembered per kind of file, as a link is per kind of link: the app for PDFs says nothing about code. The host
 // decides who can open a file (a handler's `types` and `extensions`); a kind only says what one choice covers.
 
-export type FileKind = "pdf" | "picture" | "media" | "text" | "other";
-const FILE_NOUN: Record<FileKind, string> = { pdf: "PDFs", picture: "pictures", media: "sound and video", text: "text and code files", other: "other files" };
+export type FileKind = "pdf" | "picture" | "media" | "table" | "text" | "other";
+const FILE_NOUN: Record<FileKind, string> = { pdf: "PDFs", picture: "pictures", media: "sound and video", table: "spreadsheets", text: "text and code files", other: "other files" };
 const PICTURE = /^(?:png|jpe?g|gif|webp|avif|bmp|ico|tiff?|heic|svg)$/, MEDIA = /^(?:mp[34]|m4[av]|mov|webm|mkv|avi|wav|flac|og[gav]|aac|opus)$/;
-const OTHER = /^(?:zip|gz|tgz|bz2|xz|7z|rar|tar|dmg|pkg|exe|msi|app|deb|rpm|iso|jar|wasm|docx?|xlsx?|pptx?|od[tsp]|pages|numbers|key|epub|ttf|otf|woff2?|sqlite|db)$/;
+/** Rows and columns, a CSV among them although it is text: who chose an app for code did not choose it for these. */
+const TABLE = /^(?:csv|tsv|xls[xmb]?|ods|numbers)$/, TABLE_TYPE = /^(?:text\/(?:csv|tab-separated-values)|application\/(?:csv|vnd\.ms-excel.*|vnd\.openxmlformats-officedocument\.spreadsheetml\..*|vnd\.oasis\.opendocument\.spreadsheet))$/;
+const OTHER = /^(?:zip|gz|tgz|bz2|xz|7z|rar|tar|dmg|pkg|exe|msi|app|deb|rpm|iso|jar|wasm|docx?|pptx?|od[tp]|pages|key|epub|ttf|otf|woff2?|sqlite|db)$/;
 /** Types that are text although they do not say `text/`. */
 const TEXT_TYPE = /^(?:text\/|application\/(?:.*(?:json|xml|yaml|toml|script|sql|graphql|sh|php|perl|python|ruby|tex|dart)$))/;
 
@@ -75,11 +77,12 @@ export function fileKind(data: Record<string, unknown>): FileKind {
   const type = typeof data.mime === "string" ? data.mime.toLowerCase().split(";")[0]?.trim() ?? "" : "";
   if (type && type !== "application/octet-stream") {
     if (type === "application/pdf") return "pdf";
+    if (TABLE_TYPE.test(type) || (type.startsWith("text/") && TABLE.test(ext))) return "table";
     if (type.startsWith("image/")) return "picture";
     if (/^(?:audio|video)\//.test(type)) return "media";
     return TEXT_TYPE.test(type) ? "text" : "other";
   }
-  return ext === "pdf" ? "pdf" : PICTURE.test(ext) ? "picture" : MEDIA.test(ext) ? "media" : OTHER.test(ext) ? "other" : "text";
+  return ext === "pdf" ? "pdf" : PICTURE.test(ext) ? "picture" : MEDIA.test(ext) ? "media" : TABLE.test(ext) ? "table" : OTHER.test(ext) ? "other" : "text";
 }
 
 /** What the host needs to say who takes this file: its path or name and its type, never what is in it. Nothing for another intent. */
@@ -107,7 +110,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "task.link" ? "keeps links on tasks" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "task.link" ? "keeps links on tasks" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -118,10 +121,10 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.places", "task.link"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names and a link for a task, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names, a text to find and a link for a task, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -198,10 +201,12 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "share.file": { verb: SEND_TO, noun: "files", one: "a file", doing: "sharing files" },
   "open.url": { verb: "Open with", noun: "links", one: "a link", doing: "opening links" },
   "open.file": { verb: "Open with", noun: "files", one: "a file", doing: "opening files" },
+  "open.table": { verb: "Open with", noun: "tables", one: "a table", doing: "opening tables" },
   "show.file": { verb: "Show in", noun: "files", one: "a file", doing: "showing files" },
   "open.terminal": { verb: "Open a terminal in", noun: "terminals", one: "a folder", doing: "opening terminals" },
   "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
   "open.places": { verb: "Open the places in", noun: "places in files", one: "places in files", doing: "opening places in files" },
+  "find.text": { verb: "Find in", noun: "text to find", one: "text to find", doing: "finding text in files" },
   "open.pdf": { verb: "Open with", noun: "PDFs", one: "a PDF", doing: "opening PDFs" },
   "open.review": { verb: "Open with", noun: "document reviews", one: "a document review", doing: "opening document reviews" },
   "create.note": { verb: "New note", noun: "new notes", one: "a note", doing: "making a note" },
@@ -221,8 +226,11 @@ const wordsOf = (intent: string): IntentWords => (Object.hasOwn(LABELS, intent) 
 export const intentVerb = (intent: string) => wordsOf(intent).verb;
 /** The chooser's title. The person asked to pick an app (`choose`): "Send to…", unless the thing is opened, shown or asked rather than sent. */
 export const chooserTitle = (intent: string, choose: boolean) => (choose && /^(?:create|focus)\./.test(intent) ? SEND_TO : intentVerb(intent));
-/** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
+/**
+ * The words on the chooser's button. An app that opens a view for it only shows the person what came ("Ask the Agent" fills the
+ * message box), so nothing is sent by this press and the word is Open.
+ */
+export const intentPress = (intent: string, kind?: IntentHandler["kind"]) => (intent === "open.url" || intent === "open.file" || intent === "open.table" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : intent === "find.text" ? "Find" : kind === "view" ? "Open" : "Send");
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
 export const intentOne = (intent: string) => wordsOf(intent).one;
 
@@ -253,6 +261,7 @@ export function summarize(intent: string, data: Record<string, unknown>): string
       return title && title !== host && host.length < 60 ? `${clip(title, 87 - host.length)} · ${host}` : clip(title && title !== host ? `${title} · ${host}` : host || url, 90);
     }
     case "open.file": case "show.file": return pathWords(data.path);
+    case "open.table": return clip(str(data.name), 90);
     case "open.terminal": { const command = clip(str(data.command), 60), folder = pathWords(data.cwd, 87 - command.length); return [command, folder].filter(Boolean).join(" · "); }
     case "show.changes": return changesWords(data);
     case "share.file": return clip(str(data.name) || str(data.path), 90);
@@ -307,7 +316,7 @@ export function sentPreview(intent: string, data: Record<string, unknown>): Sent
       // A file or mail link is named in full beside the sender already (`summarize`).
       return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: "With words from the page" } : {}) };
     }
-    case "share.file": case "open.file": case "show.file": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
+    case "share.file": case "open.file": case "show.file": case "open.table": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
     case "create.task": return words(raw(data.notes), title);
     case "create.event": { const when = eventWhen(data.start, data.end); return { ...words(raw(data.notes), title), ...(when ? { also: when } : {}) }; }
     case "focus.start": return { title, ...(typeof data.minutes === "number" && data.minutes > 0 ? { also: `${Math.round(data.minutes)} minutes` } : {}) };
@@ -328,7 +337,7 @@ export function copyable(intent: string, data: Record<string, unknown>): { text:
 }
 
 /** The apps that match every word typed, in the order they had. */
-export function filterHandlers(handlers: readonly IntentHandler[], q: string): IntentHandler[] {
+export function filterHandlers<T extends IntentHandler>(handlers: readonly T[], q: string): T[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return handlers.filter((h) => { const hay = `${h.title} ${h.appName}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
 }
@@ -337,13 +346,15 @@ export function filterHandlers(handlers: readonly IntentHandler[], q: string): I
 const OFTEN = 2;
 /**
  * The order the apps are offered in: the one used last for this kind of thing, then the ones used often for it on this device, then the
- * others in the host's order (by name). `known`: how many of them lead for having been used.
+ * others in the host's order (by name). `known`: how many of them lead for having been used. One that needs a step first (`offered`)
+ * comes after them all, however often it was used.
  */
-export function ranked(handlers: readonly IntentHandler[], last: string | undefined, used: Readonly<Record<string, number>> = {}): { handlers: IntentHandler[]; known: number } {
+export function ranked(all: readonly Offered[], last: string | undefined, used: Readonly<Record<string, number>> = {}): { handlers: Offered[]; known: number } {
+  const handlers = all.filter((h) => !h.first);
   const uses = (h: IntentHandler) => (Object.hasOwn(used, h.id) ? used[h.id] ?? 0 : 0);
   const lead = handlers.filter((h) => h.id === last);
   const often = handlers.filter((h) => h.id !== last && uses(h) >= OFTEN).sort((a, b) => uses(b) - uses(a));
-  return { handlers: [...lead, ...often, ...handlers.filter((h) => !lead.includes(h) && !often.includes(h))], known: lead.length + often.length };
+  return { handlers: [...lead, ...often, ...handlers.filter((h) => !lead.includes(h) && !often.includes(h)), ...all.filter((h) => h.first)], known: lead.length + often.length };
 }
 
 /** The digit of a ⌘-number shortcut (⌘1 … ⌘9), or null. */
@@ -353,14 +364,21 @@ export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean
 }
 
 // ---------------------------------------------------------------- handlers that cannot take it yet
+/** Whether something a handler depends on is there: `not-yet` when the person can still make it so, `no` when it cannot be here at all. */
+export type Fact = "yes" | "not-yet" | "no";
 /** What the shell knows about this computer that a handler can depend on. */
-export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: boolean }
-/** Handlers that would only say "not yet": offered once what they need is there. One line each. */
-const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts }[] = [
-  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired" },
+export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: Fact }
+/** A handler as it is offered. `first`: the one step it still needs, which its own view leads to with what was sent kept. */
+export type Offered = IntentHandler & { first?: string };
+/** Handlers that need something to be there first, and what the person would do about it. One line each. */
+const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts; first: string }[] = [
+  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired", first: "Pair a phone first" },
 ];
-const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent))?.fact;
+const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent));
 /** Whether any of `handlers` depends on a fact, so the shell only asks when it matters. */
 export const needsFacts = (handlers: readonly IntentHandler[]) => handlers.some((h) => needOf(h) !== undefined);
-/** `handlers` without those that cannot do anything with it now. */
-export const usable = (handlers: readonly IntentHandler[], facts: ReadyFacts) => handlers.filter((h) => { const f = needOf(h); return f === undefined || facts[f]; });
+/** `handlers` as they can be offered now: one whose need can still be met says what comes first, one whose need cannot be is left out. */
+export const offered = (handlers: readonly IntentHandler[], facts: ReadyFacts): Offered[] => handlers.flatMap((h) => {
+  const n = needOf(h), fact = n ? facts[n.fact] : "yes";
+  return fact === "no" ? [] : [n && fact === "not-yet" ? { ...h, first: n.first } : h];
+});

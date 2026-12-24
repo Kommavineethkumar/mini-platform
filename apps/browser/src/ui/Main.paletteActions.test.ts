@@ -144,7 +144,7 @@ describe("the manifest and the registration", () => {
     // A page's text leaves for the person's model.
     expect(entry(IDS.translate)?.sideEffect).toBe("external");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
-    expect((manifest as { version: string }).version).toBe("1.36.0");
+    expect((manifest as { version: string }).version).toBe("1.40.0");
     // Export is already a command bar action.
     expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
   });

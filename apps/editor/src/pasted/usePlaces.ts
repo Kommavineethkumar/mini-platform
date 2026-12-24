@@ -17,7 +17,7 @@ export function placesToOpen(data: unknown): { text: string; cwd?: string } | nu
 }
 
 /** Where a text came from, in the words after "3 places from". */
-export type Source = "pasted text" | "Terminal";
+export type Source = "pasted text" | "Terminal" | "the check";
 export interface PlacesDeps {
   /** The files of the workspace folder, as Quick open has them. */
   index: { files: string[]; loading: boolean; error?: string };
@@ -49,6 +49,8 @@ export interface Places {
   show(): void;
   read(text: string, source?: Source, cwd?: string): void;
   goTo(i: number): void;
+  /** A list another part of the Editor made already (./usePlacesIn): the one at `i` opens, and F8 goes on from there. */
+  take(here: PlacesHere, source: Source, i: number): void;
   step(dir: 1 | -1): boolean;
   hide(): void;
   /** Done with the list. */
@@ -91,8 +93,8 @@ export function usePlaces(d: PlacesDeps): Places {
     return () => { dead = true; };
   }, [asked, here, ready, index, d.held]);
 
-  const goTo = useCallback((i: number) => {
-    const p = now.current.here?.list[i];
+  const goTo = useCallback((i: number, among = now.current.here) => {
+    const p = among?.list[i];
     if (!p) return;
     setAt(i); setShown(false);
     void now.current.d.open(p.file, { line: p.line, ...(p.column ? { column: p.column } : {}) }).then(() => {
@@ -101,6 +103,11 @@ export function usePlaces(d: PlacesDeps): Places {
       if (lines !== undefined && p.line > lines) mini.ui.toast(`${p.file.split("/").pop()} has only ${lines} ${lines === 1 ? "line" : "lines"} here, so line ${p.line} is not in it. The text may be from another version.`);
     }, () => { /* the Editor said why it could not be opened */ });
   }, []);
+  const take = useCallback((list: PlacesHere, from: Source, i: number) => {
+    turn.current++;
+    setAsking(false); setAsked(null); setHere(list); setSource(from);
+    goTo(i, list);
+  }, [goTo]);
   const step = useCallback((dir: 1 | -1) => {
     const { here, at } = now.current, n = here?.list.length ?? 0;
     if (!n) return false;
@@ -124,5 +131,5 @@ export function usePlaces(d: PlacesDeps): Places {
   const show = useCallback(() => { now.current.d.clearWay(); setShown(true); }, []);
   const hide = useCallback(() => { setShown(false); if (!now.current.here?.list.length) drop(); }, [drop]);
   useEffect(() => { if (d.other) hide(); }, [d.other, hide]);
-  return { shown, asking, source, here, at, hasKey: !d.taken, ask, show, read, goTo, step, hide, drop };
+  return { shown, asking, source, here, at, hasKey: !d.taken, ask, show, read, goTo, take, step, hide, drop };
 }

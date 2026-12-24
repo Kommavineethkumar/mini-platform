@@ -152,7 +152,8 @@ export async function keepSteps(scope: CollabScope, steps: readonly Step[], was:
     const mine = (await writeCoreRoom(scope, "starters", session, [op, ...old]))?.applied.find((a) => a.i === 0);
     if (!mine) throw new NotKept("A teammate changed this list while you had it open. Save again to put yours in its place, or close to leave theirs.");
     void lookSteps(true);
-    return { seq: mine.seq, was: was?.value ?? null };
+    // Taken away, it counts as not there: Portal puts a list back over 0.
+    return { seq: clean.length ? mine.seq : 0, was: was?.value ?? null };
   } catch (e) { throw whyNotKept(e, scope); }
 }
 /** Put the list back as it was, unless somebody has changed it since. */

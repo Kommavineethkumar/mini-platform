@@ -267,7 +267,7 @@ export function crewLine(run: Run | undefined): CrewLine | undefined {
     const n = (p: CrewDot["phase"]) => dots.filter((d) => d.phase === p).length;
     const said = ([["working", "working"], ["queued", "waiting"], ["returned", "returned"], ["failed", "failed"], ["stopped", "stopped"]] as const)
       .filter(([p]) => n(p) > 0).map(([p, w]) => `${n(p)} ${w}`);
-    return { stepId: st.id, text: `Crew: ${said.join(", ")}`, dots };
+    return { stepId: st.id, text: `Helpers: ${said.join(", ")}`, dots };
   }
   return undefined;
 }

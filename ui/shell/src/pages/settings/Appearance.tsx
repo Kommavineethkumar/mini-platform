@@ -174,7 +174,7 @@ export function Appearance(props: PageProps) {
         {windows && <Setting id="window-backdrop" title="Window backdrop" sub={backdropNote(backdropState.value, backdropPref.value) ?? "What shows behind the sidebar. Takes effect the next time Mini starts."} help="Mica needs Windows 11; Acrylic lags while the window is moved or resized."
           control={<Segmented<WindowBackdrop> kind="choice" label="Window backdrop" value={backdropPref.value} onChange={setWindowBackdrop} items={[{ value: "none", label: "None" }, { value: "mica", label: "Mica" }, { value: "acrylic", label: "Acrylic" }]} />} />}
         <MoreOptions name="sidebar-more" summary="More options · show on hover, colour, separate windows, what each row shows" open={sidebarExtrasSet}>
-        {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe."
+        {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge. Off while presenting, locked or hiding details from others."
           control={<Segmented<"on" | "off"> kind="choice" label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />}
         {can("colour") && <Setting id="sidebar-color" title="Sidebar colour" sub="Tint the glass."
           control={<Select ariaLabel="Sidebar colour" width={220} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />}
@@ -195,13 +195,13 @@ export function Appearance(props: PageProps) {
         {topBar && <>
           <Setting id="topbar-search" title="Search entry" sub={`Shows Search and ${formatShortcut("Mod+K")} in the top bar.`} help={`It opens the same bar as ${formatShortcut("Mod+K")} and the sidebar's search.`}
             control={<Toggle label="Search entry" on={topbarSearchEntry.value} onChange={(v) => { topbarSearchEntry.value = v; }} />} />
-          <Setting id="topbar-relay" title="Relay chip" sub="Connected Mini Relay sessions at a glance." help="Hidden, Mini Relay is still in the top bar's Controls menu while it runs."
-            control={<Toggle label="Relay chip" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />
+          <Setting id="topbar-relay" title="Remote access button" sub="Shows how many devices are connected while remote access is on." help="Hidden, Use Mini remotely is still in the top bar's Controls menu while remote access is on."
+            control={<Toggle label="Remote access button" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />
           <Setting id="topbar-voice" title="Voice button" sub="Starts Voice from the top bar." help="Hidden, the talk shortcut in Settings › Voice still starts Voice, and the top bar still says when the microphone is in use."
             control={<Toggle label="Voice button" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
         </>}
         {topBar && <Setting id="island" title="Live activity in the top bar" sub={island.text}
-          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Get Island"}</Button>} />}
+          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Install Island"}</Button>} />}
       </SettingGroup>
       <ErrorNote error={cs.error} />
     </>

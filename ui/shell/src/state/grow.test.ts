@@ -92,7 +92,7 @@ describe("grow tiles", () => {
     const wilted = growTile(app, s.apps.notes, T0, T0 + 43 * DAY);
     expect(wilted).toMatchObject({ size: 1, stage: "wilted", weeks: 6, nudge: true });
     expect(wilted.sentence).toBe("Small and wilted because you haven't opened it in 6 weeks.");
-    expect(nudgeText(wilted.weeks)).toBe("You haven't opened this in 6 weeks. Remove it?");
+    expect(nudgeText(wilted.weeks)).toBe("You haven't opened this in 6 weeks. Uninstall it?");
     const never = growTile(app, base().apps.notes, T0, T0 + 50 * DAY);
     expect(never.sentence).toBe("Small and wilted because Mini hasn't seen you open it in the 7 weeks since Mini started watching.");
   });

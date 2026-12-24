@@ -95,7 +95,7 @@ describe("createTestHost", () => {
   });
 
   it("records action calls and answers them from `actions`", async () => {
-    const host = createTestHost({ manifest, actions: { "notes.create.v1": (input) => ({ id: `n:${input.text}` }) } });
+    const host = createTestHost({ manifest: { ...manifest, capabilities: [...manifest.capabilities, { id: "actions.invoke" }] }, actions: { "notes.create.v1": (input) => ({ id: `n:${input.text}` }) } });
     expect(await worker["tally.share.v1"]({}, host.ctx)).toEqual({ id: "n:Total shared" });
     expect(host.invoked).toEqual([{ action: "notes.create.v1", input: { text: "Total shared" }, at: host.clock.now() }]);
     const none = createTestHost({ manifest });
@@ -240,5 +240,27 @@ describe("the package", () => {
     expect(importers).toEqual([]);
     const own = readFileSync(join(src, "testing.ts"), "utf8").match(/from "([^"]+)"/g);
     expect(own).toEqual(['from "@mini/types"', 'from "./errors"', 'from "./worker"']); // nothing from a test runner or Node
+  });
+});
+
+describe("calling another app's action", () => {
+  const events = { "schedule.events.list.v1": () => ({ events: [] }) };
+  const manifest = (invoke?: object) => ({ name: "Standup", actions: [{ id: "standup.own.v1" }], capabilities: [{ id: "storage.kv" }, ...(invoke ? [{ id: "actions.invoke", ...invoke }] : [])] });
+  const call = (options: Parameters<typeof createTestHost>[0], action = "schedule.events.list.v1") => createTestHost({ actions: events, ...options }).ctx.invoke(action, {});
+
+  it("goes through when the manifest allows it, by its id or by the end of it", async () => {
+    await expect(call({ manifest: manifest({}) })).resolves.toEqual({ events: [] });
+    await expect(call({ manifest: manifest({ actions: ["schedule.events.list.v1"] }) })).resolves.toEqual({ events: [] });
+    await expect(call({ manifest: manifest({ actions: ["*.events.list.v1"] }) })).resolves.toEqual({ events: [] });
+    await expect(call({})).resolves.toEqual({ events: [] });
+  });
+  it("fails as in Mini when it is not declared, not allowed or not on the list", async () => {
+    await expect(call({ manifest: manifest() })).rejects.toMatchObject({ code: "capability_not_declared", message: "Standup did not declare actions.invoke in its manifest." });
+    await expect(call({ manifest: manifest({}), grants: [] })).rejects.toMatchObject({ code: "capability_not_granted", message: "Standup has not been allowed to use actions.invoke." });
+    await expect(call({ manifest: manifest({ actions: ["notes.create.v1"] }) })).rejects.toMatchObject({ code: "forbidden", detail: { reason: "action_not_declared" } });
+  });
+  it("needs nothing for the app's own actions, and still says when no app answers", async () => {
+    await expect(call({ manifest: manifest(), actions: { "standup.own.v1": () => 1 } }, "standup.own.v1")).resolves.toBe(1);
+    await expect(call({ manifest: manifest() }, "notes.create.v1")).rejects.toMatchObject({ code: "not_found" });
   });
 });
