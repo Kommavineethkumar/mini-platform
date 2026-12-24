@@ -2,12 +2,15 @@
 // kept.ts), and publishing one of the person's notes as an organisation page (orgPages.ts). Runs in the host's QuickJS runtime.
 // It asks the portal with the app's own `portal.api` capability, and only with GET except for the two page actions, which
 // answer the Notes app acting for the person and nobody else. Mini's launcher searches the organisation through it for the
-// person alone (launcher.ts).
+// person alone (launcher.ts), and Schedule reads the days of the organisation's projects for them (`dates.items` v1,
+// forSchedule.ts).
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { approvalsWidget, notConnected, organisationWidget } from "./widgets";
 import type { PortalWidget } from "./widgets";
 import { projectsWidget, PROJECTS_TITLE } from "./projectsWidget";
+import { datesOfProjects } from "./forSchedule";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { EMPTY_LIST, keptAbout, keptList, readsDocuments, type KeptReads, type KeptWhere } from "./kept";
 import { PAGES_SOURCE, pageIdInput, pageRows, publishInput, publishPage, takeDownPage, type PortalRequest, type Published, type PublishInput } from "./orgPages";
@@ -22,6 +25,7 @@ export type PortalActions = {
   "portal.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "portal.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
   "portal.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
+  "portal.dates.list.v1": { input: DatesInput; output: DatesList };
   "portal.page.publish.v1": { input: PublishInput | undefined; output: Published };
   "portal.page.takeDown.v1": { input: { pageId: string } | undefined; output: { ok: true } };
 };
@@ -127,6 +131,21 @@ export default defineWorker<PortalActions>({
   async "portal.page.takeDown.v1"(input, ctx) {
     const org = pageOrg(ctx);
     return takeDownPage(pageIdInput(input), org, requester(ctx));
+  },
+
+  /** `dates.items` v1: target dates and open milestones of the projects this person can see, for them and their Schedule alone (forSchedule.ts). */
+  async "portal.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), w = where(ctx);
+    if (typeof w === "string") return { icon: "flag", dates: [] };
+    const read = (path: string) => optional(get(ctx, path, KNOWLEDGE_MAX_AGE_MS));
+    return { icon: "flag", dates: datesInRange(await datesOfProjects(w.org, {
+      me: () => get(ctx, "me", KNOWLEDGE_MAX_AGE_MS),
+      summaries: (ws) => read(`workspaces/${enc(ws)}/projects/summary`),
+      projects: (ws) => read(`workspaces/${enc(ws)}/projects`),
+      summary: (p) => read(`projects/${enc(p)}/summary`),
+      milestones: (p) => read(`projects/${enc(p)}/milestones`),
+    }), range) };
   },
 
   /** `kept.items` v1 "about": a web page's link entries in those folders; any other subject has none. */

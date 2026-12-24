@@ -25,11 +25,11 @@ export interface ProjectReads {
   tasks(): Promise<unknown>;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const list = (raw: unknown, key: string): Record<string, unknown>[] => { const v = isRecord(raw) ? raw[key] : raw; return Array.isArray(v) ? v.filter(isRecord) : []; };
-const idOf = (v: unknown): string => { const id = typeof v === "string" ? bare(v) : ""; return ID.test(id) ? id : ""; };
-const whole = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-const day = (v: unknown): string | null => (typeof v === "string" && isDay(v) ? v : null);
+export const idOf = (v: unknown): string => { const id = typeof v === "string" ? bare(v) : ""; return ID.test(id) ? id : ""; };
+export const whole = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+export const day = (v: unknown): string | null => (typeof v === "string" && isDay(v) ? v : null);
 
 // ---------------------------------------------------------------- what the portal said
 
@@ -52,7 +52,7 @@ export function projectTree(raw: unknown, org: string): Tree | null {
   return { name: oneLine(found.name, 60), admin: found.role === "owner" || found.role === "admin", workspaces: workspaces.sort((a, b) => own(b) - own(a)) };
 }
 
-const detailsOf = (p: Record<string, unknown>, id: string): Project => ({
+export const detailsOf = (p: Record<string, unknown>, id: string): Project => ({
   id, slug: "", name: "", status: isStatus(p.status) ? p.status : null, health: isHealth(p.health) ? p.health : null, targetDate: day(p.targetDate),
 });
 
