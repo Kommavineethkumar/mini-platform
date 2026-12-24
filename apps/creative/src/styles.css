@@ -598,6 +598,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app.session { overflow-y: auto; }
   /* What flies in from the side (a hello, a moment's paper) never gives the page a sideways scroll. */
   .creative-app.session { overflow-x: hidden; }
+  /* With few cards the page ends high up: what can be taken back is still at the foot of the pane, not over the people or a card. */
+  .creative-app .creative-undo-float { order: 1; margin-top: auto; }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
