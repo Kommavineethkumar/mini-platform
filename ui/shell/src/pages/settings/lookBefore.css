@@ -1,0 +1,22 @@
+/* Settings › Appearance, "Before and now" (LookBefore.tsx): two small samples and the rows that changed. The "Before" one carries its own
+   values (lookBeforeModel.ts sampleStyle); the other falls back to the live tokens. Tokens only. */
+.lb { position: sticky; bottom: var(--sp-3); z-index: 2; /* style-ok: over the rows that scroll under it, below dialogs */ display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--ground-solid); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.lb-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.lb-one { min-width: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.lb-one > figcaption { font-size: var(--fs-sm); color: var(--muted); }
+.lb-sample { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); overflow: hidden; border: var(--bw) solid var(--lb-line, var(--hair2)); border-radius: var(--lb-r, var(--r-lg));
+  background-color: var(--lb-ground, var(--ground-solid)); background-image: linear-gradient(var(--lb-card, var(--raised)), var(--lb-card, var(--raised))); color: var(--lb-ink, var(--ink)); font-family: var(--lb-font, inherit); font-size: var(--lb-fs, var(--fs-body)); }
+.lb-tx { min-width: 0; display: flex; flex-direction: column; }
+.lb-tx > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-t { font-weight: var(--fw-semibold); }
+.lb-s { color: var(--lb-muted, var(--muted)); font-size: var(--lb-fs-sm, var(--fs-sm)); }
+.lb-btn { flex: none; display: inline-flex; align-items: center; min-height: var(--lb-h, var(--hit)); padding: 0 var(--sp-3); border-radius: var(--lb-btn-r, var(--r-md)); background: var(--lb-fill, var(--accent-fill)); color: var(--lb-on, var(--on-accent)); font-weight: var(--fw-medium); }
+.lb-rows { margin: 0; padding: 0; list-style: none; }
+.lb-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); font-size: var(--fs-body); }
+.lb-row > span { min-width: 0; overflow-wrap: anywhere; }
+.lb-row > .muted { flex: 1; font-size: var(--fs-sm); }
+.lb-acts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+/* A short window has no room for it over the rows: it then stays in its place in the page. */
+@media (max-height: 620px) { .lb { position: static; box-shadow: none; background: var(--fill); } }
+@container (max-width: 440px) { .lb-btn { display: none; } }
+@media (forced-colors: active) { .lb { border: 1px solid CanvasText; } }
