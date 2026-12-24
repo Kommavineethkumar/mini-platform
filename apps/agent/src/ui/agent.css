@@ -1305,7 +1305,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
   .bs-tpl, .bs-day, .ag-palette-item, .ag-plus-menu button, .ag-mention-menu button, .ag-mention-menu [role="option"] { min-height: 40px; }
   .bs-trigger-card, .bs-handoff-row, .bs-dlq-row { min-height: 44px; }
   .ag-filter-bar button, .ag-turn-actions button { height: 36px; min-width: 36px; }
-  .ag-queue-chip { height: 32px; }
+  .ag-queue-chip { height: auto; min-height: 32px; }
   .ag-queue-chip button:not(.ag-queue-how):not(.btn) { width: 28px; height: 28px; }
   .ag-queue-chip .ag-queue-how { height: 26px; padding: 0 9px; }
   .ag-palette-input, .bs-payload { font-size: var(--fs-lg); }
@@ -1851,8 +1851,18 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-queue-chip[draggable="true"] { cursor: grab; }
 .ag-queue-chip.dragging { opacity: .5; }
 .ag-queue-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* A narrow pane or a phone has no room for the words beside a movable row's five buttons: the buttons get the line under them. */
+.ag-queue-tray { container: ag-queue / inline-size; }
+@container ag-queue (max-width: 460px) {
+  .ag-queue-chip[draggable="true"] { height: auto; flex-wrap: wrap; row-gap: 0; padding-block: 3px; border-radius: var(--r-lg); }
+  .ag-queue-chip[draggable="true"]::after { content: ""; flex: 0 0 100%; height: 0; order: 1; }
+  .ag-queue-chip[draggable="true"] > button { order: 2; }
+  .ag-queue-chip[draggable="true"] > .ag-queue-how { margin-inline-end: auto; }
+}
 /* `.queue > span:first-child` gives a note's first words 260px: the place number took it and pushed the message out of its line. */
 .queue.ag-queue-chip > .ag-queue-pos { flex: none; }
+/* The model a restored message waits for gives way before the message itself does. */
+.ag-queue-chip > .t ~ .muted { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .ag-queue-pos { flex: none; min-width: 16px; height: 16px; border-radius: var(--c-badge-r, var(--r-xs)); display: inline-flex; align-items: center; justify-content: center; font: 600 10px/1 var(--mono); color: var(--muted); background: var(--c-badge-c, var(--fill2)); }
 
 /* Bot mail: the address card (Bot Studio) and the Mail page. */
