@@ -13,7 +13,7 @@ const call = vi.fn(async (action: string, input: { key?: string }): Promise<unkn
   ? { keys: ["page:public.example/post?page=2"], ...(input.key ? { note: { id: "n1", title: "Harbour" } } : {}) } : { status: "added", note: { id: "n1", title: "Harbour" }, undo: "u" }));
 vi.mock("./pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
 vi.mock("./mini", () => ({ mini: { context: { workspace: "w" }, call, actions: { list: async () => [] }, on: vi.fn(() => () => {}), ui: { openView, toast, toastError: vi.fn() } }, isVisible: () => true }));
-vi.mock("./state", () => ({ tabs }));
+vi.mock("./state", () => ({ tabs, settings: { value: {}, peek: () => ({}) } }));
 vi.mock("./live", () => ({ quietToast }));
 vi.mock("./tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
 vi.mock("./shell", () => ({ postShell: vi.fn() }));
