@@ -61,7 +61,7 @@ export function DecksView({ library, focusDeck, limit, dayFor, tell, onReview, o
         <h1 tabIndex={-1}>Flashcards</h1>
         <Button icon="plus" onClick={() => onAdd("one")}>Add cards</Button>
         <More label="More" items={[
-          { label: "New deck", icon: "layers", onSelect: () => onNewDeck("one") },
+          { label: "New deck", icon: "plus", onSelect: () => onNewDeck("one") },
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
           { label: `New cards a day: ${limit}`, icon: "sliders", onSelect: onLimit },
         ]} />

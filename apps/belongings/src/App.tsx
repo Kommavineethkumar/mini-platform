@@ -293,7 +293,7 @@ export function App() {
       {!wide && shownPage && <Sheet title={shownName} width={420} scrim onClose={closePage}>{shownPage}</Sheet>}
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="shield" onClick={() => { setMore(null); setDialog({ kind: "insurance" }); }}>For insurance</MenuItem>
-        <MenuItem icon="gear" sub={currency} onClick={() => { setMore(null); setDialog({ kind: "currency" }); }}>Currency</MenuItem>
+        <MenuItem icon="globe" sub={currency} onClick={() => { setMore(null); setDialog({ kind: "currency" }); }}>Currency</MenuItem>
         <MenuItem icon="bell" sub={morning.on ? clockText(morning.at) : undefined} onClick={() => { setMore(null); setDialog({ kind: "morning" }); }}>Remind me in the morning</MenuItem>
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted things</MenuItem>}
       </Popover>}

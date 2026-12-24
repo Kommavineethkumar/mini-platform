@@ -92,9 +92,9 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
     tell(`${deck.name} is only yours now. What changes in ${where} no longer comes in.`, () => team?.rejoin(deck) ?? Promise.resolve());
   });
   const sharing: MoreItem[] = !team ? [] : !deck.team
-    ? (team.mayWrite && cards.length ? [{ label: `Share with ${team.place}`, icon: "users", onSelect: () => setOpen({ kind: "share" }) }] : [])
-    : standing?.mine && team.mayWrite ? [{ label: "Stop sharing", icon: "users", onSelect: () => setOpen({ kind: "stop" }) }]
-      : [{ label: "Keep my own copy", icon: "users", onSelect: leave }];
+    ? (team.mayWrite && cards.length ? [{ label: `Share with ${team.place}`, icon: "share", onSelect: () => setOpen({ kind: "share" }) }] : [])
+    : standing?.mine && team.mayWrite ? [{ label: "Stop sharing", icon: "lock", onSelect: () => setOpen({ kind: "stop" }) }]
+      : [{ label: "Keep my own copy", icon: "user", onSelect: leave }];
   const mayStart = !!team?.mayWrite && deck.team?.place === team.key && !team.rounds.some((r) => r.id === deck.team?.id) && cards.length >= CHOICES;
   const plan = team?.plans.find((p) => p.id === deck.team?.id && p.at + LATE_MS > Date.now());
   const more = () => run(async () => { await call("flashcards.review.more.v1", { deck: id }); onReview(); });
