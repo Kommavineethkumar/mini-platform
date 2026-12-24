@@ -18,6 +18,8 @@ export interface Entry {
   /** What happens with a booking then: "Check in", "Leaves, arrives 12:40". */
   what?: string;
   code?: string; place?: string;
+  /** On a shared trip: a booking that nobody made yet. */
+  open?: true;
   /** On a shared trip, the teammate who put it on the plan. */
   addedBy?: string;
 }
@@ -27,7 +29,7 @@ export interface Layout { days: Day[]; /** With a day that is not one of the tri
 function bookingEntries(b: Booking): Entry[] {
   if (!b.from) return [];
   const [starts, ends] = MOMENTS[b.type];
-  const base = { kind: "booking" as const, id: b.id, text: b.title, type: b.type, ...(b.code ? { code: b.code } : {}), ...(b.place ? { place: b.place } : {}) };
+  const base = { kind: "booking" as const, id: b.id, text: b.title, type: b.type, ...(b.code ? { code: b.code } : {}), ...(b.place ? { place: b.place } : {}), ...(b.open ? { open: true as const } : {}) };
   // A ticket for one day needs no "starts": its time says so.
   const happens = [b.to || !["ticket", "other"].includes(b.type) ? starts : "", !b.to && b.toTime ? `${ends} ${b.toTime}` : ""].filter(Boolean).join(", ");
   const first: Entry = { ...base, day: b.from, ...(b.fromTime ? { time: b.fromTime } : {}), ...(happens ? { what: capital(happens) } : {}) };
@@ -95,7 +97,7 @@ function eventOf(title: string, day?: string, time?: string, end?: string): Trip
 }
 export const itemEvent = (e: Pick<Entry, "text" | "day" | "time">): TripEvent | null => { const until = /, until ([\d:]{5})$/.exec(e.text); return eventOf(until ? e.text.slice(0, until.index) : e.text, e.day, e.time, until?.[1]); };
 /** Where a booking has two ends, its event is about the first one: "Hotel Giotto: check in". */
-export const bookingEvent = (b: Booking): TripEvent | null => eventOf(b.type === "stay" || b.type === "car" ? `${b.title}: ${MOMENTS[b.type][0]}` : b.title, b.from, b.fromTime, b.to || b.type === "car" ? undefined : b.toTime);
+export const bookingEvent = (b: Omit<Booking, "who">): TripEvent | null => eventOf(b.type === "stay" || b.type === "car" ? `${b.title}: ${MOMENTS[b.type][0]}` : b.title, b.from, b.fromTime, b.to || b.type === "car" ? undefined : b.toTime);
 
 /** The plan as plain text to send to someone. A booking says what, when and where; its code only when asked, its phone and note never. */
 export function planText(row: Pick<TripRow, "name" | "dates" | "when" | "status" | "places">, l: Layout, codes: boolean): string {

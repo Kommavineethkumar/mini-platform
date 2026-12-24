@@ -144,3 +144,35 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says what the team did while i
     expect([b.shelf, b.discussions, b.tasks.map((x: { title: string }) => x.title)]).toEqual([[], [], ["Asha's own"]]);
   } finally { await t.end(); }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who is here now and what they show, and that someone left", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    /** What this person's window tells of itself, as ui/shell/src/state/peopleHere.ts sends it. */
+    const beat = (p: Person, live?: Record<string, unknown>) => p.call("POST", `/collab/project/${t.project}/people/presence?account=${p.account}&org=${t.org}&app_id=core`, { session: `s-${p.name}`, ...(live ? { live: { v: 1, since: Date.now(), ...live } } : { bye: true }) });
+    const ask = async (p: Person) => {
+      const r = await p.asAgent("Claude", "platform.team.people.v1");
+      expect(r.status).toBe("ok");
+      return Object.fromEntries(r.output.people.map(({ name, ...rest }: { name: string }) => [name, rest]));
+    };
+    const until = async (p: Person, ok: (r: Record<string, { here?: boolean }>) => boolean) => {
+      for (let i = 0; i < 50; i++) { const r = await ask(p); if (ok(r)) return r; await new Promise((x) => setTimeout(x, 100)); }
+      throw new Error(`never: ${JSON.stringify(await ask(p))}`);
+    };
+
+    await beat(ben, { app: APP, view: "main", key: KEY, title: "Launch board" });
+    await beat(vic, {});
+    const seen = await until(asha, (r) => !!r.Ben?.here && !!r.Vic?.here);
+    expect(seen.Ben).toMatchObject({ here: true, app: APP, item: { app: APP, key: KEY, title: "Launch board" } });
+    expect(seen.Vic).toEqual({ role: "viewer", here: true });
+    expect(seen.Asha).toMatchObject({ you: true });
+    // Vic may only look, and sees who is here as Mini's own window shows him.
+    expect((await until(vic, (r) => !!r.Ben?.here)).Ben).toMatchObject({ item: { key: KEY } });
+    // Ben is not told of himself, and nobody was told that anyone asked.
+    expect((await ask(ben)).Ben).toMatchObject({ you: true });
+
+    await beat(ben);
+    expect((await until(asha, (r) => !r.Ben?.here)).Ben).not.toHaveProperty("item");
+  } finally { await t.end(); }
+}, 120_000);
