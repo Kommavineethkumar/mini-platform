@@ -133,7 +133,7 @@ export const FILE_SAY = {
 
 const MARK: Record<StepResult["state"], string> = { passed: "Passed", failed: "FAILED", skipped: "Not run", waiting: "Not run", running: "Not run" };
 /** The last run as plain text for a bug ticket: what was done, where it stopped, what was there, and the page's own errors. */
-export function reportText(name: string, r: LastRun, when: string): string {
+export function reportText(name: string, r: LastRun, when: string, calls: readonly string[] = []): string {
   const out = [`${r.said}`, "", `Page check: ${name}`, `When: ${when}`];
   if (r.url) out.push(`Page at the end: ${r.url}`);
   if (r.width) out.push(`Page width: ${r.width} px`);
@@ -141,6 +141,7 @@ export function reportText(name: string, r: LastRun, when: string): string {
   r.steps.forEach((s, i) => { out.push(`${i + 1}. ${s.say} (${MARK[s.state]}${s.state === "passed" || s.state === "failed" ? `, ${s.ms} ms` : ""})`); if (s.note) out.push(`   ${s.note}`); });
   out.push("", r.errorsKnown ? (r.errors.length ? "Errors the page reported" : "The page reported no errors.") : "This browser engine can't list the page's errors.");
   r.errors.forEach((e) => { out.push(`- ${e}`); });
+  if (calls.length) out.push("", "Calls to a server that failed during the run", ...calls.map((c) => `- ${c}`));
   if (r.hasPicture) out.push("", "A picture of the failing step is kept in Mini.");
   return `${out.join("\n")}\n`;
 }

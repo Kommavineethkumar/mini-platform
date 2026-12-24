@@ -38,6 +38,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pageguide: "Do it once on a website and get the steps with pictures.",
   practice: "Build and test an action for a website on a safe copy of the page.",
   pagechecks: "Do something on a page once, then have Mini repeat it and say if it still works.",
+  pagecalls: "Find the call that failed, and see what one press on a page sends.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",

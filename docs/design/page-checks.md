@@ -19,6 +19,9 @@ Do something on a page once, and Mini can do it again and say whether it still w
   the check; nothing changes without a press.
 - **Results**. The last 20 runs of a check as small facts, and one picture: the last failure. It stays on this device.
 
+- **Calls**. With [Calls this page makes](page-calls.md) on, a result names the calls that failed, and a check can say that none may.
+- **Getting ready**. The bar says Recording only once the page has answered with the bar in place; until then it says to wait.
+
 ## What is never kept
 
 Passwords, card fields, one-time codes and fields that look secret become "Your password goes here". On a run the person types it

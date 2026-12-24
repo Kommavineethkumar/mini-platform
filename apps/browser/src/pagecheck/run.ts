@@ -4,28 +4,32 @@
 import { signal } from "@preact/signals";
 import { runSteps, type Driver, type Outcome, type PersonAsk, type Repair } from "./core/replay";
 import { clean, safeLine } from "./core/redact";
+import { isCallsRule } from "./core/steps";
 import { PICTURE_CHARS, PICTURE_SIDE, valuesFor, type PageCheck, type Picture } from "./core/store";
 import type { Box, Facts, LookReply, NearName } from "./core/wire";
 import { askPage } from "./page/script";
-import { change, checkById, keepRun, pageChecksOn, panel, runView } from "./checks";
+import { change, checkById, keepRun, pageChecksOn, panel, runs, runView } from "./checks";
 import { recording, whyNot } from "./record";
 import { blockFor } from "../orgPolicy";
 import { prompts, settlePrompt } from "../live";
 import { ensurePage, evalIn, navigate, pages, webviewIdOf } from "../pages";
 import { hostOf } from "../core/url";
-import { activeTab, dispatch, tabs } from "../state";
+import { activeTab, dispatch, settings, tabs } from "../state";
 import { activate, closeTab, openTab } from "../tabActions";
 import { warnedTabs } from "../linkWarn";
 import { heldTabs } from "../profileState";
 import { wv } from "../webview";
 
-export const runTuning = { openMs: 25_000, personMs: 180_000, limitMs: 10_000 };
+export const runTuning = { openMs: 25_000, personMs: 180_000, limitMs: 10_000, callsMs: 1_300 };
 
 /** What the run waits on the person for, and the way to answer. */
 export interface Asking { ask: PersonAsk; answer(r: "go" | "stop"): void; since: number }
 export const asking = signal<Asking | null>(null);
 /** Better ways to find an element, found in the last run of a check, offered until taken, put away or run again. */
 export const offers = signal<Readonly<Record<string, readonly Repair[]>>>({});
+
+/** What a run's calls came to (pagecalls/), loaded only for a run that asks. */
+const pageCalls = () => import("../pagecalls/forChecks");
 
 let stopping = false, active = false;
 export const isRunning = (): boolean => active;
@@ -48,7 +52,7 @@ function cleanLook(raw: unknown): LookReply {
 const unsupported = (e: unknown): boolean => /unsupported|bad_args|not_found/.test(`${(e as { code?: string })?.code} ${(e as { detail?: { code?: string } })?.detail?.code}`);
 
 /** A page for one run. `tabId` is the tab it works in; without one the first address opens a tab of its own. */
-function pageDriver(tabId: string | undefined, profile: string | undefined, onTab: (id: string) => void): Driver & { tab(): string | undefined; shot(): Picture | null } {
+function pageDriver(tabId: string | undefined, profile: string | undefined, onTab: (id: string) => void, callsFrom?: number): Driver & { tab(): string | undefined; shot(): Picture | null } {
   let tab = tabId, shot: Picture | null = null;
   const ask = async <T>(op: Parameters<typeof askPage>[1], args?: unknown) => { if (!tab) throw new Error("No page is open yet."); const t = tab; return askPage<T>((s) => evalIn(t, s), op, args); };
   const view = () => { const id = tab ? webviewIdOf(tab) : undefined; if (!id) throw new Error("The page is not open."); return id; };
@@ -102,6 +106,7 @@ function pageDriver(tabId: string | undefined, profile: string | undefined, onTa
     has: async (text) => (await ask<{ found?: boolean }>("has", { text })).out?.found === true,
     near: async (role) => { const r = (await ask<unknown>("near", { role })).out; return (Array.isArray(r) ? r : []).slice(0, 200).map((x): NearName => ({ role: clean(x?.role, 40), name: clean(x?.name, 100) })); },
     mark: async (key, label, bad) => { await ask("mark", { key, label, bad }); },
+    calls: async () => (tab ? (await pageCalls()).failedSince(tab, callsFrom, tabs.peek().tabs.find((t) => t.id === tab)?.url ?? "") : null),
     question: () => { const p = prompts.peek().find((x) => x.kind === "dialog" && x.tabId === tab); return p?.kind === "dialog" ? { says: p.message } : null; },
     async answer(yes, text) {
       const p = prompts.peek().find((x) => x.kind === "dialog" && x.tabId === tab);
@@ -201,14 +206,19 @@ export async function runCheck(id: string, how: RunAsk = {}): Promise<{ outcome:
   const show = (patch: Partial<NonNullable<typeof runView.value>>) => { const v = runView.peek(); if (v?.checkId === id) runView.value = { ...v, ...patch }; };
   try {
     const since = front ? await wv.consoleLog(webviewIdOf(front.id) ?? "", { limit: 1 }).then((r) => r.next, () => undefined) : undefined;
-    const d = pageDriver(front?.id, c.profile, (tabId) => show({ tabId }));
+    const callsFrom = front && (settings.peek().labsPageCalls || c.steps.some(isCallsRule)) ? await (await pageCalls()).callsMark(front.id) : undefined;
+    const d = pageDriver(front?.id, c.profile, (tabId) => show({ tabId }), callsFrom);
     const outcome = await runSteps(c.steps, valuesFor(c, how.values), d, { limitMs: runTuning.limitMs, onChange: (steps) => show({ steps }) });
     const tab = d.tab(), shot = d.shot();
     const there = tab ? await askPage<{ w?: number }>((s) => evalIn(tab, s), "hello").catch(() => null) : null;
     const errors = await errorsSince(tab ? webviewIdOf(tab) : undefined, since);
     if (tab) void askPage((s) => evalIn(tab, s), "done").catch(() => {});
     offers.value = { ...offers.peek(), [id]: outcome.repairs };
+    // An engine tells of an answer the page never read a second after it came, so a call of the last step needs a moment.
+    if (settings.peek().labsPageCalls && !outcome.stopped && !c.steps.some(isCallsRule)) await d.sleep(runTuning.callsMs);
+    const went = settings.peek().labsPageCalls ? await d.calls?.().catch(() => null) : null;
     await keepRun(id, outcome, { errors, url: there?.url, width: there?.out?.w, shot: outcome.ok ? null : shot });
+    if (went) { const { runCalls } = await pageCalls(); runCalls.value = { ...runCalls.peek(), [id]: { at: runs.peek()[id]?.last?.at ?? 0, failed: went.failed, ...(tab ? { tabId: tab } : {}) } }; }
     show({ steps: outcome.steps, done: outcome });
     // A tab opened for a check that passed has done its work. One that failed stays, so the person can look.
     if (outcome.ok && tab && !how.here) { await closeTab(tab).catch(() => false); if (back && tabs.peek().tabs.some((t) => t.id === back)) await dispatch({ type: "activate", id: back, now: Date.now() }); }

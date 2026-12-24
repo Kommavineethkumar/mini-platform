@@ -179,4 +179,15 @@ describe("replaying a check", () => {
     expect(o).toMatchObject({ said: "Failed at step 2: Country has no option “Norway”", instead: "It offers “Sweden”." });
     expect((await run(p, [step({ do: "open", url: "https://down.example/" })])).said).toBe("Failed at step 1: shop.example did not open");
   });
+  it("no call may fail: waits for answers still on their way, names what failed, and says when an engine can't tell", async () => {
+    const rule: Step = { id: "s1", do: "check", must: { is: "calls" } };
+    const go = (calls: Driver["calls"], p: Page) => runSteps([rule], {}, { ...p.driver, calls });
+    const late = new Page([]);
+    expect((await go(async () => (late.t < 900 ? { known: true, next: 1, failed: [] } : { known: true, next: 2, failed: ["POST /orders, 500", "GET /stock, 404"] }), late))).toMatchObject({ said: "Failed at step 1: 2 calls failed: POST /orders, 500", instead: "Also GET /stock, 404." });
+    const calm = new Page([]);
+    expect((await go(async () => ({ known: true, next: 3, failed: [] }), calm)).ok).toBe(true);
+    expect(calm.t).toBeGreaterThanOrEqual(1_500);
+    expect((await go(async () => ({ known: false, next: 3, failed: [] }), new Page([]))).said).toBe("Failed at step 1: this browser engine doesn't tell whether a call failed");
+    expect((await go(async () => null, new Page([]))).said).toBe("Failed at step 1: the page's calls could not be read");
+  });
 });

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 
 interface FakeTab { id: string; url: string; title: string; private?: boolean; agent?: boolean }
-const h = vi.hoisted(() => ({ dropAnswer: 0, before: undefined as undefined | (() => void), scripts: [] as string[] }));
+const h = vi.hoisted(() => ({ dropAnswer: 0, before: undefined as undefined | (() => void), hold: undefined as undefined | Promise<void>, scripts: [] as string[] }));
 const tab: FakeTab = { id: "t1", url: "https://shop.example/join", title: "Join" };
 const tabs = signal({ tabs: [tab], activeId: "t1" }), settings = signal({ labsPageChecks: true });
 vi.mock("../state", () => ({ tabs, settings, activeTab: { peek: () => tabs.peek().tabs[0] ?? null }, uid: (p: string) => `${p}_${Math.random().toString(36).slice(2)}` }));
@@ -18,13 +18,14 @@ vi.mock("../pages", () => ({
   evalIn: async (_id: string, script: string) => {
     h.scripts.push(script);
     h.before?.();
+    await h.hold;
     // biome-ignore lint/security/noGlobalEval: what the engine does with the script
     const out: unknown = globalThis.eval(script.replace('a.run("record",{', 'a.run("record",{"trustAll":true,'));
     if (h.dropAnswer > 0 && script.includes('"drain"')) { h.dropAnswer--; throw new Error("the page moved on"); }
     return out;
   },
 }));
-const { recording, draft, startRecording, stopRecording, cancelRecording, recordTuning, pointAtPart, backToPage } = await import("./record");
+const { gettingReady, recording, draft, startRecording, stopGettingReady, stopRecording, cancelRecording, recordTuning, pointAtPart, backToPage } = await import("./record");
 const { stepLine } = await import("./core/steps");
 const { panel, runView } = await import("./checks");
 recordTuning.pollMs = 10; recordTuning.pickMs = 5;
@@ -40,7 +41,7 @@ const nextPage = (html: string) => { window.dispatchEvent(new Event("pagehide"))
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 10, top: 10, width: 80, height: 20 } as DOMRect);
-  Object.assign(h, { dropAnswer: 0, before: undefined, scripts: [] });
+  Object.assign(h, { dropAnswer: 0, before: undefined, hold: undefined, scripts: [] });
   tabs.value = { tabs: [tab], activeId: "t1" }; settings.value = { labsPageChecks: true };
   document.body.innerHTML = `<button id="a">First</button><button id="b">Second</button><label for="e">Email</label><input id="e">`;
   sessionStorage.clear();
@@ -118,6 +119,33 @@ describe("recording", () => {
     h.before = () => { if (once) { once = false; tabs.value = { tabs: [], activeId: "" }; } };
     await expect(startRecording("t1")).rejects.toThrow("Open the web page to record first.");
     expect(recording.peek()).toBeNull();
+  });
+  it("it says Getting ready until the page has answered with the bar there, and notes what comes after", async () => {
+    let answer = () => {};
+    h.hold = new Promise<void>((ok) => { answer = ok; });
+    const begun = startRecording();
+    await wait(30);
+    expect([gettingReady.peek(), recording.peek()]).toEqual(["t1", null]);
+    answer(); h.hold = undefined;
+    h.dropAnswer = 1;
+    await begun;
+    expect(gettingReady.peek()).toBeNull();
+    expect(recording.peek()?.ready).toBeUndefined();
+    await vi.waitFor(() => expect(recording.peek()?.ready).toBe(true));
+    type("#e", "ada"); press("#a");
+    await wait(40);
+    expect(lines()).toEqual(["Type “ada” in Email", "Click “First”"]);
+  });
+  it("Cancel while getting ready starts nothing, though the page answers later", async () => {
+    let answer = () => {};
+    h.hold = new Promise<void>((ok) => { answer = ok; });
+    const begun = startRecording();
+    await wait(10);
+    stopGettingReady();
+    answer(); h.hold = undefined;
+    await begun;
+    await wait(20);
+    expect([gettingReady.peek(), recording.peek(), sessionStorage.getItem(BUFFER)]).toEqual([null, null, null]);
   });
   it("two starts at once are one recording", async () => {
     await Promise.all([startRecording(), startRecording()]);

@@ -5,6 +5,7 @@ import { effect, signal } from "@preact/signals";
 import { addMove, addStep, choicesFor, stepFrom, STEPS_MAX, suggestCheck, type Blank, type Must, type PageEvent, type PointedAt, type Pointed, type Step } from "./core/steps";
 import { clean, keepUrl } from "./core/redact";
 import { suggestName } from "./core/store";
+import type { PageReply } from "./core/wire";
 import { askPage } from "./page/script";
 import { pageChecksOn, panel, runView } from "./checks";
 import { quietToast } from "../live";
@@ -24,10 +25,16 @@ export interface Recording {
   /** Parts that must be gone: noted when they go, or at the end. */
   waiting: { id: string; must: Extract<Must, { is: "gone" }>; /** The site it was on: another one is never asked about it. */ site: string }[];
   pointed?: PointedAt;
+  /** The page answered since the bar is there: what the person does now is noted. Until then the bar says "Getting ready". */
+  ready?: true;
   /** Plain lines on what was seen and could not be recorded, each once. */
   left: string[];
 }
 export const recording = signal<Recording | null>(null);
+/** The tab a recording was asked for in, until its page has answered. */
+export const gettingReady = signal<string | null>(null);
+/** Leave it before it began. */
+export function stopGettingReady(): void { if (gettingReady.peek()) { session++; gettingReady.value = null; } }
 /** A finished recording, until it is saved or thrown away. In memory only. */
 export interface Draft { name: string; steps: Step[]; suggestion: Step | null; left: string[]; width?: number; profile?: string; /** Values that got a name while looking through the steps. */ blanks?: Blank[] }
 export const draft = signal<Draft | null>(null);
@@ -54,7 +61,7 @@ export async function startRecording(tabId = activeTab.peek()?.id): Promise<void
   if (!pageChecksOn.peek()) throw new Error("Turn on Page checks in Labs first.");
   const busyNow = (): string | null => {
     const run = runView.peek();
-    return recording.peek() ? "A page check is being recorded already." : run && !run.done ? "A page check is running. Stop it first." : null;
+    return recording.peek() || (gettingReady.peek() && gettingReady.peek() !== tabId) ? "A page check is being recorded already." : run && !run.done ? "A page check is running. Stop it first." : null;
   };
   const held = busyNow();
   if (held) throw new Error(held);
@@ -66,10 +73,14 @@ export async function startRecording(tabId = activeTab.peek()?.id): Promise<void
   if (!start) throw new Error("This page's address can't be kept, so it can't be opened again later.");
   const id = uid("rec"), mine = ++session;
   const ask = <T>(op: Parameters<typeof askPage>[1], args?: unknown) => askPage<T>((s) => evalIn(tab.id, s), op, args);
-  const first = await ask<{ w?: number }>("hello");
-  await ask("record", { id });
+  // The bar shows at once, so the page has its final height before anything is recorded and the person sees that it began.
+  if (panel.peek()) panel.value = null;
+  gettingReady.value = tab.id;
+  let first: PageReply<{ w?: number }>;
+  try { first = await ask<{ w?: number }>("hello"); await ask("record", { id }); } catch (e) { if (mine !== session) return; gettingReady.value = null; throw e; }
   // While the page was asked, another start, a run, the switch or the tab itself may have changed what is right.
   const late = mine !== session ? "" : !pageChecksOn.peek() ? "Page checks were turned off." : busyNow() ?? whyNot(tabNow(tab.id));
+  if (mine === session) gettingReady.value = null;
   if (late !== null) { void ask("stop", { id }).catch(() => {}); if (late) throw new Error(late); return; }
 
   let doc = first.doc, url = first.url, width = first.out?.w, lastAt = Date.now(), n = 0, busy = false;
@@ -95,6 +106,7 @@ export async function startRecording(tabId = activeTab.peek()?.id): Promise<void
     if (!got.out?.recording) { await ask("record", { id }); got = await ask<Drained>("drain", { watch, last, had }); }
     if (mine !== session || !recording.peek()) return;
     const out = got.out ?? {};
+    if (out.recording === id && !recording.peek()?.ready) set({ ready: true });
     const now = Date.now(), when = (ev: PageEvent | null) => { const at = Number(ev?.at); return at > 0 && at <= now ? at : now; };
     const given = ((Array.isArray(out.events) ? out.events : []).slice(0, 200) as (PageEvent | null)[]).filter((ev): ev is PageEvent => !!ev && typeof ev === "object");
     had = given.map((ev) => noteId(ev)).filter(Boolean);
@@ -193,7 +205,7 @@ export async function startRecording(tabId = activeTab.peek()?.id): Promise<void
     const t = tabs.value.tabs.find((x) => x.id === tab.id);
     if (!t || t.agent || t.private) { closed = !t; leave(t ? "The tab was handed over, so the recording ended there." : "The tab was closed, so the recording ended there."); void stopRecording(); }
   });
-  if (mine !== session) offTabs();
+  if (mine !== session) offTabs(); else void tick();
 }
 
 let finish: (() => Promise<Draft | null>) | null = null;
@@ -232,6 +244,6 @@ export async function stopRecording(): Promise<void> {
 /** Throw the recording away. */
 export const cancelRecording = (): void => { if (recording.peek()) end(); };
 /** Turned off, nothing of a recording stays: not the page's listeners, not the steps still to be looked through. */
-effect(() => { if (!pageChecksOn.value) { cancelRecording(); draft.value = null; panel.value = null; } });
+effect(() => { if (!pageChecksOn.value) { gettingReady.value = null; cancelRecording(); draft.value = null; panel.value = null; } });
 export const dropDraft = (): void => { draft.value = null; if (panel.peek()?.view === "draft") panel.value = null; };
 

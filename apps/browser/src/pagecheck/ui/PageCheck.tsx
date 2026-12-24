@@ -1,20 +1,20 @@
 // Page checks (Labs, `labsPageChecks`): the one part mounted in the Browser (ui/Main.tsx). While recording, a bar over the page; when
 // there is something to look through, choose or read, a panel under it. Nothing here is drawn with the switch off.
-import { useEffect, useRef, useState } from "preact/hooks";
-import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Radio } from "@mini/kit";
-import { countSteps, isCheck, stepLine, type Choice, type PointedAt } from "../core/steps";
+import { useEffect, useState } from "preact/hooks";
+import { Button, Checkbox, Field, Icon, MenuItem, Radio, Spinner } from "@mini/kit";
+import { callsRule, countSteps, isCheck, stepLine, type Choice, type PointedAt } from "../core/steps";
 import { blanksFor, type PageCheck } from "../core/store";
 import { change, checkById, newCheckId, openChecks, panel, runView, watchChecks } from "../checks";
-import { addCheck, backToPage, draft, dropDraft, pointAtPart, recording, startRecording, stopRecording, whyNot, type Draft, type Recording } from "../record";
+import { addCheck, backToPage, draft, dropDraft, gettingReady, pointAtPart, recording, startRecording, stopGettingReady, stopRecording, whyNot, type Draft, type Recording } from "../record";
 import { CheckPanel, ListPanel, RunPanel } from "./CheckViews";
+import { Dock } from "./Dock";
 import { PlainSteps } from "./StepList";
+import { pageCallsOn } from "../../pagecalls/live";
 import { quietToast } from "../../live";
 import { mini } from "../../mini";
 import { activeTab } from "../../state";
 import { activate } from "../../tabActions";
 import type { Tab } from "../../core/types";
-import "./pagecheck.css";
 
 const sorry = (e: unknown) => mini.ui.toastError((e as Error)?.message || "That didn't work. Try again.");
 export const beginRecording = (): void => { void startRecording().catch(sorry); };
@@ -29,7 +29,7 @@ export function showChecks(): void {
 
 /** The two rows in the Browser's More menu. */
 export function PageCheckItems({ tab, onDone }: { tab: Tab | null; onDone(): void }) {
-  const no = whyNot(tab), busy = !!recording.value;
+  const no = whyNot(tab), busy = !!recording.value || !!gettingReady.value;
   return <>
     <MenuItem icon="list" onClick={() => { onDone(); showChecks(); }}>Page checks</MenuItem>
     <MenuItem icon="play" disabled={!!no || busy} onClick={() => { onDone(); beginRecording(); }}>Record a page check</MenuItem>
@@ -40,7 +40,7 @@ export function PageCheckSurface() {
   useEffect(() => watchChecks(), []);
   const r = recording.value, p = panel.value;
   return <>
-    {r && <RecordingBar r={r} />}
+    {r ? <RecordingBar r={r} /> : gettingReady.value && <ReadyBar />}
     {p?.view === "list" && <ListPanel />}
     {p?.view === "check" && <CheckPanel key={p.id} id={p.id} />}
     {p?.view === "run" && runView.value && <RunPanel run={runView.value} />}
@@ -49,40 +49,32 @@ export function PageCheckSurface() {
   </>;
 }
 
-/** The panel's frame: a title that takes focus when it opens, its actions, and Escape to put it away. */
-export function Dock({ title, sub, onBack, onClose, actions, children, foot, label }: { title: ComponentChildren; sub?: string; onBack?: () => void; onClose?: () => void; actions?: ComponentChildren; children: ComponentChildren; foot?: ComponentChildren; label: string }) {
-  const head = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { head.current?.focus({ preventScroll: true }); }, []);
-  return (
-    <section class="pc-dock" aria-label={label} data-mini-region="page-checks" data-mini-region-label="Page checks" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) (onBack ?? onClose)?.(); }}>
-      <header class="pc-head" data-back={onBack ? "" : undefined}>
-        {onBack && <IconButton icon="left" label="All page checks" onClick={onBack} />}
-        <div class="pc-title"><h2 ref={head} tabIndex={-1}>{title}</h2>{sub && <span>{sub}</span>}</div>
-        {actions && <div class="pc-head-acts">{actions}</div>}
-        {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
-      </header>
-      <div class="pc-body">{children}</div>
-      {foot && <footer class="pc-foot">{foot}</footer>}
-    </section>
-  );
-}
+/** From the press until the page's script answers: what is done on the page before that may not be noted, so the bar does not say Recording. */
+const Ready = () => <span class="pc-rec" role="status"><Spinner size={12} label="" />Getting ready</span>;
+const ReadyBar = () => (
+  <section class="pc-bar" data-wait="" aria-label="Getting ready to record" data-mini-region="page-check-bar" data-mini-region-label="Recording">
+    <Ready />
+    <span class="pc-now"><span class="pc-last">Wait a moment before you use the page</span></span>
+    <span class="pc-acts"><Button size="sm" onClick={stopGettingReady}>Cancel</Button></span>
+  </section>
+);
 
 function RecordingBar({ r }: { r: Recording }) {
   const here = activeTab.value?.id === r.tabId, n = countSteps(r.steps), last = r.steps.at(-1);
   const [ending, setEnding] = useState(false);
   const pointing = r.phase === "pointing", choosing = r.phase === "choosing";
-  const line = !here ? "In another tab" : pointing ? "Click the part to check on the page" : r.typing ? `Typing in ${r.typing}` : last ? stepLine(last) : "";
+  const line = !here ? "In another tab" : !r.ready ? "Wait a moment before you use the page" : pointing ? "Click the part to check on the page" : r.typing ? `Typing in ${r.typing}` : last ? stepLine(last) : "";
   return (
-    <section class="pc-bar" aria-label="Recording a page check" data-mini-region="page-check-bar" data-mini-region-label="Recording">
-      <span class="pc-rec"><span class="pc-dot" aria-hidden="true" />Recording</span>
+    <section class="pc-bar" data-wait={r.ready ? undefined : ""} aria-label="Recording a page check" data-mini-region="page-check-bar" data-mini-region-label="Recording">
+      {r.ready ? <span class="pc-rec"><span class="pc-dot" aria-hidden="true" />Recording</span> : <Ready />}
       <span class="pc-now">
-        <span class="pc-count num">{n} {n === 1 ? "step" : "steps"}</span>
+        {r.ready && <span class="pc-count num">{n} {n === 1 ? "step" : "steps"}</span>}
         <span class="pc-last" role="status" title={line}>{line}</span>
       </span>
       <span class="pc-acts">
         {!here ? <Button size="sm" onClick={() => void activate(r.tabId).catch(sorry)}>Go to it</Button>
           : pointing ? <Button size="sm" onClick={backToPage}>Go back</Button>
-          : !choosing && <Button size="sm" icon="check" onClick={() => void pointAtPart().catch(sorry)}>Check something here</Button>}
+          : !choosing && r.ready && <Button size="sm" icon="check" onClick={() => void pointAtPart().catch(sorry)}>Check something here</Button>}
         <Button size="sm" kind="primary" icon="stop" disabled={ending} onClick={() => { setEnding(true); void stopRecording().catch(sorry).finally(() => setEnding(false)); }}>Stop</Button>
       </span>
     </section>
@@ -118,7 +110,8 @@ function DraftPanel({ d }: { d: Draft }) {
   const [saving, setSaving] = useState(false);
   const blanks = d.blanks ?? [];
   const [suggest, setSuggest] = useState(true);
-  const steps = [...d.steps, ...(d.suggestion && suggest ? [d.suggestion] : [])];
+  const [noFail, setNoFail] = useState(false);
+  const base = [...d.steps, ...(d.suggestion && suggest ? [d.suggestion] : [])], steps = pageCallsOn.value && noFail ? [...base, callsRule(base)] : base;
   const save = async () => {
     if (saving) return;
     if (!d.name.trim()) { setError("Give it a name first."); return; }
@@ -143,6 +136,7 @@ function DraftPanel({ d }: { d: Draft }) {
           <Checkbox checked={suggest} onChange={setSuggest} label={stepLine(d.suggestion)} sub="Nothing here says yet what a good result looks like, so Mini suggests this." />
         </div>
       )}
+      {pageCallsOn.value && d.steps.length > 0 && <div style={{ paddingTop: "var(--sp-2)" }}><Checkbox checked={noFail} onChange={setNoFail} label="No call may fail" sub="The check fails when something the page asks a server for goes wrong, even if the page hides it." /></div>}
       {!d.steps.length && <p class="pc-note">Every step was deleted. Throw this away, or undo.</p>}
     </Dock>
   );
