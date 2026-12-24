@@ -3,7 +3,7 @@
 import { openHelp } from "../state/firstDayStore";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { paletteOpen } from "../state/store";
-import { canStart, openShape, openStarters, placeName, placeWord, undoStarter, undoable } from "../state/starters";
+import { canKeepSet, canStart, openShape, openStarters, placeName, placeWord, undoStarter, undoable } from "../state/starters";
 
 export const STARTER_PREFIX = "starter.";
 const TAKE_OUT = "starter.takeOut";
@@ -16,7 +16,7 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
 }, {
   name: "saveAsSet", title: "Save this as a set…", sub: "Keep the shape of this workspace or project for the next one",
-  keywords: ["save", "set", "template", "reuse", "copy", "project", "shape", "next", "again", "duplicate"], icon: "bookmark", available: () => canStart.value,
+  keywords: ["save", "set", "template", "reuse", "copy", "project", "shape", "next", "again", "duplicate"], icon: "bookmark", available: () => canKeepSet.value,
 }, {
   name: "getStarted", title: "Get a teammate started…", sub: "A first task, a time to say hello and a few words",
   keywords: ["welcome", "teammate", "joined", "onboard", "first", "day", "hello", "task", "new", "person"], icon: "users", available: () => canStart.value,
