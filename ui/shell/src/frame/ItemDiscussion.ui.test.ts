@@ -848,6 +848,26 @@ describe("a question with answers", () => {
     expect(button("Mark as decided", sheet())).toBeTruthy();
   });
 
+  it("gets another time from whoever asked, and is open again after it closed, without what came too late", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    await show(); await open();
+    const choose = async (from: string, words: string) => { await click(button(from, sheet())); await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.startsWith(words))); };
+    await choose("Set a time…", "Close in an hour");
+    const first = portal.picks.get(askId(q.id))?.value as { until: number };
+    expect(first.until).toBeGreaterThan(Date.now() + 3_500_000);
+    expect(sheet().textContent).toMatch(/Closes \w+ at/);
+    await choose("Change the time…", "Close it myself");
+    expect(portal.picks.get(askId(q.id))?.value).not.toHaveProperty("until");
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await wrote("u_me", askId(q.id), askValue(q as never, { people: 1 }));
+    await wrote("u_dev", pickId(q.id, "u_dev"), pickValue(q, [0]));
+    expect(sheet().textContent).toContain("This question is closed. Green has the most: 1 of 1 person.");
+    await choose("Open again…", "Close in an hour");
+    expect(names()).toEqual(["Blue, no one yet", "Green, 1: Priya"]);
+    expect(portal.picks.has(pickId(q.id, "u_dev"))).toBe(false);
+    expect(button("Close the question", sheet())).toBeTruthy();
+  });
+
   it("is closed at its time without anybody pressing anything", async () => {
     const q = asks(talk("launch", ["Hi"]));
     await show(); await open();
