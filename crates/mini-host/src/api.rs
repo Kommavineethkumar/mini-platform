@@ -2335,7 +2335,7 @@ fn new_line(b: Value) -> Result<crate::trust::NewLine, MiniError> {
 async fn create_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let relayed = c.relay_session.is_some();
-    let touch = |s: &S, rule: &Rule| if relayed { Ok(()) } else { crate::biometric::confirm_rule(&s.store, rule) };
+    let touch = move |s: &S, rule: &Rule| if relayed { Ok(()) } else { crate::biometric::confirm_rule(&s.store, rule) };
     ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?, |rule| touch(&s, rule))?) }))).await?)
 }
 
