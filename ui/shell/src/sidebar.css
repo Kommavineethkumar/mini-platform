@@ -206,7 +206,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 :root[data-motion="reduced"] .sb-item.needs .sb-fw::after { animation: none; opacity: .6; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
 .sb-item.dim .sb-fw { opacity: .8; }
-.sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; visibility: var(--sb-meta-visibility, inherit); }
+.sb-right { min-width: var(--sb-right-min, 0); display: flex; align-items: center; gap: var(--sp-15); flex: none; visibility: var(--sb-meta-visibility, inherit); }
 .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); flex: none; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .sb-gly { color: var(--sb-label3); display: flex; flex: none; }
 .sb-gly.acc { color: var(--sb-accent); }
@@ -224,7 +224,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-item:hover, .sb-item:has(:focus-visible) { --sb-actions-opacity: 1; --sb-actions-pointer: auto; }
 .sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: flex; gap: 0; opacity: var(--sb-actions-opacity, 0); pointer-events: var(--sb-actions-pointer, none); }
 .sb-item[data-kind="tab"]:is(:hover, :focus-within) .sb-right { display: none; }
-.sb-item:has(.sb-hov > button):is(:hover, :has(:focus-visible)) { --sb-meta-visibility: hidden; }
+/* Snooze and Close stand where the count was; a count of one figure is narrower than they are, so the title gives them the rest. */
+.sb-item:has(.sb-hov > button):is(:hover, :has(:focus-visible)) { --sb-meta-visibility: hidden; --sb-right-min: var(--hit-sm, 24px); }
+.sb-item:has(.sb-hov > button + button):is(:hover, :has(:focus-visible)) { --sb-right-min: calc(2 * var(--hit-sm, 24px)); }
 .sb-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
 /* Keep actions in the row flow so long titles cannot run under the close target. The selected row keeps them there at rest only
    where they stay drawn (no fine pointer, frame/quiet.css); with a mouse they are unseen, so its title has that room. */
