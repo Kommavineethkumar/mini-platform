@@ -1,0 +1,21 @@
+/* While somebody is away: the dialog (frame/AwayDialog.tsx) and the cards on Home (frame/CoverCard.tsx). A card is up for days, so it
+   has the look of what a teammate handed over (handWork.css) but nothing waits behind it. */
+.going-away-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
+@media (max-width: 560px) { .going-away-two { grid-template-columns: minmax(0, 1fr); } }
+.going-away-due { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
+.going-away-due :is(p, ul) { margin: 0; }
+.going-away-due ul { padding-inline-start: var(--sp-5); }
+.going-away-due small { color: var(--muted); font-size: var(--fs-sm); }
+.going-away-seen { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+
+.cover { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; box-sizing: border-box; padding: var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); color: var(--ink); }
+.cover-top { display: flex; align-items: center; gap: var(--sp-3); }
+.cover-head { min-width: 0; overflow-wrap: anywhere; }
+.cover-head h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; }
+.cover-head p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.cover-words { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-body); line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+.cover-words small { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.cover-things { background: transparent; box-shadow: none; border: var(--bw) solid var(--hair-0); }
+.cover-write { display: flex; flex-direction: column; gap: var(--sp-3); }
+.cover-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+@media (forced-colors: active) { .cover { border: var(--bw) solid CanvasText; } }

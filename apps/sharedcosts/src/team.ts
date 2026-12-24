@@ -79,7 +79,7 @@ function flat(id: string, v: unknown): Obj {
   return { ...(isObj(money) ? money : {}), spent: undefined, id, date: o.date, at: o.at, by: teammate(o.by), what: line(o.what, WHAT_MAX), note: typeof o.note === "string" ? o.note.slice(0, NOTE_MAX) : "" };
 }
 /** Everyone an unchecked entry names. */
-const named = (o: Obj): string[] => ("from" in o ? [o.from, o.to] : [...list(o.paid), ...list(o.of)].map((s) => list(s)[0])).filter((x): x is string => typeof x === "string" && x !== "");
+const named = (o: Obj): string[] => ("from" in o ? [o.from, o.to] : [...[...list(o.paid), ...list(o.of)].map((s) => list(s)[0]), ...list(o.items).flatMap((i) => (isObj(i) ? list(i.for) : []))]).filter((x): x is string => typeof x === "string" && x !== "");
 
 /** What the room of a group holds, or null when it holds none: its first entry has not come, or the sharing has ended. */
 export function fromRoom(id: string, rows: readonly Row[], team: Omit<Team, "unread">): Whole | null {
@@ -113,7 +113,7 @@ export const unreadCopy = (id: string, l: Listed, place: Pick<Team, "scope" | "p
 /** The same entry with one person's id changed. */
 function renamed(e: Entry, was: string, now: string): Entry {
   const to = (id: string): string => (id === was ? now : id);
-  return isPayment(e) ? { ...e, from: to(e.from), to: to(e.to) } : { ...e, paid: e.paid.map(([p, n]) => [to(p), n] as const), of: e.of.map(([p, n]) => [to(p), n] as const) };
+  return isPayment(e) ? { ...e, from: to(e.from), to: to(e.to) } : { ...e, paid: e.paid.map(([p, n]) => [to(p), n] as const), of: e.of.map(([p, n]) => [to(p), n] as const), ...(e.items ? { items: e.items.map((i) => ({ ...i, for: i.for.map(to) })) } : {}) };
 }
 
 /** A person's own group as everyone may read it: "Me" becomes a person like the others, with a name and `id`. */
@@ -160,6 +160,12 @@ export function reads(id: string, value: unknown): string | null {
   return entryReads(readEntry(o, named(o).map((x) => ({ id: x, name: x }))));
 }
 const entryReads = (e: Entry | null | undefined): string | null => { if (!e) return null; const { by: _by, spent: _mine, ...rest } = { spent: undefined, ...e }; return JSON.stringify(rest); };
+
+/** As `reads`, without what teammates said about the entry: a question about a cost, or that a payment came. */
+export function readsAlone(id: string, value: unknown): string {
+  const { question: _question, got: _got, ...rest } = JSON.parse(reads(id, value) ?? "{}") as Obj;
+  return JSON.stringify(rest);
+}
 
 /** What a change to a group comes to, entry by entry of its room. */
 export function changesFrom(before: Whole, after: Whole, self: Teammate): Change[] {

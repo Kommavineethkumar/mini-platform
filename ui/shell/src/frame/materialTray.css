@@ -35,6 +35,8 @@
 .mt-set .mt-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: default; }
 .mt-set .mt-btn:hover { background: var(--ns-row-active, var(--hover)); }
 .mt-set .mt-btn.primary { background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); }
+.mt-set .mt-btn.primary:hover { background: var(--accent-fill); filter: brightness(1.07); }
+.mt-set .mt-btn:active { background-image: linear-gradient(var(--press), var(--press)); }
 .mt-set .mt-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .mt-set .mt-undo-t { font-size: var(--fs-sm); }
 

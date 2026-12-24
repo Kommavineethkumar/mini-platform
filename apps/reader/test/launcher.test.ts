@@ -16,8 +16,8 @@ const screen = async (ctx: WorkerCtx) => {
 const person = (): WorkerCtx => ({ ...createTestHost({ manifest }).ctx, actor: { kind: "user" } });
 
 describe("Reader in the launcher", () => {
-  it("declares Continue reading", () => {
-    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["continue", "screen", "reader.launcher.continue.v1"]]);
+  it("declares Continue reading and Find words in your PDFs", () => {
+    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["continue", "screen", "reader.launcher.continue.v1"], ["find", "screen", "reader.launcher.find.v1"]]);
   });
 
   it("lists the last read first, opens at its page, and drops one that was removed", async () => {

@@ -11,7 +11,9 @@ import { Layout } from "../src/spatial";
 import { useBoardRoom, type BoardRoomApi, type BoardRoomHost } from "../src/useBoardRoom";
 import { rect } from "./fixtures/boards";
 
-vi.mock("@mini/sdk", async (actual) => ({ ...(await actual<object>()), mini: { ui: { setTitle: vi.fn() } } }));
+vi.mock("@mini/sdk", async (actual) => ({ ...(await actual<object>()), mini: { ui: { setTitle: vi.fn() }, onResync: (cb: () => void) => { back = cb; return offBack; } } }));
+let back: () => void;
+const offBack = vi.fn();
 
 const id = (n: number) => `a:${n}` as ShapeId;
 const sized = (n: number): Map<ShapeId, Shape> => new Map(Array.from({ length: n }, (_, i) => [id(i + 1), rect()]));
@@ -35,7 +37,7 @@ const makeHost = (copyBoard: string | null): BoardRoomHost => ({
   store: { current: new Layout() }, mode: { current: { kind: "idle" } }, selRef: { current: [id(9)] }, history: { current: emptyHistory() },
   gesture: { current: true }, frameReq: { current: 0 },
   setRoom: vi.fn(), setRoomBoard: vi.fn(), setError: vi.fn(), setSelectionState: vi.fn(), setEditing: vi.fn(), setToast: vi.fn(),
-  retirePresentation: vi.fn(), invalidate: vi.fn(),
+  retirePresentation: vi.fn(), leaveTeamBoard: vi.fn(), invalidate: vi.fn(),
 });
 function Probe() { api = useBoardRoom(host); return null; }
 const mount = async (copyBoard: string | null = null) => { host = makeHost(copyBoard); await act(async () => { render(<Probe />, el); }); };
@@ -57,6 +59,17 @@ describe("useBoardRoom", () => {
     expect(api.roomFor(sized(1998), sized(2000))).toBe(false);
     expect(host.setToast).toHaveBeenCalledWith(fullMessage());
     expect(api.roomFor(sized(2005), sized(2005))).toBe(true); // a room a teammate overfilled still takes changes that add nothing
+  });
+
+  it("opens a board that could not be opened once the connection is back, and leaves an open one be", async () => {
+    collab?.room.mockRejectedValueOnce(new Error("away"));
+    await mount();
+    expect(host.setError).toHaveBeenLastCalledWith("Error: away");
+    await act(async () => { back(); });
+    expect(collab?.room).toHaveBeenCalledTimes(2);
+    expect(host.setError).toHaveBeenLastCalledWith(null);
+    await act(async () => { back(); });
+    expect(collab?.room).toHaveBeenCalledTimes(2);
   });
 
   it("write sends roomOps and nothing for no ops", async () => {
@@ -242,6 +255,7 @@ describe("useBoardRoom", () => {
     const room = api.roomRef.current as unknown as Stub;
     act(() => render(null, el));
     expect(off).toHaveBeenCalledTimes(1);
+    expect(offBack).toHaveBeenCalled();
     expect(room.close).toHaveBeenCalledTimes(1);
     expect(api.roomRef.current).toBeNull();
   });

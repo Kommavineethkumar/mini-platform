@@ -17,7 +17,7 @@ export type FormValues = BillInput & PriceInput;
 const USUAL = ["1 week", "2 week", "1 month", "3 month", "6 month", "1 year", "once"] as const;
 const WORDS: Record<string, string> = { "1 week": "Every week", "2 week": "Every 2 weeks", "1 month": "Every month", "3 month": "Every 3 months", "6 month": "Every 6 months", "1 year": "Every year", once: "Just once" };
 type Often = (typeof USUAL)[number] | "other";
-type Problem = { at?: "name" | "amount" | "next" | "from" | "paidWith"; text: string };
+type Problem = { at?: "name" | "amount" | "every" | "next" | "from" | "paidWith"; text: string };
 
 export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: BillOut; starter?: Starter; spending: Spending; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const m = useMoney(), box = useRef<HTMLFormElement>(null);
@@ -65,7 +65,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
     if (!name.trim()) return { at: "name", text: "Give the bill a name, like “Rent” or “Music”." };
     if (!amount.trim()) return { at: "amount", text: varies ? "Type the last amount, or a guess." : "Type the amount." };
     if (read && "help" in read) return { at: "amount", text: read.help };
-    if (!rhythm) return { text: "Say how often, as a number of days, weeks, months or years." };
+    if (!rhythm) return { at: "every", text: "Say how often, as a number of days, weeks, months or years." };
     if (!next && !(bill && !wasNext)) return { at: "next", text: once ? "Choose the day it is due." : trial ? "Choose the day of the first payment." : "Choose the day of the next payment." };
     if (askPrice && price === "new" && !from) return { at: "from", text: "Choose the first day of the new price." };
     if (hasCardNumber(paidWith, true)) return { at: "paidWith", text: "That looks like a whole card number. Leave it out: “Visa card” is enough." };
@@ -99,6 +99,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
     : `${bill?.intoSpending ? `Since ${fullDate(bill.intoSpending)}` : "From today"}, on the day it is paid.${varies ? " The amount is an estimate until you type what it came to." : ""}`;
   return (
     <Dialog title={bill ? "Edit bill" : "Add bill"} width={440} onClose={onClose}
+      typed={[name, amount, varies, often, every, unit, next, lastDay, mine, chosenKind, paidWith, trial, days, ends, into, note, price, from]}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{bill ? "Save changes" : "Add bill"}</BusyButton></>}>
       <form ref={box} class="bi-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Name" value={name} onInput={put(setName)} placeholder="Rent, electricity, music" error={err("name")} autoFocus />
@@ -122,7 +123,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
           <fieldset class="bi-field">
             <legend class="lbl">Every</legend>
             <div class="bi-every">
-              <NumberField ariaLabel="Every how many" value={every} onInput={put(setEvery)} min={1} max={365} steppers width={84} />
+              <NumberField ariaLabel="Every how many" value={every} onInput={put(setEvery)} min={1} max={365} steppers width={84} invalid={!!err("every")} describedBy="bi-says" />
               <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={put(setUnit)} width={112} options={(["day", "week", "month", "year"] as const).map((u) => ({ value: u, label: every === 1 ? u : `${u}s` }))} />
             </div>
           </fieldset>
@@ -144,7 +145,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
             <TextArea label="Note" value={note} onInput={put(setNote)} rows={2} maxLength={NOTE_MAX} placeholder="Customer number, where to cancel" />
           </div>
         </Disclosure>
-        <ErrorNote error={wrong && !wrong.at ? wrong.text : ""} />
+        <ErrorNote id="bi-says" error={wrong && (!wrong.at || wrong.at === "every") ? wrong.text : ""} />
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>

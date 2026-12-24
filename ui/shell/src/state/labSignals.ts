@@ -152,6 +152,9 @@ export const labIslandControls = signal(false);
 /** The run on the phone (labs.runcard): the Mac publishes a card for each running Agent run to the paired phone, with Stop and Steer chips (state/runCardStore.ts). */
 export const labRunCard = signal(false);
 
+/** Today on your phone (labs.phonetoday): the computer gives the paired phone the next events and what is due today, to tick there (state/phoneTodayStore.ts). */
+export const labPhoneToday = signal(false);
+
 /** A street, not a store (labs.street): Library › Apps as a street of shopfronts, approved apps on the high street (pages/library/Street.tsx). */
 export const labStreet = signal(false);
 
@@ -177,6 +180,8 @@ export const labTypedFields = signal(false);
 
 /** Projects (labs.projects): named groups of things from any app, in the sidebar (state/projectsStore.ts; docs/design/projects.md). Off: none is shown, and what was saved is kept. */
 export const labProjects = signal(false);
+/** Your events from other workspaces (labs.otherSchedules): Schedule shows the person's own events of their other workspaces beside this one's (frame/otherScheduleFrames.ts; docs/design/other-schedules.md). Off: nothing is read or told. */
+export const labOtherSchedules = signal(false);
 /** Preview cards for tabs (labs.tabcards): a tab row at rest in the sidebar opens a small card with its title, site and picture. Off: the row's own title only. */
 export const labTabCards = signal(false);
 /** Live cards for websites (labs.sitecards): resting on a web tab shows a card of facts from its open page, made by the person or ready-made (frame/sidebar/siteCard.tsx; docs/design/live-cards.md). Off: no page is read for a card. */

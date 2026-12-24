@@ -112,7 +112,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   cursor: text;
   border-radius: var(--r-pill);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
   color: var(--faint);
 }
 .search-row:focus-within {
@@ -329,9 +329,9 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   padding: var(--sp-2) var(--sp-25);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
-/* The card opens its checkpoint: it answers the pointer as a row does. Trash's cards open nothing, and stay still. */
+/* The card opens its checkpoint, or shows what an item in Trash is: it answers the pointer as a row does. */
 .checkpoint-card:has(> button.checkpoint-main:hover) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .checkpoint-card.inspected { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 /* Restore shows on the card in use (hover, focus, inspected); it stays in the tab order and clickable at rest. */
@@ -365,7 +365,9 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 }
 @media (pointer: coarse) { .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; } }
 
-.name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--c-field-r, var(--r-md)); background: transparent; color: inherit; font: inherit; }
+.name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid transparent; border-radius: var(--c-field-r, var(--r-md)); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); color: inherit; font: inherit; }
+.name-ending { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.name-ending .btn { flex: none; }
 
 
 /* ---- the bar knows the pane: a dry run drawn in the pane while the command bar is on one of Files' actions (BarDryRun.tsx).
@@ -402,7 +404,10 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 }
 
 /* Trash and the folder chooser (Move to…, Copy to…). */
-.trash-main { cursor: default; }
+.trash-card { flex-wrap: wrap; }
+.trash-look { flex-basis: 100%; min-width: 0; }
+.trash-look > p { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.trash-words { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; max-height: 12em; overflow: auto; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); white-space: pre-wrap; }
 .picker-where { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); min-width: 0; }
 .picker-where .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .picker-where:focus { outline: none; }
@@ -438,6 +443,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .file-sub mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
 
 /* A quiet count and size of what the list shows, under the list. */
+.through { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .folder-summary {
   margin: 0;
   padding: var(--sp-1) var(--sp-3) var(--sp-2);

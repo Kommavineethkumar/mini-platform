@@ -36,8 +36,8 @@ const noAvatars: AvatarLookup = () => undefined;
 const GLYPH_MAX = 16;
 
 /**
- * What a row sends of a bot's look (`BotRuntimeState.look`, the one the bots list sends too): the seed, and a hue and a
- * glyph only when it has them. Never the picture. Nothing when there is no usable seed, so no row has a face without one.
+ * What a row sends of a bot's look (`BotRuntimeState.look`, the one the bots list sends too): the seed, and a hue, a
+ * glyph and an icon only when it has them. Never the picture. Nothing when there is no usable seed, so no row has a face without one.
  */
 export function avatarOfLook(look: BotRuntimeState["look"], fallbackSeed: string): WidgetAvatar | undefined {
   const seed = look?.seed || fallbackSeed;
@@ -48,6 +48,7 @@ export function avatarOfLook(look: BotRuntimeState["look"], fallbackSeed: string
     seed,
     ...(typeof hue === "number" && Number.isInteger(hue) && hue >= 0 && hue < BOT_HUES ? { hue } : {}),
     ...(glyph && Array.from(glyph).length <= GLYPH_MAX ? { glyph } : {}),
+    ...(look?.icon ? { icon: look.icon } : {}),
   };
 }
 
@@ -150,7 +151,10 @@ function lapses(s: Step, now: number): string {
  * Everything a waiting run waits for: a question, an action to allow, or something in its chat (a budget to agree to). What runs
  * out first is on top, then the longest wait. A row leads to where the whole request is shown; nothing is decided here.
  */
-export function needsYouWidget(waiting: Run[], input: { limit?: number } | undefined, now = Date.now(), avatarOf: AvatarLookup = noAvatars): AgentWidget {
+/** Something a bot brought its person by itself, still open (core/bot-updates.ts). */
+export interface BroughtRow { botId: string; bot: string; id: string; title: string; at: number }
+
+export function needsYouWidget(waiting: Run[], input: { limit?: number } | undefined, now = Date.now(), avatarOf: AvatarLookup = noAvatars, brought: readonly BroughtRow[] = []): AgentWidget {
   const limit = clampInt(input?.limit, 5, 1, 20);
   const face = (r: Run) => withAvatar((r.rootConversationId && avatarOf(r.rootConversationId)) || avatarOf(r.conversationId));
   const rows = waiting.filter((r) => r.status === "waiting").flatMap((r) => {
@@ -169,6 +173,11 @@ export function needsYouWidget(waiting: Run[], input: { limit?: number } | undef
       },
     }));
   }).sort((a, b) => (a.until === b.until ? a.at - b.at : a.until - b.until));
+  // what a bot found comes after what stands still without an answer, newest first; it opens where it can be read whole
+  rows.push(...[...brought].sort((a, b) => b.at - a.at).map((u) => ({
+    until: Infinity, at: u.at,
+    item: { id: u.id, title: line(u.title, 140), subtitle: line(`${u.bot} found this`, 80), badge: "Read", tint: "warn" as const, icon: "agent", ...withAvatar(avatarOf(u.botId)), open: chatOf(u.botId) },
+  })));
   if (!rows.length) return { kind: "empty", title: "Needs you", updatedAt: now, empty: { text: "Nothing is waiting for you." }, glance: { text: "Nothing waiting", icon: "check" } };
   return {
     kind: "list", title: "Needs you", updatedAt: now, value: rows.length, subtitle: "waiting",

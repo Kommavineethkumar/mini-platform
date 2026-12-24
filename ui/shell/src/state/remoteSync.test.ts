@@ -251,6 +251,11 @@ vi.mock("./runCardStore", async () => {
   const { signal } = await import("@preact/signals");
   return { runCardDigest: signal(null), takeRunCardFromPhone: vi.fn(async () => {}), wireRunCard: vi.fn() };
 });
+// Today on your phone is its own store (phoneTodayStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./phoneTodayStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phoneTodayDigest: signal(null), takeTodayFromPhone: vi.fn(), wirePhoneToday: vi.fn() };
+});
 // Send to my phone is its own store (toPhoneStore.ui.test.ts); here only what remoteSync hands it and publishes.
 vi.mock("./toPhoneStore", async () => {
   const { signal } = await import("@preact/signals");
@@ -270,6 +275,10 @@ vi.mock("./phoneTeam", async () => {
 vi.mock("./phoneStatus", async () => {
   const { signal } = await import("@preact/signals");
   return { phoneStatusDigest: signal(null), takeStatusFromPhone: vi.fn(async () => {}) };
+});
+vi.mock("./phoneMates", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phoneMatesDigest: signal(null), takeMatesFromPhone: vi.fn(async () => {}) };
 });
 vi.mock("../api/client", () => ({ req: transport.req, HostError: transport.HostError }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
@@ -541,6 +550,27 @@ describe("reactive bridge", () => {
     expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
     (pads.phonePadDigest as unknown as { value: unknown }).value = null;
   });
+  it("hands a message to a teammate (focus_app core/mates) over only from a paired phone, opening nothing, and publishes it", async () => {
+    const { store, send } = await setup();
+    const status = await import("./phoneMates");
+    const params = { mates: 1, place: "p-1", press: "look", cmd: "c1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "mates", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(status.takeMatesFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(status.takeMatesFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    const digest = { v: 1, place: "p-1", where: "Design", people: [], read: "some", last: null };
+    (status.phoneMatesDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.mates", mates: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (status.phoneMatesDigest as unknown as { value: unknown }).value = null;
+  });
   it("hands what the person says of themselves (focus_app core/mystatus) over only from a paired phone, opening nothing, and publishes it", async () => {
     const { store, send } = await setup();
     const status = await import("./phoneStatus");
@@ -583,6 +613,27 @@ describe("reactive bridge", () => {
     await vi.advanceTimersByTimeAsync(60);
     expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
     (team.phoneTeamDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a look, a tick or an open (focus_app core/today) over only from a paired phone, opening nothing itself, and publishes the day", async () => {
+    const { store, send } = await setup();
+    const today = await import("./phoneTodayStore");
+    const params = { today: 1, kind: "tick", id: "a1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "today", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(today.takeTodayFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(today.takeTodayFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    const digest = { v: 1, day: "2026-12-24", events: [], more: 0, due: [], dueMore: 0, silent: [] };
+    (today.phoneTodayDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.today", today: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (today.phoneTodayDigest as unknown as { value: unknown }).value = null;
   });
   it("isolates host and Mini Relay view commands unless Follow App Opens is enabled", async () => {
     const { store, send } = await setup();

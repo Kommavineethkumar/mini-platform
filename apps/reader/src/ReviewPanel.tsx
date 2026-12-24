@@ -11,9 +11,10 @@ import { useSeen, useSteady } from "./live/panelHooks";
 import { noteKey, replyKeyOf } from "./live/people";
 import type { FollowPerson } from "./live/useFollowPerson";
 import type { LiveReview } from "./live/useLiveReview";
-import { type Discussion, discussWords } from "./live/useSharedReview";
+import { didReview, type Discussion, discussWords } from "./live/useSharedReview";
 import { lazyPanel } from "./lazyPanel";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
+import type { TasksApi } from "./tasks/ReviewTasks";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
 const Looks = lazyPanel(() => import("./looks/Looks").then((m) => m.Looks));
@@ -73,6 +74,10 @@ export interface ReviewPanelProps {
   marks?: ReviewMarks | null;
   /** Who has looked at this review (Labs; looks/). Only while the review's project is in front. */
   looks?: boolean;
+  /** Tasks made from comments (Labs; tasks/): what stands under each comment. */
+  tasks?: Pick<TasksApi, "row" | "stamp"> | null;
+  /** A link led to this comment: its row comes into view and takes the focus, once it is here. */
+  reveal?: { id: string; shown(): void };
   /** Mini's discussion of this review. A comment here is always about a page or a passage; what is about the whole document goes there. */
   discussion?: Discussion;
 }
@@ -448,6 +453,7 @@ function ReviewPane(p: ReviewPanelProps) {
     live?.written();
     if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     setReceiptNote(undefined);
+    didReview(kind === "Comment" ? "commented on it" : "replied to a comment");
     const fresh = await readOriginalReview(client, id);
     if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     if (fresh) p.onChanged(fresh);
@@ -481,7 +487,10 @@ function ReviewPane(p: ReviewPanelProps) {
     confirmedReplyChecks.current.set(pending.requestId, receipt);
     live?.written();
     editReply(pending.commentId, "");
-    if (current()) setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation confirmed this reply. Nothing was sent again." });
+    if (current()) {
+      setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation confirmed this reply. Nothing was sent again." });
+      didReview("replied to a comment");
+    }
     await clearConfirmedReply(pending);
     if (!current()) return;
     const fresh = await readOriginalReview(client, pending.reviewId);
@@ -599,7 +608,10 @@ function ReviewPane(p: ReviewPanelProps) {
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
     confirmedCommentChecks.current.add(id);
     live?.written();
-    if (current()) setReceiptNote({ key, message:"Your organisation confirmed this comment. Nothing was sent again." });
+    if (current()) {
+      setReceiptNote({ key, message:"Your organisation confirmed this comment. Nothing was sent again." });
+      didReview("commented on it");
+    }
     await clearConfirmedComment(id);
     if (!current()) return;
     const fresh = await readOriginalReview(client, originalReview);
@@ -711,18 +723,24 @@ function ReviewPane(p: ReviewPanelProps) {
   const people = live && active && !commentsDenied() ? live.people : [];
   const fresh = live?.fresh ?? NOTHING_NEW;
   const showsNew = fresh.size > 0 && !commentsDenied();
-  useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}`);
+  useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}/${p.tasks?.stamp ?? ""}`);
   useSeen(body, fresh, live?.seen);
   // A mark was chosen on the page: its comment comes into view and takes the focus. Once, also when the panel opened for it.
   const { marks } = p;
   const revealId = marks?.reveal?.id;
-  useEffect(() => {
-    if (!revealId || !marks) return;
-    const row = [...body.current?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find(el => el.dataset.note === revealId);
+  const showRow = (id: string) => {
+    const row = [...body.current?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find(el => el.dataset.note === id);
     row?.scrollIntoView({ block: "center", inline: "nearest" });
     row?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
+    return !!row;
+  };
+  useEffect(() => {
+    if (!revealId || !marks) return;
+    showRow(revealId);
     marks.revealed();
   }, [marks?.reveal]);
+  // The review a link opened may come after this panel does.
+  useEffect(() => { if (p.reveal && showRow(p.reveal.id)) p.reveal.shown(); }, [p.reveal?.id, active?.view]);
   const showNew = () => {
     const first = [...body.current?.querySelectorAll<HTMLElement>("[data-news]") ?? []].find(el => fresh.has(el.dataset.news ?? ""));
     first?.scrollIntoView({ block: "center", inline: "nearest" });
@@ -754,7 +772,7 @@ function ReviewPane(p: ReviewPanelProps) {
         <h2 class="review-title">{p.active && !commentsDenied() ? p.active.view.review.title : "Review"}</h2>
         {busy && keepingLocalDraft.current && <span class="note-status" role="status">Keeping draft on this device…</span>}
         <PresenceStack peers={people} max={3} onOverflow={() => body.current?.scrollTo?.({ top: 0 })} />
-        <button type="button" class="tool plain" aria-label="Close review" disabled={busy && keepingLocalDraft.current} onClick={requestClose}><Icon name="x" size={14} /></button>
+        <button type="button" class="tool plain" aria-label="Close review" title="Close review" disabled={busy && keepingLocalDraft.current} onClick={requestClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body" ref={body}>
         {p.live && live && active && !commentsDenied() && <PeopleHere people={people} connection={live.connection} revision={active.revision} pages={p.live.pages}
@@ -1034,6 +1052,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?
                 if (field?.isConnected && !field.readOnly && !p.compositionIn(row) && field.value.trim()) p.keepReply?.(n, field.value);
               }}>Keep reply draft</button>)}
             {message && !(pending && p.replyCleanup(pending)) && <p class="note-status" role="status">{message}</p>}
+            {p.tasks?.row(n)}
           </li>
         );
       })}

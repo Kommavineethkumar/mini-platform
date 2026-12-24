@@ -1,8 +1,9 @@
 // The Library's install and update steps that do not need the DOM (LIB-02, LIB-03, LIB-07), unit tested in
 // pages/tests/library.installSteps.test.ts. Everything here reads what the catalogue and the host already give: no
 // verified-publisher or signature field exists in the catalogue yet, so nothing here claims either.
-import type { CapabilityRequest, Manifest } from "@mini/types";
-import { AUTO_GRANTED } from "../common/touchMap";
+import { actionApps, type CapabilityRequest, type Manifest } from "@mini/types";
+import { namesFor } from "../../state/actionNames";
+import { AUTO_GRANTED, tileName } from "../common/touchMap";
 import { insideApp, type RichEntry } from "./logic";
 
 /** What a listing asks for: the catalogue's own list, else the manifest the host's catalogue carries; undefined when neither says. */
@@ -20,6 +21,9 @@ export function needsConsent(asks: readonly Pick<CapabilityRequest, "id">[] | un
 
 /** Who an install is for, inside a sentence: "Just me" loses its capital, a workspace's or organisation's name keeps its own. */
 export const forWhom = (where: string): string => (where === "Just me" ? "just me" : where);
+
+/** Who has it, said to the person: "you only" for an app that is theirs alone, else the workspace or organisation. */
+export const forYou = (where: string): string => (where === "Just me" ? "you only" : where);
 
 /** The Confirm step's words (LIB-03): the app, its version and who it is for, and what the press does next. */
 export interface ConfirmCopy { line: string; next: string; button: string }
@@ -44,9 +48,20 @@ export function addedLines(m: (Partial<Manifest> & { widgets?: unknown[] }) | un
 // ---------------------------------------------------------------- the Updates tab (LIB-07)
 
 /** One row of the Updates list. `same` is true only when the catalogue says the update asks for no new access. */
+/**
+ * What an update adds, short enough for a row: an app that names the actions it uses says only whose they are here ("Use some
+ * actions of Spending"); the review lists them.
+ */
+type Asks = Partial<Pick<RichEntry, "capabilities">> & { manifest?: unknown };
+export function addedLabel(e: Asks, p: { id: string; label?: string }): string {
+  const only = p.id === "actions.invoke" ? askedOf({ capabilities: e.capabilities, manifest: e.manifest })?.find((c) => c.id === p.id)?.actions : undefined;
+  if (Array.isArray(only) && only.length) { const ids = only.map(String); return `Use some actions of ${actionApps(ids, namesFor(ids))}`; }
+  return p.label || tileName(p.id);
+}
+
 export interface UpdateRow { name: string; from?: string; to: string; added: string[]; same: boolean; notes?: string; review: boolean }
-export function updateRow(e: Pick<RichEntry, "name" | "version" | "installedVersion" | "permissionsAdded" | "whatsNew">): UpdateRow {
-  const added = (e.permissionsAdded ?? []).map((p) => `${p.label || p.id}${p.change === "wider" ? " (wider)" : ""}`);
+export function updateRow(e: Pick<RichEntry, "name" | "version" | "installedVersion" | "permissionsAdded" | "whatsNew"> & Asks): UpdateRow {
+  const added = (e.permissionsAdded ?? []).map((p) => `${addedLabel(e, p)}${p.change === "wider" ? " (wider)" : ""}`);
   return {
     name: e.name, from: e.installedVersion || undefined, to: e.version, added,
     same: Array.isArray(e.permissionsAdded) && e.permissionsAdded.length === 0,

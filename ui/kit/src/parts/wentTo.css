@@ -1,0 +1,6 @@
+/* WentTo (parts/wentTo.tsx): one quiet line, as muted as a date, that is cut before what stands beside it is. */
+.mini-went { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.mini-went > .mini-went-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-went > :is(svg, .btn) { flex: none; }
+.mini-went > .btn.ghost { color: inherit; font-size: inherit; font-weight: var(--fw-medium); }
+.mini-went > .btn.ghost:hover { color: var(--ink); }

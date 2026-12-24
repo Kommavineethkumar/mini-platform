@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"

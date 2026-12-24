@@ -5,18 +5,18 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 type Args = { account?: string; method: string; path: string; body?: any };
 type Refusal = { status: number; code: string; message: string; reason?: string };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-export interface Channel { id: string; title: string; members: string[]; messages: Record<string, unknown>[] }
+export interface Channel { id: string; /** A channel when left out. */ kind?: "dm" | "mail"; /** What Asha has read of it. */ read?: number; /** Members from outside the organisation. */ outside?: string[]; title: string; members: string[]; messages: Record<string, unknown>[] }
 export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
 
-export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** A Portal from before it could search messages, or one that did not look at all of them. */ oldPortal?: true; partial?: true; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
+export function fakePortal(init: { /** As the Portal does: a conversation names its members and nobody else. */ namesOfMembers?: boolean; /** Tasks that are read one by one. */ tasks?: Record<string, { done?: boolean; comments: unknown[] }>; /** Tasks Asha gave a teammate, and her own. */ given?: unknown[]; mine?: unknown[]; shelf?: [string, unknown][]; items?: [string, unknown][]; /** What apps told of: the entry, who wrote it and when. */ activity?: [string, unknown, string, number][]; /** What people say of themselves, each by their own id, in the workspace. */ status?: [string, unknown][]; /** Asha's other workspaces. */ workspaces?: { id: string; name: string; role?: string }[]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** A Portal from before it could search messages, or one that did not look at all of them. */ oldPortal?: true; partial?: true; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
   const room = (list: [string, unknown][] = []) => new Map<string, Entry>(list.map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }]));
-  const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room() };
+  const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room(), activity: new Map((init.activity ?? []).map(([id, value, by, at], i) => [id, { value, seq: i + 1, by, at }])), status: new Map((init.status ?? []).map(([who, value], i) => [`status:${who}`, { value, seq: i + 1, by: who, at: 1 }])) };
   const channels: Channel[] = [];
   const sent: Args[] = [], read: string[] = [];
   let seq = 100;
-  const wire = (c: Channel) => ({ id: c.id, org: "o1", kind: "channel", title: c.title, open: true, scope: { kind: "project", id: "p1", workspaceId: "w1" }, createdBy: "user:u_ben", createdAt: 1, lastAt: 1, head: c.messages.length, members: c.members.map((m) => `user:${m}`), mine: [], names: Object.fromEntries(Object.entries(PEOPLE).map(([id, n]) => [`user:${id}`, n])) });
+  const wire = (c: Channel) => ({ id: c.id, org: "o1", kind: c.kind ?? "channel", ...(c.kind === "dm" ? { scope: { kind: "org", id: "o1" } } : { title: c.title, open: true, scope: { kind: "project", id: "p1", workspaceId: "w1" } }), createdBy: "user:u_ben", createdAt: 1, lastAt: 1, head: c.messages.length, members: c.members.map((m) => `user:${m}`), mine: c.members.includes("u_asha") ? [{ address: "user:u_asha", readSeq: c.read ?? 0, unread: c.messages.length - (c.read ?? 0) }] : [], origins: Object.fromEntries(c.members.map((m) => [`user:${m}`, c.outside?.includes(m) ? "local" : "org"])), names: Object.fromEntries(Object.entries(PEOPLE).filter(([id]) => !init.namesOfMembers || c.members.includes(id)).map(([id, n]) => [`user:${id}`, n])) });
   const channel = (title: string, members: string[]): Channel => { const c = { id: `c_${channels.length + 1}`, title, members, messages: [] }; channels.push(c); return c; };
   const say = (c: Channel, from: string, body: string, over: Record<string, unknown> = {}) => {
     const m = { id: `m_${c.id}_${c.messages.length + 1}`, conversation: c.id, seq: c.messages.length + 1, from: `user:${from}`, body, mentions: [], hops: 0, at: 1, ...over };
@@ -27,7 +27,12 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
     const ok = (b: unknown) => ({ status: 200, body: b });
     const no = (r: Refusal) => ({ status: r.status, body: { error: { code: r.code, message: r.message, detail: r.reason ? { code: r.reason } : {} } } });
     for (const [part, r] of Object.entries(init.refuse ?? {})) if (`${method} ${path}`.includes(part)) return no(r);
-    if (path === "me") return ok({ user: { id: "u_asha", name: "Asha" }, orgs: [{ id: "o1", name: "Acme", role: "member", workspaces: [{ id: "w1", name: "Product", role: "member", projects: [{ id: "p1", name: "Launch", role: "member" }] }] }] });
+    if (path === "me") return ok({ user: { id: "u_asha", name: "Asha" }, orgs: [{ id: "o1", name: "Acme", role: "member", workspaces: [{ id: "w1", name: "Product", role: "member", projects: [{ id: "p1", name: "Launch", role: "member" }] }, ...(init.workspaces ?? [])] }] });
+    if (path === "orgs/o1/tasks/given" && init.given) return ok({ tasks: init.given });
+    if (path === "orgs/o1/tasks?assignee=me" && init.mine) return ok({ tasks: init.mine });
+    const one = method === "GET" && /^tasks\/([^/]+)$/.exec(path), task = one && init.tasks?.[one[1]];
+    if (task) return ok({ task: { id: one[1] }, standing: { done: task.done === true }, comments: task.comments });
+    if (method === "POST" && /^tasks\/[^/]+\/comments$/.test(path)) return ok({ comments: [] });
     const q = /^orgs\/o1\/people\?.*\bq=([^&]*)/.exec(path);
     if (q) {
       const like = decodeURIComponent(q[1]).toLowerCase();
@@ -44,15 +49,18 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       const next = all.filter((e) => e.seq > from), events = next.slice(0, Number(f[2]));
       return ok({ events, cursor: events.at(-1)?.seq ?? head, epoch: init.epoch ?? 0, resync: false, hasMore: next.length > events.length });
     }
-    const r = /^orgs\/o1\/collab\/(?:project\/p1|workspace\/w1)\/core\/(\w+)(\/ops)?$/.exec(path);
+    const r = /^orgs\/o1\/collab\/(?:project\/p1|workspace\/(w\d))\/core\/(\w+)(\/ops)?$/.exec(path);
     if (r) {
-      const entries = rooms[r[1]];
-      if (!r[2]) return ok({ head: seq, entries: Object.fromEntries(entries) });
+      // The rooms of another workspace go by its id: "status/w2". So does this one's `starters`, which its project has too.
+      const name = r[1] && (r[1] !== "w1" || r[2] === "starters") ? `${r[2]}/${r[1]}` : r[2];
+      rooms[name] ??= new Map();
+      const entries = rooms[name];
+      if (!r[3]) return ok({ head: seq, entries: Object.fromEntries(entries) });
       const applied: unknown[] = [], rejected: unknown[] = [];
       (body.ops as { op: string; id: string; value?: unknown; ifSeq?: number }[]).forEach((o, i) => {
         const now = entries.get(o.id);
         if (o.ifSeq !== undefined && o.ifSeq !== (now?.seq ?? 0)) { rejected.push({ i, code: "conflict", current: now ?? null }); return; }
-        if (o.op === "del") entries.delete(o.id); else entries.set(o.id, { value: o.value, seq: ++seq, by: "u_asha", at: 1 });
+        if (o.op === "del") entries.delete(o.id); else entries.set(o.id, { value: o.value, seq: ++seq, by: "u_asha", at: name === "picks" ? Date.now() : 1 });
         applied.push({ i, seq });
       });
       return ok({ applied, rejected });
@@ -61,6 +69,10 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       const [at, query = ""] = path.slice("orgs/o1/conversations".length).split("?");
       if (!at && method === "GET") return ok({ conversations: channels.filter((c) => c.members.includes("u_asha")).map(wire) });
       if (!at) {
+        if (body.kind === "dm") {
+          const them = String(body.members[0]).slice(5), had = channels.find((x) => x.kind === "dm" && x.members.includes(them));
+          return ok({ conversation: wire(had ?? Object.assign(channel("", ["u_asha", them]), { kind: "dm" as const })) });
+        }
         const c = channels.find((x) => x.title === body.title) ?? channel(body.title, []);
         if (!c.members.includes("u_asha")) c.members.push("u_asha");
         return ok({ conversation: wire(c) });
@@ -84,7 +96,7 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
       const twice = c.messages.find((m) => m.clientId === body.clientId);
       if (twice) return ok({ message: twice });
       for (const m of String(body.body).matchAll(/@\{user:([^}]+)\}/g)) if (PEOPLE[m[1]] && m[1] !== "u_vic" && !c.members.includes(m[1])) c.members.push(m[1]);
-      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.subject ? { subject: body.subject } : {}) }) });
+      return ok({ message: say(c, "u_asha", body.body, { clientId: body.clientId, ...(body.subject ? { subject: body.subject } : {}), ...(body.subject === "question" ? { at: Date.now() } : {}) }) });
     }
     return no({ status: 404, code: "not_found", message: `No ${path} here.` });
   };

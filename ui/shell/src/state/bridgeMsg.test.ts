@@ -36,7 +36,7 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.run", key: 3 })).toBeNull();
     expect(ok({ mini: 1, type: "shell.run" })).toBeNull();
   });
-  it("accepts a forwarded lab key only by its name (the cue sheet's, the Commons' and the desk's keys)", () => {
+  it("accepts a forwarded lab key only by its name (the plan's, the Commons' and the desk's keys)", () => {
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+G" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+G" });
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+H", key: "h", code: "KeyH" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+H" });
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+D" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+D" });
@@ -123,6 +123,14 @@ describe("bridge message validation", () => {
     for (const bad of ["acct_1/ws_b", { workspace: "" }, { workspace: 3 }, { org: "org_b" }, [], { workspace: "w", account: 7 }]) {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }
+  });
+  it("openView beside: only true or false, and only with a place to open in", () => {
+    const context = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" };
+    expect(ok({ mini: 1, type: "openView", view: "main", context, beside: true })).toMatchObject({ context, beside: true });
+    expect(ok({ mini: 1, type: "openView", view: "main", context, beside: false })).not.toHaveProperty("beside");
+    expect(ok({ mini: 1, type: "openView", view: "main", beside: true })).not.toHaveProperty("beside");
+    for (const bad of ["true", 1, null, {}, [], "right"]) expect(ok({ mini: 1, type: "openView", view: "main", context, beside: bad })).toBeNull();
+    expect(ok({ mini: 1, type: "openView", view: "main", context: { workspace: "" }, beside: true })).toBeNull();
   });
   it("openView ifOpen and closeView", () => {
     expect(ok({ mini: 1, type: "openView", app: "dev.mini.notes", view: "about", ifOpen: true })).toMatchObject({ view: "about", ifOpen: true });
@@ -507,5 +515,23 @@ describe("selection", () => {
   });
   it("forces the text empty when private", () => {
     expect(sel({ text: "secret", private: true, url: "https://a.example" })).toEqual({ type: "selection", text: "", url: "https://a.example", private: true });
+  });
+});
+
+// Your events from other workspaces (labs; state/otherSchedulesMsg.ts). Who may send them is the frame's (frame/otherScheduleFrames.ui.test.ts).
+describe("schedule.others", () => {
+  const place = "p0123456789abcdef";
+  it("reads the days shown, at most 42 of them, and nothing sent along", () => {
+    expect(ok({ mini: 1, type: "schedule.others", from: "2026-12-21", to: "2026-12-27", workspace: "ws" })).toEqual({ type: "schedule.others", from: "2026-12-21", to: "2026-12-27" });
+    expect(ok({ mini: 1, type: "schedule.others", from: "2026-01-01", to: "2026-02-11" })).not.toBeNull();
+    for (const bad of [{}, { from: "2026-12-21" }, { from: "2026-12-27", to: "2026-12-21" }, { from: "2026-01-01", to: "2026-02-12" }, { from: "2026-02-30", to: "2026-03-01" }, { from: "2026-1-1", to: "2026-01-02" }, { from: 1, to: 2 }]) {
+      expect(ok({ mini: 1, type: "schedule.others", ...bad })).toBeNull();
+    }
+  });
+  it("opens only by a place's key, an event's id and a day", () => {
+    expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", app: "dev.mini.notes" })).toEqual({ type: "schedule.others.open", place, id: "e1", day: "2026-12-24" });
+    for (const bad of [{ place: "local:me" }, { place: `${place}0` }, { id: "" }, { id: "a\nb" }, { id: "x".repeat(257) }, { day: "today" }, { day: undefined }]) {
+      expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", ...bad })).toBeNull();
+    }
   });
 });

@@ -65,11 +65,11 @@ export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void 
         {(failed.length > 0 || failedOnly) && <label class="sf-switch"><Toggle on={failedOnly} onChange={setFailedOnly} label="Failed only" /><span aria-hidden="true">Failed only</span></label>}
         <p role="status" class="sf-grow sf-summary">{summary}</p>
         <label class="sf-search">
-          <Icon name="search" size={13} />
+          <Icon name="search" size={14} />
           <input ref={search} type="search" value={query} placeholder="Find examples" aria-label="Find examples"
             onInput={(e) => setQuery(e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }} />
-          {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={11} /></button>
+          {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" title="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={12} /></button>
             : <kbd aria-hidden="true">/</kbd>}
         </label>
       </div>
@@ -80,7 +80,7 @@ export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void 
               {COLUMNS.map(([key, title]) => (
                 <th scope="col" aria-sort={sort?.key !== key ? "none" : sort.dir === 1 ? "ascending" : "descending"}>
                   <button type="button" class="sf-th" onClick={() => toggleSort(key)}>
-                    {title}{sort?.key === key && <Icon name={sort.dir === 1 ? "up" : "down"} size={11} />}
+                    {title}{sort?.key === key && <Icon name={sort.dir === 1 ? "up" : "down"} size={12} />}
                   </button>
                 </th>
               ))}

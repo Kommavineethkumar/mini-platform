@@ -5,6 +5,8 @@ import type { Device, Mine } from "./device";
 import { chatRows, checkChat, cleanLine, cleanText, copyRoom, encodeCopy, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
 import { redactSecrets } from "../memory/safety";
 import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, MAX_PICKS, OPEN_EACH, type Reply, staleAsks } from "./asks";
+import { checkGuide, GUIDE_CHARS, GUIDE_ID, type Guide, guideOf } from "./guide";
+import { checkNext, type Next, staleNext } from "./next";
 import { checkDoing, type Doing, type DoingState, staleDoing } from "./now";
 import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
@@ -51,9 +53,9 @@ const must = (desk: Desk, room = desk.list) => {
   if (room.status !== "live") throw new ShareProblem(OFFLINE);
 };
 /** Add one entry, now or not at all. */
-async function add(room: ListRoom, id: string, value: unknown): Promise<void> {
+async function add(room: ListRoom, id: string, value: unknown, only?: "new"): Promise<void> {
   let stored = false;
-  await room.batch([{ op: "set", id, value }], { onApplied: () => { stored = true; } });
+  await room.batch([{ op: "set", id, value, ...(only ? { ifSeq: 0 } : {}) }], { onApplied: () => { stored = true; } });
   if (stored) return;
   // It only waits on this device. The person is told it did not work, so it must not go out by itself later.
   await room.batch([{ op: "del", id }]).catch(() => {});
@@ -271,6 +273,31 @@ export async function sweepDoing(desk: Desk, room: ListRoom): Promise<void> {
   await hush(room, staleDoing(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id, nowOf(desk))).catch(() => {});
 }
 
+// ------------------------------------------------------------------ which shared chat another one goes on from
+
+/** Say that the person's own shared chat goes on from `after`, or, with none, take that back. */
+export async function follow(desk: Desk, room: ListRoom, chatId: string, after: string | undefined): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (listed(desk, chatId).by.id !== desk.me.id) throw new ShareProblem("Only the person who shared this chat can change this.");
+  const said = room.get(chatId)?.value as Next | undefined;
+  if (after === undefined) return unfollow(room, [chatId]);
+  if (said?.after === after && checkNext(chatId, said) === null) return;
+  listed(desk, after);
+  const value: Next = { v: 1, id: chatId, after, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk) };
+  await add(room, chatId, value);
+}
+/** Take away what these chats said they go on from. */
+export async function unfollow(room: ListRoom, ids: readonly string[]): Promise<void> {
+  const there = ids.filter((id) => room.get(id)).slice(0, 50);
+  if (there.length) await room.batch(there.map((id) => ({ op: "del" as const, id })));
+}
+/** Clear what this person's devices said of chats that are no longer there. */
+export async function sweepNext(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  await unfollow(room, staleNext(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id)).catch(() => {});
+}
+
 // ------------------------------------------------------------------ prompts a team shares
 
 const promptWords = (name: string, text: string) => {
@@ -321,9 +348,38 @@ export async function removePrompt(room: ListRoom, me: Person, role: string | un
   await changeNow(room, signal, { op: "del", id, ifSeq: row.seq ?? 0 });
 }
 
+const HOLDS_KEY = "This looks like it holds a password or key. Take it out, then try again.";
+
+// ------------------------------------------------------------------ guidelines a team writes
+
+/** Write the team's guidelines, or change them. `over` is the revision the person had in front of them: 0 when there were none. */
+export async function keepGuide(room: ListRoom, me: Person, words: string, over: number, signal: AbortSignal, at = Date.now()): Promise<Guide> {
+  ready(room);
+  const text = cleanText(words);
+  if (!text) throw new ShareProblem("Write the guidelines first.");
+  if (text.length > GUIDE_CHARS) throw new ShareProblem("This is too long to share. Shorten it and try again.");
+  if (redactSecrets(text).count) throw new ShareProblem(HOLDS_KEY);
+  const value: Guide = { v: 1, by: { id: me.id, name: me.name }, at, text };
+  if (checkGuide(GUIDE_ID, value) !== null) throw new ShareProblem("These guidelines can't be shared.");
+  // One that can't be read here still stands in the room, so it is replaced and never added beside.
+  const row = room.get(GUIDE_ID);
+  if ((guideOf(room.entries() as Row[])?.seq ?? 0) !== over) throw new ShareProblem(CHANGED);
+  if (row) await changeNow(room, signal, { op: "set", id: GUIDE_ID, value, ifSeq: row.seq ?? 0 });
+  else await add(room, GUIDE_ID, value, "new");
+  return value;
+}
+
+/** Take the team's guidelines away for everyone. Whoever turned them on keeps following their own copy until they turn it off. */
+export async function removeGuide(room: ListRoom, over: number, signal: AbortSignal): Promise<void> {
+  ready(room);
+  const now = guideOf(room.entries() as Row[]);
+  if (!now) return;
+  if (now.seq !== over) throw new ShareProblem(CHANGED);
+  await changeNow(room, signal, { op: "del", id: GUIDE_ID, ifSeq: over });
+}
+
 // ------------------------------------------------------------------ questions to the team
 
-const HOLDS_KEY = "This looks like it holds a password or key. Take it out, then try again.";
 const ASK_GONE = "This question is no longer there.";
 const askAt = (room: ListRoom, id: string) => {
   const row = room.get(id);

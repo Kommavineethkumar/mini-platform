@@ -2,6 +2,7 @@
 import { fileNameProblem, platformKind } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { nextFreeName } from "../core";
+import { wrote } from "../newhere/own";
 import { joinPath, requireLeafName, requireSafePath, WORKSPACE } from "../policy";
 import type { Bytes } from "./jobs";
 import { fromBase64, MAX_SHARED_BYTES, shareProblem, toBase64 } from "./shelf";
@@ -84,7 +85,7 @@ export async function saveCopy(name: string, bytes: Uint8Array, folder: string, 
     for (const entry of await mini.fs.list(at(folder))) taken.add(entry.name);
     here(workspace);
     const path = requireSafePath(joinPath(folder, nextFreeName(wanted, taken)));
-    try { await mini.cap("host.fs", "create", { path: at(path), content, encoding: "base64" }); return path; }
+    try { await mini.cap("host.fs", "create", { path: at(path), content, encoding: "base64" }); wrote(path); return path; }
     catch (e) {
       if (codeOf(e) !== "conflict" && !/already exists/i.test((e as { message?: string } | null)?.message ?? "")) throw e;
       taken.add(path.slice(path.lastIndexOf("/") + 1));

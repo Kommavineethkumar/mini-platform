@@ -72,6 +72,26 @@ describe("the marks in the frame", () => {
     expect(names()).toEqual([]);
     f.stop();
   });
+  it("shows other words in the place of a part's own, and gives those back", async () => {
+    vi.useFakeTimers();
+    const f = boot(), button = document.getElementById("in") as HTMLElement, title = document.getElementById("t") as HTMLElement, turn = async () => { await Promise.resolve(); vi.advanceTimersByTime(80); await Promise.resolve(); };
+    button.textContent = " In ";
+    f.cmd("reword", { path: "#in", was: "In", to: "Come <b>in</b>" });
+    expect([button.textContent, button.children.length]).toEqual([" Come <b>in</b> ", 0]);
+    f.cmd("reword", { path: "#in", was: "In", to: "Come" });
+    expect(button.textContent).toBe(" Come ");
+    // The app draws the button again, and later writes something else into it: that stays.
+    button.textContent = "In"; await turn();
+    expect(button.textContent).toBe("Come");
+    f.cmd("reword", { path: "#t", was: "Habits", to: "My habits" });
+    expect([button.textContent, title.textContent]).toEqual(["In", "My habits"]);
+    title.textContent = "3 habits"; await turn();
+    f.cmd("reword", {});
+    expect(title.textContent).toBe("3 habits");
+    for (const bad of [{ path: "((", was: "In", to: "Out" }, { path: "#gone", was: "In", to: "Out" }, { path: "#in", was: "Not this", to: "Out" }]) f.cmd("reword", bad);
+    expect(button.textContent).toBe("In");
+    f.stop();
+  });
   it("says which mark was pressed, and the app hears nothing of it", () => {
     const f = boot(), app = vi.fn();
     document.addEventListener("click", app); document.addEventListener("pointerdown", app);
