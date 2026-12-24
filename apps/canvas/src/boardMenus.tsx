@@ -154,7 +154,7 @@ export function ZoomMenu(p: ZoomMenuProps) {
       </Button>
       {at && (
         <Popover x={at.x} y={at.y} width={260} onClose={close} label="Zoom">
-          <MenuItem icon="map" shortcut={hintText("Shift+1")} onClick={run(p.onFit)}>Zoom to fit</MenuItem>
+          <MenuItem icon="fit" shortcut={hintText("Shift+1")} onClick={run(p.onFit)}>Zoom to fit</MenuItem>
           <MenuItem icon="search" shortcut={hintText("Shift+0")} check={pct === 100} onClick={run(p.onActual)}>Zoom to 100%</MenuItem>
           {p.selection && <MenuItem icon="eye" shortcut={hintText("Shift+2")} onClick={run(p.onSelection)}>Zoom to selection</MenuItem>}
           <MenuSep />

@@ -129,7 +129,7 @@ export function useAsk(needs: AskNeeds): Asking {
   };
   return {
     leave,
-    rows: [{ key: "ask", label: "Ask this folder…", icon: "chat", onSelect: start }],
+    rows: [{ key: "ask", label: "Ask this folder…", icon: "agent", onSelect: start }],
     panel: mine && <AskPanel key={here} host={{
       session: mine.session, text: mine.text, open: mine.open, covered: needs.covered, copy: needs.copy, close,
       keepText: (text) => { mine.text = text; },
