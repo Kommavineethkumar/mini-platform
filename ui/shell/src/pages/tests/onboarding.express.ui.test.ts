@@ -103,7 +103,7 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector("[data-onb-path-open]")).toBeNull();
     await key(radio("org"), "Enter");
     expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("org");
-    expect(need('[data-path="org"]').textContent).toContain("You see what your organisation manages");
+    expect(need('[data-path="org"]').textContent).toContain("You see who invited you");
     expect(radio("org").getAttribute("aria-describedby")).toBe("onb-path-org");
     expect(text()).toContain("Welcome to Mini");
     await key(radio("org"), "End");
