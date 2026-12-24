@@ -1,6 +1,6 @@
 // Take a session to another project (Labs): what goes, what never does, and how strictly what comes is read.
 import { describe, expect, it, vi } from "vitest";
-import { CARRY_LIMITS, CARRY_SETTING, carriedCards, carryLab, carrySeen, carryShape, carryTooMuch, carryWords, hasCarry, laneIn, placeName, readCarry, shapeWords, takeCarry, TAKE_REFUSED, type Carry } from "../src/carry";
+import { CARRY_LIMITS, CARRY_SETTING, carriedCards, carryLab, carrySeen, carryShape, carryTooMuch, carryWords, hasCarry, hasPictures, laneIn, placeName, readCarry, shapeWords, takeCarry, TAKE_REFUSED, type Carry } from "../src/carry";
 import { HANDOFF_MAX_AGE_MS } from "../src/handoff";
 import { boardOf, defaultTitle, itemProblem, reactId, voteId, type Card, type Entry, type Item } from "../src/model";
 import manifest from "../manifest.json";
@@ -39,6 +39,12 @@ describe("what goes", () => {
     const picked = views([card("a"), card("b"), { id: voteId("b", "u_ben"), value: { t: "vote", card: "b", by: BEN, at: NOW } }], true);
     expect(picked.map((c) => c.id)).toEqual(["b", "a"]);
     expect(carryWords(FROM, picked, true, ID, NOW).cards.map((c) => c.text)).toEqual(["Card a", "Card b"]);
+  });
+
+  it("takes a link with its address, and knows a picture or a file cannot go", () => {
+    const link = views([card("a", { media: { k: "link", url: "https://example.com/a", host: "example.com" } })]), file = views([card("b", { media: { k: "file", name: "b.txt", type: "", size: 1 } })]);
+    expect(carryWords(FROM, link, false, ID, NOW).cards[0]?.text).toBe("Card a\nhttps://example.com/a");
+    expect([hasPictures(link), hasPictures(file)]).toEqual([false, true]);
   });
 
   it("is only the kind and the voting rules for a shape", () => {

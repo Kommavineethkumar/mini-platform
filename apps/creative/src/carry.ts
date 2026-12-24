@@ -45,16 +45,23 @@ interface From { title: string; kind: Kind; place: string }
 const base = (s: From, carries: Carry["carries"], id: string, at: number) =>
   ({ v: CARRY_V, id, at, carries, title: cutWords(line(s.title), CARRY_LIMITS.title) || "Session", kind: s.kind, from: { place: s.place } }) as const;
 
+/** A card's words, with the address of a link card (media.ts) under them. */
+const wordsOf = (c: Card): string => (c.media?.k === "link" && !c.text.includes(c.media.url) ? `${c.text}\n${c.media.url}` : c.text);
+
 /** The picked cards: their words, lane and label. `byVotes` says that they stand in an order made from votes, which stays here. */
 export function carryWords(s: From, cards: readonly CardView[], byVotes = false, id = handoffId(), at = Date.now()): Carry {
   const going = byVotes ? [...cards].sort(byWritten) : cards;
-  return { ...base(s, "words", id, at), cards: going.map(({ card: c }) => ({ text: cutWords(lines(c.text), CARRY_LIMITS.text), lane: c.lane, ...(isLabel(c.label) ? { label: c.label } : {}) })) };
+  return { ...base(s, "words", id, at), cards: going.map(({ card: c }) => ({ text: cutWords(lines(wordsOf(c)), CARRY_LIMITS.text), lane: c.lane, ...(isLabel(c.label) ? { label: c.label } : {}) })) };
 }
 
 /** Only how the session is set up: nothing anybody wrote, so neither its name nor its project's. `rules` null: they could not be read. */
 export function carryShape(kind: Kind, rules: VoteRules | null, id = handoffId(), at = Date.now()): Carry {
   return { ...base({ title: defaultTitle(kind, at), kind, place: "" }, "shape", id, at), ...(rules ? { rules: { votes: rules.votes, hidden: rules.hidden } } : {}), cards: [] };
 }
+
+/** Said when a picked card is a picture or a file, whose words alone would be no use there. */
+export const TAKE_PICTURES = "Pictures and files stay in this session. Select only cards with words and try again.";
+export const hasPictures = (cards: readonly CardView[]): boolean => cards.some(({ card }) => card.media !== undefined && card.media.k !== "link");
 
 /** Why these cards cannot go in one step, or null when they can: none is left behind without a word. */
 export function carryTooMuch(c: Carry): string | null {

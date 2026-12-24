@@ -85,6 +85,18 @@ export function sentWords({ birthday, dates }: Sent): string {
   return `${what} to Keep in touch, which the Agent can read.`;
 }
 
+// ---------------------------------------------------------------- taking a talk back
+
+/** The one action there that takes a change back. Any other one named as a way back is another app's word, and is never run. */
+export const TAKE_BACK = "keepintouch.undo.v1";
+export interface Back { id: string; change: string }
+/** The way back that Keep in touch gave with a talk, or null when it is not exactly that action, for this person, with a change. */
+export function backOf(undo: unknown, id: string): Back | null {
+  if (!isObj(undo) || undo.action !== TAKE_BACK || !isObj(undo.input)) return null;
+  const change = text(undo.input.change);
+  return change && change.length <= 200 && undo.input.id === id ? { id, change } : null;
+}
+
 // ---------------------------------------------------------------- what comes from there
 
 /** Everyone there as cards. Notes, gift ideas, talks and how they are known stay there; a date of one day only has no place on a card. */

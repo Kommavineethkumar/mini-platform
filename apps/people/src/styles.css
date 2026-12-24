@@ -221,6 +221,7 @@ button.pp-line[aria-current] { background: var(--sel); }
 .pp-paper[data-empty] { background: transparent; box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .pp-blank { display: grid; gap: var(--sp-3); padding-inline: var(--sp-2); }
 .pp-blank .pp-paper-top { gap: var(--sp-3); padding: 0; }
+.pp-add-face { display: flex; align-items: center; gap: var(--sp-3); }
 .pp-blank-face { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: var(--r-round); background: var(--fill2); color: var(--faint); }
 .pp-blank-line { height: var(--sp-2); width: 62%; border-radius: var(--r-pill); background: var(--fill2); }
 .pp-blank-line[data-w="name"] { height: var(--sp-3); width: 48%; }

@@ -41,3 +41,9 @@
   .pt-bar > span, .pt-col > span, .pt-none .pt-col::after { forced-color-adjust: none; background: CanvasText; }
   .pt-today .pt-col > span, .cat.cw-lit .pt-bar > span { background: Highlight; }
 }
+
+/* What a number is out of, quieter than the number. */
+.pt-of { font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; color: var(--muted); }
+.pt-empty { max-width: 520px; } /* style-ok: one readable column */
+.pt-empty > p { margin: 0 0 var(--sp-2); }
+.pt-empty > button { margin-top: var(--sp-1); }

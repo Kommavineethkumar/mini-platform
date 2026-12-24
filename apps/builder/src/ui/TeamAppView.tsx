@@ -31,6 +31,8 @@ export interface TeamAppViewProps {
   onCopy: (app: TeamApp, page: TeamPage) => Promise<void>;
   /** Carries on with this app in its maker's place, as an app of the person's own that starts from this page. */
   onCarry: (app: TeamApp, page: TeamPage) => Promise<void>;
+  /** Does what a comment asks for: opens the person's own copy of this app, or makes one from this page, with the comment in the box. */
+  onDo: (app: TeamApp, page: TeamPage, c: TeamComment) => Promise<void>;
   /** Shows another of the team's apps, by its key. */
   onOpen: (key: string) => void;
   /** The version that the person's own app is at and its page, by its key here; null when that app is not on this device. For a page that a teammate
@@ -49,7 +51,7 @@ export interface TeamAppViewProps {
 }
 
 /** Re-rendered by its owner whenever the team's apps or comments change. */
-export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry, onOpen, own, copy, onUse, onChange, onStop, together: at = false }: TeamAppViewProps) {
+export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry, onDo, onOpen, own, copy, onUse, onChange, onStop, together: at = false }: TeamAppViewProps) {
   const now = team.list().find((a) => a.key === appKey);
   const [open, setOpen] = useState<Open | null>(null);
   const [error, setError] = useState<string>();
@@ -213,6 +215,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
             <div class="bd-team-list">
               {comments.length
                 ? <TeamComments comments={comments} number={number} version={on?.app.version ?? app.version} spots={spots} {...(lit ? { lit } : {})} {...(app.mine && onChange ? { onChange } : {})} onPart={(c) => { if (c.part) light([c.id]); if (c.part) setGlow((g) => ({ path: c.part?.path ?? "", key: (g?.key ?? 0) + 1 })); }}
+                  {...(!app.mine && !of && open && now && team.canWrite() ? { onDo: (c) => void run("copy", () => onDo(open.app, open.page, c)), onLeave: (c) => void run("say", () => team.leaveWork(c.id)) } : {})}
                   {...(app.mine && team.canWrite() ? { onDone: (c, done) => void run("say", () => team.setDone(c.id, done)) } : {})} {...(team.canWrite() ? { onUnsay: (c) => void run("say", () => team.unsay(c.id)), ...(open && now ? { onReply: (c, text) => run("say", () => team.reply(open.app, c, text)) } : {}) } : {})} />
                 : <p class="muted small">No comments yet. Try the app, then say what works and what doesn't.</p>}
             </div>

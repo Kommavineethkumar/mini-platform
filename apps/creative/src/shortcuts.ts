@@ -108,6 +108,20 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
   },
 ];
 
+/** Session commands (Labs, commands.ts): the keys the lab adds, shown in the sheet only while it is on. */
+export const COMMAND_SHORTCUTS: readonly ShortcutGroup[] = [
+  {
+    title: "Labs: Session commands",
+    rows: [
+      { keys: ["K"], what: "Open commands: find any action, a card or a person, or write a card" },
+      { keys: ["1", "2", "3", "4", "5"], what: "React to everyone: Agree, Applause, Love, Laugh, Not sure, while a session runs" },
+      { keys: ["H"], what: "Raise or lower your hand, while a session runs" },
+      { keys: ["N"], what: "Add a card to this card's lane, on a card", writes: true },
+      { keys: ["@"], what: "List the people here, in commands" },
+    ],
+  },
+];
+
 /** The shortcuts of the list of sessions. */
 export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
   {

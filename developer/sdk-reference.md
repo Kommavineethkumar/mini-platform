@@ -431,6 +431,7 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `visible?` | `boolean` | Show the native view as soon as it exists. Omitted: the host's default (hidden until `show`). |
 | `project?` | `string` | The project whose storage the page uses (a project storage key, e.g. `local:<id>`). Omitted: the app's own store. |
 | `holdDownloads?` | `boolean` | Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. |
+| `startGround?` | `string` | While the person's look is dark, each new document stays behind this `#rrggbb` until the app has looked at it, 0.9 s at most (CONTRACT § 3.1 `create`; the built-in engine). |
 <!-- sdk:end -->
 
 ## mini.ui

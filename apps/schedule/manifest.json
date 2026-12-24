@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.31.0",
+  "version": "0.33.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -803,6 +803,10 @@
           },
           "incomplete": {
             "type": "boolean"
+          },
+          "dates": {
+            "type": "boolean",
+            "description": "true while an app may offer to set time aside for its own dates."
           }
         },
         "required": [
@@ -1270,7 +1274,7 @@
       "key": "labsDateTime",
       "type": "boolean",
       "title": "Labs: Time for your dates",
-      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Only you see these events. Off by default; also in Settings › Labs.",
+      "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see these events. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
