@@ -42,7 +42,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | a Board task | `teamboard.tasks.list.v1` with `{ query?, limit: 200 }` | the same action again with the title as `query`: title, column, due day, assignee's name, labels, what it waits for, notes. `from` is `{ kind: "task", id, title, place }`, and the tag the model sees has `task-id` |
 | a Schedule event | `schedule.events.list.v1` with `{ from, to, limit: 100 }`, today and 30 days on, once for each opening; not in a personal workspace | title, day, times, link, host, people and notes, from that answer. `from` is `{ kind: "event", id, day, title, place }`, the tag has `event-id` and `event-day`. An event marked `busy` or `private` is never offered |
 | an app in Builder | `builder.apps.list.v1` with `{ find? }` | name, about, version, and that its code was not read. `from` is `{ kind: "app", id, title, place }`, `id` the `draftId`; the tag has `app-id` |
-| a file | as above | the file as before, now with `from` `{ kind: "file", path }`, so its chip opens in the Editor |
+| a file | as above | the file as before, now with `from` `{ kind: "file", path }`, so its chip opens in Files |
 
 Tests: `apps/agent/test/app-mentions.test.tsx`, which reads the answers those apps' own code gives.
 
