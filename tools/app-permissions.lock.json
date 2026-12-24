@@ -273,7 +273,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.17.1",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -341,7 +341,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.50.0",
+    "version": "1.51.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
