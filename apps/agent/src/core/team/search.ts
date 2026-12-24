@@ -12,7 +12,7 @@ const fold = (text: string) => text.normalize("NFKC").toLocaleLowerCase();
 export const wordsIn = (query: string): string[] => query.trim().length < 2 ? [] : [...new Set(fold(query).split(/\s+/).filter(Boolean))].slice(0, 12);
 
 /** An answer's words without the signs that lay them out, on one line. */
-export const flat = (text: string): string => text.replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1").replace(/\*\*|__|~~|`+/g, "").replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+\.)[ \t]+/gm, "").replace(/\s+/g, " ").trim();
+export const flat = (text: string): string => text.replace(/^[ \t]*(?:```|~~~).*$/gm, "").replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, row: string) => /^[\s:|-]+$/.test(row) ? "" : row.split("|").map((c) => c.trim()).join(", ")).replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1").replace(/\*\*|__|~~|`+/g, "").replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+\.)[ \t]+/gm, "").replace(/\s+/g, " ").trim();
 
 /** Where the words stand: which message, and its part round the first of them. */
 export interface Hit { at: number; before: string; word: string; after: string }

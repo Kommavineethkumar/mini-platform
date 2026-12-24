@@ -25,6 +25,8 @@ import "./team.css";
 /** A time in the middle of a sentence. */
 const when = (at: number, now: number) => { const words = ago(at, now); return /^(Just|Yes)/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : / ago$/.test(words) ? words : `on ${words}`; };
 const NARROW = 680;
+/** An arrow key moved the focus, so its ring is drawn, also when the last press before it was a click in the search. */
+const BY_KEY = { focusVisible: true } as FocusOptions;
 /** With this many on the list, there is a search over it. */
 const SEARCH_FROM = 4;
 
@@ -121,7 +123,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
     const buttons = [...(list.current?.querySelectorAll<HTMLElement>("li > button") ?? [])], at = buttons.indexOf(document.activeElement as HTMLElement), next = buttons[at + by];
     if (at < 0 || !next) return;
     event.preventDefault();
-    next.focus();
+    next.focus(BY_KEY);
   };
 
   const first = () => list.current?.querySelector<HTMLElement>("li > button");
@@ -160,7 +162,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
               : <div class="tc-split">
                 {(!narrow || !detail) && <div class="tc-side">
                   {(rows.length + asks.length >= SEARCH_FROM || query) && <div onKeyDown={(e) => {
-                    if (e.key === "ArrowDown") { const to = first(); if (to) { e.preventDefault(); to.focus(); } }
+                    if (e.key === "ArrowDown") { const to = first(); if (to) { e.preventDefault(); to.focus(BY_KEY); } }
                     else if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); }
                   }}><Field ariaLabel={asks.length ? "Search questions and shared chats" : "Search shared chats"} icon="search" value={query} onInput={setQuery} onEnter={() => first()?.click()} placeholder="Search names, people and messages"
                     trailing={query ? <>{inside.reading && <Spinner size={12} />}<IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /></> : undefined} /></div>}
@@ -168,7 +170,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
                   <ul ref={list} tabIndex={-1} class="tc-rows" aria-label="Shared chats" onKeyDown={step}>
                     {questions.length > 0 && <li class="tc-rows-head"><h2>Questions</h2></li>}
                     {questions.map((a) => <AskRow key={a.id} desk={desk} ask={a} now={now} picked={a.id === pick} onPick={() => choose(a.id)} />)}
-                    {(questions.length > 0 || within.length > 0) && shown.length > 0 && <li class="tc-rows-head"><h2>Chats</h2></li>}
+                    {(questions.length > 0 || q) && shown.length > 0 && <li class="tc-rows-head"><h2>Chats</h2></li>}
                     {shown.map((r) => row(r))}
                     {within.length > 0 && <li class="tc-rows-head"><h2>In messages</h2></li>}
                     {within.map((r) => row(r, inside.hits.get(r.id)))}
@@ -333,8 +335,13 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
 /** The messages. What a person typed is shown as typed; an answer keeps its headings, lists and code, and can act on nothing here. */
 const Turns = memo(function Turns({ turns, by, found }: { turns: SharedTurn[]; by: string; found: number | undefined }) {
   const at = useRef<HTMLLIElement>(null);
-  // A long message is read from its start; a short one only has to be in view.
-  useEffect(() => { const it = at.current; if (found !== undefined && it) it.scrollIntoView?.({ block: it.offsetHeight > 240 ? "start" : "nearest" }); }, [found]);
+  // Only this side scrolls: `scrollIntoView` would also move the page round it, and its header out of sight.
+  useEffect(() => {
+    const it = at.current, side = it?.closest(".tc-pane");
+    if (found === undefined || !it || !side) return;
+    const top = it.getBoundingClientRect().top - side.getBoundingClientRect().top;
+    if (top < 0 || top + it.offsetHeight > side.clientHeight) side.scrollTop += top - 24;
+  }, [found]);
   return <ol class="tc-turns">{turns.map((t, i) => <li key={i} ref={i === found ? at : undefined} class={`tc-turn ${t.who}${i === found ? " found" : ""}`}>
     <p class="tc-who"><strong>{t.who === "person" ? by : "Agent"}</strong>{i === found && <small class="tc-mark"><i aria-hidden="true" />Found here</small>}</p>
     {t.who === "person" ? <p class="tc-plain">{t.text}</p> : <Markdown text={t.text} inert />}

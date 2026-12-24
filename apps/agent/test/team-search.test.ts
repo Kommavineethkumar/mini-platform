@@ -17,6 +17,7 @@ it("finds the first message that holds every word, and cuts it round the first o
 
 it("reads answers without the signs that lay them out", () => {
   expect(flat("## Dates\n\n- **Tuesday** is [free](https://x.example/a)\n1. `npm run it`\n> said")).toBe("Dates Tuesday is free npm run it said");
+  expect(flat("Owners:\n\n| Part | Owner |\n| --- | :-: |\n| Page | Asha |\n\n```sh\nnpm run it\n```")).toBe("Owners: Part, Owner Page, Asha npm run it");
   expect(hitIn(copy("a", "Is **Tues**day it?"), wordsIn("tuesday"))).toMatchObject({ at: 1, before: "Is ", word: "Tuesday", after: " it?" });
   expect(hitIn(copy("keep snake_case and 2 * 3"), wordsIn("snake_case"))?.word).toBe("snake_case");
 });
