@@ -83,5 +83,5 @@ it("holds a background command in unless the model asks for more, and refuses a 
 });
 it("tells the person how far a background command reaches", () => {
   const ask = (access?: string) => virtualApprovalPrompt("bash_background", { command: "npm", args: ["test"], ...(access ? { access } : {}) });
-  expect([ask(), ask("internet"), ask("computer")]).toEqual(["Run in the background: npm test?", "Run in the background, with the internet: npm test?", "Run in the background, with full access to this computer: npm test?"]);
+  expect([ask(), ask("internet"), ask("computer")]).toEqual(["Run in the background, in this workspace only: npm test?", "Run in the background, with the internet: npm test?", "Run in the background, with full access to this computer: npm test?"]);
 });

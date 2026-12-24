@@ -26,3 +26,7 @@ it("says its words, does the one thing, and is put away by “Not now” or Esca
   await act(() => { set?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   expect(no).toHaveBeenCalledTimes(2);
 });
+it("can say what its x means, and carry one more quiet button after the first", async () => {
+  await act(() => render(<OfferLine onAct={() => {}} onNotNow={() => {}} notNow="Not for this page" more={<button type="button">Stop offering</button>}>Watch this page?</OfferLine>, root));
+  expect([...root.querySelectorAll(".mini-offer button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Set it up…", "Stop offering", "Not for this page"]);
+});

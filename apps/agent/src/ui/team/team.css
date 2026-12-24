@@ -59,6 +59,8 @@
 .tc-tipline-text { flex: 1; min-width: 0; padding: var(--sp-1) var(--sp-05); overflow: hidden; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .tc-tipline-text strong { color: var(--ink); font-weight: var(--fw-medium); }
 .tc-tipline-text:hover { color: var(--ink); }
+/* In the message box, under what is typed. */
+.tc-tipline.tc-inbox { width: 100%; max-width: none; margin: 0 0 var(--sp-15); }
 .tc-tipline-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* A question put to the team: its answers on the card, the choices as they are read, and as they are picked. */
@@ -114,8 +116,8 @@
 .tc-pane { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; min-height: 0; padding: var(--sp-05) var(--sp-3) var(--sp-6) var(--sp-05); overflow: auto; outline: 0; }
 .tc-pane > * { flex: none; width: 100%; max-width: 760px; }
 .tc-pane > .mini-empty-panel { flex: 1; max-width: none; }
-.tc-title { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.tc-title > div { min-width: 0; }
+.tc-title { display: flex; padding-top: var(--sp-1); align-items: flex-start; gap: var(--sp-2); }
+.tc-title > div { flex: 1; min-width: 0; }
 .tc-title h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); overflow-wrap: anywhere; }
 .tc-title p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .tc-why { box-sizing: border-box; margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); overflow-wrap: anywhere; }

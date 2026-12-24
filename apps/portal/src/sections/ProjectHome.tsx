@@ -27,6 +27,7 @@ import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
 import { ProjectItems } from "./TeamItems";
 import { ProjectApps } from "./ProjectApps";
+import { ProjectTalk } from "./ProjectTalk";
 import { WriteUp } from "./WriteUp";
 
 export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "overview" | "updates" | "milestones") => void }) {
@@ -78,6 +79,8 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
       {/* The target date and its "Add to Schedule" are in Overview. */}
       <ProjectComingUp row={row} today={today} onTarget={() => onTab("overview")} />
 
+      <ProjectTalk row={row} />
+
       <ProjectItems row={row} />
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
@@ -92,7 +95,8 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
 
       {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
         account={s.account} org={org} project={pid} projectName={row.name} />}
-      {pid && <DocumentReviews projectId={pid} />}
+      {pid && <DocumentReviews projectId={pid} wanted={s.nav?.params.review}
+        team={{ account: s.account, org, workspace: bare(row.workspaceId), project: pid, me: { id: bare(s.me.user.id), name: s.me.user.name } }} />}
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={{ ...shared, data: evidence.items }} rows={2}>
@@ -189,7 +193,7 @@ function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t:
     t.blockedBy?.length ? `Waiting on ${plural(t.blockedBy.length, "task")}` : ""].filter(Boolean);
   return (
     <li class="portal-row">
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, n.blocked ? "Blocked" : "", t.due ? dueText(t.due, today) : "", "Open in Team Board"].filter(Boolean).join(". ")}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, n.blocked ? "Blocked" : "", t.due ? dueText(t.due, today) : "", "Open in Board"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
@@ -208,7 +212,7 @@ function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) 
   const facts = [r.kind === "approval" ? "Agent run approval" : (t.columnName ?? "In review"), t.assigneeLabel || "Unassigned", t.updatedAt ? ago(t.updatedAt) : ""].filter(Boolean);
   return (
     <li class={`portal-row${answer ? " pt-answer-row" : ""}`}>
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, r.needsMe ? "Needs you" : "", "Open in Team Board to review"].filter(Boolean).join(". ")}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, r.needsMe ? "Needs you" : "", "Open in Board to review"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>

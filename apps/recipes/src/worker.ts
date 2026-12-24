@@ -23,7 +23,7 @@ import {
   type KeptRoutine,
 } from "./undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { canBeFirst, chainProblem, intoCommand, mayOf, readAfter, waitsFor } from "./chain";
+import { canBeFirst, chainProblem, intoCommand, mayOf, readAfter, runAsCommand, waitsFor } from "./chain";
 import { type Then, startNext } from "./chainStart";
 import { within } from "./clock";
 import { isCutOff, keepCutOff, keepNotStarted } from "./cutOff";
@@ -143,7 +143,7 @@ import { type EventFacts, FLOOD_REASON, eventOf, fits, whyWords } from "./when";
 import { AGAIN_ACTION, ONLY_YOU_AGAIN, type MissedWhy, addMissed, againName, checkAgainCaller, eventAgain, keepAgain, ranAgain, thingOf } from "./whenAgain";
 import { type EventAnswers, type Happened, appFacts, askedBy, contextOf, eventAnswers, fileContext, fileFacts, filesRan, happenedOf, hideEvent, onSchedule, oneFile, usesOneFile } from "./whenFire";
 import { whenHost } from "./whenHost";
-import { fromTeamIn, teamNote } from "./teamAsks";
+import { asAsked, fromTeamIn, teamNote } from "./teamAsks";
 import { recipePageLinks } from "./pageLinks";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { definitionDigest } from "@mini/sdk/runs";
@@ -1478,7 +1478,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const notes = named.filter((s) => s.status === "ok").map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000)).concat(missingNotes(named));
     const asked = ev ? `${render(hideEvent(recipe.prompt, own), { ...templateVars(ev.answers.prompt, started, o.tz), steps: done }).trim()}\n\n${eventContextBlock(ev.context)}${ev.answers.note}` : `${render(recipe.prompt, vars)}${teamNote(o.fromTeam ?? [])}`;
     // With teammates' words in it, the agent part runs no looser than Ask.
-    const as = o.fromTeam?.length && recipe.mode === "full" ? { ...recipe, mode: "ask" as const } : recipe;
+    const as = asAsked(recipe, o.fromTeam);
     const prompt = composePrompt(as, asked, notes);
     out.prompt = prompt;
     if (o.headless) {
@@ -1671,7 +1671,9 @@ export default withWholeText(defineWorker<RecipesActions>({
     const goesOn = mayConfirm && typeof input?.next === "string" ? input.next : undefined;
     const next = goesOn ? (await kv.get<RunRecord[]>(ctx, KEY.recent))?.find((r) => r.id === goesOn && r.recipeId === recipe.id) : undefined;
     if (goesOn && !next) throw Object.assign(new Error("That run is no longer kept, so it can’t go on from there. Run the recipe with only the ones that are left."), { code: "not_found" });
-    const fromTeam = fromTeamIn(recipe, input?.fromTeam, values);
+    const fromTeam = fromTeamIn(recipe, input?.fromTeam, values), command = runAsCommand(recipe, fromTeam.map((i) => i.name));
+    // The form does not ask for such an input: the recipe changed after the answers went in.
+    if (command) throw new Error(`“${command.label}” goes into a command, so teammates’ answers can’t go in it. Write it yourself instead.`);
     const then: Then | undefined = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? { by: "you" } : undefined;
     try {
       const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });

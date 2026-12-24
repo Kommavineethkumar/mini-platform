@@ -2,6 +2,7 @@ import type { PageBridge } from "@mini/sdk/team-records";
 import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
 import type { RecordStore } from "./app/records";
 import type { OpenAnswer } from "./app/links";
+import type { newsLine, NewsConfig } from "./app/news";
 import type { SendAnswer } from "./app/sends";
 import type { AppHost } from "./app/runtime";
 import type { CallHow } from "./app/saving";
@@ -81,7 +82,17 @@ export function installedHost(): InstalledHost {
   // Which record the view was opened at: from the launcher, a widget or a link. The newest one waits until the page asks.
   let openedAt: { table: string; record: string } | null = null;
   let onOpened: ((at: { table: string; record: string }) => void) | null = null;
+  // Opened from the team's "What changed", which names a table's records and nothing more: the line says what is new in them.
+  // An old press is forgotten after the page had its time to open.
+  let newsPressed = 0;
+  let onNewsPressed: (() => void) | null = null;
   const opened = (params: unknown) => {
+    const item = params && typeof params === "object" && "sharedItem" in params ? params.sharedItem : null;
+    if (typeof item === "string" && /^records(?::|$)/.test(item)) {
+      newsPressed = Date.now();
+      onNewsPressed?.();
+      return;
+    }
     const p = params && typeof params === "object" ? (params as { table?: unknown; record?: unknown }) : {};
     if (typeof p.table !== "string" || typeof p.record !== "string") return;
     openedAt = { table: p.table, record: p.record };
@@ -390,13 +401,17 @@ export function installedHost(): InstalledHost {
           onSharePressed = cb;
           if (sharePressed) cb();
         },
+        onNewsPressed: (cb) => {
+          onNewsPressed = cb;
+          if (Date.now() - newsPressed < 60_000) cb();
+        },
         // Mini says which app this came from, so the page names none. Builder opens at once: it is the only one that takes this.
         suggest: async () => {
           const r = await intent("builder.suggest", {}, "Open this app inside Mini to suggest a change.", "Mini did not answer. Try again.", { choose: false });
           if (!r.ok && r.status !== "cancelled") throw Error(r.status === "none" ? "Builder is not on in this Mini, so there is nowhere to write it." : r.message ?? "Builder did not open. Try again.");
         },
         post: (type, payload) => {
-          if (["collab.local", "collab.status", "events.sub"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+          if (["collab.local", "collab.status", "events.sub", "shared.did"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
           if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
@@ -448,8 +463,9 @@ export function installedRuntime(
  * `caps.open` lets `mini.open` (app/links.ts) ask the shell to open a web address, and `caps.send` lets `mini.send`
  * (app/sends.ts) ask it to hand a task, a note or an event to another app, and `caps.show` lets `mini.show` (app/shows.ts) ask it to
  * open one thing in its own app.
+ * `news` and `told`: what the app's maker says is new in this version, for someone who used an earlier one (core/app/news.ts).
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, news?: typeof newsLine, told?: NewsConfig) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -489,7 +505,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       ...(caps.team
         ? {
             // Records a workspace shares: `__mbTeam` is Mini's own script, put in this page before the app's (package.ts).
-            share: async (own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string; fields?: { name: string; type: string }[] }>) => {
+            share: async (own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[] }>) => {
               const team = (window as Window & { __mbTeam?: MiniTeamGlobal }).__mbTeam;
               await fence();
               const bridge = team ? await host.bridge() : null;
@@ -507,6 +523,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },
-
   );
+  // Outside Mini, or when Mini does not answer, there is nothing to tell.
+  if (news && told) void fence().then(() => news(window, told, (op, args) => host.cap("storage.kv", op, args))).catch(() => undefined);
 }

@@ -55,6 +55,16 @@ describe("platform.team.recap", () => {
     expect(p.sent, "looking changes nothing").toEqual([]);
   });
 
+  it("starts with what somebody kept for the person while they were away, until they have read it", async () => {
+    const p = fakePortal({}), room = new Map(), back = (to: string, by: string, words: string, at = OLD, wrote = by) => room.set(`back-${to}~${by}`, { value: { v: 1, byName: "Ben", words }, seq: 1, by: wrote, at });
+    p.rooms["starters/w1"] = room;
+    back("u_asha", "u_ben", "The demo went well.\nThe room is booked."); back("u_vic", "u_ben", "For Vic"); back("u_asha", "u_vic", "Not Vic's words", NEW, "u_sam");
+    expect((await run(p)).leftForYou).toEqual([{ from: "Ben", at: new Date(OLD).toISOString(), text: "The demo went well.\nThe room is booked." }]);
+    expect((await run(p, { person: "Ben" })).leftForYou).toHaveLength(1);
+    for (const person of ["Vic", "me"]) expect(await run(p, { person })).not.toHaveProperty("leftForYou");
+    expect(await run(fakePortal({}))).not.toHaveProperty("leftForYou");
+  });
+
   it("shortens a long talk and says that there is more", async () => {
     const p = fakePortal({ items: [talk("a")] }), c = p.channel(discussionTitle(APP, "a"), ["u_asha"]);
     for (let i = 1; i <= 13; i++) p.say(c, "u_ben", i === 13 ? "x".repeat(900) : `Line ${i}`, { at: NEW + i });

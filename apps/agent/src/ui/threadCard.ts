@@ -59,9 +59,9 @@ function shown(text: string, max: number): string {
  * A cell the host stated, as the thread shows it: its headline only (the compact form drops `sub`), and "as the agent says"
  * after a cell built from the agent's own words (`source: "agent"`, TRUST-SPEC 5.2), so it never reads as Mini's.
  */
-function cellOf(v: unknown): ThreadCell | undefined {
+function cellOf(v: unknown, max = CELL_MAX): ThreadCell | undefined {
   if (!isRec(v) || typeof v.text !== "string" || !v.text.trim()) return undefined;
-  const text = shown(v.text, CELL_MAX);
+  const text = shown(v.text, max);
   return { text: v.source === "agent" ? `${text} (as the agent says)` : text };
 }
 
@@ -90,7 +90,8 @@ export function threadCardOf(request: unknown): ThreadCard | undefined {
   const detail = isRec(request) ? request.detail : undefined;
   const c = isRec(detail) ? detail.card : undefined;
   if (!isRec(c) || c.v !== 1 || typeof c.title !== "string" || !RISKS.includes(c.risk as CardRisk)) return undefined;
-  const what = cellOf(c.what), where = cellOf(c.where), undoCell = cellOf(c.undo);
+  // The What names the thing it is about, so it is as long as a title.
+  const what = cellOf(c.what, TITLE_MAX), where = cellOf(c.where), undoCell = cellOf(c.undo);
   const u = isRec(c.undo) ? c.undo : {};
   if (!what || !where || !undoCell || !UNDO_STATES.includes(u.state as CardUndoState)) return undefined;
   const state = u.unknown === true ? "no" : (u.state as CardUndoState);

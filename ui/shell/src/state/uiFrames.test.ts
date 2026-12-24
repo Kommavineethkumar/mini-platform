@@ -23,6 +23,10 @@ describe("ordering frames for a UI-handled action", () => {
     const frames = [f("main", "pane", false, "slow"), f("main", "pane", true, "fast"), f("side", "sidebar-panel", true, "side")];
     expect(ids(orderFrames(frames, { mainView: "main" }))).toEqual(["fast", "slow", "side"]);
   });
+  it("puts a view that is out of sight after every one on screen, and the one used last before the others", () => {
+    const frames = [{ ...f("main", "pane", true, "behind"), seen: false, used: 0 }, { ...f("other", "pane", true, "other"), seen: true, used: 3 }, { ...f("main", "pane", true, "old"), seen: true, used: 2 }, { ...f("main", "pane", true, "last"), seen: true, used: 1 }];
+    expect(ids(orderFrames(frames, { mainView: "main" }))).toEqual(["last", "old", "other", "behind"]);
+  });
   it("does not mutate its input", () => {
     const frames = [f("side", "sidebar-panel"), f("main", "pane")];
     orderFrames(frames, { mainView: "main" });

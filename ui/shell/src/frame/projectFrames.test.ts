@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { pagesWord, PROJECT_PAGES_COMMAND, projectFolder, projectKey, projectWord } from "./projectFrames";
+import { onSchedule, pagesWord, PROJECT_PAGES_COMMAND, projectFolder, projectKey, projectWord } from "./projectFrames";
 import { PROJECT_COMMAND } from "./projectFrames";
 import { parseProjectPages, PROJECT_COMMAND as HEARD, PROJECT_PAGES_COMMAND as HEARD_PAGES } from "@mini/kit";
 import type { Project } from "../state/projects";
@@ -18,6 +18,13 @@ describe("what an app is told of the project", () => {
     expect(projectWord(p, N)).toMatchObject({ name: "Trip", ids: ["n1"] });
     expect(JSON.stringify(projectWord(p, N))).not.toMatch(/Tram|Packing|t1|c1/);
     expect(projectWord(p, B)).toMatchObject({ ids: ["t1"], pages: [{ id: "t1", title: "Tram", url: "https://a.test/" }] });
+  });
+  it("tells the Browser the project's folder only with a page of its own in it", () => {
+    const env = { kind: "other" as const, folder: "marketing", vars: [], setup: [] };
+    expect(projectWord({ ...p, env }, B, "/w").folder).toBe("marketing");
+    expect(projectWord({ ...p, env: { ...env, folder: "/elsewhere/x" } }, B, "/w")).not.toHaveProperty("folder");
+    expect(projectWord({ ...p, env }, N, "/w")).not.toHaveProperty("folder");
+    expect(projectWord({ ...p, env, items: [] }, B, "/w")).toEqual({});
   });
   it("is which project it is for the Browser alone, the same before and after a team's project is the person's too", () => {
     expect(projectWord(p, B)).toMatchObject({ key: "pj_1" });
@@ -67,5 +74,21 @@ describe("what Files is told", () => {
     expect(projectFolder("app/web/", undefined)).toBe("app/web");
     expect(projectFolder("C:\\work\\app", "C:\\work\\")).toBe("app");
     for (const [f, root] of [["/a/b", undefined], ["~/a", "/home/v"], ["/work2/a", "/work"], ["/work", "/work"], ["/work/", "/work"], ["/", "/work"], [".", "/work"], ["", "/work"]] as const) expect(projectFolder(f, root)).toBe("");
+  });
+});
+
+describe("what Schedule is told (Labs: Events in projects)", () => {
+  const S = "dev.mini.schedule", ev = (id: string, place?: string) => ({ appId: S, id, kind: "item" as const, title: `Event ${id}`, addedAt: 0, ...(place ? { place } : {}) });
+  const withEvents = { ...p, items: [...p.items, ev("e1"), ev("e2", "web"), ev("me:e3")] };
+  it("is the ids of the events on the schedule it shows, and no title", () => {
+    const word = (context: { workspace: string; project?: string }) => projectWord(onSchedule(withEvents, context, "w1"), S);
+    expect(word({ workspace: "w1" })).toEqual({ name: "Trip", color: expect.stringMatching(/^#/), ids: ["e1", "me:e3"] });
+    expect(word({ workspace: "w1", project: "web" })).toMatchObject({ ids: ["e2", "me:e3"] });
+    expect(JSON.stringify(word({ workspace: "w1" }))).not.toMatch(/Event|Tram|n1/);
+  });
+  it("is nothing for a Schedule of another workspace, or when the project has none of its events", () => {
+    expect(projectWord(onSchedule(withEvents, { workspace: "w2" }, "w1"), S)).toEqual({});
+    expect(projectWord(onSchedule(withEvents, null, "w1"), S)).toEqual({});
+    expect(projectWord(onSchedule(p, { workspace: "w1" }, "w1"), S)).toEqual({});
   });
 });

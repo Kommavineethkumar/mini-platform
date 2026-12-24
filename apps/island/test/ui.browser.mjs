@@ -29,12 +29,10 @@ try {
     const frame = page.frameLocator('iframe');
     if (view === 'main') {
       const status = frame.getByRole('status');
-      await status.waitFor();
-      assert.equal(await status.textContent(), 'Checking whether Voice is available…', 'an unanswered link is not a missing app');
+      await frame.getByText('Entries shown', { exact: true }).waitFor();
+      assert.equal(await status.count(), 0, 'nothing about Voice while it is not there');
       assert.equal(await frame.getByRole('button', { name: 'Start voice' }).count(), 0);
       const reply = (value) => page.evaluate((value) => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'link.status', link: 'voice.session', ...value }, location.origin), value);
-      await reply({ state: 'down', reason: 'no_provider' });
-      await status.getByText('No installed app offers Voice here, so the island shows activities only.', { exact: true }).waitFor();
       await reply({ state: 'down', reason: 'incompatible' });
       await status.getByText('This version of Voice is not compatible with the Island.', { exact: true }).waitFor();
       await reply({ state: 'up' });

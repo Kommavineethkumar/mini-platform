@@ -177,9 +177,13 @@ function pageAttachment(v: unknown): ContextAttachment | undefined {
   };
 }
 
+/** The app whose own box takes a question to the Agent: what is typed there and sent with Ask is asked, as from the palette. */
+const ASKS = "dev.mini.dashboard";
+
 /**
  * Intents (CONTRACT § 3.8) arrive as `{intent, data, from}`. `ask.agent` `{prompt, attachments?: [{kind, title, text?, url?}]}`
- * (and `chat`, one of the Agent's own ids it gave with a command, or "new") is the same hand-off in the intent's words (attachments with only a URL become a line naming it); `share.url` and
+ * (and `chat`, one of the Agent's own ids it gave with a command, or "new") is the same hand-off in the intent's words (attachments with only a URL become a line naming it) and waits for the person to send it, except a question they already asked in the
+ * Dashboard's box (`asked`, taken only when the host says the Dashboard sent it); `share.url` and
  * `share.text` attach the page or text and leave the question to the person.
  */
 function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
@@ -189,7 +193,7 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   if (p.intent === "share.url") return { page: { url: str(d.url), title: str(d.title), text: str(d.excerpt) }, source: "intent" };
   if (p.intent === "share.text") return { attachments: [{ kind: "text", label: str(d.title) || "Shared text", text: str(d.text) }], source: "intent" };
   if (p.intent !== "ask.agent") return p;
-  return { prompt: str(d.prompt), attachments: d.attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}) };
+  return { prompt: str(d.prompt), attachments: d.attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}), ...(d.asked === true && p.from === ASKS ? { send: true } : {}) };
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
