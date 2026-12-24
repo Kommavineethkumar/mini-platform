@@ -6,8 +6,8 @@
 // Every action and field is checked against the apps' manifests in test/starts.test.ts. All of them run in Ask mode: nothing
 // here sends anything out or deletes anything, so nothing waits for a yes that nobody is there to give.
 import type { Recipe } from "../core";
-import { missingApps } from "../gallery";
-import type { When } from "../when";
+import { missingApps, plain, searchBy, wordsOf } from "../gallery";
+import { type When, kindWords, whenWords } from "../when";
 import { TIDY } from "./tidy";
 
 /** What starts it. The folder is the one thing only the person knows. */
@@ -210,6 +210,15 @@ export const STARTS: readonly Start[] = [
     },
   },
 ];
+
+/** What starts it, in words: "When a transcript arrives in a folder". */
+export const startWords = ({ when: w, what }: Start): string => (w.on === "file" ? `When ${what ?? kindWords(w.match)} arrives in a folder` : whenWords(w));
+/** What else a person calls it: Schedule's words say "an event", and few say "arrives" of a download. */
+const CALLED: Record<When["on"], string> = { file: "new file", meeting: "meeting", download: "download" };
+
+/** The ones a search of the Recipes tab finds, as it finds recipes: by their name, by what starts them and by what they do. */
+export const searchStarts = (starts: readonly Start[], q: string): Start[] =>
+  searchBy(starts, q, (s) => s.title, (s) => plain([s.title, startWords(s), CALLED[s.when.on], wordsOf(s.recipe)].join(" \n ")));
 
 /** The app that tells what starts it, or that its folder is chosen with. */
 const TOLD_BY: Record<When["on"], string> = { file: FILES, meeting: SCHEDULE, download: BROWSER };

@@ -6,10 +6,9 @@ import { Button, Empty, Icon, LinkButton } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Recipe } from "../core";
 import { scheduleThese, usesAgent } from "../gallery";
-import type { Start } from "../ready/starts";
+import { type Start, startWords } from "../ready/starts";
 import { scheduleWords } from "../routineWords";
 import { watchesPage } from "../watchPage";
-import { kindWords, whenWords } from "../when";
 import type { ActionInfo } from "./api";
 import { useLab } from "./useLab";
 
@@ -17,7 +16,6 @@ interface Offer { id: string; title: string; says: string; agent: boolean; pick:
 /** In sight before "Show more". */
 const FIRST = 6;
 
-const startWords = ({ when: w, what }: Start): string => (w.on === "file" ? `When ${what ?? kindWords(w.match)} arrives in a folder` : whenWords(w));
 const startOffers = (starts: readonly Start[], pick: (s: Start) => void): Offer[] =>
   starts.map((s) => ({ id: s.id, title: s.title, says: startWords(s), agent: usesAgent(s.recipe), pick: () => pick(s) }));
 
@@ -68,6 +66,16 @@ export function StartsFold({ starts, onStart }: { starts: readonly Start[]; onSt
       <summary>Start from a ready-made one</summary>
       <div class="rc-more-body"><Offers offers={startOffers(starts, onStart)} /></div>
     </details>
+  );
+}
+
+/** The ready-made ones that a search on the Recipes tab found too: each opens the sheet it opens under Routines. */
+export function StartsFound({ starts, onStart }: { starts: readonly Start[]; onStart: (s: Start) => void }) {
+  return (
+    <section class="rc-sec st-found" aria-labelledby="rc-sec-starts">
+      <div class="rc-sec-h"><h2 id="rc-sec-starts">Ready-made routines</h2></div>
+      <Offers offers={startOffers(starts, onStart)} />
+    </section>
   );
 }
 

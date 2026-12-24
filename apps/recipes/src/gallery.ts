@@ -144,19 +144,20 @@ const says = (hay: string, t: Term): boolean => (t.typed.length < 3 ? hasWord(ha
 /** Does this text hold the word asked for, or another word for it? */
 export const holdsTerm = (hay: string, t: Term): boolean => says(hay, t) || t.same.some((s) => hasWord(hay, s));
 
-/** The recipes that hold every word of `q`, those named so first. An empty search finds everything, in its own order. */
-export function searchRecipes(recipes: readonly Recipe[], q: string): Recipe[] {
+/** The things that hold every word of `q`, those named so first. An empty search finds everything, in its own order. */
+export function searchBy<T>(list: readonly T[], q: string, titleOf: (x: T) => string, allOf: (x: T) => string): T[] {
   const terms = termsOf(q);
-  if (!terms.length) return [...recipes];
-  const rank = (r: Recipe): number => {
-    const title = plain(r.title);
+  if (!terms.length) return [...list];
+  const rank = (x: T): number => {
+    const title = plain(titleOf(x));
     if (terms.every((t) => says(title, t))) return 0;
     if (terms.every((t) => holdsTerm(title, t))) return 1;
-    const all = wordsOf(r);
+    const all = allOf(x);
     return terms.every((t) => says(all, t)) ? 2 : terms.every((t) => holdsTerm(all, t)) ? 3 : 4;
   };
-  return recipes.map((r, i) => ({ r, i, n: rank(r) })).filter((x) => x.n < 4).sort((a, b) => a.n - b.n || a.i - b.i).map((x) => x.r);
+  return list.map((r, i) => ({ r, i, n: rank(r) })).filter((x) => x.n < 4).sort((a, b) => a.n - b.n || a.i - b.i).map((x) => x.r);
 }
+export const searchRecipes = (recipes: readonly Recipe[], q: string): Recipe[] => searchBy(recipes, q, (r) => r.title, wordsOf);
 
 // ---------------------------------------------------------------- what to offer first
 
