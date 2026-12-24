@@ -14,11 +14,12 @@ import { walkTree, type Box, type TreeNode } from "./graph/types";
 import { branchSides, nodeOfKind, treeToBoard, type BoardTarget, type PlaceResult } from "./graphBoard";
 import { dirOfRoot, isMindNode, mindForest, mindTree, subtreeOf } from "./mindTree";
 import {
-  CONNECTOR_STROKE, MAX_TEXT, attached, connectorsOf, edgePos, isConnector,
+  CONNECTOR_STROKE, MAX_TEXT, attached, buildTree, connectorsOf, edgePos, isConnector, transact,
   type BoxKind, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type MindDir, type MindMark, type ParentId, type Rect,
-  type ShapeId, type Tree,
+  type Shape, type ShapeId, type Tree,
 } from "./model";
 import { parseOutline, toOutline } from "./outline";
+import { textPx, type TextSize } from "./textLayout";
 import type { Pt } from "./transform";
 
 export interface MindCtx {
@@ -45,7 +46,7 @@ const ROOT_FILL: Fill = "neutral";
 const ROOT_KIND: BoxKind = "pill", NODE_KIND: BoxKind = "rect";
 
 const whole = (n: number) => Math.round(n);
-const sizeFor = (text: string, kind: BoxKind, measure?: Measure) => nodeSize(text, nodeOfKind(kind) ?? "rect", measure);
+const sizeFor = (text: string, kind: BoxKind, measure?: Measure, px?: number) => nodeSize(text, nodeOfKind(kind) ?? "rect", measure, px);
 const lineStroke = (fill: Fill): Fill => (fill === "none" ? CONNECTOR_STROKE : fill);
 
 /** The mark with a change made, written whole (the room merges a nested object as one value) and without empty parts. */
@@ -306,11 +307,29 @@ export function textOps(ctx: MindCtx, id: ShapeId, text: string): MindEdit | nul
   if (next === (s.text ?? "")) return { ops: [] };
   const o = openAt(ctx.doc, id);
   if (!o) return null;
-  const { d, node } = o, size = sizeFor(next, s.kind, ctx.measure);
+  const { d, node } = o, size = sizeFor(next, s.kind, ctx.measure, textPx(s));
   node.label = next;
   node.size = size;
   patch(d, id, { text: next, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });
   return { ops: settle(ctx, d), select: id };
+}
+
+/** These nodes' words at another size (textSize.ts), each node sized to hold them and its map laid out again. Ids that are not nodes are passed over. */
+export function nodeTextSizeOps(ctx: MindCtx, ids: readonly ShapeId[], textSize: TextSize | undefined): DocOp[] {
+  const patches = new Map<ShapeId, Partial<Shape>>();
+  let { doc, tree } = ctx;
+  for (const id of ids) {
+    const s = doc.get(id), o = isMindNode(s) && mindForest(doc).nodes.has(id) ? openAt(doc, id) : null;
+    if (!o || !isMindNode(s)) continue;
+    const { d, node } = o, size = sizeFor(s.text ?? "", s.kind, ctx.measure, textPx({ textSize }));
+    node.size = size;
+    patch(d, id, { textSize, w: size.w, h: size.h } as Partial<BoxShape>);
+    const ops = settle({ ...ctx, doc, tree }, d);
+    for (const op of ops) if (op.op === "update") patches.set(op.id, { ...patches.get(op.id), ...op.patch } as Partial<Shape>);
+    ({ doc } = transact(doc, ops));
+    tree = buildTree(doc);
+  }
+  return [...patches].map(([id, p]) => ({ op: "update", id, patch: p }));
 }
 
 /**
@@ -377,7 +396,7 @@ export function replaceMapOps(ctx: MindCtx, root: ShapeId, plan: MindPlan): Mind
         if (d.up.get(child.id) !== node) return null;
         const s = ctx.doc.get(child.id as ShapeId) as BoxShape, text = c.label.slice(0, MAX_TEXT);
         if (text !== (s.text ?? "")) {
-          const size = sizeFor(text, s.kind, ctx.measure);
+          const size = sizeFor(text, s.kind, ctx.measure, textPx(s));
           child.label = text;
           child.size = size;
           patch(d, child.id as ShapeId, { text, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });

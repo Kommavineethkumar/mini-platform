@@ -114,6 +114,8 @@ export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: 
 export const BAR_SIZE = { w: BAR_FILLS.length * 28 + (BAR_FILLS.length - 1) * 2 + 8, h: 36 } as const;
 /** The same under a finger (pointer: coarse in styles.css): each swatch is a 44px target (--hit there). */
 export const BAR_TOUCH_SIZE = { w: BAR_FILLS.length * 44 + (BAR_FILLS.length - 1) * 2 + 8, h: 52 } as const;
+/** The size of a bar of `n` buttons, each as large as a swatch: the colours, the text size, or both. */
+export const barSize = (n: number, touch: boolean): { w: number; h: number } => ({ w: n * (touch ? 44 : 28) + (n - 1) * 2 + 8, h: (touch ? BAR_TOUCH_SIZE : BAR_SIZE).h });
 
 /** Whether a bar placed here covers the Add pill (Labs, pour), which rests at the top middle of the board: about 80 by 40 pixels there. */
 export const overAdd = (x: number, y: number, w: number, stageW: number): boolean => y < 40 && x < stageW / 2 + 40 && x + w > stageW / 2 - 40;
