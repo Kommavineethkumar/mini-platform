@@ -1042,9 +1042,9 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .diff-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-25); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 /* The counts are coloured words here: the rows' wash made a tight tinted box round each. */
 .diff-head > :is(.diff-add, .diff-del) { background: none; }
-.diff-path { flex: 1; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.diff-path { flex: 1; min-width: 0; font-family: var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .diff-scroll { max-height: 360px; overflow: auto; }
-.diff-table { width: 100%; border-collapse: collapse; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; }
+.diff-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; }
 .diff-table td { padding: 0 var(--sp-2); white-space: pre; vertical-align: top; }
 /* Not a hunk's header, one cell over the three columns: right-aligned, it stood past the edge of a wide diff. */
 .diff-table td:first-child:not([colspan]), .diff-table .ln { width: 1%; color: var(--faint); text-align: right; user-select: none; }
@@ -1065,7 +1065,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .plan-card { box-shadow: var(--c-card-sh, var(--card-shadow)), inset 0 0 0 1px var(--agent-line); }
 .plan-steps, .review-findings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
 .plan-step { display: flex; align-items: flex-start; gap: var(--sp-2); line-height: 1.45; }
-.plan-file, .review-loc { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); overflow-wrap: anywhere; }
+.plan-file, .review-loc { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); overflow-wrap: anywhere; }
 .plan-risks { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--warn-wash); color: var(--warn-ink); }
 .plan-risks-toggle { align-self: flex-start; border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
 .plan-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
@@ -1075,7 +1075,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .review-finding.high, .review-finding.critical, .review-finding.bug { border-left-color: var(--danger); background: var(--danger-wash); }
 .review-finding.medium, .review-finding.risk { border-left-color: var(--warn-ink); background: var(--warn-wash); }
 .review-finding.low, .review-finding.suggestion { border-left-color: var(--agent-line); }
-.term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .read-view, .mcp-view { background: var(--wash); color: var(--ink2); }
 .steps-toggle { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; border: 0; background: transparent; padding: var(--sp-05) var(--sp-1); min-height: var(--hit-sm, 24px); border-radius: var(--c-btn-r, var(--r-sm)); color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
@@ -1187,7 +1187,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-quiet { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--ok-ink); }
 .bs-kv { margin: 0; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-meta); }
 .bs-kv-row { display: grid; grid-template-columns: minmax(80px, 30%) minmax(0, 1fr); gap: var(--sp-25); padding: 3px 0; border-bottom: 1px solid var(--hair); }
-.bs-kv-row dt { color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
+.bs-kv-row dt { color: var(--muted); font-family: var(--mono); overflow-wrap: anywhere; }
 .bs-kv-row dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .bs-stack { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 /* A bot's kept versions (Profile tab): the Studio's rows, as a list. */
@@ -1217,7 +1217,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-dlq-legacy { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
 .bs-add { margin-top: var(--sp-05); padding-top: var(--sp-25); border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: var(--sp-2); }
 .bs-playground { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--sp-3); align-items: start; }
-.bs-payload { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); resize: vertical; }
+.bs-payload { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); resize: vertical; }
 .bs-play-out { min-height: 180px; max-height: 60vh; overflow: auto; background: var(--wash); }
 .bs-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
 .bs-runs { width: 100%; border-collapse: collapse; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
