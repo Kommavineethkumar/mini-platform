@@ -324,8 +324,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .pick[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
 .pick-sep { width: 1px; height: 12px; background: var(--hair2); margin: 0 var(--sp-05); }
 .effort-pop { position: absolute; bottom: calc(100% + 6px); left: 0; max-width: calc(100vw - 24px); max-height: 420px; overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-15); outline: none; }
-.effort-pop .mk-effort { display: flex; min-width: 0; }
-.effort-pop .mk-effort-models { flex-direction: column; max-height: 216px; overflow: auto; }
+/* The popover has the edge: the picker in it is a quiet well with its two rows on it. */
+.effort-pop .mk-effort { display: flex; min-width: 0; box-shadow: none; }
+.effort-pop .mk-effort-models { flex-direction: column; max-height: 216px; margin: calc(-1 * var(--bw)); padding: var(--bw); /* the picked row's edge is outside it, and the scroll cut it off */ overflow: auto; }
 .effort-pop .mk-effort-models:empty { display: none; }
 .effort-pop .mk-effort-model { flex: none; width: 100%; }
 
