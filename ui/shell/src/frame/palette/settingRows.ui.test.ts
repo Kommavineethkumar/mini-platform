@@ -20,6 +20,7 @@ import { WidgetsSection } from "../../pages/settings/PrivacyWidgets";
 import { loadClipKeep } from "../../state/clipKeepStore";
 import { labA11yPreview } from "../../state/labSignals";
 import { apps, contexts } from "../../state/store";
+import { focusSettingSoon } from "../../pages/settings/SettingsUi";
 import { must } from "../../testSupport";
 import { forgetSettingFacts, loadSettingFacts } from "./settingFacts";
 import { SETTINGS } from "./settingRows";
@@ -70,12 +71,14 @@ const control = (row: string) => {
   return { reads, pick, open };
 };
 
-/** Settings, opened on `e`'s page as a person opens it: it reads what is kept then. */
+/** Settings, opened at `e`'s row as the launcher opens it: it reads what is kept then, and draws a row it leaves out until asked. */
 async function openPage(e: (typeof SETTINGS)[number]) {
   act(() => render(null, root));
   invalidateCoreSettingsCache();
   act(() => render(h(must(PAGE[e.at.section], `the page of ${e.title}`), { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() } as never), root));
+  const stop = focusSettingSoon(e.at.row, root, { every: 1 });
   await wait();
+  stop();
 }
 
 describe("each setting of the launcher", () => {
