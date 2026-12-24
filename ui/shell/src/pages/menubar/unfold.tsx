@@ -2,16 +2,19 @@
 // glass with Mini's face in it comes out of the icon, grows into the window, and clears while the face takes its place in the head. Its
 // shape is unfoldShape.ts, its colours are unfold.css. The desktop decides whether it plays and from where (`unfold` in `menubarShown`); this only plays it, once each
 // time the window opens. The window underneath is live from its first frame, and any key, press or scroll ends the motion at once.
+// Closed, it goes back into the icon: the same animations, run backwards and faster from wherever they are. Opened again on the way,
+// they turn round there. The desktop keeps the window on screen until the page says that it is folded, or for a moment at the most.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { motionLevel } from "@mini/kit";
-import { type MenubarUnfold, menubarSession, menubarUnheard, menubarUnfolded, menubarUnfolding } from "../../state/desktopBridge";
+import { type MenubarUnfold, menubarFolded, menubarFolding, menubarSession, menubarUnheard, menubarUnfolded, menubarUnfolding } from "../../state/desktopBridge";
 import { UNFOLD_KEY } from "../../state/unfold";
 import { MiniFace } from "./MiniFace";
-import { FACE, LANDED, LENGTH, PARTS, unfoldFrames } from "./unfoldShape";
+import { FACE, FOLD_RATE, LANDED, LENGTH, PARTS, unfoldFrames } from "./unfoldShape";
 import "./unfold.css";
 
-/** `wait`: a new page that has not heard from the desktop yet; `play`; `skip`: the person did something; `done`: open, all still. */
-export type UnfoldPhase = "wait" | "play" | "skip" | "done";
+/** `wait`: a new page that has not heard from the desktop yet; `play`; `skip`: the person did something; `done`: open, all still;
+ *  `fold`: it closes; `folded`: closed, with nothing of it to see until the desktop opens it again. */
+export type UnfoldPhase = "wait" | "play" | "skip" | "done" | "fold" | "folded";
 
 /** A new page shows itself without the desktop's word after this. */
 const WAIT_MS = 400;
@@ -29,6 +32,13 @@ function clockOf(layer: Element): { duration: number; delay: number } {
   return { duration: ms(css?.animationDuration), delay: ms(css?.animationDelay) };
 }
 
+/** The styles' own animations of the motion: in its layer, on the window under it and on the face in the head. The rows' and Mini's
+ *  own (a blink, a breath) are not part of it. */
+function styled(layer: Element, root: Element | null): Animation[] {
+  const all = [layer, root].flatMap((el) => el?.getAnimations?.({ subtree: true }) ?? []);
+  return all.filter((a) => (a as CSSAnimation).animationName?.startsWith("mu-"));
+}
+
 export function useMenubarUnfold(root: { current: HTMLElement | null }): { phase?: UnfoldPhase; layer: preact.JSX.Element | null; /** It is seen to open right now. */ opening: { current: boolean } } {
   const session = menubarSession.value;
   const layer = useRef<HTMLDivElement>(null);
@@ -40,11 +50,13 @@ export function useMenubarUnfold(root: { current: HTMLElement | null }): { phase
   let phase = held;
   if (session !== menubarUnheard && session.shown !== up.current) {
     up.current = session.shown;
-    from.current = session.shown && motionLevel() === "full" ? session.unfold ?? null : null;
-    phase = from.current ? "play" : undefined;
+    from.current = motionLevel() === "full" ? session.unfold ?? null : null;
+    phase = !from.current ? undefined : session.shown ? "play" : "fold";
   }
-  if (phase !== "play") opening.current = false;
+  if (phase !== "play" && phase !== "fold") opening.current = false;
   useLayoutEffect(() => { setPhase(phase); }, [phase]);
+  // The desktop waits for a motion that does not play here (less motion was asked for a moment ago): it need not.
+  useEffect(() => { if (!session.shown && session.unfold && phase !== "fold" && phase !== "folded") menubarFolded(); }, [session]);
 
   useEffect(() => {
     if (phase !== "wait") return;
@@ -54,9 +66,12 @@ export function useMenubarUnfold(root: { current: HTMLElement | null }): { phase
 
   // Everything that moves is one set of animations that start together and run apart from the page, which is busy when it is new.
   const moving = useRef<{ key: string; all: Animation[] }>({ key: "", all: [] });
+  const seen = phase === "play" || phase === "fold";
+  // The clock when the motion turns round, in ms from its start; and whether it runs from there or anew.
+  const turned = useRef<{ phase?: UnfoldPhase; at: number }>({ at: 0 });
   useLayoutEffect(() => {
     const el = layer.current;
-    if (phase !== "play" || !el) return;
+    if (!seen || !el) return;
     const place = () => {
       const o = from.current;
       if (!o) return;
@@ -75,30 +90,57 @@ export function useMenubarUnfold(root: { current: HTMLElement | null }): { phase
         const node = el.querySelector<HTMLElement>(`[data-p="${part}"]`);
         if (part === "drop" && node) node.style.transformOrigin = `${Math.min(w - r, Math.max(r, o.x))}px ${o.below ? h - r : r}px`;
         const a = node?.animate?.(frames, { ...clock, easing: "linear", fill: "both" });
-        if (a) { if (now) a.currentTime = now; all.push(a); }
+        if (a) { if (now) a.currentTime = now; if (turned.current.phase === "fold" && moving.current.all.length) a.playbackRate = -FOLD_RATE; all.push(a); }
       }
       moving.current = { key, all };
     };
     place();
+    if (turned.current.phase !== phase) {
+      const { duration, delay } = clockOf(el), end = delay + duration, was = turned.current.phase;
+      const midway = moving.current.all[0]?.currentTime;
+      // Out of its icon or back into it: from the place it has got to, or from the start of that way.
+      const at = was === undefined ? (phase === "fold" ? end : 0) : Math.min(end, Math.max(0, Number(midway ?? 0)));
+      turned.current = { phase, at };
+      if (phase === "fold" || was !== undefined) {
+        for (const a of [...moving.current.all, ...styled(el, root.current)]) {
+          a.currentTime = at;
+          a.playbackRate = phase === "fold" ? -FOLD_RATE : 1;
+          a.play();
+        }
+      }
+    }
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
     ro?.observe(el);
     return () => ro?.disconnect();
   }, [phase, session]);
-  useLayoutEffect(() => { if (phase !== "play" && phase !== "skip") moving.current = { key: "", all: [] }; }, [phase]);
+  useLayoutEffect(() => {
+    if (seen || phase === "folded") return;
+    turned.current = { at: 0 };
+    if (phase !== "skip") moving.current = { key: "", all: [] };
+  }, [phase]);
 
   useEffect(() => {
     if (phase !== "play" || !layer.current) return;
-    const { duration, delay } = clockOf(layer.current);
+    const { duration, delay } = clockOf(layer.current), at = turned.current.at;
     // The desktop keeps the window unseen until the first of this is on it. A frame can reach the screen two
     // frames after it was asked for (WebKitGTK).
     let left = 4, frame = 0;
     const next = () => { if (left-- > 0) frame = requestAnimationFrame(next); else { opening.current = true; menubarUnfolding(); } };
     next();
-    const covered = setTimeout(menubarUnfolded, delay + duration * LANDED / LENGTH);
-    const over = setTimeout(() => setPhase("done"), delay + duration + 60);
+    const covered = setTimeout(menubarUnfolded, Math.max(0, delay + duration * LANDED / LENGTH - at));
+    const over = setTimeout(() => setPhase("done"), delay + duration + 60 - at);
     const skip = () => { menubarUnfolded(); setPhase("skip"); };
     for (const e of ENDS) addEventListener(e, skip, { capture: true, passive: true, once: true });
     return () => { cancelAnimationFrame(frame); clearTimeout(covered); clearTimeout(over); for (const e of ENDS) removeEventListener(e, skip, true); };
+  }, [phase]);
+  // Back into the icon. What the desktop draws behind the page goes once the glass covers the window, and the window itself at the end.
+  useEffect(() => {
+    if (phase !== "fold" || !layer.current) return;
+    opening.current = true;
+    const { duration, delay } = clockOf(layer.current), at = turned.current.at;
+    const covered = setTimeout(menubarFolding, Math.max(0, at - delay - duration * LANDED / LENGTH) / FOLD_RATE);
+    const over = setTimeout(() => { menubarFolded(); setPhase("folded"); }, Math.max(0, at - delay) / FOLD_RATE);
+    return () => { clearTimeout(covered); clearTimeout(over); };
   }, [phase]);
   useEffect(() => {
     if (phase !== "skip") return;
@@ -109,7 +151,7 @@ export function useMenubarUnfold(root: { current: HTMLElement | null }): { phase
   return {
     phase,
     opening,
-    layer: phase === "play" || phase === "skip" ? (
+    layer: seen || phase === "skip" || phase === "folded" ? (
       <div class="mb-unfold" ref={layer} data-skip={phase === "skip" ? "" : undefined} aria-hidden="true">
         <div class="mu-glass">
           <div class="mu-drop" data-p="drop">

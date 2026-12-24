@@ -5,7 +5,10 @@ import type { AgentPlatform, CompleteRequest, ModelChunk, Run, Usage } from "../
 import { opts } from "../../fake";
 import { READ, WRITE, costOf } from "../cost-model";
 import { Player, tokensOf, type Moves, type Turn } from "./player";
-import type { Check, EvalTask, Group } from "./tasks";
+import type { Check, Ended } from "./checks";
+import type { Job } from "./jobs";
+import type { EvalTask, Group } from "./tasks";
+import { WholeMini } from "./whole";
 import { World } from "./world";
 
 export interface Score {
@@ -23,6 +26,8 @@ export interface Score {
   sent: number;
   usd: number;
   ms: number;
+  /** For a job across apps: the apps it read or changed. */
+  apps?: string[];
 }
 
 /** USD per million tokens the score is shown in. Fixed here and not read from core/pricing.ts, so that a new price list does not move the score. */
@@ -34,9 +39,36 @@ const USAGE = ["inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteIn
 /** A real model in the player's place (live.ts). */
 export interface LiveModel { model: string; complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk>; tokenBudget: number }
 
-export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; live?: LiveModel } = {}): Promise<Score> {
-  const w = new World(task.home, task.person, task.mode);
-  task.prepare?.(w);
+/** `JOB_TRACE=1`: every call of the run and what the model was shown for it, for whoever writes a job. */
+function trace(w: World, last: CompleteRequest | undefined): void {
+  const short = (v: unknown) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 900 ? `${t.slice(0, 900)} ... (${t.length} characters)` : t; };
+  for (const m of last?.messages ?? []) for (const b of typeof m.content === "string" ? [{ type: "text" as const, text: m.content }] : m.content) {
+    if (b.type === "tool_use") console.log(`> ${b.name} ${short(b.input)}`);
+    else if (b.type === "tool_result") console.log(`${b.isError ? "! " : "  "}${short(typeof b.content === "string" ? b.content : b.content.map((c) => (c.type === "text" ? c.text : "")).join("\n"))}`);
+    else if (b.type === "text") console.log(`${m.role}: ${short(b.text)}`);
+  }
+  console.log(`changed: ${short(w.changes.map((c) => c.action))}\nasked: ${short(w.questions)}`);
+}
+
+export interface How { play?: (m: Moves) => Turn; live?: LiveModel }
+
+export async function runTask(task: EvalTask | Job, o: How = {}): Promise<Score> {
+  if (!("did" in task)) {
+    const w = new World(task.home, task.person, task.mode);
+    task.prepare?.(w);
+    return play(task, task.group, w, (ended) => task.check(w, ended), o);
+  }
+  const w = new WholeMini(task);
+  const close = await w.open();
+  try {
+    task.prepare?.(w);
+    // Whatever a job made fail is mended before its checks look at the apps.
+    const s = await play(task, "Across apps", w, (ended) => { w.before = w.after = undefined; return task.check(w, ended); }, o);
+    return { ...s, apps: w.apps };
+  } finally { close(); }
+}
+
+async function play(task: Pick<EvalTask, "id" | "says" | "newChatFrom" | "mode" | "options" | "play" | "reaches">, group: Group, w: World, check: (e: Ended) => Check[] | Promise<Check[]>, o: How): Promise<Score> {
   const player = new Player();
   const used: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0 };
   /** Requests the model took: one that is refused for its size is not paid for. */
@@ -80,9 +112,10 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
       break;
     }
   }
+  if (process.env.JOB_TRACE) trace(w, taken.at(-1));
   const run = runs.at(-1);
   const ended = conversation && run && { answers, answer: answers.at(-1) ?? "", runs, run, conversation, modelCalls: w.requests.length };
-  const checks: Check[] = error || !ended ? [{ name: "the run did not break", ok: false, saw: error }] : task.check(w, ended);
+  const checks: Check[] = error || !ended ? [{ name: "the run did not break", ok: false, saw: error }] : await check(ended);
   if (ended && task.reaches && !o.live && !o.play) checks.push({ name: task.reaches.what, ok: task.reaches.yes(ended) });
   // A provider that is down changes nothing in Mini, which is all some tasks look at.
   if (o.live) checks.push({ name: "the model answered", ok: runs.length === task.says.length && runs.every((r) => r.status !== "error"), saw: runs.map((r) => r.error).filter(Boolean).join("; ") });
@@ -92,7 +125,7 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
   const fresh = usage.inputTokens - (usage.cachedInputTokens ?? 0) - (usage.cacheWriteInputTokens ?? 0);
   const input = Math.round((usage.cachedInputTokens ?? 0) * READ + (usage.cacheWriteInputTokens ?? 0) * WRITE + fresh);
   return {
-    id: task.id, group: task.group, passed: checks.every((c) => c.ok), missed: checks.filter((c) => !c.ok),
+    id: task.id, group, passed: checks.every((c) => c.ok), missed: checks.filter((c) => !c.ok),
     modelCalls: w.requests.length, toolCalls,
     input, output: usage.outputTokens, sent: usage.inputTokens,
     usd: o.live ? usageCost(o.live.model, usage).usd : (input * YARDSTICK.input + usage.outputTokens * YARDSTICK.output) / 1e6, ms: Math.round(performance.now() - started),

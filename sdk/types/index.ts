@@ -67,6 +67,7 @@ import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
 import type { ProjectEnv } from "./projectEnv";
+import type { PlaceAsk, PlaceCopied } from "./placeCopy";
 import type { PickItem } from "./projectPick";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
@@ -1141,11 +1142,11 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none. An older shell ignores what an app sends.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
-  | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem }
+  | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   // `mini.shared.pick` (app → shell, right after a press in that frame): the person chooses one of the team's items in Mini's own list. The
   // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.
@@ -1170,6 +1171,10 @@ export type BridgeMessage =
   // The view moved to another slot (the iframe is not reloaded) / the app token was renewed (24 h lifetime): use it for later calls and WebSockets.
   | { mini: 1; type: "slot"; slot: Slot }
   | { mini: 1; type: "token"; token: string }
+  // app → shell: the host refused this view's token (401 with `detail.reason: "token_refused"`), as after a night asleep. The shell asks the
+  // host for a new one, sends it as `token`, and then answers whether it did. The SDK sends it. An older shell does not answer.
+  | { mini: 1; type: "token.refused"; id: string }
+  | { mini: 1; type: "token.refused.result"; re: string; ok: boolean }
   // The shell sidebar was shown or hidden (`visible: false` also in a narrow window where it is a sheet).
   | { mini: 1; type: "sidebar"; visible: boolean }
   // Settings › General › Motion; `@mini/kit` applies it to the frame.
@@ -1225,6 +1230,15 @@ export type BridgeMessage =
   // while someone else may be looking. `open` opens one where it lives, only in a place that view was told about. Heard only from Schedule.
   | { mini: 1; type: "schedule.others"; from: string; to: string }
   | { mini: 1; type: "schedule.others.open"; place: string; id: string; day: string }
+  // Copy to another workspace (labs, the Files setting `labsOtherWorkspace`): Files names what the person means and the shell asks which
+  // workspace in its own panel. Heard only from the Files frame the person is using, offered while the shell says `command
+  // labs.places.copy {on: true}`, and answered with `command labs.places.picked {id, to?, name?}`: one destination, after the press.
+  | ({ mini: 1; type: "place.pick" } & PlaceAsk)
+  // Copy to another workspace (labs): what Files made there, what an Undo took back, and a press on Show. Heard only for a destination the
+  // shell handed that frame.
+  | ({ mini: 1; type: "place.copied" } & PlaceCopied)
+  | { mini: 1; type: "place.undone"; id: string; paths: string[] }
+  | { mini: 1; type: "place.show"; id: string }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

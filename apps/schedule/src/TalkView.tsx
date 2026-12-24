@@ -11,13 +11,14 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { CollabConflictError, CollabError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMotion } from "@mini/kit";
 import type { EventKind, Person, ScheduleEvent, Stored } from "./model";
+import { useParts } from "./partsMotion";
 import {
   LINE_MAX, STEPS_MAX, DECISIONS_MAX, isEmpty, isLeftId, leftNews, leftProblem, looseOf, outcomeId, pointOf, readLeft, staleLeft, stepId, summaryText, taskId, doneId, NOTHING,
   type Decided, type Left, type LeftOp, type LeftValue, type NextStep, type Outcome, type Step, type StepTask,
 } from "./cameOfIt";
 import { DecisionRow, OutcomeLine, RowMenu, StepForm, StepRow, type RowItem, type StepDraft } from "./OutcomeRows";
 import { copyText } from "./copyText";
-import { carriedSteps, earlierTimes, type Carried, type Earlier } from "./earlier";
+import { carriedSteps, earlierTimes, isHere, type Carried, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
 import { stepsOf, type StepOf } from "./nextSteps";
 import { PointSets } from "./StartFrom";
@@ -384,6 +385,9 @@ export interface TalkAboutProps {
   ticksSteps?: boolean | undefined;
   /** Offers points to start from, for this kind of event (Labs, pointSets.ts). */
   startsFrom?: EventKind | undefined;
+  /** Words another app opened this meeting with, and what tells that they were dealt with. */
+  start?: string | undefined;
+  onStart?: (() => void) | undefined;
 }
 
 const ROWS = ".talk-row, .talk-step";
@@ -393,7 +397,7 @@ const CARRIED_SHOWN = 3;
 /** What is being written about the outcome of a point (`about`), or a decision (`was`, or neither for a new one). */
 interface Deciding { about: TalkPoint | null; was: Decided | null; text: string; again?: true | undefined }
 
-export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, ticksSteps, startsFrom }: TalkAboutProps) {
+export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, ticksSteps, startsFrom, start, onStart }: TalkAboutProps) {
   const heading = useId();
   const root = useRef<HTMLElement>(null);
   const draftKey = `${meeting.event}@${meeting.day}`;
@@ -439,7 +443,15 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
     return all.filter((p, i) => p.name && p.id.length <= 200 && all.findIndex((q) => q.id === p.id) === i);
   }, [talk.me?.id, people, known]);
   useEffect(() => { if (canWrite && [...left.steps, ...carried.map((c) => c.step)].some((s) => !s.task)) talk.lookForBoard(); });
-  useListMotion(root, [...shownPoints, ...loose, ...carriedNow.map((c) => c.step), ...left.steps].map((p) => p.id), { ready: talk.state === "ready" });
+  // Lines that did not fit stay in sight, full or not.
+  const field = adding && (canAdd || (canWrite && full && !!draft));
+  // A point goes to its place in the list; the box to write one in, and what is said about the last press, come in where they stand.
+  const read = talk.state === "ready";
+  useListMotion(root, [...shownPoints, ...loose, ...carriedNow.map((c) => c.step), ...left.steps].map((p) => p.id), { ready: read, layout: editing?.id ?? "" });
+  useParts(root, {
+    head: (points.length > 0 || adding) && ":scope > .who-head", field: field && ":scope > .talk-add", quiet: canAdd && folded.length === 0 && (!adding || !!last) && ":scope > .talk-quiet",
+    [`edit/${editing?.id}`]: !!editing && ".talk-edit", [`said/${said?.text}`]: !!said?.shown && ":scope > .talk-said",
+  }, read);
 
   // What the others do to the list while it is open.
   const before = useRef<readonly TalkPoint[]>(), leftBefore = useRef<Left>(NOTHING);
@@ -460,6 +472,17 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   const rowOf = (id: string) => rows().find((r) => r.dataset.flipKey === id);
   const boxOf = (row: HTMLElement | undefined) => row?.querySelector<HTMLElement>('input[type="checkbox"]') ?? row?.querySelector<HTMLElement>("button");
   const adder = () => root.current?.querySelector<HTMLElement>(".talk-add textarea, .talk-quiet button");
+  // What another app brought stands in the field as if it were typed, and only the person adds it. What is typed there already
+  // stays, with the new words on a line of their own; what is on the list already is not said twice.
+  useEffect(() => {
+    if (!start || talk.state !== "ready") return;
+    onStart?.();
+    if (!canAdd || isHere(start, points)) return;
+    const typed = draftNow.current;
+    if (!isHere(start, linesOf(typed).map((text) => ({ text })))) setDraft(typed.trim() ? `${typed}${typed.endsWith("\n") ? "" : "\n"}${start}` : start);
+    setAdding(true);
+    wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea");
+  }, [start, talk.state]);
   useEffect(() => {
     const letGo = () => { had.current = null; };
     document.addEventListener("pointerdown", letGo, true);
@@ -624,8 +647,6 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   if (talk.state === "off") return null;
   if (talk.state === "failed") return <div class="who who-failed"><p class="who-say" role="status">What to talk about could not be loaded.</p><Button size="sm" onClick={talk.retry}>Try again</Button></div>;
   if (points.length + carried.length === 0 && isEmpty(left) && !canAdd && !canKeep) return null;
-  // Lines that did not fit stay in sight, full or not.
-  const field = adding && (canAdd || (canWrite && full && !!draft));
   const lines = linesOf(draft);
   const offer = last && <Button size="sm" kind="ghost" icon="history" title={`From ${dayOf(last.start)}`} onClick={() => bring(last)}>Bring {pointsSaid(last.points.length)} from last time</Button>;
   const headed = points.length > 0 || adding || !isEmpty(left) || !!stepping || !!deciding;

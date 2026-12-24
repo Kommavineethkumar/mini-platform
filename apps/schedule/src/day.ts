@@ -5,8 +5,9 @@
 // asks: never to another app, an assistant (its own or one working through one of these apps), a guest, or a command.
 // `schedule.events.list.v1` stays what every other app and Chat read. Nothing but the title, the times and the kind is
 // given, and with the setting off an Only me event is a busy block here as well.
-import { listEvents, type AgentEvent } from "./agentEvents";
+import { listEvents, type AgentEvent, type AgentKept } from "./agentEvents";
 import type { Asker } from "./about";
+import type { KeptTime } from "./kept";
 import { labsOf } from "./labs";
 import { isPlanned } from "./landedOn";
 import type { Stored } from "./model";
@@ -46,6 +47,8 @@ export interface DayEntry {
 
 export interface DayList {
   events: DayEntry[];
+  /** When the team keeps its time free of meetings: a good time for one's own work. Left out when it keeps none. */
+  keptFree?: AgentKept[];
   from?: string;
   to?: string;
   now: string;
@@ -72,11 +75,12 @@ export function movableFor(stored: Stored[], actor: Asker | undefined, settings:
 }
 
 /** The same days and limits as the list action, whose rules this rests on; each event is cut down to what is named above. */
-export function dayFor(stored: Stored[], input: unknown, now: number, opts: { titles: boolean; incomplete: boolean; me?: readonly string[]; movable?: ReadonlySet<string> | undefined }): DayList {
+export function dayFor(stored: Stored[], input: unknown, now: number, opts: { titles: boolean; incomplete: boolean; me?: readonly string[]; kept?: readonly KeptTime[]; movable?: ReadonlySet<string> | undefined }): DayList {
   const asked = typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
-  const list = listEvents(stored, { from: asked.from, to: asked.to, limit: asked.limit }, now, { includePrivate: opts.titles, incomplete: opts.incomplete, ...(opts.me ? { me: opts.me } : {}) });
+  const list = listEvents(stored, { from: asked.from, to: asked.to, limit: asked.limit }, now, { includePrivate: opts.titles, incomplete: opts.incomplete, ...(opts.me ? { me: opts.me } : {}), ...(opts.kept ? { kept: opts.kept } : {}) });
   return {
     events: list.events.map((e) => entry(e, opts.movable)),
+    ...(list.keptFree ? { keptFree: list.keptFree } : {}),
     ...(list.from ? { from: list.from } : {}), ...(list.to ? { to: list.to } : {}),
     now: list.now, truncated: list.truncated,
     ...(list.incomplete ? { incomplete: true as const } : {}),

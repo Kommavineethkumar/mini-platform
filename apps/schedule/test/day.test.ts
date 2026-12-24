@@ -105,6 +105,14 @@ describe("what is in it", () => {
   });
 });
 
+it("says when the team keeps its time free of meetings, as times alone, and nothing when it keeps none", () => {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone, kept = [{ id: "t", days: [1], from: 540, to: 720, zone, words: "Deep work" }];
+  const o = { titles: true, incomplete: false };
+  expect(dayFor([], TODAY, at(5, 9), { ...o, kept }).keptFree).toEqual([{ start: "2024-02-05T09:00", end: "2024-02-05T12:00" }]);
+  expect(dayFor([], { from: "2024-02-06", to: "2024-02-06" }, at(5, 9), { ...o, kept })).not.toHaveProperty("keptFree");
+  expect(dayFor([], TODAY, at(5, 9), o)).not.toHaveProperty("keptFree");
+});
+
 describe("the setting", () => {
   it("off gives busy blocks, and Chat's own setting does not turn the titles back on", async () => {
     const { out } = await run({ settings: { titlesInApps: false, chatReadsPrivate: true } });

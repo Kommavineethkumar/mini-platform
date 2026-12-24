@@ -5,7 +5,7 @@ import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { api } from "../api/client";
 import { lookAbout } from "./aboutStore";
-import { readCoreRoom, readTeamRoom, writeCoreRoom, type CoreEntry } from "./coreRooms";
+import { readTeamRoom, startersIn, writeCoreRoom } from "./coreRooms";
 import { NotDone, dropEvent, peopleOf, putEvent, readTimes } from "./firstDayStore";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
@@ -25,7 +25,7 @@ const about = async (scope: CollabScope): Promise<About> => {
   if (!p) throw new Error("The Portal did not say what the project is.");
   return p;
 };
-const entries = async (scope: CollabScope): Promise<CoreEntry[]> => (await readCoreRoom(scope, "starters"))?.entries ?? [];
+const entries = startersIn;
 
 // ------------------------------------------------------------------ the dialog
 
