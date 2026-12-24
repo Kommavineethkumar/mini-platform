@@ -1,0 +1,5 @@
+/* The last result of a test, at the end of the line that names it (resultField.ts). The sign and its words say it, not the colour alone. */
+.ed .cm-test-result { display: inline-flex; align-items: center; margin: 0 0 0 var(--sp-2); vertical-align: middle; user-select: none; }
+.ed .cm-test-result[data-result="passed"] { color: var(--ok-ink); }
+.ed .cm-test-result[data-result="failed"] { color: var(--danger-ink); }
+.ed .cm-test-result[data-result="changed"] { color: var(--muted); }

@@ -239,6 +239,16 @@ describe("a view a teammate shares", () => {
     expect(panel()).not.toContain("newer version");
   });
 
+  it("is taken off the list by who looks after the team, for when its owner has left", async () => {
+    await shares();
+    await open(); await row("Orders");
+    expect(button("Stop sharing…")).toBeUndefined();
+    must(current).unmount();
+    await open({ role: "owner" }); await row("Orders");
+    await press("Stop sharing…"); await press("Stop sharing");
+    expect(kim.views).toEqual([]);
+  });
+
   it("lets a viewer add a copy, and offers nothing that changes the team's", async () => {
     await shares();
     const t = await open({ role: "viewer" });
