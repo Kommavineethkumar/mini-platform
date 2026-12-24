@@ -2,11 +2,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, Tabs, useSettle } from "@mini/kit";
 import { preview } from "../core/views";
-import type { PageRequest } from "../openPages";
+import { askFor, type OpenRequest } from "../openPages";
 import type { Labs, Services, SurfaceProps } from "../services";
 import type { DockLayout } from "./Inspector";
 import { focusLost, macCtrl } from "./hooks";
-import { requestNav } from "./nav";
 import { pushPane, type DockState } from "./panes";
 import { Playground } from "./Playground";
 import { SURFACES, type SurfaceId } from "./surfaces";
@@ -112,8 +111,8 @@ function Splitter({ layout, pct, onChange, body }: { layout: DockLayout; pct: nu
   );
 }
 
-/** `open`: a page to show or make, from the view params (Notes' shelf, a sidebar row, a hand-off); `seq` changes with each hand-off. */
-export function App({ services, labs, open }: { services: Services; labs?: Labs; open?: PageRequest & { seq: number } }) {
+/** `open`: a page to show or make, a file or the script, from the view params (Notes' shelf, a sidebar row, a hand-off); `seq` changes with each hand-off. */
+export function App({ services, labs, open }: { services: Services; labs?: Labs; open?: OpenRequest & { seq: number } }) {
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<SurfaceId>("play");
@@ -143,11 +142,9 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   }, []);
 
   useEffect(() => {
-    if (!open?.page) return;
-    requestNav({ surface: "notebook", pageId: open.page, fresh: open.fresh });
-    setSurface("notebook");
+    if (open) setSurface(askFor(open));
   }, [open?.seq]);
-  useEffect(() => services.openPages?.onOpen(() => setSurface("notebook")), [services]);
+  useEffect(() => services.openPages?.onOpen(setSurface), [services]);
 
   const shown = dock.open && dock.panes.length > 0;
   const focusSurface = () => root.current?.querySelector<HTMLElement>('[data-region="surface"]')?.focus();
@@ -214,7 +211,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
       <div class="mo-body" ref={body} data-layout={layout} style={`--dock:${pct}%`}>
         <main ref={page} class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" data-mini-region="surface" data-mini-region-label="Content" hidden={shown && layout === "full"}>
           <div class="mo-fill" hidden={surface !== "play"}>
-            <Playground {...props} incoming={incoming} announce={setMessage} onOpenSurface={go} />
+            <Playground {...props} active={surface === "play"} incoming={incoming} announce={setMessage} onOpenSurface={go} />
           </div>
           {Other && <div class="mo-fill"><Other {...props} onOpenSurface={go} /></div>}
         </main>

@@ -138,6 +138,12 @@ describe("calculate: bases, time zones and dates", () => {
     expect(at("now in UTC")).toMatchObject({ display: "3:30 PM UTC", value: now.getTime() });
     expect(at("3pm PST in nowhere")).toBeNull();
   });
+  it("answers a time or a sum asked as a question", () => {
+    for (const q of ["time in tokyo", "what time is it in Tokyo?", "what's the time in tokyo", "tokyo time", "current time in tokyo"]) expect(at(q)?.display, q).toBe("12:30 AM Tokyo, next day");
+    expect(at("what's 15% of 240?")).toMatchObject({ display: "36" });
+    expect(at("convert 5 km to miles")?.kind).toBe("unit");
+    for (const q of ["time in nowhere", "screen time", "what is this", "convert notes to pdf", "time"]) expect(at(q), q).toBeNull();
+  });
   it("adds to and subtracts from today", () => {
     expect(at("today + 45d")).toMatchObject({ kind: "date", display: "Fri, Apr 24, 2026", copy: "2026-04-24", detail: "2026-04-24 · in 45 days" });
     expect(at("today - 2w")).toMatchObject({ copy: "2026-02-24", detail: "2026-02-24 · 14 days ago" });

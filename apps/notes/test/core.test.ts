@@ -23,13 +23,13 @@ describe("titles and previews", () => {
   });
   it("previews read as plain text, without Markdown marks", () => {
     expect(previewOf("# Launch\n\nBefore **Friday**.\n\n- [x] Pricing\n- [ ] Changelog\n* one\n1. two\n\n> Keep it `quiet`.\n\n## Owners\n\n| Area | Who |\n| --- | :-: |\n| Site | Mira |", 500))
-      .toBe("Before Friday. Pricing, Changelog, one, 1. two Keep it quiet. Owners Area, Who Site, Mira");
+      .toBe("Before Friday. Pricing, Changelog, one, 1. two Keep it quiet. Owners: Area, Who Site, Mira");
     expect(previewOf("T\nSee [the plan](https://example.com/a) and ![a map](m.png), _soon_ or *later*, ~~never~~")).toBe("See the plan and a map, soon or later, never");
     expect(previewOf("T\n```js\nconst a = 1;\n```\n---\nend")).toBe("const a = 1; end");
   });
   it("previews keep what only looks like a mark", () => {
     expect(previewOf("T\n3 * 4 * 5, snake_case_name, a - b, #tag, a | b, x[0] -5")).toBe("3 * 4 * 5, snake_case_name, a - b, #tag, a | b, x[0] -5");
-    expect(snippetFor("# Shop\n- [ ] buy **milk**", ["milk"])).toBe("Shop buy milk");
+    expect(snippetFor("# Shop\n- [ ] buy **milk**", ["milk"])).toBe("buy milk");
   });
 });
 
@@ -76,6 +76,19 @@ describe("search", () => {
       n("recent", `Subject\n${"aa ".repeat(5)}`, { updatedAt: 2 }),
     ];
     expect(searchNotes(matches, "AA").map(({ id }) => id)).toEqual(["recent", "long", "spaced", "overlap"]);
+  });
+  it("shows the found word near the start of the excerpt, from the text under the title when it is there", () => {
+    const note = `Meeting about Friday\n\n${"One more line of plain words. ".repeat(6)}Ana wants the numbers by Friday. Tom checks.`;
+    const s = snippetFor(note, ["friday"]);
+    expect(s.startsWith("…")).toBe(true);
+    expect(s.indexOf("Friday")).toBeLessThan(18);
+    expect(s).toContain("Tom checks");
+    // Only in the title, which the row shows already: the usual preview.
+    expect(snippetFor("Lisbon\n\nPack light.", ["lisbon"])).toBe("Pack light.");
+    expect(snippetFor("Lisbon", ["lisbon"])).toBe("Lisbon");
+  });
+  it("a heading in a preview does not run into what is under it", () => {
+    expect(previewOf("Trip\n\n## Before we go\n\n- [ ] Book the hotel\n- Pack\n\n## Why?\nRest")).toBe("Before we go: Book the hotel, Pack Why? Rest");
   });
   it("snippets are centred and ellipsised", () => {
     const s = snippetFor("a".repeat(100) + " needle " + "b".repeat(100), ["needle"]);

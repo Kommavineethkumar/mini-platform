@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.20.0",
+  "version": "1.24.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1994,7 +1994,7 @@
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it"
+      "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
     },
     {
       "id": "model",
