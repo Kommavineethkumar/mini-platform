@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.75.0",
+    "version": "1.76.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
