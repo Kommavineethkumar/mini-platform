@@ -1148,6 +1148,10 @@ export type BridgeMessage =
   // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
   // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).
   | { mini: 1; type: "project.pick"; items: PickItem[]; at?: { x: number; y: number } }
+  // "Choose from People" beside a box for names (`@mini/types/contactPick`). The shell opens its own list of the person's contacts, and
+  // hands over the name of the one they press with `command contact.picked {id, name}`. Heard only from the apps the shell told
+  // `command contact.pick.may {on: true}`, right after a press in that frame. A list closed without a press is not told.
+  | { mini: 1; type: "contact.pick"; id: string; at?: { x: number; y: number } }
   // Projects (labs): what a drag from such an app's list stands for, so a project in the sidebar can take it. The drag itself carries a mark
   // only. No items: the drag is over.
   | { mini: 1; type: "project.carry"; items: PickItem[] }

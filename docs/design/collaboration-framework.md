@@ -206,6 +206,15 @@ Added 2026-12-24. Portal's Messages opens a conversation where its new messages 
 - Reading further up, "Newest" goes to the end, and says "2 new messages" when others wrote meanwhile. Nothing moves under the reader.
 - Nothing new is sent or stored: it is the read mark the portal already keeps. A brief (Labs) has its own days and its own line.
 
+### Finding what was written
+
+Added 2026-12-24. The search in Portal's Messages looks in the messages too, not only in titles and members (`apps/portal/src/foundMessages.ts`, `useFoundMessages.ts` and `sections/FoundMessages.tsx`), with the portal's own search (docs/PORTAL_API.md, "Search messages").
+
+- The messages found stand under the conversations whose names match: who wrote it, where and when, and two lines around the words, which are marked. A press opens the conversation at that message, and what was found stays in the list.
+- It asks once the typing rests, from two letters on. All, Channels, Direct and Mail narrow both. While only unread conversations show, messages are not looked for.
+- The newest 20 are shown, then up to 50. It says when there are more than that, and when the oldest were not looked at.
+- It finds nothing the person could not read by opening the conversation. A message that is corrected or taken back is looked for again. A portal that cannot search messages leaves the list as it was.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
@@ -260,6 +269,7 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **I have this** shows for a task given to the reader and for a task or an item handed over to them. It says so in the task's comments or the item's discussion, to whoever gave it. The task is read first: one that has moved on to somebody else says who has it, and nothing is sent.
 - **Give back** and **I still have this** show when a teammate wants a task back. Giving back assigns the task to them and leaves "Giving this back." on it, so Team Board says the same; the Portal refuses when the task went to somebody else in the meantime. "I still have this" is the same answer as on the board, and settles the row.
 - **Got it**, or **Thanks** when a teammate finished what the reader handed over, answers a task's comment or a message without writing: it leaves a thumbs up on it (see Answering with one press) and notifies nobody. It is not offered for a question, where the row asks for something else (a look, the task back), or where the writer would not see the mark yet: an item's discussion, a Canvas room's chat, and a message about a place in an item.
+- **A question with answers** (see that section) that names the reader has its answers as buttons, with who will see the pick written under them. One press picks, as in the discussion, and the row says "You picked Green"; where several may be picked they are chosen first and sent together. The question, the room and its closing are read before a pick is written: a closed one shows its result, and one that no longer says what the row says is opened instead. The Portal marks such a row `question` only while the notification holds the whole body, so an older Portal, a very long question, and whoever may only read get the text. To change a pick, open the item.
 - **Nothing is sent twice.** A message keeps one `clientId` for the same words. A task's comment has none, so after a lost answer the task is read for it before it is sent again.
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
 - **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
@@ -392,7 +402,7 @@ Added 2026-12-24. "Ask with answers" in the discussion's composer turns the box 
 - **As a decision** it reads "Decided: Blue or green? Green". The question's words come from the message; which of its answers it was comes from the line in the index, and counts only when it is one of them.
 - **Tidied.** Whoever asks or closes takes out entries that say nothing, and closing takes out what was taken back. Over 400 entries, whole closed questions go, the longest untouched first, down to 320; an open one never does. `closed` then tells that picks are missing, and the question says that they are no longer kept instead of showing a wrong result. Entries of a question whose message is not in the discussion are taken out by the next person who looks for it.
 - **Viewers and guests** see the question, the counts and the names, and have nothing to press.
-- **Known limits.** Anyone in the workspace or project can read the room, also of a discussion they are not in; it holds no words. A question cannot be changed after it was sent, and its form has no list of people for @; a mention picked in the comment before stays. In Portal's Messages it is text and cannot be answered. An `ask` entry that a teammate's changed Mini writes over makes a closed question open again until it is closed once more. Whoever changes their pick in the moment it is closed loses the earlier one.
+- **Known limits.** Anyone in the workspace or project can read the room, also of a discussion they are not in; it holds no words. A question cannot be changed after it was sent, and its form has no list of people for @; a mention picked in the comment before stays. In Portal's Messages it is text and cannot be answered. The inbox answers one that names the reader (see Answering in the inbox). An `ask` entry that a teammate's changed Mini writes over makes a closed question open again until it is closed once more. Whoever changes their pick in the moment it is closed loses the earlier one.
 
 ### What changed
 

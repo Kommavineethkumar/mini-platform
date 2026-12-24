@@ -28,6 +28,8 @@ export interface TeamHost {
   mark: (chat: SharedChat) => "New" | "Updated" | undefined;
   mayStop: (chat: SharedChat) => boolean;
   read: (chat: SharedChat, signal: AbortSignal) => Promise<SharedCopy>;
+  /** The same words for a search, which is no reading: the chat keeps its mark. */
+  peek: (chat: SharedChat, signal: AbortSignal) => Promise<SharedCopy>;
   /** Undefined for a chat someone else shares, or one this device knows nothing about. */
   own: (chat: SharedChat) => Promise<OwnState | undefined>;
   stop: (chat: SharedChat) => Promise<void>;
@@ -132,18 +134,22 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
 
   const copies = useRef(new Map<string, SharedCopy>());
   useEffect(() => { copies.current.clear(); }, [scopeKey, showing]);
-  const read = useCallback(async (chat: SharedChat, signal: AbortSignal) => {
-    const seen = () => setMarks((now) => now?.of === scopeKey && now?.seen[chat.id] !== chat.version ? { of: scopeKey, seen: { ...now?.seen, [chat.id]: chat.version } } : now);
+  const peek = useCallback(async (chat: SharedChat, signal: AbortSignal) => {
     const held = copies.current.get(chat.copy);
-    if (held) { seen(); return held; }
+    if (held) return held;
     if (scopeKey === undefined || !device) throw new ShareProblem(OFFLINE);
     try {
       const copy = parseCopy(await fetchCopy(open, copyRoom(chat.copy), scopeKey, chat, signal));
       if (!copy) throw new ShareProblem(BROKEN);
-      if (!signal.aborted) { copies.current.set(chat.copy, copy); seen(); }
+      if (!signal.aborted) copies.current.set(chat.copy, copy);
       return copy;
     } finally { void device.forget(copyRoom(chat.copy)).catch(() => {}); } // Reading a chat leaves no copy of it here.
   }, [open, scopeKey, device]);
+  const read = useCallback(async (chat: SharedChat, signal: AbortSignal) => {
+    const copy = await peek(chat, signal);
+    if (!signal.aborted) setMarks((now) => now?.of === scopeKey && now?.seen[chat.id] !== chat.version ? { of: scopeKey, seen: { ...now?.seen, [chat.id]: chat.version } } : now);
+    return copy;
+  }, [peek, scopeKey]);
 
   if (!scope || scopeKey === undefined) return undefined;
   const place = { workspaceId: scope.workspaceId, projectId: scope.projectId };
@@ -152,7 +158,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     return found && { title: found.conv.title, choices: choicesOf(found.conv, found.runs, found.children, place), after: startedFrom(found.conv.items) };
   };
   return {
-    team: teamName(scope), scopeKey, me, rows, state, retry, readOnly, read,
+    team: teamName(scope), scopeKey, me, rows, state, retry, readOnly, read, peek,
     mark: (chat) => {
       if (marks?.of !== scopeKey || chat.by.id === me?.id) return undefined;
       const seen = marks.seen[chat.id];
