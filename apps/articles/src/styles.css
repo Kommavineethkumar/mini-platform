@@ -144,6 +144,20 @@ body { overflow: hidden; }
 .brief-other > [data-row] { position: relative; padding: 0; border: 0; background: none; color: inherit; white-space: normal; text-align: start; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); text-underline-offset: .18em; border-radius: var(--r-2xs); }
 .brief-other > [data-row]:hover, .brief-other > [data-row][aria-current] { color: var(--ink); text-decoration-color: currentColor; }
 
+/* ------------------------------------------------------------------ search: in the place of the list */
+.to-search { display: contents; }
+.side > .search-top { padding-left: var(--sp-25); }
+.search-field { flex: 1; min-width: 0; }
+/* The field has a cross of its own, with a name. */
+:root :is(.search-field, .filter) input[type="search"]::-webkit-search-cancel-button { display: none; }
+.found-line { -webkit-line-clamp: 3; }
+.found-list mark { background: color-mix(in srgb, var(--warn) 24%, transparent); color: inherit; border-radius: var(--r-2xs); }
+.found-list .found-line mark { color: var(--ink); }
+.found-list .rows { padding-top: var(--sp-1); }
+.found-end { padding-block: var(--sp-8); }
+.found-end .end-sub:empty { display: none; }
+@media (forced-colors: active) { .found-list mark { background: Mark; color: MarkText; } }
+
 /* ------------------------------------------------------------------ the front, and the first visit */
 .front { align-items: center; justify-content: center; text-align: center; padding: var(--sp-8) var(--sp-8) calc(var(--sp-12) * 2); gap: var(--sp-2); }
 .front .sun, .welcome .sun { margin-bottom: var(--sp-5); }

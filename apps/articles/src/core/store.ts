@@ -141,13 +141,13 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
     if (!over(value)) continue;
     const id = key.slice(PREFIX.keptSite.length);
     // Followed again since: its posts are in use, and only the old record goes.
-    if (!(await get(ctx, KEYS.site(id)))) await deleteAll(ctx, [KEYS.posts(id), ...(await keysUnder(ctx, bodiesOf(id))), ...(await keysUnder(ctx, linesOf(id)))]);
+    if (!(await get(ctx, KEYS.site(id)))) await deleteAll(ctx, [KEYS.posts(id), ...(await keysUnder(ctx, bodiesOf(id))), ...(await keysUnder(ctx, linesOf(id))), KEYS.words(`s:${id}`), KEYS.reword(`s:${id}`)]);
     await del(ctx, key);
   }
   for (const { key, value } of await all<Kept<StoredPage>>(ctx, PREFIX.keptPage)) {
     if (!over(value)) continue;
     const id = key.slice(PREFIX.keptPage.length);
-    if (!(await get(ctx, KEYS.saved(id)))) await deleteAll(ctx, [KEYS.savedBody(id), ...(await keysUnder(ctx, picturesOf(id)))]);
+    if (!(await get(ctx, KEYS.saved(id)))) await deleteAll(ctx, [KEYS.savedBody(id), KEYS.reword(`p:${id}`), ...(await keysUnder(ctx, picturesOf(id)))]);
     await del(ctx, key);
   }
 }

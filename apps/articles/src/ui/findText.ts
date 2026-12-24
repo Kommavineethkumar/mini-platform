@@ -4,7 +4,7 @@
 export interface Match { from: number; to: number }
 
 /** Ends every paragraph, cell and list item, so that nothing is found across two of them. No text holds it. */
-const END = "\ufffc";
+export const END = "\ufffc";
 const BLOCK = "p,li,h1,h2,h3,h4,th,td,pre,blockquote,figcaption";
 const NOT_TEXT = ".pic-none,.sr-only,[aria-hidden=true]";
 

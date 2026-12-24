@@ -1,10 +1,9 @@
 // Saved: pages kept on this device, with the ones the person stopped in first.
-import { Button, IconButton } from "@mini/kit";
+import { IconButton } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { keptPicture } from "../api";
 import type { SavedPage } from "../core/types";
 import { Sun } from "./marks";
-import { Filter, has, LONG } from "./Filter";
 import { keyOf, type Reading } from "./params";
 import { Heading, Row } from "./Row";
 import { Rows } from "./Rows";
@@ -28,7 +27,6 @@ function Cover({ page }: { page: SavedPage }) {
 const GROUPS: [SavedGroup, string][] = [["left", "Left off"], ["unread", "Not started"], ["done", "Finished"]];
 
 export function SavedTab({ store, state, reading, onOpen }: { store: Store; state: State; reading: Reading | null; onOpen: (p: SavedPage) => void }) {
-  const [query, setQuery] = useState("");
   const now = reading && keyOf(reading), saved = mine(state.saved);
   if (!saved.length) return (
     <div class="end blank">
@@ -37,13 +35,10 @@ export function SavedTab({ store, state, reading, onOpen }: { store: Store; stat
       <p class="end-sub">Press Save while you read a post, or use Add with the address of any page. Its text and pictures stay on this device, so it opens without a connection.</p>
     </div>
   );
-  const found = query.trim() ? saved.filter((p) => has(query, p.title, p.site, p.byline, p.excerpt)) : saved;
   return (
-    <>
-      {saved.length > LONG && <Filter value={query} onChange={setQuery} label="Search saved pages" />}
       <Rows>
         {GROUPS.map(([id, title]) => {
-          const pages = found.filter((p) => savedGroup(p) === id);
+          const pages = saved.filter((p) => savedGroup(p) === id);
           return pages.length > 0 && (
             <section key={id} class="group" aria-labelledby={`saved-${id}`}>
               <Heading id={`saved-${id}`} title={title} />
@@ -65,7 +60,5 @@ export function SavedTab({ store, state, reading, onOpen }: { store: Store; stat
           );
         })}
       </Rows>
-      {!found.length && <div class="end blank" role="status"><p class="end-title">No saved page matches</p><p class="end-sub">{`Nothing has “${query.trim()}” in its title or site.`}</p><Button onClick={() => setQuery("")}>Clear search</Button></div>}
-    </>
   );
 }

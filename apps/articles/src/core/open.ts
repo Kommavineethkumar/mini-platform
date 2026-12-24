@@ -7,6 +7,8 @@ export interface ArticlesParams {
   post?: string;
   /** Open this saved page. */
   saved?: string;
+  /** The words it was found by: it opens where they stand, with them marked. */
+  find?: string;
   tab?: "new" | "saved" | "sites";
   /** Open Add, with `url` in it when there is one. */
   add?: boolean;
@@ -17,4 +19,4 @@ export interface ArticlesParams {
 }
 
 export const openPost = (site: string, post: string) => ({ site, post });
-export const openSaved = (saved: string) => ({ saved });
+export const openSaved = (saved: string, find?: string) => ({ saved, ...(find ? { find } : {}) });

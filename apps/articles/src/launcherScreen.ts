@@ -22,28 +22,29 @@ const siteActions = (url: string): LauncherAction[] => (!url || url.length > URL
 ]);
 const day = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
-function pageItem(p: SavedPage): LauncherItem {
-  const time = readingTime(p.words), excerpt = oneLine(p.excerpt, 280);
+/** `line` and `find`: where the words stand that it was found by, and those words. */
+function pageItem(p: SavedPage, line?: string, find?: string): LauncherItem {
+  const time = readingTime(p.words), excerpt = oneLine(line || p.excerpt, 280);
   const state = p.finishedAt !== undefined ? "Finished" : p.progress ? `${Math.max(1, Math.round(p.progress * 100))}% read` : time;
   return {
     id: p.id, title: oneLine(p.title, 200) || "Untitled", ...(oneLine(p.site, 100) ? { subtitle: oneLine(p.site, 100) } : {}), icon: "bookmark",
     tags: state ? [{ text: state }] : [],
     detail: { text: excerpt, facts: [{ label: "Saved", value: day(p.savedAt) }, ...(time ? [{ label: "Time to read", value: time }] : [])] },
     actions: [
-      { do: "open", title: "Read page", icon: "reader", view: "main", params: openSaved(p.id) },
+      { do: "open", title: "Read page", icon: "reader", view: "main", params: openSaved(p.id, find) },
       ...siteActions(p.url),
       { do: "run", title: "Remove page", icon: "trash", tone: "danger", action: "articles.saved.remove.v1", input: { id: p.id }, after: "refresh" },
     ],
   };
 }
 
-/** `pages` are the ones the query found, newest first. */
-export function savedScreen(pages: readonly SavedPage[], query: string): LauncherAnswer {
-  return {
-    screen: "list", placeholder: "Search saved pages", search: "app", items: pages.slice(0, LAUNCHER_ROWS).map(pageItem),
-    empty: query.trim() ? { title: "No saved pages match", text: "Try fewer words." } : { title: "No saved pages yet", text: "Save a page to read it later, also without a connection." },
-  };
-}
+const savedList = (items: LauncherItem[], empty: { title: string; text: string }): LauncherAnswer => ({ screen: "list", placeholder: "Search saved pages", search: "app", items, empty });
+/** All saved pages, newest first. */
+export const savedScreen = (pages: readonly SavedPage[]): LauncherAnswer =>
+  savedList(pages.slice(0, LAUNCHER_ROWS).map((p) => pageItem(p)), { title: "No saved pages yet", text: "Save a page to read it later, also without a connection." });
+/** The ones a search found, best first. Each opens where the words stand. */
+export const foundPages = (found: readonly { page: SavedPage; line?: string }[], query: string): LauncherAnswer =>
+  savedList(found.slice(0, LAUNCHER_ROWS).map(({ page, line }) => pageItem(page, line, oneLine(query, 200))), { title: "No saved pages match", text: "Every word has to be there. Try fewer words." });
 
 function postItem(p: Post): LauncherItem {
   const time = readingTime(p.words), summary = oneLine(p.summary, 200);

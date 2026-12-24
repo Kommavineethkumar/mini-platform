@@ -82,6 +82,30 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
   (`ui/origin.ts`), so a note or a question names the page, not Articles. Only for a page with a web address, and the address goes
   without what can carry a session.
 
+## Search
+
+One search over everything that is kept: the text of saved pages and of the posts of the sites a person follows. A magnifier in the
+header, or `/`, opens it in the place of the lists (Mod+Shift+F is Mini's own "Fill window"). It took the place of the filter under
+Saved, so there is one way to search; the field under Sites only finds a site by its name.
+
+* **What is found** (`core/match.ts`, `core/judge.ts`). Every word has to be there, as the start of a word, or in quotes as it stands. Case,
+  accents, wide letters and the way an accent is typed do not matter; the vowel signs of Tamil, Hindi and Thai do. Scripts without
+  spaces are found anywhere. A title counts more than the text, words close together more than words apart, and a newer article a little
+  more than an older one. A post and the page saved from it are one row. A row shows the line where the words stand.
+* **Opening one** starts at that passage, with the marks of the find bar on each word. One Escape, or Back, goes to the results as they
+  were. The worker and the view use the same rules, so what was found is what is marked. A row in Mini's launcher opens the same way.
+* **How** (`core/search.ts`, `core/pack.ts`). Beside the texts the worker keeps which word stands in which article: one record for each site
+  and 32 for the saved pages. A search reads those, and then only the texts it will show. One call looks for about 0.2 seconds and says
+  where to go on, so opening an article never waits for it, and results show as they come.
+* **It stays right.** The texts are the truth. Before one changes, a mark is put on its site or page, and it goes when the words are made
+  anew. What is marked, and what has no words yet, is read in full, so a search is right after an update or a call that was cut off, only
+  slower. The first time, the words are made quietly while Articles is open (`articles.search.ready.v1`), and a little in each hourly look.
+* **Measured** in QuickJS with a 64 MB heap, on a busy 4-core machine, with 1000 pages of 1,240 words and 6000 posts of 620 words (English): 9 MB
+  of words beside 42 MB of texts, no record over 66 KB, 14 to 16 seconds to make them once in calls of 0.25 seconds, 25 ms after a page is saved. First
+  results after 0.1 to 0.2 seconds. Without the words: first results after 0.2 seconds, everything after 7 to 11. With 100 pages and 600
+  posts: 1 MB, and 0.05 seconds. Japanese and Chinese take more room, because pairs of characters are kept.
+* A site that sends only first lines can only be found by those. The row says "First lines only", and an empty result says why.
+
 ## Ready offline
 
 A site can be set to keep its new posts ready. The copies are made quietly while Articles is on screen, stay out of Saved (the

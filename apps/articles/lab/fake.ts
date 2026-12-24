@@ -3,6 +3,7 @@ import type { Actions, Block, Post, SavedPage, Site } from "../src/core/types";
 import type { Sample } from "./data";
 import { LINES } from "./short";
 import { DOWN } from "./lists";
+import { searchIn } from "./search";
 
 type Handlers = { [K in keyof Actions]: (input: Actions[K]["input"]) => Actions[K]["output"] };
 type From = (sel: { editable: boolean }) => { url?: string; title?: string } | null | undefined;
@@ -62,6 +63,8 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     "articles.saved.progress.v1": ({ id, progress, finished, keep }) => ({ page: edit(id, { ...(keep ? { auto: undefined } : {}), progress, openedAt: Date.now(), ...(finished ? { finishedAt: Date.now() } : {}) }) }),
     "articles.saved.remove.v1": ({ id }) => { gone.saved.set(id, page(id)); data.saved = data.saved.filter((p) => p.id !== id); link(id); return { removed: true }; },
     "articles.saved.restore.v1": ({ id }) => { const p = need(gone.saved.get(id)); data.saved = [p, ...data.saved]; return { page: p }; },
+    "articles.search.v1": (input) => searchIn(data, input),
+    "articles.search.ready.v1": () => ({ left: false }),
   };
   const call = async (action: string, input: unknown): Promise<unknown> => {
     calls.push([action, input]);

@@ -139,6 +139,10 @@ describe("in Mini's launcher", () => {
     for (const n of [1, 2]) await f.worker["articles.saved.put.v1"]({ url: `https://a.example/${n}`, title: `Page ${n}`, blocks: [{ t: "p", spans: [{ text: "words ".repeat(400) }] }] }, f.ctx);
     const s = checked(await f.worker["articles.launcher.saved.v1"]({ query: "2" }, f.ctx));
     expect(s.items.map((i) => [i.title, i.subtitle, i.tags])).toEqual([["Page 2", "a.example", [{ text: "2 min" }]]]);
+    // It opens where the words stand, and shows that line.
+    const words = checked(await f.worker["articles.launcher.saved.v1"]({ query: "WORDS page" }, f.ctx));
+    expect(words.items).toHaveLength(2);
+    expect(words.items[0]).toMatchObject({ detail: { text: expect.stringMatching(/^words words/) }, actions: [{ do: "open", view: "main", params: { saved: words.items[0]?.id, find: "WORDS page" } }, { do: "link" }, { do: "copy" }, { do: "run" }] });
     expect(checked(await f.worker["articles.launcher.saved.v1"]({ query: "zz" }, f.ctx)).empty.title).toBe("No saved pages match");
     expect(checked(await worker["articles.launcher.saved.v1"]({}, fake().ctx)).empty.title).toBe("No saved pages yet");
   });

@@ -7,6 +7,7 @@ import { NOTHING_FOLLOWED } from "./followed";
 import { hash } from "./hash";
 import { ask, CANNOT_READ_LETTERS, fail, refusal, SiteProblem, textOfAnswer, type Ctx } from "./net";
 import { takePosts } from "./refresh";
+import { willChange } from "./search";
 import { all, change, del, followedBy, get, KEPT_DAYS, keptSiteKey, PREFIX, set, siteList, syncFresh, type Kept, type StoredSite } from "./store";
 import { fold } from "./text";
 import { KEYS, LIMITS } from "./types";
@@ -96,6 +97,7 @@ export async function restoreSite(ctx: Ctx, id: string): Promise<StoredSite> {
   const sites = await siteList(ctx), again = sites.find((s) => addressKey(s.feed) === addressKey(kept.it.feed));
   if (again) return again;
   if (sites.length >= LIMITS.sites) throw tooMany();
+  await willChange(ctx, `s:${id}`);
   await set(ctx, KEYS.site(id), kept.it);
   await del(ctx, keptSiteKey(id));
   await syncFresh(ctx, [id]);

@@ -118,6 +118,29 @@ export interface PostLine { siteId: string; id: string; text?: string }
 /** Why no line can be written now: no model is set up, Articles may not, a limit is reached, or there is no connection. */
 export type LineStop = "none" | "refused" | "limit" | "offline";
 
+/** An article a search found. The view marks the words in `title` and `line` itself (core/match.ts). */
+export interface Found {
+  kind: "post" | "page";
+  id: string;
+  /** The site of a post. */
+  siteId?: string;
+  title: string;
+  /** When it was published, or saved. */
+  at: number;
+  /** Higher is better, in every answer to the same words. */
+  score: number;
+  /** The same for a post and the page saved from it: they are one thing. */
+  same: string;
+  /** The line of its text where the words stand. Absent when only its title or its site has them. */
+  line?: string;
+  /** Who wrote it, when that is where a word was found. */
+  by?: string;
+  /** Its site sent only its first lines. */
+  short?: true;
+}
+/** Where a search goes on. Handed back as it came. */
+export interface SearchMore { packs: string[]; texts: string[]; read: [string, number][]; shown: number }
+
 export const LIMITS = {
   sites: 200,
   postsPerSite: 120,
@@ -148,6 +171,10 @@ export const KEYS = {
   savedBody: (id: string) => `savedbody:${id}`,
   savedPic: (id: string, n: number) => `savedpic:${id}:${n}`,
   lastLook: "lastlook",
+  /** Which words stand in the posts of a site ("s:<site>") or in a share of the saved pages ("p:<n>"): core/pack.ts. */
+  words: (name: string) => `words1:${name}`,
+  /** The words of a site ("s:<site>") or a page ("p:<page>") are about to change, or did: core/search.ts. */
+  reword: (name: string) => `reword:${name}`,
 } as const;
 
 // ------------------------------------------------------------------ actions (all `handler: "worker"`)
@@ -185,9 +212,18 @@ export interface Actions {
   "articles.saved.picture.v1": { input: { id: string; n: number; src: string }; output: { kept: boolean } };
   /** `fetch`: first get the pictures the caller could not hand over, from their own addresses. Those still missing leave the page `pending`. */
   "articles.saved.done.v1": { input: { id: string; fetch?: boolean }; output: { page: SavedPage } };
-  "articles.saved.list.v1": { input: { query?: string }; output: { pages: SavedPage[]; bytes: number } };
+  "articles.saved.list.v1": { input: Record<string, never>; output: { pages: SavedPage[]; bytes: number } };
   "articles.saved.get.v1": { input: { id: string }; output: { page: SavedPage; body: SavedBody } };
   "articles.saved.progress.v1": { input: { id: string; progress: number; finished?: boolean; /** The person wants it: a copy made by itself moves to Saved. */ keep?: boolean }; output: { page: SavedPage } };
   "articles.saved.remove.v1": { input: { id: string }; output: { removed: boolean; undo?: unknown } };
   "articles.saved.restore.v1": { input: { id: string }; output: { page: SavedPage } };
+
+  /**
+   * Looks for what a person remembers in everything that is kept: saved pages and the posts of the sites they follow. One call takes a
+   * moment and answers what it found by then, best first; with `more` the next one goes on. `looking`: it has not looked everywhere yet.
+   * `over`: there is more than a person can go through. `short`: some posts have only their first lines here.
+   */
+  "articles.search.v1": { input: { query: string; more?: SearchMore }; output: { found: Found[]; more?: SearchMore; looking?: true; over?: true; short?: true } };
+  /** Makes what is kept quick to search, a little in each call. `left`: there is more to do. Searching works without it, only slower. */
+  "articles.search.ready.v1": { input: Record<string, never>; output: { left: boolean } };
 }

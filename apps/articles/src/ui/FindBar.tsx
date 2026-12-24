@@ -2,30 +2,31 @@
 import { Icon, IconButton, isApplePlatform } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { findAll, Marks, matchFrom, readText, type PageText } from "./findText";
+import { marksIn, passageIn } from "../core/match";
+import { END, findAll, Marks, matchFrom, readText, type PageText } from "./findText";
 
 /** The platform's own find keys: on a Mac Ctrl+F moves the caret, and still does. */
 const findKey = (e: KeyboardEvent, key: "f" | "g"): boolean =>
   (isApplePlatform() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && (key === "g" || !e.shiftKey) && e.key.toLowerCase() === key;
 const covered = () => !!document.querySelector('[role="dialog"], .mini-menu');
 
-export interface Finding { /** Counts up each time it is asked for; 0 while the bar is closed. */ open: number; seed: string; start: () => void; /** Keeps the words for the next time. */ close: (query: string) => void }
+export interface Finding { /** Counts up each time it is asked for; 0 while the bar is closed. */ open: number; seed: string; /** The words the article was found by: each of them is marked, not the words as one. */ words: boolean; /** Nobody asked for the bar yet: the marks came with the article. */ quiet: boolean; start: () => void; /** Keeps the words for the next time. */ close: (query: string) => void }
 
-/** Opens the bar for the article in `scroller`, with the words chosen in it, or the ones looked for last. */
-export function useFinding(scroller: RefObject<HTMLElement>): Finding {
-  const [now, setNow] = useState({ open: 0, seed: "" });
-  const times = useRef(0);
+/** Opens the bar for the article in `scroller`, with the words chosen in it, or the ones looked for last. `found`: open from the start. */
+export function useFinding(scroller: RefObject<HTMLElement>, found?: string): Finding {
+  const [now, setNow] = useState({ open: found ? 1 : 0, seed: found ?? "", words: !!found, quiet: !!found });
+  const times = useRef(now.open);
   const start = () => {
     const picked = window.getSelection(), words = picked && scroller.current?.contains(picked.anchorNode) ? picked.toString().trim() : "";
     const seed = words.length <= 200 && !/[\r\n]/.test(words) ? words : "";
-    setNow((n) => ({ open: ++times.current, seed: seed || n.seed }));
+    setNow((n) => ({ open: ++times.current, seed: seed || n.seed, words: n.words && !seed, quiet: false }));
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.defaultPrevented || !findKey(e, "f") || covered()) return; e.preventDefault(); start(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  return { ...now, start, close: (seed) => setNow({ open: 0, seed }) };
+  return { ...now, start, close: (seed) => setNow((n) => ({ open: 0, seed, words: n.words && seed === n.seed, quiet: false })) };
 }
 
 export function FindBar({ finding, scroller, text }: { finding: Finding; scroller: RefObject<HTMLElement>; /** Changes when other text is on the page. */ text: unknown }) {
@@ -33,8 +34,9 @@ export function FindBar({ finding, scroller, text }: { finding: Finding; scrolle
   const [page, setPage] = useState<PageText | null>(null);
   /** The place in the text the person is at: the match there, or the next one on. */
   const [at, setAt] = useState(0);
-  const field = useRef<HTMLInputElement>(null), marks = useRef<Marks | null>(null);
-  const matches = useMemo(() => (page ? findAll(page.text, query) : []), [page, query]);
+  const bar = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null), marks = useRef<Marks | null>(null);
+  const words = finding.words && query === finding.seed;
+  const matches = useMemo(() => (!page ? [] : words ? marksIn(page.text, query) : findAll(page.text, query)), [page, query, words]);
   const index = matchFrom(matches, at);
 
   useLayoutEffect(() => {
@@ -48,9 +50,11 @@ export function FindBar({ finding, scroller, text }: { finding: Finding; scrolle
     if (!el) return;
     const read = readText([...el.querySelectorAll(".art h1, .art-body")].filter((n) => !n.parentElement?.closest(".art-body")));
     setPage(read);
-    setAt(read.placeAt(el.getBoundingClientRect().top));
+    // Its title comes first in the text and says little about where: the passage is looked for after it.
+    const passage = words ? passageIn(read.text, query, read.text.indexOf(END) + 1) : -1;
+    setAt(passage >= 0 ? passage : read.placeAt(el.getBoundingClientRect().top));
   }, [text]);
-  useLayoutEffect(() => { setQuery(finding.seed); field.current?.focus({ preventScroll: true }); field.current?.select(); }, [finding.open]);
+  useLayoutEffect(() => { setQuery(finding.seed); if (finding.quiet) return; field.current?.focus({ preventScroll: true }); field.current?.select(); }, [finding.open]);
   useLayoutEffect(() => { if (page) { marks.current?.draw(page, matches, index); marks.current?.show(); } }, [page, matches, index]);
 
   const step = (by: 1 | -1) => {
@@ -60,13 +64,14 @@ export function FindBar({ finding, scroller, text }: { finding: Finding; scrolle
     if (matches.length === 1) marks.current?.show(); // the same one again: back into sight
   };
   const close = () => { finding.close(query); scroller.current?.focus({ preventScroll: true }); };
-  const keys = useRef({ step, close }); keys.current = { step, close };
+  const keys = useRef({ step, close, quiet: finding.quiet }); keys.current = { step, close, quiet: finding.quiet };
   useEffect(() => {
     // Ahead of the app's own keys: Escape closes the bar first, and the article under it with the next press.
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229 || covered()) return;
       if (findKey(e, "g")) keys.current.step(e.shiftKey ? -1 : 1);
-      else if (e.key === "Escape") keys.current.close();
+      // Marks that came with the article go with it.
+      else if (e.key === "Escape" && !(keys.current.quiet && !bar.current?.contains(document.activeElement))) keys.current.close();
       else return;
       e.preventDefault();
     };
@@ -76,7 +81,7 @@ export function FindBar({ finding, scroller, text }: { finding: Finding; scrolle
 
   const none = !matches.length;
   return (
-    <search class="find" aria-label="Find in this article">
+    <search class="find" ref={bar} aria-label="Find in this article">
       <div class="find-field">
         <span class="find-glass" aria-hidden="true"><Icon name="search" size={14} /></span>
         <input ref={field} class="inp" type="text" aria-label="Find in this article" placeholder="Find in this article" autocomplete="off" spellcheck={false} value={query}

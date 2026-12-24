@@ -86,15 +86,11 @@ describe("saved pages", () => {
     for (const [i, m] of made.entries()) f.store.set(KEYS.saved(m.id), { ...(f.store.get(KEYS.saved(m.id)) as SavedPage), savedAt: 1000 + i });
     return { f, made };
   };
-  it("lists them newest first, and finds them by every word", async () => {
+  it("lists them newest first, and says what they take", async () => {
     const { f, made } = await three();
-    const find = async (query?: string) => (await f.worker["articles.saved.list.v1"](query === undefined ? {} : { query }, f.ctx)).pages.map((x) => x.title);
-    expect(await find()).toEqual(["Life of bees", "Bread at home", "Café life"]);
-    expect(await find("LIFE")).toEqual(["Life of bees", "Café life"]);
-    expect(await find("cafe paris")).toEqual(["Café life"]);
-    expect(await find("door kitchen")).toEqual(["Bread at home"]);
-    expect(await find("nothing")).toEqual([]);
-    expect((await f.worker["articles.saved.list.v1"]({ query: "nothing" }, f.ctx)).bytes).toBe(made.reduce((n, m) => n + m.bytes, 0));
+    const { pages, bytes } = await f.worker["articles.saved.list.v1"]({}, f.ctx);
+    expect(pages.map((x) => x.title)).toEqual(["Life of bees", "Bread at home", "Café life"]);
+    expect(bytes).toBe(made.reduce((n, m) => n + m.bytes, 0));
   });
 
   it("remembers the place", async () => {
