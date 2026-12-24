@@ -32,11 +32,14 @@ export const aboutRow = (r: DishRow): string => [r.minutes ? minutesText(r.minut
 
 export const toBuyText = (left: number): string => (left ? `${counted(left, "thing")} to buy` : "Nothing to buy");
 
-export function tonightWidget(meals: readonly MealOut[], left: number): WidgetData {
+export function tonightWidget(meals: readonly MealOut[], left: number, day: string): WidgetData {
   const title = "Tonight", shopping = { app: APP, view: "main", params: { tab: "shopping" } }, footer = left ? { footer: { text: `${toBuyText(left)}`, open: shopping } } : {};
-  if (!meals.length) return { kind: "empty", title, glance: { text: "Nothing planned", icon: "clock" }, empty: { text: "Nothing planned for tonight" }, ...footer };
+  if (!meals.length) return { kind: "empty", title, glance: { text: "Nothing planned", icon: "clock" }, empty: { text: "Nothing planned for tonight" }, ...footer,
+    // The name of a dish plans that dish; anything else is a line of the person's own, like Leftovers.
+    add: { id: "cookbook.week.plan.v1", label: "Plan dinner", field: "text", placeholder: "A dish, or leftovers", input: { date: day, match: true }, done: "Planned for tonight" },
+  };
   return {
-    kind: "list", title, glance: { text: meals.length === 1 ? "Dinner is planned" : `${meals.length} planned`, icon: "clock" },
+    kind: "list", title, unit: "planned", glance: { text: meals.length === 1 ? "Dinner is planned" : `${meals.length} planned`, icon: "clock" },
     items: meals.map((m) => ({
       id: m.id, title: m.name, ...(m.servings ? { subtitle: [`For ${m.servings}`, m.minutes ? minutesText(m.minutes) : ""].filter(Boolean).join(" · ") } : {}),
       icon: m.dish ? "book" : "note", open: { app: APP, view: "main", params: m.dish ? { dish: m.dish, ...(m.servings ? { servings: m.servings } : {}) } : { tab: "week" } },

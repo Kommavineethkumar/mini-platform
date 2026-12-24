@@ -37,6 +37,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pagemarkup: "Picture a page, number what you mean and cover what is private.",
   pageguide: "Do it once on a website and get the steps with pictures.",
   practice: "Build and test an action for a website on a safe copy of the page.",
+  pagechecks: "Do something on a page once, then have Mini repeat it and say if it still works.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
@@ -365,6 +366,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
+  // Widgets
+  widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
