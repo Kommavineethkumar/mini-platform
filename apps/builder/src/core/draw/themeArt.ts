@@ -38,6 +38,6 @@ export const windowUrl = (t: Painted, radius: number): string => `data:image/svg
 /** Light on the left, dark on the right, for a model's eyes. */
 export function themeSheet(light: Painted, dark: Painted, radius: number): Pixels {
   const sheet = blank(864, 288, "#808080"), shapes = shapesOf(radius); // style-ok: the space between two pictures, not Builder's look
-  [light, dark].forEach((t, i) => place(sheet, rasterise(shapes, WINDOW, 420, (tone) => t[tone] ?? "#000000"), 8 + i * 428, 12)); // style-ok: a token the theme lacks, which cannot happen
+  [light, dark].forEach((t, i) => { place(sheet, rasterise(shapes, WINDOW, 420, (tone) => t[tone] ?? "#000000"), 8 + i * 428, 12); }); // style-ok: a token the theme lacks, which cannot happen
   return sheet;
 }

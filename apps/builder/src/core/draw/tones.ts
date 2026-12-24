@@ -20,7 +20,7 @@ export function usableHue(hue: number): number {
   return h > lo && h < hi ? (h - lo <= hi - h ? lo : hi) : h;
 }
 
-function hsl(h: number, s: number, l: number): string {
+function hexFrom(h: number, s: number, l: number): string {
   const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
   const f = (n: number) => {
     const k = (n + h / 30) % 12;
@@ -31,7 +31,7 @@ function hsl(h: number, s: number, l: number): string {
 
 export function tonesOf(hue: number): Tones {
   const h = usableHue(hue);
-  const at = (t: Exclude<Tone, "white">) => hsl(h, ...STEPS[t]);
+  const at = (t: Exclude<Tone, "white">) => hexFrom(h, ...STEPS[t]);
   return { light: at("light"), mid: at("mid"), strong: at("strong"), deep: at("deep"), shade: at("shade"), white: "#FFFDF6" }; // style-ok: a drawing's own colours are data, not Builder's look
 }
 

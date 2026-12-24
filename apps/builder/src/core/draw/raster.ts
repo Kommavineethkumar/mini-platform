@@ -276,7 +276,7 @@ export function rasterise(shapes: readonly Shape[], view: readonly [number, numb
     const edge = now.width > 0 ? paintOf(now.stroke) : null;
     if (edge) { stroke(mask, sw, sh, lines, (now.width * Math.sqrt(Math.abs(now.m[0] * now.m[3] - now.m[1] * now.m[2]))) / 2); lay(edge, now.a * now.strokeA); }
   };
-  const start: Drawn = { fill: "black", stroke: "none", width: 1, fillA: 1, strokeA: 1, a: 1, m: [k, 0, 0, k, 0, 0], rule: "nonzero" };
+  const start: Drawn = { fill: "black", stroke: "none", width: 1, fillA: 1, strokeA: 1, a: 1, m: [k, 0, 0, k, 0, 0], rule: "nonzero" }; // style-ok: what SVG paints when nothing is said, not Builder's look
   for (const s of shapes) walk(s, start);
 
   const data = new Uint8ClampedArray(w * h * 4);
