@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -102,14 +102,18 @@
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
     { "id": "host.git", "roots": ["${workspace}"], "mode": "r", "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git" },
-    { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from and which files Files wrote together, on this device" },
+    { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, what was moved outside Files and which files Files wrote together, on this device" },
     {
       "id": "actions.invoke",
-      "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question.",
+      "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question. When Where a file is used is on in Labs, also ask your other apps which notes and routines point at a file, and give them its new place when you rename or move it, so their links still work.",
       "actions": [
-        "agent.ask.v1"
+        "agent.ask.v1",
+        "*.file.used.v1",
+        "notes.file.moved.v1",
+        "recipes.file.moved.v1"
       ]
     },
+    { "id": "shell.views", "reason": "Open the note or routine that points at a file, when you press it under Where a file is used" },
     { "id": "shell.sidebar", "create": "Open another folder", "reason": "List the folders and files you have open in Mini's sidebar", "privacy": "private" }
   ],
   "settings": [
@@ -244,6 +248,13 @@
       "type": "boolean",
       "title": "Labs: Find a file you half remember",
       "description": "Adds “Find a file…” to the More menu in Files. Choose what you still know: the kind of file, when it changed, how big it was, part of its name or a word inside it. It looks through every folder here and shows what fits, newest first. Keep a search to run it again. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsUsedIn",
+      "type": "boolean",
+      "title": "Labs: Where a file is used",
+      "description": "A file's preview gets small tabs for the notes and routines that point at it. Press one to see each place, and press a place to go there. When you rename or move a file or folder in Files, or undo that, those links follow, and Files says how many. Your shared notes are left as they are. It all stays on this device. Off by default; also in Settings › Labs.",
       "default": false
     }
   ]

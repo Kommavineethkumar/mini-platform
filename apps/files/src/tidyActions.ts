@@ -34,6 +34,8 @@ export interface TidyHost {
   renameToFreeName(ctx: WorkerCtx, from: string, folder: string, name: string, kind: string): Promise<string>;
   /** Bookmarks, Recent and checkpoints follow. False when some could not. */
   retrack(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean>;
+  /** What went where, for "Where a file is used" (usedin/later.ts). */
+  noteMoves(ctx: WorkerCtx, moves: readonly { from: string; to: string }[]): Promise<void>;
   isConflict(error: unknown): boolean;
   kv: {
     get<T>(ctx: WorkerCtx, key: string): Promise<T | null>;
@@ -149,6 +151,7 @@ export function tidyActions(host: TidyHost) {
       // The files are where they are now: what follows may fail without making that untrue. The list kept first still holds.
       try { if (done.length) await host.kv.set(ctx, key, keep(made, done)); else await host.kv.remove(ctx, key); await prune(ctx); } catch { /* The first list stands. */ }
       const now = new Map(done.map((step) => [joinPath(path, step.name), joinPath(path, `${step.folder}/${step.as}`)]));
+      if (now.size) await host.noteMoves(ctx, [...now].map(([from, to]) => ({ from, to })));
       const tracked = !done.length || await host.retrack(ctx, (at) => now.get(at) ?? at);
       return {
         path, moved: done.length, bytes: done.reduce((n, step) => n + step.bytes, 0),
@@ -191,6 +194,7 @@ export function tidyActions(host: TidyHost) {
       }
       // Files whose old name is taken can be put back later; nothing else is kept.
       if (still.length) await host.kv.set(ctx, key, { ...kept, made: foldersLeft, moves: still }); else await host.kv.remove(ctx, key);
+      if (back.size) await host.noteMoves(ctx, [...back].map(([from, to]) => ({ from, to })));
       const tracked = !back.size || await host.retrack(ctx, (at) => back.get(at) ?? at);
       return { path, putBack: back.size, left: left.slice(0, LISTED), leftCount: left.length, foldersRemoved: removed, foldersLeft, text: undoneText(path, back.size, left, left.length, removed, foldersLeft, !tracked) };
     },

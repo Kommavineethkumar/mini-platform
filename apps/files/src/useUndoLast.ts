@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { api, explain } from "./api";
+import { sayWith } from "./usedin/host";
 import { afterUndo, holdChange, lastChange, takeAway, takeBack, undoneWords, type Change, type HeldChange, type UndoSteps } from "./undoLast";
 
 /** The button's label; the shell sends it back as `toast.action`. */
@@ -17,6 +18,8 @@ export interface UndoHost {
   run: (work: (current: () => boolean) => Promise<void>) => Promise<void>;
   /** The item at `from` is at `to` now, even when only part of the way back worked: the view moves with it. */
   moved: (from: string, to: string) => void;
+  /** All of a move is taken back: the sentence about what points at it in other apps, when there may be one (usedin/). */
+  links?: (from: string, to: string) => Promise<string> | undefined;
   /** A file that was added is in Trash again. */
   gone: (path: string) => void;
   /** The open file has edits that are not saved, so it is not taken away. */
@@ -27,7 +30,7 @@ export interface UndoHost {
 
 const typing = (target: EventTarget | null) => target instanceof Element && !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])");
 
-export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside them; left out where the view has its own line and Undo. */ did: (change: Change, words?: string) => void; /** The button on that line was pressed (`command toast.action`). */ pressed: () => void } {
+export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside them; left out where the view has its own line and Undo. */ did: (change: Change, words?: string, /** One more sentence for that line, when it comes soon. */ more?: Promise<string>) => void; /** The button on that line was pressed (`command toast.action`). */ pressed: () => void } {
   const now = useRef(host);
   now.current = host;
   const held = useRef<HeldChange[]>([]);
@@ -54,17 +57,17 @@ export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside t
         now.current.done(change, "");
         return;
       }
-      let path: string, reached: string | undefined;
+      let path: string, reached: string | undefined, links: Promise<string> | undefined;
       try { path = await takeBack(change, steps, (at) => { reached = at; }); }
       catch (error) {
         held.current = held.current.filter((h) => h !== last);
         throw new Error(`Undo did not finish. ${explain(error)}`);
       } finally {
-        if (change.kind !== "trash" && reached !== undefined && current()) now.current.moved(change.to, reached);
+        if (change.kind !== "trash" && reached !== undefined && current()) { now.current.moved(change.to, reached); links = now.current.links?.(change.to, reached); }
       }
       if (!current()) return;
       held.current = afterUndo(held.current, change.from, path);
-      mini.ui.toast(undoneWords(change, path));
+      sayWith(undoneWords(change, path), links, (words) => mini.ui.toast(words));
       now.current.done(change, path);
     });
     return true;
@@ -83,9 +86,10 @@ export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside t
 
   return {
     pressed: () => { if (!latest.current()) mini.ui.toast("There is nothing left to undo here."); },
-    did: (change, words) => {
+    did: (change, words, more) => {
       held.current = holdChange(held.current, change, now.current.workspace, Date.now());
-      if (words) mini.ui.toast(words, UNDO);
+      // Undone by the keyboard before the line was said: then that is the news, and this Undo would take back something else.
+      if (words) sayWith(words, more, (all) => { if (!more || held.current.at(-1)?.change === change) mini.ui.toast(all, UNDO); });
     },
   };
 }

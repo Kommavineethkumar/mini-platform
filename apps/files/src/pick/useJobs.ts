@@ -5,6 +5,7 @@ import { api, explain } from "../api";
 import { tellMoved } from "../kinMoved";
 import { labSwitchOn } from "../labSwitch";
 import { awayNote } from "../awayNote";
+import { followMoves, leftBehindBy } from "../usedin/host";
 import { resultWords, type JobKind, type JobResult, type JobSteps, type JobWatch } from "./job";
 import type { Running } from "./PickFoot";
 
@@ -82,13 +83,15 @@ export function useJobs(host: JobHost): Jobs {
     // The preview that shows this job keeps the keyboard's place itself.
     if (!tag || shownBeside.current !== tag) now.current.focusList();
     const began = Date.now();
+    /** What changed place and what went to Trash, for the apps whose things point at it (usedin/). */
+    const went: { from: string; to: string }[] = [], trashed: string[] = [];
     try {
       const out = await run({
         go: () => !stop.current && live.current && current(),
         progress: (finished, share, all) => { if (live.current) paintRunning((r) => r && { ...r, finished, share, total: all ?? r.total }); },
         moved: (from, to) => {
           if (!current()) return;
-          if (to !== null) tellMoved(from, to);
+          if (to !== null) { tellMoved(from, to); went.push({ from, to }); } else trashed.push(from);
           now.current.follow(from, to);
         },
         // Edits begun while the job runs are never left without their file.
@@ -99,7 +102,9 @@ export function useJobs(host: JobHost): Jobs {
       // Ended while Files was not on screen: its line here would wait unseen, so Mini says it.
       const note = awayNote({ kind, done: out.done.length, total: out.total, undo, stopped: out.stopped }, mini.visible === false, Date.now() - began);
       if (note) void mini.activities.trigger(note.name, note.data, note.fallback).catch(() => {});
+      const links = !current() ? undefined : went.length ? followMoves(went, undo) : kind === "trash" ? leftBehindBy(trashed) : undefined;
       if (!live.current) return;
+      if (links) void links.then((said) => { if (said && live.current) setEnded((e) => e?.result === out ? { ...e, result: { ...out, links: said } } : e); });
       if (current() && ownerOn(owner)) setEnded({ job, owner, tag, result: out, ...(job.show && !undo && out.done.length ? { show: () => { job.show?.(out); setEnded((e) => e && { ...e, show: undefined }); } } : {}) });
       else mini.ui.toast(resultWords(out));
       if (current()) now.current.finished();

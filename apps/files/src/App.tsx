@@ -60,6 +60,8 @@ import { useSpace } from "./space/useSpace";
 import { tidyAsked } from "./tidy/link";
 import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
+import { followMoves, leftBehindBy } from "./usedin/host";
+import { useUsedIn } from "./usedin/useUsedIn";
 import { UNDO, useUndoLast } from "./useUndoLast";
 import { useZip } from "./zip/useZip";
 import { useEditFade } from "./motion";
@@ -1156,7 +1158,7 @@ export function App() {
       const out = await api.trashItem(target);
       if (!current()) return;
       if (out?.item?.from !== target || typeof out.item.id !== "string") throw new Error("Files could not confirm the move to Trash. Open Trash to check before trying again.");
-      undoLast.did({ kind: "trash", id: out.item.id, from: target, wasOpen: selectionRef.current === target }, `Moved ${basename(target)} to Trash`);
+      undoLast.did({ kind: "trash", id: out.item.id, from: target, wasOpen: selectionRef.current === target }, `Moved ${basename(target)} to Trash`, leftBehindBy([target]));
       followItem(target, null);
       // Trashed from its row while another file is being edited: the list is read now, which leaves the edit alone.
       if (dirtyRef.current) void loadFolder(pathRef.current, true, true);
@@ -1178,7 +1180,7 @@ export function App() {
     tellMoved(out.from, out.path);
     undoLast.did({ kind: "move", from: out.from, to: out.path }, out.trackingIncomplete
       ? `Moved to ${out.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old place.`
-      : `Moved to ${out.path}`);
+      : `Moved to ${out.path}`, followMoves([{ from: out.from, to: out.path }]));
     followItem(out.from, out.path);
     void loadBookmarks(true);
     return true;
@@ -1250,6 +1252,7 @@ export function App() {
   const undoLast = useUndoLast({
     workspace: itemWorkspace, available: itemsAvailable, run: runItem,
     moved: (from, to) => { tellMoved(from, to); followItem(from, to, true); void loadBookmarks(true); },
+    links: (from, to) => followMoves([{ from, to }], true),
     gone: (item) => followItem(item, null), holdsDraft,
     done: (change, item) => {
       // The folder on screen is read again, unless the undo is already taking the view to another place.
@@ -1508,7 +1511,7 @@ export function App() {
         const renameNotice = renamed.trackingIncomplete
           ? `Renamed to ${renamed.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.`
           : `Renamed to ${renamed.path}`;
-        if (sameWorkspace() && renamed.from !== renamed.path) undoLast.did({ kind: "rename", from: renamed.from, to: renamed.path }, renameNotice);
+        if (sameWorkspace() && renamed.from !== renamed.path) undoLast.did({ kind: "rename", from: renamed.from, to: renamed.path }, renameNotice, followMoves([{ from: renamed.from, to: renamed.path }]));
         if (folderRequest.current !== originalFolder || !samePreview()) return;
         const inside = (p: string) => p === renamed.from || p.startsWith(`${renamed.from}/`);
         const moved = (p: string) => renamed.path + p.slice(renamed.from.length);
@@ -1929,6 +1932,9 @@ export function App() {
 
   // One row in Mini's sidebar for the place this view shows (openPlaces.ts). A draft left from another workspace is not one here.
   const foreign = !!preview && openedWorkspace.current !== mini.context?.workspace;
+  const usedIn = useUsedIn({ // Where a file is used (Labs: usedin/)
+    file: foreign || changed.gone || (narrow && !showPreview) ? null : selection, workspace: itemWorkspace, hasFolder: !noFolder,
+  });
   const goHome = () => {
     closeCheckpoints();
     setPicker(null);
@@ -2220,7 +2226,7 @@ export function App() {
         {adding.progress && <p class="folder-summary" role="status">{adding.progress}</p>}
         {picking.foot(!listLoading && shown.length > 0 && (!searching || !!result?.rows) && <p class="folder-summary" data-mini-region="file-column/summary" data-mini-region-label="Folder summary">{searching ? matchSummary(shown.length) : inChanged ? changed.summary : folderSummary(shown)}</p>)}
         {searching && shelf.found(query)}
-        {!listLoading && !searching && filter === "all" && !picking.active && tidy.offer}
+        {!listLoading && !searching && !picking.active && (usedIn.offer || (filter === "all" && tidy.offer))}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
@@ -2259,6 +2265,7 @@ export function App() {
         {changed.pane}
         {find.bar}
         <div ref={previewBody} class={`preview-content${changed.covers ? " git-away" : ""}`} data-mini-region="preview/content" data-mini-region-label="Preview content">{rich ?? renderPreview()}</div>
+        {usedIn.tabs}
       </section>
     </div>
     {adding.layer}

@@ -60,7 +60,7 @@ export function actionIdOk(id: string): boolean {
 /**
  * The actions a generated app may read from, out of what the host lists: they change nothing (`sideEffect: "none"`),
  * answer without a view open (`handler: "worker"`), are a real app's (not a started MCP server's tool, not Builder's
- * own), and are not another surface's plumbing (widget data, the kept-items interface).
+ * own), and are not another surface's plumbing (widget data, the kept-items and file-uses interfaces).
  */
 export function readCatalog(listed: readonly ListedAction[] | undefined): CatalogAction[] {
   const out: CatalogAction[] = [];
@@ -68,7 +68,7 @@ export function readCatalog(listed: readonly ListedAction[] | undefined): Catalo
   for (const a of listed ?? []) {
     if (!a || typeof a.id !== "string" || !actionIdOk(a.id) || seen.has(a.id)) continue;
     if (a.sideEffect !== "none" || a.handler !== "worker") continue;
-    if (/^(?:mcp|builder)\./.test(a.id) || /\.(?:widget|kept)\./.test(a.id)) continue;
+    if (/^(?:mcp|builder)\./.test(a.id) || /\.(?:widget|kept)\./.test(a.id) || /\.file\.used\.v\d+$/.test(a.id)) continue;
     seen.add(a.id);
     out.push({
       id: a.id,

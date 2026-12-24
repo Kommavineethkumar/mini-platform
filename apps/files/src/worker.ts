@@ -7,6 +7,7 @@ import { type FilesWidget, type RecentFile, checkpointable, checkpointsWidget, n
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { MINE_PREFIX } from "./shelf/shelf";
+import { LATER_KEY, laterAfter, moverOf, readLater } from "./usedin/later";
 import { tidyActions, type TidyActions } from "./tidyActions";
 import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { writeManyActions, type WriteManyActions } from "./writeMany";
@@ -258,6 +259,21 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Prom
   }
 }
 
+/**
+ * "Where a file is used" (Labs): what moved while Files' own view did not do it is written down for that view (usedin/later.ts).
+ * No other app is told from here: this may be running for an agent, which may move a file but not change the person's notes.
+ */
+async function noteMoves(ctx: WorkerCtx, moves: readonly { from: string; to: string }[]): Promise<void> {
+  if (ctx.settings?.labsUsedIn !== true) return;
+  try {
+    const by = moverOf(ctx.actor as { kind?: string; appId?: string }, ctx.task), at = Date.now();
+    const rows = readLater(await kv.get(ctx, LATER_KEY), at);
+    if (by === "files" && !rows.length) return;
+    const next = laterAfter(rows, moves, by, at);
+    if (next.length) await kv.set(ctx, LATER_KEY, next); else await kv.remove(ctx, LATER_KEY);
+  } catch { /* The files are where they are; only the reminder is lost. */ }
+}
+
 const leafOf = (path: string) => path.split("/").at(-1) ?? path;
 /** A copy's name with words added: "Plan.md" and "2026-12-24" give "Plan 2026-12-24.md". */
 function nameWith(name: string, add: unknown, kind: string): string {
@@ -381,7 +397,7 @@ async function stateOf(ctx: WorkerCtx, path: string): Promise<string | undefined
 }
 
 const writeMany = writeManyActions({ stat, list: listWire, read: readWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, kv });
-const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
+const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, noteMoves, isConflict, kv, skipped: SKIPPED_FOLDERS });
 
 export default defineWorker<FilesActions>({
   ...tidy,
@@ -596,6 +612,7 @@ export default defineWorker<FilesActions>({
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
     }
     // The disk rename is already confirmed, even if updating Files' saved references fails independently.
+    await noteMoves(ctx, [{ from, to }]);
     if (!await retrack(ctx, from, to)) return { path: to, from, trackingIncomplete: true };
     const undo = undoRename(from, to);
     return { path: to, from, ...(undo ? { undo } : {}) };
@@ -734,6 +751,7 @@ export default defineWorker<FilesActions>({
     const source = await stat(ctx, from);
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
     const to = await renameToFreeName(ctx, from, folder, name, source.kind ?? "file");
+    await noteMoves(ctx, [{ from, to }]);
     if (!await retrack(ctx, from, to)) return { path: to, from, trackingIncomplete: true };
     const undo = undoMove(from, to);
     return { path: to, from, ...(undo ? { undo } : {}) };

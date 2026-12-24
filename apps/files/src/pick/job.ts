@@ -15,6 +15,7 @@ export interface JobResult { kind: JobKind; total: number; done: Done[]; failed:
   /** A job that says how it ended in its own words (zip/): the line, and what heads the list of what did not work. */ said?: string; missed?: string;
   /** `folder` is the one file it made, not a folder. */ file?: true;
   /** Of an Undo: how many of those went to Trash, and how many stay because something is in them. */ cleared?: number; kept?: number;
+  /** The sentence about what points at these files in other apps (usedin/), once it is known. */ links?: string;
   /** Copies made ready to send (sendready/): what they weighed, what they weigh now, and the folder or file to show. */ ready?: { before: number; after: number; show: string } }
 
 export interface JobSteps {
@@ -147,6 +148,7 @@ export function resultWords(job: JobResult): string {
   const skipped = job.done.reduce((n, d) => n + (d.skipped ?? 0), 0);
   if (skipped) said.push(`${skipped === 1 ? "1 protected item was" : `${skipped} protected items were`} left out.`);
   if (job.done.some((d) => d.trackingIncomplete)) said.push("Some saved bookmarks, Recent entries, or checkpoints may still use the old place.");
+  if (job.links) said.push(job.links);
   return said.join(" ");
 }
 
