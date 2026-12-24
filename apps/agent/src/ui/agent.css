@@ -315,6 +315,16 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .rowmenu .mrow[role="menuitemradio"] { flex-direction: row; align-items: center; }
 .rowmenu .mrow[role="menuitemradio"] > .l { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
+/* A plain fold (<details>): Mini's chevron, as Settings draws it, instead of the browser's filled triangle. */
+.ag-fold > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); width: fit-content; max-width: 100%; min-height: var(--hit-sm, 24px); overflow-wrap: anywhere; border-radius: var(--r-xs); }
+.ag-fold > summary::-webkit-details-marker { display: none; }
+.ag-fold > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+.ag-fold[open] > summary::before { transform: rotate(45deg); }
+.ag-fold > summary:hover { color: var(--ink); }
+.ag-fold > summary:hover::before { border-color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .ag-fold > summary::before { transition: none; } }
+:root[data-motion="reduced"] .ag-fold > summary::before { transition: none; }
+.ag-fold > .ask-fold-line { padding-left: var(--sp-4); }
 
 /* run inspector */
 .run { flex: 1; min-height: 0; display: flex; }
@@ -709,6 +719,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .br-check input { margin-top: var(--sp-05); }
 .br-acts { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 .br-note { color: var(--muted); }
+.br-requests, .br-reconcile { display: flex; flex-direction: column; gap: var(--sp-15); }
+.br-log { font-size: var(--fs-meta); }
+.br-log-list { overflow-wrap: anywhere; list-style: none; margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- responsibilities strip and quiet checks */
 .bot-duties { margin: var(--sp-2) var(--sp-35) 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--wash); box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; gap: var(--sp-1); font-size: calc(12.5px * var(--text-scale)); }
@@ -941,7 +954,7 @@ button.bot-working-open:hover { background: var(--wash); }
 button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: underline; }
 /* The branches themselves: chips like the chat list's filters. They had no rule at all and were the browser's grey buttons. */
 .ag-branch-bar > button[aria-pressed] { min-width: 0; max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-branch-bar > button[aria-pressed]:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.ag-branch-bar > button[aria-pressed="false"]:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .ag-branch-bar > button[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
 .ag-branch-bar > button[aria-pressed]:disabled { opacity: var(--op-disabled); }
 .ag-turn-actions { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
@@ -952,6 +965,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* AGT-23: the ⋯ menu on a message or answer, the Fork confirm card, and Compare branches */
 .ag-msg-menu.wide { width: min(300px, calc(100vw - 8px)); }
 .ag-msg-menu .mrow:disabled { opacity: .5; }
+.ag-msg-menu .mrow:disabled:hover { background: transparent; }
 .ag-fork-card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-1); font-size: var(--fs-sm); }
 .ag-fork-line { margin: 0; }
 .ag-fork-card-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); padding-top: var(--sp-1); }
@@ -961,6 +975,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-compare-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 /* A real heading, drawn as the bold line of text it always was. */
 .ag-compare-head h2 { margin: 0; font: inherit; font-weight: bolder; }
+.ag-compare > p { margin: 0; }
+.ag-compare > .btn { align-self: flex-start; }
 .ag-compare-split, .ag-compare-note { margin: 0; font-size: var(--fs-sm); }
 .ag-compare-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-2); align-items: start; }
 .ag-cmp-col { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
@@ -972,10 +988,30 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-cmp-item .who { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
 .ag-cmp-said { padding: var(--sp-1) var(--sp-15); border-radius: var(--c-card-r, var(--r-md)); background: var(--fill2); }
 
+/* Views that are paragraphs, fields and buttons in order (an assigned plan, a task proposal, a teammate's handoff): one even
+   gap between them, no browser margins, and a button as wide as its words. */
+.ag-doc :is(h2, h3, p, ul) { margin: 0; }
+.ag-doc :is(h2, h3) { font-size: var(--fs-body); line-height: 1.3; }
+.ag-doc ul { padding-inline-start: var(--sp-4); }
+.ag-doc li + li { margin-top: var(--sp-1); }
+.ag-doc .btn { align-self: flex-start; }
+/* Only the wrappers with no layout of their own: a row of buttons keeps its row. */
+.ag-doc :is(div, section, fieldset):not([class], [style*="flex"]):has(> p, > .btn) { display: flex; flex-direction: column; gap: var(--sp-2); }
+
 /* ---------------------------------------------------------------- inspector drawer */
 .ag-inspector { display: flex; flex-direction: column; flex: none; width: 320px; min-height: 0; background: var(--side); border-left: 1px solid var(--hair); }
 .ag-inspector-sheet { display: flex; flex-direction: column; min-height: 0; background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); border-radius: var(--c-dlg-r, var(--r-xl)); }
 .ag-inspector-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); }
+/* A fold's own children do not get the panel's gap: each step's diff stands off the one above it. */
+.ag-step-diffs > * { margin-block: var(--sp-2) 0; }
+.ag-step-diffs > summary { margin-block: 0; }
+/* What the run left going: the command, the end of its output in a quiet box, and its button, task by task. */
+.ag-bgtasks, .ag-bgtasks > div:not(.cap) { display: flex; flex-direction: column; min-width: 0; }
+.ag-bgtasks { gap: var(--sp-2); }
+.ag-bgtasks > div:not(.cap) { gap: var(--sp-1); overflow-wrap: anywhere; }
+.ag-bgtasks pre { margin: 0; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.ag-bgtasks pre:empty { display: none; }
+.ag-bgtasks .btn { align-self: flex-start; }
 .ag-ctx-breakdown { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ag-ctx-bar { display: flex; height: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
@@ -1088,7 +1124,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .plan-risks { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--warn-wash); color: var(--warn-ink); }
 .plan-risks-toggle { align-self: flex-start; border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
 .plan-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
-.plan-revise { width: 100%; min-height: 60px; resize: vertical; }
+.plan-revise { width: 100%; }
 .review-counts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); }
 .review-finding { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); border-left: 2px solid var(--hair2); line-height: 1.45; }
 .review-finding.high, .review-finding.critical, .review-finding.bug { border-left-color: var(--danger); background: var(--danger-wash); }
@@ -1305,7 +1341,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
   .bs-tpl, .bs-day, .ag-palette-item, .ag-plus-menu button, .ag-mention-menu button, .ag-mention-menu [role="option"] { min-height: 40px; }
   .bs-trigger-card, .bs-handoff-row, .bs-dlq-row { min-height: 44px; }
   .ag-filter-bar button, .ag-turn-actions button { height: 36px; min-width: 36px; }
-  .ag-queue-chip { height: 32px; }
+  .ag-queue-chip { height: auto; min-height: 32px; }
   .ag-queue-chip button:not(.ag-queue-how):not(.btn) { width: 28px; height: 28px; }
   .ag-queue-chip .ag-queue-how { height: 26px; padding: 0 9px; }
   .ag-palette-input, .bs-payload { font-size: var(--fs-lg); }
@@ -1605,7 +1641,10 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .steps-chat { background: var(--cushion-msg); box-shadow: 0 0 0 var(--bw) var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-35); margin-inline: calc(-1 * var(--sp-35)); }
 .ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-msg-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
 /* The panels between the header and the thread run edge to edge and hold words too: a bot's header, checkpoints, Replay. */
-.ag-art-thread :is(.bot-presence, .bot-working, .ag-cp, .ag-replay-scrub) { background: var(--cushion-msg); }
+.ag-art-thread :is(.bot-presence, .bot-working, .ag-cp, .ag-replay-scrub, .customs-carrying-line, .customs-arrival-line) { background: var(--cushion-msg); }
+/* What stands between the thread and the message box, on the box's own column: the sub-agents strip, notes and schedules. */
+.ag-art-thread .ag-strip { box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-xl); background: var(--cushion-msg); box-shadow: 0 0 0 1px var(--cushion-rim); }
+.ag-art-thread .composer-wrap :is(.queue:not(.ag-queue-chip), .ag-queue-tray, .ag-sched) { background: var(--cushion-msg); }
 .ag-art-thread .note-line > span { padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--cushion-msg); }
 .ag-art-thread .think summary { background: var(--cushion-msg); }
 .ag-art-thread .think summary:hover { background: color-mix(in srgb, var(--ground) 70%, var(--ink) 8%); }
@@ -1623,6 +1662,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread :is(.bot-welcome-id, .bot-turn, .run-working) { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }
+/* The small print under a reply: its sources, what was answered, how the run went and what it changed. */
+.ag-art-thread :is(.run-foot, .ag-rewind-row, .ag-sources, .sources:not(.ag-sources > *), .run-waiting, .noticed, .agent-said, .ask-fold, .ask-answered:not(.ask-fold > *)) { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--cushion-msg); }
 /* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
 .ag-art-thread .msg-actions { align-self: flex-start; margin-left: 0; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--cushion); }
 /* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
@@ -1851,8 +1892,18 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-queue-chip[draggable="true"] { cursor: grab; }
 .ag-queue-chip.dragging { opacity: .5; }
 .ag-queue-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* A narrow pane or a phone has no room for the words beside a movable row's five buttons: the buttons get the line under them. */
+.ag-queue-tray { container: ag-queue / inline-size; }
+@container ag-queue (max-width: 460px) {
+  .ag-queue-chip[draggable="true"] { height: auto; flex-wrap: wrap; row-gap: 0; padding-block: var(--sp-05); border-radius: var(--r-lg); }
+  .ag-queue-chip[draggable="true"]::after { content: ""; flex: 0 0 100%; height: 0; order: 1; }
+  .ag-queue-chip[draggable="true"] > button { order: 2; }
+  .ag-queue-chip[draggable="true"] > .ag-queue-how { margin-inline-end: auto; }
+}
 /* `.queue > span:first-child` gives a note's first words 260px: the place number took it and pushed the message out of its line. */
 .queue.ag-queue-chip > .ag-queue-pos { flex: none; }
+/* The model a restored message waits for gives way before the message itself does. */
+.ag-queue-chip > .t ~ .muted { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .ag-queue-pos { flex: none; min-width: 16px; height: 16px; border-radius: var(--c-badge-r, var(--r-xs)); display: inline-flex; align-items: center; justify-content: center; font: 600 10px/1 var(--mono); color: var(--muted); background: var(--c-badge-c, var(--fill2)); }
 
 /* Bot mail: the address card (Bot Studio) and the Mail page. */
@@ -1867,16 +1918,24 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-bot { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .ag-mail-bot header { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .ag-mail-bot h3 { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink); }
-.ag-mail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.ag-mail-list li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) auto auto; align-items: center; gap: var(--sp-25); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+/* The list holds the columns and each row takes them (subgrid), so who, what, when and the state line up down the card. */
+.ag-mail-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) auto fit-content(40%); column-gap: var(--sp-25); }
+.ag-mail-list li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; gap: var(--sp-25); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
 .ag-mail-list li:first-child { border-top: 0; }
 .ag-mail-bot > p { margin: 0; font-size: var(--fs-sm); }
 .ag-mail-from { font-family: var(--mono); font-size: var(--fs-meta); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-subject { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The portal's own notice is a sentence to read, not a subject to cut. */
+.ag-mail-notice > .ag-mail-subject { white-space: normal; overflow-wrap: anywhere; }
+/* Why a run failed can be a whole sentence: the kit's pill keeps to one line and ran out of the card. */
+.ag-mail-state { grid-column: 4; min-width: 0; }
+/* biome-ignore lint/complexity/noImportantStyles: the kit's Pill sets these inline */
+.ag-mail-state > span { max-width: 100%; box-sizing: border-box; border-radius: var(--r-lg) !important; line-height: var(--lh-tight) !important; white-space: normal !important; overflow-wrap: anywhere; }
 /* A task's remarks take a line of their own: in a column they squeezed the title beside them to nothing. */
 .ag-mail-note { grid-column: 1 / -1; overflow-wrap: anywhere; }
 /* A report to read before it is posted has the whole card, its box under its label and its buttons under both. */
 .ag-work-report { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ag-work-report > .btn { align-self: flex-start; }
 .ag-mail-acts { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 /* AGT-49: Inbox / Answers / Held with their counts, and the Undo line after a delete. */
 .ag-mail-count { margin-left: var(--sp-15); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -1890,7 +1949,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rules tr + tr { border-top: 1px solid var(--hair); }
 @media (max-width: 560px) {
   .ag-mail { padding: var(--sp-4) var(--sp-35) var(--sp-5); }
-  .ag-mail-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .ag-mail-list { grid-template-columns: minmax(0, 1fr) auto; }
+  .ag-mail-state { grid-column: 1 / -1; }
   .ag-mail-subject { grid-column: 1 / -1; grid-row: 2; }
 }
 

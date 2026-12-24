@@ -1317,7 +1317,7 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   // "Approved" only when every line is one; a refusal or an answer in the row makes it requests answered.
   const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : `${lines.length} requests answered`;
   return (
-    <details ref={hold} class="ask-fold">
+    <details ref={hold} class="ag-fold ask-fold">
       <summary class="ask-answered ask-fold-head">{head}</summary>
       {lines.map((t, i) => line(t, i))}
     </details>
