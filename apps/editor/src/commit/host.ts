@@ -7,7 +7,7 @@ export const START: CommitState = { git: {}, seen: "unknown", shut: null, stale:
 
 type Job = typeof import("./job");
 let job: Job | undefined;
-const load = (): Promise<Job> => import("./job").then((m) => (job = m));
+const load = (): Promise<Job> => import("./job").then((m) => { job = m; return m; });
 // The tests look right after a press, as with lazyModule (../lazy.tsx).
 if ((import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === "test") void load();
 
@@ -16,7 +16,8 @@ export function lateCommitHost(ed: () => EditorSide): CommitHost {
   const fns = new Set<() => void>();
   const make = (m: Job): CommitHost => {
     if (made) return made;
-    const host = made = m.makeCommitHost(ed);
+    const host = m.makeCommitHost(ed);
+    made = host;
     host.subscribe(() => { for (const fn of fns) fn(); });
     if (counting) host.watchCounts(true);
     if (wanted) host.wantCounts(true);

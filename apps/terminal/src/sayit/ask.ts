@@ -7,7 +7,6 @@
 import { shellName } from "../sessions";
 import { coverLines, goingOn, secretRanges, startsInKey, type Range } from "../secretCover";
 import type { OsKind } from "../settings";
-import type { ShellFamily } from "./find";
 import { commandLine, plainText } from "./line";
 
 // ------------------------------------------------------------------ the model

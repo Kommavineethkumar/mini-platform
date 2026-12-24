@@ -28,8 +28,8 @@ const nameOf = (t: FailedTest) => JSON.stringify([t.pkg, t.titles]);
 const known = new WeakMap<readonly string[], { command: string | null; cwd: string; run: TestRunFound | null }>();
 /** Each gets tests of its own, because `ended` fills in where they are. */
 function testsIn(lines: readonly string[], e: TestEntry): TestRunFound | null {
-  let was = known.get(lines);
-  if (!was || was.command !== e.command || was.cwd !== e.cwd) known.set(lines, was = { command: e.command, cwd: e.cwd, run: findTests(lines, e) });
+  const kept = known.get(lines), was = kept?.command === e.command && kept.cwd === e.cwd ? kept : { command: e.command, cwd: e.cwd, run: findTests(lines, e) };
+  known.set(lines, was);
   return was.run && { ...was.run, tests: was.run.tests.map((t) => ({ ...t })) };
 }
 
