@@ -184,6 +184,11 @@ in one list (`frame/TeamWordsDialog.tsx`).
 
 * **Looking one up.** By typing it in the command bar: the row says what it means, so nothing has to be opened. The whole list is under
   "Words we use…" there and on the welcome card. The words are the workspace's, also from a project in it, and viewers can read them.
+* **Where it is used.** In a discussion, and in what teammates write to you on Home, a word of the list has a dotted line under it.
+  Resting on it, with the pointer or the keyboard, shows what it means and who wrote that; pressing it opens the list there. Each word is
+  marked once in a text. "NPI" and "IT" are found as they are written, "Ship room" in any case, and never inside another word, a link or a
+  file's name. Only words of the same workspace are marked, because another one may mean something else. Whoever knows them all switches
+  the marks off in the list, on that computer. Apps can do the same with `markWords` of the kit (`ui/kit/src/teamWords.tsx`).
 * **Asking.** A word that is not there is asked with one press. Teammates who may change the workspace hear of it once, with "Explain it",
   and it waits at the top of the list until somebody has. Whoever asked is told once when it is explained.
 * **Writing.** Anybody who may change the workspace may add, change and take out words. If a teammate has changed one meanwhile, the form
@@ -197,7 +202,7 @@ in one list (`frame/TeamWordsDialog.tsx`).
 * **What is kept.** One entry `word:<id>` for each in the workspace's `words` room: the word, what it means, who asked, who wrote it and through which agent. At
   most 500, a word of 60 characters and a meaning of 400. An entry without a meaning is a question. Nothing is kept about who looks what up.
 
-The rules are in `sdk/types/teamWords.ts` (pure), what is read and written in `state/teamWordsStore.ts`. The list is read when a team's place
+The rules are in `sdk/types/teamWords.ts` and, for finding words in a text, `sdk/types/wordMarks.ts` (both pure), what is read and written in `state/teamWordsStore.ts`. The list is read when a team's place
 comes up and kept live after that, because the command bar finds words by typing them.
 
 ## Hand over your work
@@ -254,13 +259,15 @@ the place, viewers too ("Read the story so far…").
 
 * **What it says.** The latest project update from the Portal, with its health. How many tasks are finished and open. What is next: open
   milestones, and the tasks and events of the coming three weeks, with what is late marked. Then week by week, the newest first:
-  milestones closed, tasks finished, notes written, events, earlier updates, and what was put on the team shelf. It ends with who
-  started the place and with which set. A year is told, four weeks at first.
+  milestones closed, tasks finished, notes written, events, Creative sessions, earlier updates, and what was put on the team
+  shelf. It ends with who started the place and with which set. A year is told, four weeks at first.
 * **Where it comes from.** What the apps and the Portal already keep. Nothing is written, nothing is kept, and nobody is told who
   looked. Each person sees only what they could open anyway. "Only me" events are not in the team's room, so they are not here.
 * **It says no more than is known.** A board keeps no list of when each task was finished, so a finished task stands in the week it was
   last changed, and its line says "last changed". An event is one that was on the calendar, not one that people came to. A series is
-  one row in a week, with how often it was. What did not answer is named, so nobody takes a part for the whole.
+  one row in a week, with how often it was. A Creative session is its kind and title, once its time is over; one held for an event stands
+  in that event's place, and both stay when they cannot be matched for sure. What did not answer is named, so
+  nobody takes a part for the whole.
 * **Every row opens its item** where it lives. One whose app is not here is only read, and so are milestones and updates.
 
 What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work

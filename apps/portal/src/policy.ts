@@ -375,7 +375,7 @@ export function diffPolicy(area: PolicyArea, before: unknown, after: unknown): s
 }
 
 /** One setting that differs, in words: what it becomes and what it was. `was` is empty where there is only something added or taken away. */
-export interface PolicyDelta { key: string; title: string; next: string; was: string }
+export interface PolicyDelta { key: string; title: string; next: string; was: string; /** A high-risk rule that is added, changed or taken away: the page says it as a sentence (ruleWords.ts). */ rule?: { was?: RiskRule; now?: RiskRule } }
 
 /** What a change does, setting by setting, for people to read before it is saved or published. The same comparison as `diffPolicy`. */
 export function policyDelta(area: PolicyArea, before: unknown, after: unknown): PolicyDelta[] {
@@ -393,7 +393,7 @@ export function policyDelta(area: PolicyArea, before: unknown, after: unknown): 
       const xs = x as RiskRule[], ys = y as RiskRule[];
       return [...new Set([...ys, ...xs].map((r) => r.action))].flatMap((action) => {
         const old = xs.find((r) => r.action === action), now = ys.find((r) => r.action === action);
-        return JSON.stringify(old) === JSON.stringify(now) ? [] : [{ key: f.key, title: `Agents doing “${action}”`, next: says(now), was: says(old) }];
+        return JSON.stringify(old) === JSON.stringify(now) ? [] : [{ key: f.key, title: `Agents doing “${action}”`, next: says(now), was: says(old), rule: { was: old, now } }];
       });
     }
     const same = f.kind === "stain" ? JSON.stringify(stainCanon(x)) === JSON.stringify(stainCanon(y)) : JSON.stringify(x) === JSON.stringify(y);

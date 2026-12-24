@@ -42,7 +42,7 @@ export const SAYIT_PALETTE_COMMANDS: { name: string; title: string; sub: string;
       return o?.ok ? `${sayUndoWords(o)}. What Say it did, for 10 minutes.` : "Take back what Say it just did, for 10 minutes";
     },
     keywords: ["say it", "undo", "undo that", "take back", "what i said", "voice", "spoken", "labs"],
-    icon: "history",
+    icon: "undo",
     available: () => labSayIt.value && !sayUndoBusy.value && !!sayUndo.value?.ok,
   },
 ];
