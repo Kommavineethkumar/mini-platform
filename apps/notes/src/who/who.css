@@ -1,0 +1,11 @@
+/* "Give a to-do to a teammate" (labs): the face by a name in Preview, the line over the note, the people at the caret. */
+.notes .who-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.notes .who-line > svg { flex: none; }
+.notes .who-words { min-width: 0; color: var(--ink2); overflow-wrap: anywhere; }
+.notes.compact .who-line { padding-inline: var(--sp-4); }
+.md .who-chip { color: var(--ink2); font-weight: var(--fw-medium); }
+.md .who-chip.me { color: var(--accent-text); }
+/* The letters of a face are not words of the note: they are not chosen or copied with them. */
+.md .who-face { display: inline-flex; vertical-align: -0.15em; margin-inline-end: var(--sp-1); user-select: none; -webkit-user-select: none; }
+.insert-menu .who-told { margin: 0; padding: var(--sp-1) var(--sp-25); border-top: 1px solid var(--hair); font-size: var(--fs-meta); line-height: 1.4; color: var(--muted); }
+@media (forced-colors: active) { .md .who-chip.me { color: CanvasText; text-decoration: underline; } }
