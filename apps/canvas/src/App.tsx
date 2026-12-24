@@ -2039,12 +2039,8 @@ export function App() {
       void k.get(STUDY_LINKS_KEY).then((stored) => k.set(STUDY_LINKS_KEY, keepStudyLinks(readStudyLinks(stored), { board, at: Date.now(), path: h.path, links })))
         .then(() => studyLinksChanged(), () => { /* the map is on the board; only the way back is missing */ });
     }
-    for (const t of placed.top) arrive(t);
-    setTool("select");
     const root = placed.nodes.get(h.tree.id);
-    setSelection(root ? [root] : placed.top);
-    const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
-    if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    showArrival(placed, root ? [root] : placed.top);
     const excerpts = [...h.sources.values()].filter((x) => x.excerpt).length;
     const text = `From Reader: ${h.title}`, sub = studySentence(excerpts, h.left + placed.losses.folded);
     setDeleted(null);
@@ -2115,13 +2111,15 @@ export function App() {
     say(`${text}. ${sub}`);
   };
   /** What just landed settles in, selected and in view. */
-  const showArrival = (placed: { top: ShapeId[]; bounds: Rect }) => {
+  const showArrival = (placed: { top: ShapeId[]; bounds: Rect }, pick = placed.top) => {
     for (const t of placed.top) arrive(t);
     setTool("select");
-    setSelection(placed.top);
+    setSelection(pick);
+    // The board's keys (Undo, the arrows, Escape) work on it at once, unless something here is being typed in.
+    if (!document.activeElement || document.activeElement === document.body) canvasRef.current?.focus({ preventScroll: true });
     const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
-    // Clear of the notice at the foot of the board, which says what landed.
-    if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: Math.max(hh / 2, hh - 56), pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    // Clear of the notice at the foot of the board, which says what landed; a narrow pane keeps less of its width empty.
+    if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: Math.max(hh / 2, hh - 56), pad: Math.min(64, w * .06), zoomMin: ZOOM_MIN, zoomMax: 1 }));
   };
   const arrivalReady = useRef<() => boolean>(() => false);
   arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;

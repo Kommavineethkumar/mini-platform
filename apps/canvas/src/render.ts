@@ -527,7 +527,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     if (s.stroke !== "none" && maxPx >= 6) { g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = stroke; g.strokeRect(m[4], m[5], s.w, s.h); }
     return;
   }
-  const showText = !editing && zoom >= 0.22 && pxH >= 14;
+  // A text box one line high is all words: it shows them for as long as the words around it show.
+  const showText = !editing && zoom >= 0.22 && pxH >= (s.kind === "text" ? 6 : 14);
   if (!plain) {
     g.save();
     g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
