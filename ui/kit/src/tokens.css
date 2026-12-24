@@ -729,14 +729,19 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mi.sel { background: var(--sel); }
 /* One row is lit at a time. The pointer moving over a row gives it focus (components.tsx, PopoverBody), so the row the keys
    were on lets go; and once the keys move, the row the pointer rests on is no longer lit until the pointer moves again
-   (`data-keys` on the menu). Without that, an arrow key left two rows looking the same. The row
-   the keys are on is lit by :focus too: in WebKit, focus that a script moves on from a mouse press is not :focus-visible. */
+   (`data-keys` on the menu). Without that, an arrow key left two rows looking the same. */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
-.mi:hover:not(:disabled):not([data-keys] *), .mi:focus-visible, [data-keys] .mi:focus { background: var(--accent-fill); color: var(--on-accent, #fff) !important; outline: none; }
+.mi:hover:not(:disabled):not([data-keys] *), .mi:focus-visible { background: var(--accent-fill); color: var(--on-accent, #fff) !important; outline: none; }
 /* A row under the pointer takes the accent's own text colour (white, but dark on a pack whose accent is light, as Pearl's is in dark). What a listbox row leads with (a face) is left alone: its mark, ring and badge each have a colour chosen against the disc. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
-.mi:hover:not(:disabled):not([data-keys] *) :not(.mini-opt-lead, .mini-opt-lead *), .mi:focus-visible :not(.mini-opt-lead, .mini-opt-lead *), [data-keys] .mi:focus :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
+.mi:hover:not(:disabled):not([data-keys] *) :not(.mini-opt-lead, .mini-opt-lead *), .mi:focus-visible :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
+/* The row the keys are on is lit in a menu that was opened with the mouse too: in WebKit, focus that a script moves on from a
+   mouse press is not :focus-visible. */
+/* biome-ignore lint/complexity/noImportantStyles: as for the row under the pointer, above */
+[data-keys] .mi:focus { background: var(--accent-fill); color: var(--on-accent, #fff) !important; outline: none; }
+/* biome-ignore lint/complexity/noImportantStyles: as for the row under the pointer, above */
+[data-keys] .mi:focus :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
 .mi:disabled { opacity: var(--op-disabled); }
 .mi-sep { height: 1px; flex: none; margin: 4px 10px; background: var(--hair2); }
 /* A listbox: a field that opens a list whose rows can carry a face and a second line. */
@@ -1044,7 +1049,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   /* A selected row (aria-current) or a custom radio that is on keeps a visible cue once fills are gone: a Highlight outline. */
   .row[aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"]:not(.mini-radio):not(.mini-switch) { outline: 2px solid Highlight; outline-offset: -2px; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
-  .mi:hover:not(:disabled):not([data-keys] *), .mi:focus-visible, [data-keys] .mi:focus { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
+  .mi:hover:not(:disabled):not([data-keys] *), .mi:focus-visible { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
+  [data-keys] .mi:focus { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
   .mini-scrim { background: transparent; }
   /* !important: some controls drop the outline for a box-shadow ring (.inp:focus, app chrome), and forced colours strip shadows. */
   :focus-visible, .inp:focus, .mini-check > input:focus-visible + .box, .mini-radio > input:focus-visible + .box { outline: 2px solid Highlight !important; outline-offset: 2px; }

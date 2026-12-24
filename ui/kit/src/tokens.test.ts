@@ -569,9 +569,9 @@ describe("one menu row lit at a time", () => {
     for (const sel of selectors.flat()) expect(sel).toMatch(/\.mi:hover:not\(:disabled\):not\(\[data-keys\] \*\)/);
   });
   it("the row the keys are on is lit in a menu that was opened with the mouse, where WebKit has no :focus-visible", () => {
-    const lit = [...code.matchAll(/([^{}]*\.mi:focus-visible[^{]*)\{([^}]*)\}/g)].filter((m) => /background|color/.test(present(m[2])) && !/outline-offset/.test(m[2]!));
-    expect(lit.length).toBeGreaterThanOrEqual(3);
-    for (const m of lit) expect(present(m[1])).toContain("[data-keys] .mi:focus");
+    const of = (sel: string) => [...code.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => present(m[1]).split(",").some((x) => x.trim() === sel)).map((m) => present(m[2]).trim()).filter((r) => !/^outline-offset/.test(r));
+    expect(of("[data-keys] .mi:focus")).toHaveLength(2);
+    expect(of("[data-keys] .mi:focus")).toEqual(of(".mi:focus-visible"));
   });
 });
 
