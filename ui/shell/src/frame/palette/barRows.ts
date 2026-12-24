@@ -162,12 +162,12 @@ export function webItem(q: string): PaletteItem {
 }
 
 /** Rows that are offered for any text: they do not count as something in Mini matching. */
-const FALLBACK = new Set(["verb", "agent", "web"]);
+const FALLBACK = new Set(["typed", "verb", "agent", "web"]);
 /** Nothing in Mini matched the query: only fallback rows (save, ask, search the web) are left. */
 export const nothingMatches = (items: readonly PaletteItem[]): boolean => items.every((i) => FALLBACK.has(i.kind));
 
 /** With nothing matching, Return asks the agent first, then searches the web; saving the text comes after. */
-const NO_MATCH_ORDER: Record<string, number> = { agent: 0, web: 1, verb: 2 };
+const NO_MATCH_ORDER: Record<string, number> = { agent: 0, web: 1, typed: 2, verb: 2 };
 export function noMatchOrder<G extends { kind: string }>(groups: readonly G[]): G[] {
   return [...groups].sort((a, b) => (NO_MATCH_ORDER[a.kind] ?? 3) - (NO_MATCH_ORDER[b.kind] ?? 3));
 }
