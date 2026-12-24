@@ -47,7 +47,7 @@ export interface Where {
 export interface FormulaIn { shift: Shift; /** The name of the sheet that changes, in small letters. */ sheet: string; /** Names of columns that may not be used in a formula: renamed or taken out. */ names: ReadonlySet<string> }
 
 const STRING = /"(?:[^"]|"")*"/y, PREFIX = /(?:'((?:[^']|'')+)'|((?:\[\d+\])?[\p{L}\p{N}_.]+(?::[\p{L}\p{N}_.]+)?))!/uy;
-const AREA = /(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7}):(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![\p{L}\p{N}_.(])/uy, CELL = /(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![\p{L}\p{N}_.(!\[])/uy;
+const AREA = /(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7}):(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![\p{L}\p{N}_.(])/uy, CELL = /(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![\p{L}\p{N}_.(![])/uy;
 const COLUMNS = /(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})(?![\p{L}\p{N}_.(!])/uy, LINES = /(\$?)(\d{1,7}):(\$?)(\d{1,7})(?![\p{L}\p{N}_.(])/uy;
 const WORD = /[\p{L}_\\][\p{L}\p{N}_.\\?]*\(?/uy, NUMBER = /\d+(?:\.\d*)?(?:[eE][-+]?\d+)?/y;
 /** Functions that work out where to look while they run, or that look at where they stand. */

@@ -9,10 +9,10 @@ import { FOLLOWS, formulaTo, type FormulaIn, Moves, rangeTo, type Shift, USED } 
 import { eachCell, eachRow, readRows } from "./rows";
 import { without } from "./runs";
 import type { Work } from "./work";
-import { type Book, type BookSheet, MAX_SHEET, relsOf } from "./xlsx";
-import { anyFormula, changedRow, type Edit, type Edits, newRow, plan, reaches, widerTable, workbook } from "./xlsxSave";
+import { type Book, MAX_SHEET, relsOf } from "./xlsx";
+import { anyFormula, changedRow, type Edit, newRow, plan, reaches, widerTable, workbook } from "./xlsxSave";
 import { moved } from "./xlsxCells";
-import { attrsAt, eachTag, escapeAttr, escapeCell, inside, lettersOf, plain, type Range, rangeOf, refOf, setAttr, tags } from "./xml";
+import { eachTag, escapeAttr, escapeCell, inside, lettersOf, plain, type Range, rangeOf, refOf, setAttr, tags } from "./xml";
 import { type NewPart, pack, Packer } from "./zip";
 
 const WORKBOOK = "xl/workbook.xml", CHAIN = "xl/calcChain.xml", LAST_COL = 16_384;
@@ -44,7 +44,7 @@ function tailTo(xml: string, shift: Shift, formulas: FormulaIn): string {
   const top = /^<\/[^>]*sheetData>/.exec(xml)?.[0].length ?? 0;
   for (let p = xml.indexOf("<", top); p >= 0 && xml[p + 1] !== "/";) {
     const name = /^<(?:[\w.-]+:)?([\w.-]+)/.exec(xml.slice(p, p + 100))?.[1] ?? "", t = tags(xml.slice(p), name)[0];
-    if (!t || t.from !== 0 || !KNOWN.has(name)) sorry(OTHER);
+    if (t?.from !== 0 || !KNOWN.has(name)) sorry(OTHER);
     p = xml.indexOf("<", p + (t?.to ?? 1));
   }
   const kept = tags(xml, "extLst").map((t) => xml.slice(t.from, t.to)).join("");
@@ -176,7 +176,7 @@ export async function reshape(book: Book, change: SheetChanges, work: Work, prob
   // ------------------------------------------------------------------ what comes, what goes
   const columns = change.columns ?? sheet.columns.map((c, col) => ({ col, name: c.name })), shown = new Set(columns.map((c) => c.col)), fresh = columns.filter((c) => c.col >= known);
   if (!columns.length) throw cannotSave("A table needs at least one column.");
-  const colOf = (col: number): number => sheet.parts[col]?.col ?? source.width + col - known, goneCols = sheet.parts.filter((_, i) => !shown.has(i)).map((p) => p.col);
+  const colOf = (col: number): number => sheet.parts[col]?.col ?? source.width + fresh.findIndex((c) => c.col === col), goneCols = sheet.parts.filter((_, i) => !shown.has(i)).map((p) => p.col);
   if (goneCols.length && at.more) throw cannotSave("Only the first 200,000 rows of this sheet are open, so its columns can't be taken out here.");
   const renamed = new Map(columns.filter((c) => c.col < known && c.name !== sheet.columns[c.col].name).map((c) => [colOf(c.col), c.name]));
   if ((renamed.size || fresh.length) && source.head < 0) throw cannotSave("This sheet has no row of names, so its columns can't be given any here. Put a row of names on top in Excel first.");
@@ -193,14 +193,14 @@ export async function reshape(book: Book, change: SheetChanges, work: Work, prob
     for (let i = own; i < n; i++) if (holds.has(first + i) || probe) after.push(first + i);
   }
   if (above < 0 && after.length && source.rows) { inserts.set(lineOf(0), after); after = []; }
-  const put = new Set([...inserts.values()].flat());
+  const put = new Set([...inserts.values()].flat()), below = new Map(after.map((id, i) => [id, source.rows + i]));
   const shift: Shift = { rows: new Moves(goneRows, [...inserts].sort((a, b) => a[0] - b[0]).map(([line, ids]) => ({ at: line, count: ids.length, edge: line === lineOf(0) || (line === lineOf(source.rows - 1) && [...source.cells.formulaCols].some((c) => source.formula(source.rows - 1, c) !== null)) }))), cols: new Moves(goneCols) };
   const oldNames = [...renamed.keys(), ...goneCols].map((c) => source.heading(c).trim().toLowerCase()), formulas: FormulaIn = { shift, sheet: name.toLowerCase(), names: new Set(oldNames) };
 
   // ------------------------------------------------------------------ what was typed, and the names
   const partOf = (col: number) => sheet.parts[col] ?? { col: colOf(col), column: { name: columns.find((c) => c.col === col)?.name ?? "" }, tally: EMPTY_TALLY };
   const left = (row: number): boolean => row >= source.rows || !removed.some(([first, n]) => row >= first && row < first + n);
-  const { edits, added, under } = await plan(book, at, part, typed.filter((c) => left(c.row) && !put.has(c.row)), work, partOf);
+  const { edits, added, under } = await plan(book, at, part, typed.filter((c) => left(c.row) && !put.has(c.row)).map((c) => ({ ...c, row: below.get(c.row) ?? c.row })), work, partOf);
   const headLine = source.head < 0 ? 0 : lines[source.head];
   if (renamed.size || fresh.length) {
     const row = edits.get(headLine) ?? new Map<number, Edit>();
