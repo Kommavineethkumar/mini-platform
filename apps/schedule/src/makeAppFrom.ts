@@ -1,7 +1,7 @@
 // "Make an app from this…": what Builder is handed for an event. Its title, when it is in words, how many are invited, and what its
 // notes say; an agenda written as a list goes as its items too. An app can be shared, so what lets somebody into the meeting (links,
 // codes, passwords, phone numbers) and who is asked stay behind, wherever in the notes they were written. What people answered, and
-// what they wrote to talk about, are other people's words and are not looked at. Pure: the button is MakeAppThis.tsx.
+// what they wrote to talk about, are other people's words and are not looked at. Pure: the button is useMakeAppThis.ts.
 import type { AppSeedInput, SeedItem } from "@mini/sdk";
 import { othersOn, occurrenceOn } from "./meetingNotes";
 import { DAY_MINUTES, MINUTE, addDays, clock, dayFromKey, dayKey, rangeLabel, repeatSaid, startOfDay, type Person, type ScheduleEvent } from "./model";

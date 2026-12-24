@@ -155,6 +155,8 @@ export interface Suggestion {
 const SUGGEST = "suggest~", ANSWER = "answer~";
 /** Who runs a shared recipe (teamRuns.ts). */
 export const RUNS = "runs~";
+/** What someone asks the team, and the answers (teamAsks.ts). */
+export const ASK = "ask~", REPLY = "reply~";
 export const suggestId = (key: string): string => SUGGEST + key;
 export const answerId = (key: string): string => ANSWER + key;
 
@@ -199,10 +201,11 @@ export function suggestionList(entries: readonly CollabEntry<unknown>[], me: str
   }).sort((a, b) => b.at - a.at || a.key.localeCompare(b.key));
 }
 
-/** This person's own entries that nothing needs any more: suggestions for what is no longer shared, and that they run it; answers to what is gone. */
+/** This person's own entries that nothing needs any more: suggestions for what is no longer shared, and that they run it; answers to a suggestion or a question that is gone. */
 export function spent(entries: readonly CollabEntry<unknown>[], me: string, shared: ReadonlySet<string>): string[] {
   const there = new Set(entries.map((e) => e.id));
   return entries.filter((e) => e.by === me && (
     [SUGGEST, RUNS].some((k) => e.id.startsWith(k) && e.id.endsWith(`~${me}`) && !shared.has(e.id.slice(k.length, -me.length - 1)))
-    || (e.id.startsWith(ANSWER) && !there.has(suggestId(e.id.slice(ANSWER.length)))))).map((e) => e.id);
+    || (e.id.startsWith(ANSWER) && !there.has(suggestId(e.id.slice(ANSWER.length))))
+    || (e.id.startsWith(REPLY) && e.id.endsWith(`~${me}`) && !there.has(ASK + e.id.slice(REPLY.length, -me.length - 1))))).map((e) => e.id);
 }
