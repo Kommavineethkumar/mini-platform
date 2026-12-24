@@ -25,7 +25,7 @@ const click = async (name: string) => { const b = button(name); if (!b) throw ne
 const cards = () => [...document.querySelectorAll<HTMLButtonElement>(".bd-shelf-card")];
 const names = () => cards().map((c) => c.querySelector(".bd-shelf-name")?.textContent);
 const type = (words: string) => act(async () => { const i = document.querySelector('[aria-label="Search ready-made apps"]') as HTMLInputElement; i.value = words; i.dispatchEvent(new Event("input", { bubbles: true })); });
-const escape = () => act(async () => { (document.querySelector(".mini-dialog") as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+const pressEscape = () => act(async () => { (document.querySelector(".mini-dialog") as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
 const show = async (over: Partial<ReadyShelfProps> = {}) => {
   const props: ReadyShelfProps = { theme: "light", onUse: vi.fn(async () => {}), onDescribe: vi.fn(), onClose: vi.fn(), ...over };
   await act(async () => { render(h(ReadyShelf, props), root); });
@@ -67,13 +67,13 @@ describe("the list", () => {
     expect([...document.querySelectorAll(".bd-ready-has li")].map((l) => l.textContent)).toEqual([...(app?.has ?? [])]);
     expect(document.querySelectorAll(".bd-shelf .btn.pri, .bd-shelf .btn.primary")).toHaveLength(1);
     expect(document.activeElement).toBe(button("Use this app"));
-    await escape();
+    await pressEscape();
     expect(props.onClose).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(cards()[0]);
     await type("stock");
-    await escape();
+    await pressEscape();
     expect(cards()).toHaveLength(READY.length);
-    await escape();
+    await pressEscape();
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
   it("uses the app, or puts its words in the box", async () => {

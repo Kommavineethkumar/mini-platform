@@ -4,7 +4,7 @@
 .bd-shelf-all { display: flex; flex-direction: column; gap: var(--sp-6); }
 .bd-shelf-all > section { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bd-shelf-group { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-.bd .bd-shelf-list, .bd-shelf-list { display: grid; grid-template-columns: repeat(auto-fill, var(--bd-shelf-card)); gap: var(--sp-5) var(--bd-shelf-gap); margin: 0; padding: 0; list-style: none; }
+.bd .bd-shelf-list { display: grid; grid-template-columns: repeat(auto-fill, var(--bd-shelf-card)); gap: var(--sp-5) var(--bd-shelf-gap); margin: 0; padding: 0; list-style: none; }
 .bd-shelf-card { display: flex; flex-direction: column; gap: var(--sp-05); width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: start; }
 .bd-shelf-name { display: flex; align-items: center; gap: var(--sp-15); margin-top: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .bd-shelf-name > svg { flex: none; color: var(--muted); }
