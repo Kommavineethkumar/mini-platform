@@ -2,7 +2,7 @@
 // One person's Thursday in Mini, from planning the day to a long chat in the evening, in one go: every agent feature on, one after
 // another in the same Mini, with what is kept in the apps read back after each part. The features have their own tests; this holds
 // what goes wrong between them. The model is a script, so this says nothing of what a real one would choose to do or say.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CompleteRequest } from "../../../src/core/types";
 import { Day, steps } from "./mini";
 
@@ -22,11 +22,14 @@ const d = new Day({
     ["cookbook.dish.add.v1", { name: "Lemon rice", ingredients: ["1 lemon", "200 g rice"], steps: ["Cook"] }],
   ],
 });
+/** Whatever went to the log over the day: nothing should. */
+const log: string[] = [];
 beforeAll(async () => {
+  for (const k of ["warn", "error"] as const) vi.spyOn(console, k).mockImplementation((...a: unknown[]) => { log.push(a.map((x) => (x instanceof Error ? x.message : String(x))).join(" ")); });
   await d.start();
   await d.c.rules.save({ text: "Never book me before 10", check: { kind: "book", then: "stop", when: { from: 0, to: 600 } } });
 }, 30_000);
-afterAll(() => d.stop());
+afterAll(() => { d.stop(); vi.restoreAllMocks(); });
 
 /** What an action answered, out of the fence that says it is data. */
 const json = (x: { text: string }): any => JSON.parse(x.text.slice(x.text.indexOf("{"), x.text.lastIndexOf("}") + 1));
@@ -237,7 +240,7 @@ describe("the afternoon", () => {
 
 describe("the evening, in a chat grown long", () => {
   const size = (q: CompleteRequest) => Math.round(JSON.stringify([q.system, q.messages, q.tools, q.tail]).length / 3.5);
-  it("is shortened in time, lets go of the tools it no longer needs, and the chat can still be gone back in", async () => {
+  it("is shortened in time, lets go of the tools it no longer needs", async () => {
     d.models = d.models.map((x) => ({ ...x, contextWindow: 60_000 }));
     d.stopView();
     await d.openView();
@@ -256,11 +259,24 @@ describe("the evening, in a chat grown long", () => {
     expect(Math.max(...sizes)).toBeLessThan(60_000);
   });
 
+  it("still undoes the morning's receipt whole after a restart and a summary, and says why the chat goes back no further", async () => {
+    await d.openView();
+    const items = d.conv.items, morning = [...(await d.c.store.getRuns(items.flatMap((i) => (i.kind === "run" ? [i.runId] : [])))).values()].find((x) => x.steps.some((s) => s.together?.changes.some((c) => c.action === "belongings.add.v1")))!;
+    await d.c.undoTogether(morning.id, morning.steps.find((s) => s.together)!.id);
+    const now = await all();
+    expect([now.spent.includes("IKEA Pune 2698"), now.things, now.flat.includes("1349")]).toEqual([false, [], false]);
+    const early = items.find((i) => i.kind === "user" && i.text.startsWith("Tick my walk"))!;
+    expect((await d.c.previewRewind(early.id)).error).toContain("summarised to make room");
+    const r = await d.says("Thanks, good night", function* (m) { yield* m.say("Good night."); });
+    expect(JSON.stringify(r.requests[0]?.messages.at(-1))).toContain("undid these changes");
+  });
+
   it("kept what the day holds right: no chat, run or memory grown out of hand, and nothing in the apps twice", async () => {
     const kept = [...d.store.data].map(([k, v]) => [k, JSON.stringify(v).length] as const).sort((a, b) => b[1] - a[1]);
     expect(kept[0]?.[1], kept[0]?.[0]).toBeLessThan(150_000);
     const now = await all();
-    expect(now.spent).toEqual(["Bus 90", "IKEA Pune 2698", "Lunch 320", "Tea 55", "Train tickets Goa 2400"]);
+    expect(now.spent).toEqual(["Bus 90", "Lunch 320", "Tea 55", "Train tickets Goa 2400"]);
     for (const list of [now.events, now.bills, now.reminders, now.notes, now.trip]) expect(new Set(list).size, list.join("; ")).toBe(list.length);
+    expect(log).toEqual([]);
   });
 });

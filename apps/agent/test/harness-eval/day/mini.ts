@@ -28,8 +28,6 @@ export class Day extends WholeMini {
   readonly player = new Player();
   /** The requests the model got, with the model each went to. */
   readonly sent: CompleteRequest[] = [];
-  /** What Mini wrote to its log. */
-  readonly log: string[] = [];
   /** What the person was asked, in order, in this message. */
   asks: Asked[] = [];
   settings: Obj = {};
