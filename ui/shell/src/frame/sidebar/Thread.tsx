@@ -401,6 +401,9 @@ export function ThreadList({ onMenu, tabScope, search }: {
   // person lead. With the lab off (or locked, or presenting) the entries are the sidebar's own and every row is idle, so
   // each lift below hands its input back. Day is a timeline and keeps its order.
   const list = tabScope ? attendedEntries.value.filter((e) => e.appId === tabScope && e.kind === "tab") : attendedEntries.value;
+  // With one app's tabs alone, what is new in that app stays in sight over them (the Browser's watched pages that changed).
+  const fresh = tabScope ? attendedEntries.value.filter((e) => e.appId === tabScope && e.kind === "item" && e.state?.unread).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
+  const freshTitle = fresh[0]?.group?.title;
   const att = attentionLookup.value;
   // The open stack follows the selected row. A stack the person opened or folded by hand holds only until the selection moves on.
   const selected = list.find((e) => e.selected);
@@ -636,7 +639,8 @@ export function ThreadList({ onMenu, tabScope, search }: {
         </div>
         <TidyReview />
         <KinLooseOffers loose={loose} />
-        {open && loose.map((e) => rowOf(e, "thread:loose"))}
+        {/* Folded, a tab with something new stays in sight, as in every other fold. */}
+        {(open ? loose : loose.filter((e) => e.state?.unread)).map((e) => rowOf(e, "thread:loose"))}
       </div>
     );
   };
@@ -946,6 +950,13 @@ export function ThreadList({ onMenu, tabScope, search }: {
   return (
     <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
       {away && <KinThread entry={away} list={kinThread} more={kinMore} all={kinAll} here={here} />}
+      {!tabQuery.trim() && fresh.length > 0 && (
+        <>
+          {freshTitle && <div class="sb-sechead">{freshTitle}</div>}
+          {fresh.map((e) => rowOf(e, "thread:fresh"))}
+          <div class="sb-sechead">Tabs</div>
+        </>
+      )}
       {body}
     </div>
   );

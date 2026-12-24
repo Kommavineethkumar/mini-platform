@@ -169,8 +169,11 @@ function useRowMarks(key: string) {
 /** The icon's room in a row that is out of sight (nearRows.ts). */
 const FAR_ICON = { width: 16, height: 16 };
 
+/** News an app says of something that is not open (the Browser's watched pages that changed) goes once it is looked at: there is nothing to put away. */
+const maySnooze = (e: SbEntry): boolean => !(e.kind === "item" && e.state?.unread);
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
-function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root", kinKey }: EntryRowProps) {
+function EntryRowImpl({ node, level = 0, onMenu, snooze: lists, meta, metaLabel, dim, back, pane, sibs = "root", kinKey }: EntryRowProps) {
+  const snooze = lists && maySnooze(node.entry);
   const e = node.entry;
   const key = keyOf(e);
   const [open, setOpen] = useState(true);
@@ -259,7 +262,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
           {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4); }}><Icon name="more" size={12} /></button>}
         </span>}
       </div>
-      {open && kids.map((k) => <EntryRow key={keyOf(k.entry)} node={k} level={level + 1} onMenu={onMenu} snooze={snooze} dim={dim} sibs={`kids:${key}`} />)}
+      {open && kids.map((k) => <EntryRow key={keyOf(k.entry)} node={k} level={level + 1} onMenu={onMenu} snooze={lists} dim={dim} sibs={`kids:${key}`} />)}
     </>
   );
 }
@@ -497,7 +500,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   // Round two hundred and fifty-two: a tab, note, file or shell an Agent run found, made or started opens the chat it came from
   // (kinFoundChat.ts), named for the person right after Open, with the chat's name beside it.
   const fromChat = labKin.value ? foundChatOf(e) : null;
-  const canSnooze = !!snooze || e.kind === "tab";
+  const canSnooze = (!!snooze && maySnooze(e)) || e.kind === "tab";
   const canClose = canCloseRow(e);
   // Live cards for websites: make or change what resting on this site's tab shows.
   const liveCard = labSiteCards.value && mayHaveLiveCard(e, BROWSER_APP);

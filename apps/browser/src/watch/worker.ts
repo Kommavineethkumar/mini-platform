@@ -19,11 +19,14 @@ import { loadPage, type Loaded } from "./load";
 import { forgetLog, logCheck } from "./log/log";
 import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
-import { readUpdates, setSeen, tellPerson, UPDATES_ACTION } from "./updates";
+import { updateOfNews } from "../core/pageUpdates";
+import { updatesWidget } from "../widgets";
+import { readUpdates, readUpdatesAndWatching, setSeen, tellPerson, UPDATES_ACTION } from "./updates";
+import { publishUpdates } from "./updatesSidebar";
 
 export interface Ctx extends TellCtx { actor?: { kind?: string; appId?: string }; task?: string; settings?: Record<string, unknown>; /** The organisation's published policy, by area. */ policy?: Record<string, Record<string, unknown>> }
 
-const BROWSER = "dev.mini.browser";
+const BROWSER = "dev.mini.browser", DASHBOARD = "dev.mini.dashboard";
 export const TICK_ID = "watch.tick", TICK_ACTION = "browser.watch.tick.v1";
 /** One tick stops starting checks after this; what is left is still due at the next. */
 const TICK_MS = 100_000, MODEL_MS = 45_000;
@@ -242,8 +245,9 @@ const heldNow = (retryAt: number) => fail("conflict", "Mini is busy with other p
 
 /** When the person's quiet hours end, if they are on now. */
 const quietNow = (ctx: Ctx): number | null => quietUntil(Date.now(), readPrefs(ctx.settings).quiet);
-/** The schedule and what the person is told follow every change to the watches. Failing to tell must not lose the change itself: the next look tells. */
+/** The sidebar, the schedule and what the person is told follow every change to the watches. Failing to tell must not lose the change itself: the next look tells. */
 async function follow(ctx: Ctx): Promise<void> {
+  await publishUpdates(ctx).catch((e) => ctx.log?.("page watch: the sidebar was not brought in step", String((e as { code?: string })?.code ?? "error")));
   await tellDue(ctx).catch((e) => ctx.log?.("page watch: telling failed", String((e as { code?: string })?.code ?? "error")));
 }
 /** Pages that cannot be checked are told of when quiet hours end, not the next time one of them happens to be looked at. */
@@ -484,13 +488,21 @@ export const watchActions = {
     return { updates: (await readUpdates(ctx)).filter((u) => who.kind !== "app" || u.appId === who.appId) };
   },
 
+  /** The same as the "Page updates" widget. Page words: the manifest has it `reads: "sealed"`, so an agent or another app is asked about first. */
+  async "browser.widget.updates.v1"(_input: unknown, ctx: Ctx) {
+    const { updates, watching } = await readUpdatesAndWatching(ctx);
+    return updatesWidget(updates.map(updateOfNews), watching);
+  },
+
   /** The person looked at these pages' news, or at all of it. `seen: false` puts it back. Looked at in one place is looked at everywhere. */
-  async "browser.watch.seen.v1"(input: { ids?: unknown; seen?: unknown } | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), ids = input?.ids;
+  async "browser.watch.seen.v1"(input: { ids?: unknown; seen?: unknown; upTo?: unknown } | undefined, ctx: Ctx) {
+    const ids = input?.ids, upTo = input?.upTo;
     if (ids !== undefined && (!Array.isArray(ids) || ids.length > WATCHES_MAX || ids.some((x) => typeof x !== "string"))) throw invalid(`ids must be a list of at most ${WATCHES_MAX} watches.`);
-    // An agent reading a page is not the person looking at it.
-    if (who.kind !== "person") throw fail("forbidden", "Only the person can say that they have looked.");
-    const known = (await readWatches(ctx)).map((w) => w.id), changed = await setSeen(ctx, ids ? known.filter((id) => ids.includes(id)) : known, flag(input?.seen, "seen") ?? true);
+    if (upTo !== undefined && !(typeof upTo === "number" && Number.isFinite(upTo) && upTo > 0)) throw invalid("upTo must be a time in milliseconds.");
+    // An agent reading a page is not the person looking at it. A press on the Page updates widget comes through the Dashboard, which draws it.
+    const pressed = !ctx.task && ctx.actor?.kind === "app" && ctx.actor.appId === DASHBOARD;
+    if (!pressed && ownerOf(ctx).kind !== "person") throw fail("forbidden", "Only the person can say that they have looked.");
+    const known = (await readWatches(ctx)).map((w) => w.id), changed = await setSeen(ctx, ids ? known.filter((id) => ids.includes(id)) : known, flag(input?.seen, "seen") ?? true, upTo);
     await follow(ctx);
     return { changed };
   },
