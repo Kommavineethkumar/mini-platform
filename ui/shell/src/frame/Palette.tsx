@@ -1390,14 +1390,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const firstKey = fields.find((f) => !paneFilled.includes(f.key) && !(wordsSaid && f.key === wordsNow?.key))?.key ?? fields[0]?.key;
   // A confirm step belongs to its row: moving to another row or typing puts it away.
   useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); setAsk((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
-  // Nor for another workspace: a yes, a form or a menu that was up belongs to the one it was asked in.
+  // Nor for another workspace: a yes belongs to the one it was asked in, so the row asks again. (What the Actions menu and its steps
+  // do is checked where it is done, hitRun.ts.)
   const askedIn = useRef(ws);
   useEffect(() => {
     const was = askedIn.current;
     askedIn.current = ws;
     if (!was || was === ws) return;
     if (confirm || ask) input.current?.focus();
-    setConfirm(null); setAsk(null); setPlaces([]); setRowActions(null);
+    setConfirm(null); setAsk(null);
   }, [ws]);
   useEffect(() => { setConfirm(null); setAsk(null); setSaid(""); setRefusedLong(false); setRowMenu(null); }, [q]);
   // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it. A
@@ -1419,6 +1420,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (u) { setSel(0); setConfirm({ itemId: askedRow.id, action: u.action, input: u.undo.input }); }
   }, [askedRow?.id]);
   useEffect(() => () => { barUndoAsk.value = null; }, []);
+  // The list changed by itself under the same words (what was used most was read, an app came in): the row the person moved to stays
+  // the selected one, before it is drawn, or Return would run the row that slid under the mark.
+  const stood = useRef({ list: "", sel: 0, id: "" });
+  useLayoutEffect(() => {
+    const list = JSON.stringify([q, scope, source, placeFilter.place?.word]), was = stood.current;
+    stood.current = { list, sel, id: cur?.id ?? "" };
+    if (sel > 0 && was.list === list && was.sel === sel && was.id !== cur?.id && !follow.current) { const i = flat.findIndex((x) => x.id === was.id); if (i >= 0) setSel(i); }
+  });
   // A row that was pinned or unpinned moved: keep it selected where it went.
   useEffect(() => {
     if (!follow.current) return;

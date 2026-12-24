@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import type { InvokeRequest } from "@mini/types";
 import { apps, contexts, paletteOpen, toasts, winW } from "../state/store";
 import { labBar } from "../state/labs";
+import { usageInfo } from "../state/usage";
 import { must } from "../testSupport";
 import { Palette } from "./Palette";
 
@@ -52,7 +53,7 @@ const mount = async () => { act(() => render(h(Palette, {}), root)); await flush
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   localStorage.clear(); invokes.length = 0; toasts.value = []; winW.value = 1400; labBar.value = false; paletteOpen.value = true;
-  list = Promise.resolve(HOST_ACTIONS);
+  list = Promise.resolve(HOST_ACTIONS); usageInfo.value = null;
   contexts.value = { active: { workspace: "w1" }, local: [], accounts: [], orgs: [] } as never;
   apps.value = [app(NOTES, "Notes"), app(MAIL, "Mail")] as never;
   root = document.createElement("div"); document.body.appendChild(root);
@@ -116,6 +117,18 @@ describe("a Return that ends a word in an input method", () => {
   });
 });
 
+describe("a word being written in an input method", () => {
+  it("keeps every key: Tab, Page Down and Enter choose the word, not a row", async () => {
+    await mount(); await find("Rename the notebook");
+    const on = () => root.querySelector('[role="option"][aria-selected="true"] .a')?.textContent;
+    for (const key of ["Tab", "PageDown", "ArrowDown", "Enter"]) {
+      await press(key, { isComposing: true });
+      expect([key, on(), document.activeElement === field()]).toEqual([key, "Rename the notebook", true]);
+    }
+    expect(ran()).toEqual([]);
+  });
+});
+
 describe("a question that is up when another workspace comes to the front", () => {
   it("goes: the yes was for the workspace it was asked in", async () => {
     await mount(); await find("Send the digest");
@@ -127,13 +140,19 @@ describe("a question that is up when another workspace comes to the front", () =
     expect(ran()).toEqual([]);
     expect(document.activeElement).toBe(field());
   });
-  it("and so do the actions of a row", async () => {
-    await mount(); await find("Send the digest");
-    await press("k", { ctrlKey: true });
-    expect(root.querySelector(".lp-actions")).not.toBeNull();
-    await act(async () => { contexts.value = { active: { workspace: "w2" }, local: [], accounts: [], orgs: [] } as never; });
+});
+
+describe("a row the person moved to", () => {
+  it("stays selected when the list is put in another order under it", async () => {
+    await mount();
+    const on = () => root.querySelector('[role="option"][aria-selected="true"] .a')?.textContent, all = () => [...root.querySelectorAll('[role="option"] .a')].map((e) => e.textContent);
+    for (let i = 0; i < 12 && on() !== "Rename the notebook"; i++) await press("ArrowDown");
+    expect(on()).toBe("Rename the notebook");
+    const before = all();
+    // How often each was used is read a moment after the launcher opens.
+    await act(async () => { usageInfo.value = { enabled: true, apps: [{ app: MAIL, opens: 7, actions: [{ action: "mail.send.v1", count: 9 }] }] } as never; });
     await flush();
-    expect(root.querySelector(".lp-actions")).toBeNull();
-    expect(document.activeElement).toBe(field());
+    expect(all()).not.toEqual(before);
+    expect(on()).toBe("Rename the notebook");
   });
 });
