@@ -1962,9 +1962,11 @@ mod tests {
         let ShellIpc::Glass(GlassIpc::Sync(panels)) = parse(deep).unwrap() else { panic!("not a glass sync") };
         assert_eq!(panels.iter().map(|p| (p.depth, p.group.as_deref())).collect::<Vec<_>>(), [(2, Some("toolbar")), (1, Some("toolbar"))]);
         assert_eq!(parse(r#"{"type":"glass","op":"sync","panels":[]}"#).unwrap(), ShellIpc::Glass(GlassIpc::Sync(vec![])));
+        // An absolute path is one with a drive on Windows, where the unit tests run too.
+        let sea = if cfg!(windows) { "C:/Users/me/Pictures/sea.jpg" } else { "/Users/me/Pictures/sea.jpg" };
         assert_eq!(
-            parse(r#"{"type":"glass","op":"config","enabled":true,"wallpaper":"/Users/me/Pictures/sea.jpg"}"#).unwrap(),
-            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: Some("/Users/me/Pictures/sea.jpg".into()), reflection: Reflection::default() })
+            parse(&format!(r#"{{"type":"glass","op":"config","enabled":true,"wallpaper":"{sea}"}}"#)).unwrap(),
+            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: Some(sea.into()), reflection: Reflection::default() })
         );
         assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":false,"wallpaper":null}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: false, wallpaper: None, reflection: Reflection::default() }));
         assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":true}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection::default() }));

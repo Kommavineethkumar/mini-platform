@@ -15,7 +15,7 @@
 // pulls back, so the view in front is what you see at both ends of the move. Landing goes through `replaceLayout`
 // (Undo layout change steps back); nothing is closed. Reduced motion jumps instead of gliding.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, SPRINGS, formatShortcut, reducedMotion, springAnimator, useOverlayHold, type SpringAnimator } from "@mini/kit";
+import { AppIcon, Icon, SPRINGS, reducedMotion, springAnimator, useOverlayHold, type SpringAnimator, formatShortcut } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { CORE, findItem, type ViewItem } from "../state/layout";

@@ -5,9 +5,6 @@
 // forms, no navigation, no same origin), and a content policy stops it from loading anything from the network. So a picture
 // shows the markup and styles the app starts with, never what its scripts would draw later. Pure: no I/O, no DOM.
 
-import { ICONS } from "@mini/kit/src/icons";
-import { ACCENT_COLOURS, isHex, readStyle } from "./app/look";
-
 export const PICTURES_SETTING = "labsAppPictures";
 
 export const picturesOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[PICTURES_SETTING] === true;
@@ -53,17 +50,5 @@ export function pictureOf(html: string | undefined): AppPicture | undefined {
   return { doc: pictureDoc(html), ...(accent ? { accent } : {}) };
 }
 
-/** At most this many apps show their own icon and colour, newest first; the rest show their first letter. */
+/** At most this many apps show their own icon, newest first; the rest show their initials. */
 export const MAX_MARKS = 60;
-
-/** What an app is recognised by on Start: the icon its header names and its own accent colour. */
-export interface AppMark { icon?: string; accent?: string }
-
-/** An app's mark, or undefined when it has neither an icon Mini knows nor a colour of its own. */
-export function markOf(app: { html: string; header: { icon: string } } | undefined): AppMark | undefined {
-  if (!app) return undefined;
-  const icon = Object.hasOwn(ICONS, app.header.icon) ? app.header.icon : undefined;
-  const style = readStyle(app.html);
-  const accent = !style ? accentOf(app.html) : isHex(style.accent) ? style.accent.toLowerCase() : ACCENT_COLOURS[style.accent].light[0];
-  return icon || accent ? { ...(icon ? { icon } : {}), ...(accent ? { accent } : {}) } : undefined;
-}
