@@ -482,7 +482,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       ...(caps.team
         ? {
             // Records a workspace shares: `__mbTeam` is Mini's own script, put in this page before the app's (package.ts).
-            share: async (own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string }>) => {
+            share: async (own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string; fields?: { name: string; type: string }[] }>) => {
               const team = (window as Window & { __mbTeam?: MiniTeamGlobal }).__mbTeam;
               await fence();
               const bridge = team ? await host.bridge() : null;
