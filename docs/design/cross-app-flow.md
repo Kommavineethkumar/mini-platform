@@ -25,6 +25,14 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
 
+**Any app to the Editor, Files or Terminal** (coding hand-offs, CONTRACT § 3.8; no capability needed, and one app that takes it opens at once):
+
+| Intent | What crosses | What the receiver does |
+|---|---|---|
+| `open.file` | `{ path, mime?, page?: { line, column? } }` | the Editor finds the file in the workspace folder (`apps/editor/src/openPath.ts`), after its own tabs are back, and opens it at the line; a file somewhere else is said once |
+| `show.file` | `{ path }` | Files shows the file chosen in its folder, or the folder (`apps/files/src/showFile.ts`); unsaved edits are asked about first |
+| `open.terminal` | `{ cwd?, command?, name? }` | Terminal opens a new tab in the folder and puts the command at the prompt, never Enter (`apps/terminal/src/openTerminal.ts`); a folder that is gone opens nothing and is said. Used once: the shell drops it from the pane (`state/agentHandoff.ts`) |
+
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
 
 **Browser to Notes** ("Kept about this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
@@ -282,3 +290,12 @@ text before Post. An app that is not installed is not listed; one that does not 
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.
+
+## Shared items (every app)
+
+An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the item its view shows. That name leaves the app:
+
+| Exit (file) | Entry points | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `sdk/js/src/shared.ts` `show`, read in `ui/shell/src/state/sharedItems.ts` `sharedViews` | the item on show, each time it changes | the item's key and title (120 characters each), the app and the view: no content, no view params | the people of the workspace or project the view works in | a view in a personal workspace or a personal copy is not listed; the app says `null` for a private item | `sharedItems.ui.test.ts`, `shared.test.ts` |
+| the way back: `sharedItems.ts` `openShared` | a teammate's item, opened from Mini's own lists | `{ sharedItem: key }` and nothing beside it | an app of this workspace | never a teammate's view params, address or app outside the workspace | `sharedItems.ui.test.ts` |

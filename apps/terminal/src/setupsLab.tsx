@@ -56,7 +56,7 @@ const atPrompt = (s: LiveSession): boolean => {
  * Wait for the prompt, then put the command there. Never Enter, and never before the shell says it is ready: a question asked
  * while it starts ("Update now? [Y/n]") would take the first letter as its answer.
  */
-async function putCommand(session: () => LiveSession | undefined, command: string, going: () => boolean): Promise<boolean> {
+export async function putCommand(session: () => LiveSession | undefined, command: string, going: () => boolean): Promise<boolean> {
   const until = Date.now() + PROMPT_WAIT_MS;
   for (let ready = 0; Date.now() < until;) {
     await new Promise((r) => setTimeout(r, PROMPT_LOOK_MS));
