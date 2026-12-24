@@ -33,7 +33,7 @@
 .ft-table td.at { box-shadow: inset 0 0 0 2px var(--sys-accent); /* style-ok: the cell that is open */ }
 :is(.ft-cell, .ft-h):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* Not certain: a dotted line under it, and in words for who can't see it. */
-.ft-cell.ask > .ft-say { text-decoration: underline dotted var(--warn); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.ft-cell.unsure > .ft-say { text-decoration: underline dotted var(--warn); text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .ft-cell.agent { --ft-sign: var(--agent-ink); color: var(--agent-ink); }
 .ft-cell.out { color: var(--muted); }
 td > .ft-cell.out { text-decoration: line-through; }

@@ -191,7 +191,7 @@ function TableRow({ row, columns, kinds, at, tabbable, flagged, onOpen, onInclud
       <button type="button" class={`ft-cell file${row.out ? " out" : ""}`} data-cell={`${row.path}\n`} tabIndex={tabbable === `${row.path}\n` ? 0 : -1} title={row.name} onClick={() => onOpen()}><span>{row.name}</span>{sub && <small class="ft-sub">{sub}</small>}</button>
     </div></th>
     {columns.map((c, i) => {
-      const value = row.values[c.id], text = shown(value?.v ?? "", kinds[i] ?? "text", c.id === "total" || c.id === "tax" || c.id === "net" ? currency : ""), key = `${row.path}\n${c.id}`, note = flagged.get(key), state = value?.by === "agent" ? "agent" : value && !value.sure ? "ask" : undefined;
+      const value = row.values[c.id], text = shown(value?.v ?? "", kinds[i] ?? "text", c.id === "total" || c.id === "tax" || c.id === "net" ? currency : ""), key = `${row.path}\n${c.id}`, note = flagged.get(key), state = value?.by === "agent" ? "agent" : value && !value.sure ? "unsure" : undefined;
       return <td key={c.id} class={[kinds[i] === "amount" ? "right" : "", at === c.id ? "at" : ""].filter(Boolean).join(" ") || undefined} data-state={row.out ? undefined : state}>
         <button type="button" class={["ft-cell", row.out ? "out" : state].filter(Boolean).join(" ")} data-cell={key} tabIndex={tabbable === key ? 0 : -1} title={note ?? (text.length > 24 ? text : undefined)} onClick={() => onOpen(c.id)}>
           {note && !row.out && <Icon name="warn" size={12} />}{state === "agent" && !row.out && <Icon name="agent" size={12} />}
