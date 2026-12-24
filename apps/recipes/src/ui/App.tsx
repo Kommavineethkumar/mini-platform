@@ -1,8 +1,8 @@
-// A6 Recipes: gallery with categories, recipe detail (inputs, run), editor, routines with next run and history.
-import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useListMotion, useRovingGrid, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
+// A6 Recipes: gallery by chore (Gallery.tsx), recipe detail (inputs, run), editor, routines with next run and history.
+import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Skeleton, Tabs, Toggle, ago, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
+import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, runFailure } from "../core";
 import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { type DeletedItem, UNDO } from "../recentlyDeleted";
@@ -12,7 +12,8 @@ import { type ForThing, inputsWith, readForThing, starterFor } from "../forThing
 import { PickRecipe } from "./PickRecipe";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
-import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
+import { Gallery } from "./Gallery";
+import { StatusPill, useData } from "./parts";
 import { useRecipeFiles } from "./RecipeFile";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
@@ -27,8 +28,11 @@ import { isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
 import { nextRunOf, skipping } from "../skip";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
+import { searchRecipes } from "../gallery";
+import { inWords, lastRunWords, scheduleWords } from "../routineWords";
+import { canUndo } from "../runDid";
+import { RoutineOffers } from "./RoutineOffers";
 import { SkipRuns } from "./SkipRuns";
-import { isNewRecipe, lastRunLine } from "./fresh";
 import { withIntentThing } from "./intentThing";
 
 type Tab = "recipes" | "routines";
@@ -60,7 +64,6 @@ export function App() {
   // Another tab picked: its panel settles into place below the tabs.
   const tabPanel = useRef<HTMLDivElement>(null);
   useSettle(tabPanel, tab, SETTLE_SM);
-  const [cat, setCat] = useState<string>("all");
   const [q, setQ] = useState("");
   const [headMenu, setHeadMenu] = useState<{ x: number; y: number } | null>(null);
   const [panel, setPanel] = useState<Panel>(() => params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : pickFor(params) ?? { kind: "none" });
@@ -225,38 +228,11 @@ export function App() {
     return m;
   }, [d.routines]);
 
-  const shown = useMemo(() => {
-    let l = d.recipes ?? [];
-    if (cat === "mine") l = l.filter((r) => !r.builtin);
-    else if (cat !== "all") l = l.filter((r) => r.category === cat);
-    const s = q.trim().toLowerCase();
-    if (s) l = l.filter((r) => `${r.title} ${r.description}`.toLowerCase().includes(s));
-    return l;
-  }, [d.recipes, cat, q]);
-  const grid = useRovingGrid(shown.length);
-  useListMotion(grid.props.ref, shown.map((r) => r.id), { view: `${cat}|${q}` });
+  const searching = q.trim() !== "";
+  const shown = useMemo(() => (searching ? searchRecipes(d.recipes ?? [], q) : d.recipes ?? []), [d.recipes, q]);
 
-  // The buttons that clear or widen a search go away with it: typing goes on in the search field.
-  const backToSearch = () => barRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
-  const clearSearch = () => { setQ(""); backToSearch(); };
-
-  // Only the categories that hold a recipe are offered (and the selected one, so the person can go back to "All").
-  // A choice needs two real options: with one category or none there is nothing to pick.
-  const filters = useMemo(() => {
-    const has = (v: string) => v === cat || (d.recipes ?? []).some((r) => (v === "mine" ? !r.builtin : r.category === v));
-    const items = FILTERS.filter((c) => c.value === "all" || has(c.value));
-    return items.length >= 3 || cat !== "all" ? items : [];
-  }, [d.recipes, cat]);
-
-  // How many recipes each category chip holds, shown quietly beside its name.
-  const counts = useMemo(() => {
-    const m: Record<string, number> = { all: d.recipes?.length ?? 0 };
-    for (const r of d.recipes ?? []) {
-      m[r.category] = (m[r.category] ?? 0) + 1;
-      if (!r.builtin) m.mine = (m.mine ?? 0) + 1;
-    }
-    return m;
-  }, [d.recipes]);
+  // The button that clears a search goes away with it: typing goes on in the search field.
+  const clearSearch = () => { setQ(""); barRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }); };
 
   const find = (id: string) => d.recipes?.find((r) => r.id === id);
   // The shell names the app; the title reports what is open: the recipe or routine in a panel, else the tab.
@@ -289,9 +265,19 @@ export function App() {
     }} />;
   const tabs = <Tabs<Tab> value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> }]} />;
 
+  const search = tab === "recipes" && (
+    <div ref={barRef} class="rc-bar">
+      <div class="rc-search" title="Press / to search. Enter opens the recipe when only one matches.">
+        <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
+          onEnter={() => { const one = shown.length === 1 ? shown[0] : undefined; if (searching && one) setPanel({ kind: "detail", id: one.id }); }}
+          trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clearSearch} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
+      </div>
+    </div>
+  );
+
   // What a search found, said once the typing rests.
   const [found, setFound] = useState("");
-  const foundNow = tab === "recipes" && q.trim() && d.recipes !== null ? (shown.length ? `${plural(shown.length, "recipe")} found` : `No recipes found for ${q.trim()}`) : "";
+  const foundNow = tab === "recipes" && searching && d.recipes !== null ? (shown.length ? `${plural(shown.length, "recipe")} found` : `No recipes found for ${q.trim()}`) : "";
   useEffect(() => {
     if (!foundNow) { setFound(""); return; }
     const t = setTimeout(() => setFound(foundNow), 500);
@@ -306,15 +292,16 @@ export function App() {
         <div class="sr-only" role="status">{found}</div>
         <div class="rc-page">
           {embedded ? (
-            <div class="rc-head" data-mini-region="header" data-mini-region-label="Header">{tabs}<span class="grow" />{newButton}{moreButton}</div>
+            <div class="rc-head" data-mini-region="header" data-mini-region-label="Header">{tabs}<span class="grow" />{!compact && search}{newButton}{moreButton}</div>
           ) : (
             <>
               <PageHead icon="wand" title="Recipes" count={d.recipes?.length || undefined}
                 sub="Reusable tasks for your agent and apps, and routines that run them on a schedule."
                 right={<>{newButton}{moreButton}</>} />
-              {tabs}
+              <div class="rc-head">{tabs}<span class="grow" />{!compact && search}</div>
             </>
           )}
+          {compact && search}
           {headMenu && (
             <Popover x={headMenu.x} y={headMenu.y} width={HEAD_MENU_WIDTH} label="More" onClose={() => setHeadMenu(null)}>
               <MenuItem icon="agent" onClick={() => { setHeadMenu(null); setPanel({ kind: "heartbeat" }); }}>Continue a chat on a schedule…</MenuItem>
@@ -326,32 +313,18 @@ export function App() {
           <div ref={tabPanel} class="rc-tab">
           {tab === "recipes" ? (
             <>
-              <div ref={barRef} class="rc-bar" data-mini-region="toolbar" data-mini-region-label="Category and search">
-                {filters.length > 0 && <Segmented label="Category" value={cat} onChange={setCat} items={filters.map((c) => ({ value: c.value, label: <>{c.label}{counts[c.value] ? <span class="rc-sub rc-n"> {counts[c.value]}</span> : null}</> }))} />}
-                <span class="grow" />
-                <div class="rc-search" title="Press / to search. Enter opens the recipe when only one matches.">
-                  <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
-                    onEnter={() => { const one = shown.length === 1 ? shown[0] : undefined; if (q.trim() && one) setPanel({ kind: "detail", id: one.id }); }}
-                    trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clearSearch} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
-                </div>
-              </div>
               {d.error && <ErrorNote error={d.error} />}
-              {ideas && <Ideas recipes={d.recipes} actions={d.actions} ready={d.catalogue === "checked"} hidden={!!q.trim() || cat !== "all"}
+              {ideas && <Ideas recipes={d.recipes} actions={d.actions} ready={d.catalogue === "checked"} hidden={searching}
                 onMake={(draft, idea) => setPanel({ kind: "edit", key: newDraftKey(), draft, idea })} />}
               {d.recipes === null ? (
-                <Waiting class="rc-grid" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2, 3].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton height={9} /><div style={{ height: 6 }} /><Skeleton width="70%" height={9} /></Card>)}</Waiting>
+                <Waiting class="rc-grid" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2, 3, 4, 5].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton width="80%" height={9} /></Card>)}</Waiting>
               ) : shown.length === 0 ? (
-                <Empty icon={q ? "search" : "wand"} title={q ? "No matches" : cat === "mine" ? "No recipes of your own yet" : "Nothing here"}
-                  sub={q ? `No recipe${cat === "all" ? "" : " in this category"} mentions “${q.trim()}”.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
-                  action={q && cat !== "all" && (d.recipes ?? []).some((r) => `${r.title} ${r.description}`.toLowerCase().includes(q.trim().toLowerCase()))
-                    ? <Button icon="search" onClick={() => { setCat("all"); backToSearch(); }}>Search all recipes</Button>
-                    : q ? <Button icon="x" onClick={clearSearch}>Clear search</Button>
-                    : <Button icon="plus" onClick={newRecipe}>New recipe</Button>} />
+                <Empty icon={searching ? "search" : "wand"} title={searching ? "No matches" : "Nothing here"}
+                  sub={searching ? `No recipe mentions “${q.trim()}”. Try another word, such as an app or a day.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
+                  action={searching ? <Button icon="x" onClick={clearSearch}>Clear search</Button> : <Button icon="plus" onClick={newRecipe}>New recipe</Button>} />
               ) : (
-                <div {...grid.props} class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
-                  {shown.map((r, i) => <RecipeCard key={r.id} r={r} tabIndex={grid.tabIndex(i)} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} catalogue={d.catalogue} tz={tz} dry={dryRecipe === r.id}
-                    onOpen={() => setPanel({ kind: "detail", id: r.id })} />)}
-                </div>
+                <Gallery recipes={shown} q={q.trim()} searching={searching} actions={d.actions} routines={d.routines} routinesOf={routinesByRecipe} installed={d.installed} catalogue={d.catalogue} tz={tz} dry={dryRecipe}
+                  onOpen={(r) => setPanel({ kind: "detail", id: r.id })} />
               )}
             </>
           ) : (<>
@@ -364,7 +337,7 @@ export function App() {
                 if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
                 else setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id });
               }}
-              onNew={() => setTab("recipes")}
+              onNew={() => setTab("recipes")} onOffer={(r) => setPanel({ kind: "routine", recipeId: r.id })}
               onDeleted={(d) => { deleted.current = d; mini.ui.toast(`Deleted “${d.routine.label}”`, UNDO); }} />}
           </>)}
           </div>
@@ -416,40 +389,13 @@ const onThing = (r: Recipe, thing: ForThing): Panel => ({ kind: "detail", id: r.
 /** Is this recipe already open to run? */
 const showsRecipe = (panel: Panel, recipeId: string) => panel.kind === "detail" && panel.id === recipeId;
 
-function RecipeCard({ r, routines, installed, catalogue, tz, dry, tabIndex, onOpen }: { r: Recipe; tabIndex: number; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; onOpen: () => void }) {
-  const active = routines.find((x) => x.enabled);
-  const fresh = isNewRecipe(r, Date.now());
-  const lastRun = lastRunLine(routines, Date.now());
-  return (
-    <div data-flip-key={r.id} class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" data-grid-cell data-grid-focus tabIndex={tabIndex} aria-label={`${r.title}${fresh ? " (new)" : ""}. ${r.description}`} aria-describedby={`recipe-${r.id}-meta`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
-      <div class="top">
-        <AppTiles recipe={r} installed={installed} catalogue={catalogue} />
-        <span style={{ flex: 1 }} />
-        {fresh && <span class="rc-new"><Badge kind="progress">New</Badge></span>}
-        {active && <span class="rc-kind routine">Routine</span>}
-      </div>
-      <div class="title">{r.title}</div>
-      {r.description && <div class="desc">{r.description}</div>}
-      {/* The whole card opens the recipe, where it can be tried or set to run. The meta says only what is worth knowing. */}
-      <div class="meta" id={`recipe-${r.id}-meta`}>
-        {active && <span><Icon name="clock" size={11} />{active.host?.nextAt ? `Next ${formatWhen(nextRunOf(active, Date.now()) ?? active.host.nextAt, tz, Date.now())}` : describeSchedule(active.schedule)}</span>}
-        {r.mode === "full" && <span><Icon name="shield" size={11} />Full mode</span>}
-        {r.steps.length > 0 && <span><Icon name="list" size={11} />{r.steps.length} {r.steps.length === 1 ? "step" : "steps"}</span>}
-        {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
-      </div>
-    </div>
-  );
-}
-
 const MENU_WIDTH = 220;
 /** A row shows a status pill only when the last run needs the person: the rest is in the row's history. */
 const ATTENTION: ReadonlySet<string> = new Set(["error", "denied", "pending", "partial"]);
 const HEAD_MENU_WIDTH = 240;
-/** Category filters: the core list with "Other" before "Yours", so a recipe saved as "Other" can be found too. */
-const FILTERS: typeof CATEGORIES = CATEGORIES.flatMap((c) => (c.value === "mine" ? [{ value: "other", label: "Other" }, c] : [c]));
 
-function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, onEdit, onNew, onDeleted }: {
-  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; onDeleted: (d: DeletedRoutine) => void;
+function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, onEdit, onNew, onOffer, onDeleted }: {
+  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
   const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -475,7 +421,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   useListMotion(list, (rows ?? []).map((r) => r.id), { selector: ":scope > .card", layout: open ?? "" });
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
-  if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<Button kind="primary" icon="wand" onClick={onNew}>Browse recipes</Button>} />;
+  if (!rows.length) return <RoutineOffers recipes={recipes} actions={actions} onOffer={onOffer} onBrowse={onNew} />;
 
   const runNow = async (r: RoutineRow) => {
     if (running.current.has(r.id) || deleting.current === r.id) return;
@@ -521,6 +467,9 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
     catch (e) { setErr(explain(e)); }
   };
 
+  /** The history, with what this run did unfolded: "Undo this run" is there, beside what it will do. */
+  const showLast = (id: string, run: string) => { onShowRun(""); setOpen(id); setTimeout(() => onShowRun(run), 0); };
+
   const otherBusy = busy;
   return (
     <div ref={list} class="rc-list" data-mini-region="routine-list" data-mini-region-label="Routines">
@@ -542,6 +491,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
         const failed = runFailure(last);
         const runLabel = failed ? "Run again" : "Run now";
+        const did = menu?.id === r.id && last ? changedOf(last, actions) : null;
         return (
           <Card key={r.id} style={{ padding: 0 }}>
             <div class={`rc-row${dry === r.id ? " dry-mark" : ""}${runningRows.has(r.id) ? " busy" : ""}${menu?.id === r.id ? " menu-open" : ""}${expanded ? " open" : ""}`}>
@@ -551,11 +501,12 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                 <span class="main">
                   <span class="t">{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
-                    <span><Icon name="clock" size={11} />{isZoned(r.schedule) ? describeSchedule(r.schedule) : r.host?.describe ?? describeSchedule(r.schedule)}</span>
-                    <span>{skipped !== undefined ? `Skipping runs until ${formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone)}` : r.enabled ? (next ? `Next ${formatWhen(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>
+                    <span title={r.host?.describe ?? undefined}><Icon name="clock" size={11} />{scheduleWords(r.schedule)}</span>
+                    <span>{skipped !== undefined ? `Skipping runs until ${formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone)}` : r.enabled ? (next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>
                     {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                       : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={11} />A recipe note in Notes</span>
-                      : <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>}
+                      : recipe ? recipe.title !== r.label && <span>{recipe.title}</span> : <span class="rc-err">Recipe deleted</span>}
+                    {last && <span title={new Date(last.at).toLocaleString()}>{lastLine(last)}</span>}
                   </span>
                 </span>
               </button>
@@ -573,6 +524,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
             {menu?.id === r.id && (
               <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${r.label}`} onClose={() => setMenu(null)}>
                 <MenuItem icon={failed ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r); }}>{runLabel}</MenuItem>
+                {did && last && <MenuItem icon="history" onClick={() => { setMenu(null); showLast(r.id, last.id); }}>{canUndo(did).length ? "Undo last run…" : "What the last run did"}</MenuItem>}
                 <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
                 {skipped !== undefined ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); void stopSkipping(r); }}>Stop skipping runs</MenuItem>
                   : r.enabled && next ? <MenuItem icon="clock" disabled={mutating} onClick={() => { setMenu(null); setSkipFor(r); }}>Skip runs…</MenuItem> : null}
@@ -633,6 +585,12 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
     case "heartbeat": return routineLabel(panel.routineId) ?? panel.label ?? "Chat routine";
     default: return tab === "routines" ? "Routines" : "Recipes";
   }
+}
+
+/** "Last run 5 min ago, worked". One that needs the person says how it went on its mark. */
+function lastLine(run: RunRecord): string {
+  const when = ago(run.at, Math.max(Date.now(), run.at)), how = lastRunWords(run);
+  return `Last run ${/^(Just now|Yesterday)$/.test(when) ? when.toLowerCase() : when}${how ? `, ${how}` : ""}`;
 }
 
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
