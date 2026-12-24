@@ -386,3 +386,9 @@ describe("toolbarMenu, its headings", () => {
     expect(toolbarMenu({ ...base, web: false }).some((e) => e.label === "Text you selected")).toBe(false);
   });
 });
+
+it("the reader's two buttons do not look alike: one leaves it, one changes how it looks", () => {
+  const items = toolbarItems({ ...base, reader: "ready" });
+  expect(items.find((x) => x.id === "reader")).toMatchObject({ title: "Leave reader mode", icon: "reader" });
+  expect(items.find((x) => x.id === "readerSettings")).toMatchObject({ title: "Reader appearance", icon: "sliders", text: "Appearance", live: true });
+});
