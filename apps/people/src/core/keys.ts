@@ -115,3 +115,6 @@ export function byName<T extends { name: string }>(people: readonly T[]): T[] {
       : a.initial === "#" ? 1 : b.initial === "#" ? -1 : compareNames(a.initial, b.initial) || codes(a.initial, b.initial)))
     .map((row) => row.person);
 }
+
+/** The key of two cards together, the same for a, b and b, a: a "these are two people" answer, and a connection, are kept under it. */
+export const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
