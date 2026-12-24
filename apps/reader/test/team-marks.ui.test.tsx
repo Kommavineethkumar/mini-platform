@@ -190,6 +190,22 @@ it("sends a changed note and a removed highlight, and stopping takes everything 
   expect([marks(ben).length, asha.all(".study-card").length]).toEqual([0, 1]);
 });
 
+it("does not say that sharing has stopped while the connection is gone and teammates still see it", async () => {
+  const { mini, p: asha } = await ashaShares();
+  space.drop(true);
+  await asha.press("Stop sharing…");
+  await asha.press("Stop sharing");
+  await vi.waitFor(() => expect(mini.toasts.at(-1)).toBe("Not connected right now. Studio can see your highlights until the connection is back, then they go away."));
+  expect(asha.root.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(kinds()).toEqual(["mark:asha", "share:asha"]);
+  await act(async () => { space.drop(false); });
+  expect(space.entries()).toEqual([]);
+  // Nothing goes out again by itself.
+  await asha.highlight(1);
+  await settle();
+  expect(space.entries()).toEqual([]);
+});
+
 it("lets a viewer look and nothing more", async () => {
   await ashaShares();
   const vic = await open(fakeMini(space, personScope("Vic", viewer)));
