@@ -11,6 +11,11 @@ import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import { receiptReview } from "../../../src/core/receipt-apps";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
+import { KV } from "../../../../browser/src/core/types";
+import { watchActionsForAll } from "../../../../browser/src/watch/agents";
+import { ruleOf } from "../../../../browser/src/watch/core/rule";
+import type { Watch } from "../../../../browser/src/watch/core/types";
+import { WATCH_KV } from "../../../../browser/src/watch/store";
 import { cutAt, EACH, endingOf, grouped, notOpened, PART, placeText, readPlace, sharesOf } from "../../../../files/src/readfolder/plan";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import cookbook from "../../../../cookbook/src/worker";
@@ -52,6 +57,8 @@ export interface Suggested extends Card { source: Record<string, unknown>; quote
 /** Someone in Keep in touch, and on a card in People. `date` is the next birthday; `free` is what Schedule and their clock allow for a call. */
 export interface Known { id: string; name: string; company?: string; date?: string; gifts?: string[]; promises?: { id: string; text: string; by?: string; done?: string }[]; free?: string[] }
 export interface Page { url: string; title: string; text: string }
+/** A page Mini watches for the person, and what it said when it told them. */
+export interface Watched { id: string; url: string; title: string; ask: string; said?: string }
 
 export interface Home {
   notes?: { id: string; text: string }[];
@@ -65,6 +72,8 @@ export interface Home {
   spending?: Entry[];
   board?: Task[];
   pages?: Page[];
+  /** Pages Mini watches for the person. */
+  watches?: Watched[];
   people?: Known[];
   /** Dishes in Cookbook, and what is planned: a day to a dish's name. Cookbook's own worker runs, on data in memory. */
   cookbook?: { dishes: { name: string; minutes: number | null; ingredients: string[] }[]; week?: Record<string, string> };
@@ -91,6 +100,8 @@ export class World extends FakePlatform {
   spending: Entry[];
   board: Task[];
   pages: Page[];
+  /** What the Browser keeps about page watches. */
+  private kept = new Map<string, unknown>();
   people: Known[];
   reminders: { id: string; text: string; at: string }[] = [];
   notified: string[] = [];
@@ -114,6 +125,9 @@ export class World extends FakePlatform {
   private approved = new Set<string>();
   private held = new Map<string, { action: string; input: Obj }>();
   private memory: MemoryEngine;
+  /** The list the person last said yes to, and what its changes answered. */
+  private listed: { action: string; input: Obj; covered: boolean }[] = [];
+  private answers = new Map<number, unknown>();
   private kitchen: TestHost;
 
   constructor(private home: Home = {}, private person: Person = () => "allow", protected mode: Mode = "full") {
@@ -125,6 +139,9 @@ export class World extends FakePlatform {
     this.spending = structuredClone(home.spending ?? []);
     this.board = structuredClone(home.board ?? []);
     this.pages = home.pages ?? [];
+    const made = (home.watches ?? []).map((w): Watch => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, rule: ruleOf(w.ask), every: 60, once: false, tell: "notice", allowModel: true, owner: { kind: "person" }, status: "on", createdAt: NOW - 86_400_000, updatedAt: NOW - 86_400_000, until: NOW + 60 * 86_400_000, nextAt: NOW + 3_600_000, fails: 0, matches: w.said ? 1 : 0 }));
+    const events = (home.watches ?? []).flatMap((w, i) => (w.said ? [{ seq: i + 1, kind: "match", at: NOW - 5_400_000, watch: { id: w.id, url: w.url, title: w.title, ask: w.ask }, quote: w.said }] : []));
+    this.kept.set(WATCH_KV.list, { v: 1, watches: made }).set(WATCH_KV.events, { v: 1, next: made.length + 1, events });
     this.people = structuredClone(home.people ?? []);
     this.kitchen = createTestHost({ now: new Date(`${TODAY}T09:00`) });
     this.shelf = home.cookbook;
@@ -135,8 +152,19 @@ export class World extends FakePlatform {
       const call = this.held.get(request) ?? refuse("not_found", "There is no such request.");
       this.questions.push(call.action);
       if (this.person(call) === "deny") return { status: "denied", note: "No, leave it." };
-      this.approved.add(key(call.action, call.input));
+      this.approved.add(call.action === "actions.invoke/together" ? call.action : key(call.action, call.input));
       return { status: "allowed", execution: "not_run" };
+    };
+    // One question for a list of changes, as the host has it (`actions.invoke/together`, crates/mini-host/src/together.rs).
+    this.changeTogether = async (_task, o) => {
+      for (const c of o.changes) if (!this.actions.some((a) => a.id === c.action)) refuse("not_found", `No action ${c.action}`);
+      const covers = o.changes.map((c) => o.mode !== "full" && this.mode !== "read" && this.actions.find((a) => a.id === c.action)?.sideEffect === "local");
+      if (!covers.includes(true)) return { changes: covers.map(() => ({ asks: "no" as const })) };
+      const request = `req_${++this.made}`;
+      this.held.set(request, { action: "actions.invoke/together", input: { changes: o.changes } });
+      this.listed = o.changes.map((c, i) => ({ action: c.action, input: c.input as Obj, covered: !!covers[i] }));
+      this.answers = new Map();
+      return { request, expiresAt: 0, changes: covers.map((c) => ({ asks: c ? "list" as const : "itself" as const })) };
     };
     this.answerWith((q): AskResult => {
       this.questions.push(q.prompt);
@@ -150,9 +178,12 @@ export class World extends FakePlatform {
     const input = JSON.parse(JSON.stringify(sent)) as Obj;
     const def = this.actions.find((a) => a.id === action) ?? refuse("not_found", `No installed app provides ${action} here.`);
     checkInput(def, input);
-    const may = verdict(def, this.mode, this.modes.at(-1));
+    // A call for no task is the Agent app's own: an undo by the person, or of a list that could not be made whole.
+    const own = def.sideEffect === "local" && this.invocations.at(-1)?.task === undefined;
+    const may = own ? "allow" : verdict(def, this.mode, this.modes.at(-1));
     if (may === "deny") return { status: "denied", invocation: "", error: { code: "denied_by_rule", message: `Agents are in read-only mode, so ${action} was not run.` } } as InvokeResponse;
-    if (may === "ask" && !this.approved.delete(key(action, input))) {
+    const at = this.approved.has("actions.invoke/together") ? this.listed.findIndex((c) => c.action === action && key(action, filled(c.input, this.answers)) === key(action, input)) : -1;
+    if (may === "ask" && !this.listed[at]?.covered && !this.approved.delete(key(action, input))) {
       const request = `req_${++this.made}`;
       this.held.set(request, { action, input });
       return { status: "pending", request, expiresAt: 0, invocation: "" };
@@ -161,6 +192,10 @@ export class World extends FakePlatform {
     if (early) return early;
     const output = await this.app(action, input);
     this.ran.push({ action, input });
+    if (at >= 0) {
+      this.answers.set(at + 1, output);
+      this.listed[at]!.covered = false;
+    }
     return { status: "ok", output };
   }
 
@@ -187,6 +222,30 @@ export class World extends FakePlatform {
     return this.ran.filter((r) => this.actions.find((a) => a.id === r.action)?.sideEffect !== "none" && !r.action.startsWith("browser.navigate"));
   }
 
+  /** The pages watched now. */
+  get watches(): Watch[] { return (this.kept.get(WATCH_KV.list) as { watches: Watch[] }).watches; }
+  /** What the Browser's worker asks of the host for a page watch: its storage, a page, the schedule, a notice. */
+  private browserHost = async (capability: string, op: string, args: Obj = {}): Promise<unknown> => {
+    const held = (k: string) => structuredClone(this.kept.get(k));
+    switch (`${capability}/${op}`) {
+      case "storage.kv/get": return { value: held(str(args.key)) ?? null };
+      case "storage.kv/set": this.kept.set(str(args.key), structuredClone(args.value)); return {};
+      case "storage.kv/compareExchangeMany":
+        for (const [k, v] of Object.entries(args.entries as Obj)) this.kept.set(k, structuredClone(v));
+        for (const k of (args.deleteKeys as string[] | undefined) ?? []) this.kept.delete(k);
+        return { swapped: true };
+      case "net.fetch/request": {
+        const page = this.pages.find((p) => p.url === str(args.url));
+        const text = page && `<p>${page.text}</p><p>${"The rest of the page tells about the place, the people and how to get there. ".repeat(8)}</p>`;
+        return { status: page ? 200 : 404, url: args.url, headers: { "content-type": "text/html; charset=utf-8" }, size: 1000, body: `<html><head><title>${page?.title ?? ""}</title></head><body><main>${text ?? ""}</main></body></html>` };
+      }
+      case "model/models": return { models: [{ id: "m" }] };
+      case "model/complete": return { text: '{"answer":"no"}' };
+      case "schedule/list": return { schedules: [] };
+      case "host.webview/create": return refuse("unsupported_role", "There is no window.");
+      default: return {};
+    }
+  };
   /** The clock of the day as the person reads it: 09:00, wherever the test runs. */
   local = new Date(`${TODAY}T09:00`).getTime();
   /** The blocks of the plan by time: "09:15 Fix the tap". */
@@ -220,7 +279,7 @@ export class World extends FakePlatform {
 
   private id = (kind: string) => `${kind}_${++this.made + 100}`;
   private note(input: Obj): Note {
-    return this.notes.find((n) => n.id === input.id || (input.title && n.title.toLowerCase() === str(input.title).toLowerCase())) ?? refuse("worker_error", `No note with id ${str(input.id)}`);
+    return this.notes.find((n) => n.id === input.id || (input.title && n.title.toLowerCase() === str(input.title).toLowerCase())) ?? refuse("not_found", `No note with id ${str(input.id)}`);
   }
 
   private isFolder = (path: string) => this.folders.has(path) || [...this.files.keys()].some((p) => p.startsWith(`${path}/`));
@@ -450,7 +509,12 @@ export class World extends FakePlatform {
         if (fit.length !== 1) refuse("not_found", fit.length ? "More than one bill fits that name." : `There is no bill called “${str(input.name)}”.`);
         const { id, name, amount, date } = fit[0];
         fit[0].paid = input.paid !== false;
-        return { bill: { id, name, amount }, dates: [date], message: `Marked as paid: ${name}.` };
+        return { bill: { id, name, amount }, dates: [date], message: `Marked as paid: ${name}.`, undo: { action: "bills.restore.v1", input: { id: fit[0].id, change: 1 } } };
+      }
+      case "bills.restore.v1": {
+        const bill = this.bills.find((b) => b.id === input.id) ?? refuse("not_found", "There is no such bill.");
+        bill.paid = false;
+        return { bill };
       }
       case "teamboard.tasks.list.v1":
         return { board: { workspace: "Home", columns: ["To do", "Doing", "Done"].map((name) => ({ id: name, name })) }, tasks: this.board.filter((t) => (!input.column || t.column === input.column) && matches(t.title, str(input.query))) };
@@ -493,15 +557,29 @@ export class World extends FakePlatform {
         if (!at) refuse("invalid_input", "Say when: every (like \"30m\" or \"2h\"), daily (a time like \"09:00\") or at (a date and time), only one of them.");
         const reminder = { id: this.id("reminder"), text: str(input.text), at };
         this.reminders.push(reminder);
-        return { id: reminder.id, text: reminder.text, when: input.daily ? `Every day at ${at}` : input.every ? `Every ${at}` : "Once" };
+        return { id: reminder.id, text: reminder.text, when: input.daily ? `Every day at ${at}` : input.every ? `Every ${at}` : "Once", undo: { action: "platform.reminder.remove.v1", input: { id: reminder.id } } };
+      }
+      case "platform.reminder.remove.v1": {
+        const before = this.reminders.length;
+        this.reminders = this.reminders.filter((r) => r.id !== input.id);
+        return { removed: this.reminders.length < before };
       }
       case "browser.navigate.v1":
       case "browser.open.v1":
         this.page = this.pages.find((p) => p.url === str(input.url).replace(/\/$/, "")) ?? refuse("not_found", "The page could not be loaded.");
+        this.kept.set(KV.tabs, { tabs: [{ id: "tab_1", url: this.page.url, agent: true, private: false }] });
         return { ok: true, tabId: "tab_1", url: this.page.url, title: this.page.title };
       case "browser.read.v1":
         if (!this.page) refuse("not_found", "There is no agent tab open.");
         return { ...this.page, links: [] };
+      case "browser.watch.plan.v1":
+      case "browser.watch.create.v1":
+      case "browser.watch.edit.v1":
+      case "browser.watch.pause.v1":
+      case "browser.watch.remove.v1":
+      case "browser.watch.list.v1":
+        // The Browser's own handlers, called the way the host calls them for the Agent.
+        return watchActionsForAll[action](input as never, { actor: { kind: "agent", appId: "dev.mini.agent", runId: "run" } as { kind: string }, task: "run", cap: this.browserHost });
       case COMING_UP:
         // The real one (src/worker.ts), asking the apps played here as the same caller. Chores is down, so the answer has one app to name.
         return comingUp(input, { now: NOW, catalog: { actions: this.actions }, call: (id, asked) => Promise.resolve(id === "chores.list.v1" ? refuse("unavailable", "Chores is not available right now.") : this.app(id, asked)) });
@@ -524,7 +602,7 @@ export class World extends FakePlatform {
 
 /** Apps this person has and keeps nothing in: they answer, and have nothing. */
 const EMPTY: ReadonlySet<string> = new Set([
-  "agent.conversations.search.v1", "platform.reminder.list.v1", "browser.bookmarks.list.v1", "sharedcosts.groups.list.v1", "trips.list.v1", "belongings.search.v1", "keepintouch.people.search.v1",
+  "agent.conversations.search.v1", "platform.reminder.list.v1", "browser.bookmarks.list.v1", "sharedcosts.groups.list.v1", "sharedcosts.coming.v1", "bills.team.v1", "chores.team.v1", "trips.list.v1", "belongings.search.v1", "keepintouch.people.search.v1",
   "cookbook.dishes.search.v1", "flashcards.cards.search.v1", "chores.list.v1", "habits.list.v1", "moldable.search.v1", "capital.backlog.list.v1", "recipes.find.v1", "builder.apps.list.v1",
 ]);
 
@@ -539,3 +617,6 @@ function choose(q: AskQuestion, answer: string): AskResult {
   const pick = q.choices?.find((c) => (answer === "allow" ? yes : no).test(c.id) || (answer === "allow" ? yes : no).test(c.label));
   return pick ? { status: "answered", choiceId: pick.id } : { status: "answered", text: answer === "allow" ? "Yes" : "No, leave it." };
 }
+/** A listed input with the values it takes from earlier answers (`{{1.id}}`), as crates/mini-host/src/together.rs fills them. */
+const filled = (input: Obj, answers: ReadonlyMap<number, unknown>): Obj =>
+  JSON.parse(JSON.stringify(input).replace(/"\{\{(\d+)\.([\w.]+)\}\}"/g, (as, n, path) => JSON.stringify((path as string).split(".").reduce<unknown>((v, k) => (v as Obj | undefined)?.[k], answers.get(Number(n)))) ?? as)) as Obj;

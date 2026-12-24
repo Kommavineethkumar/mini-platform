@@ -10,6 +10,8 @@ import type { StockState } from "../../shop/core/stock";
 export type Rule =
   /** Anything worth showing changed. Dates, counters and a paragraph that only moved do not count. */
   | { kind: "change" }
+  /** A time, a place such as a gate, or how things stand changed: what "change" leaves out, for a flight, a train or a venue (core/pageDetails.ts). */
+  | { kind: "details" }
   /** The page says these words; with `not`, it no longer does. */
   | { kind: "says"; words: string; not?: true }
   /**
@@ -45,7 +47,7 @@ export type ProblemCode =
   | "looks_wrong"    // far less on it than usual: perhaps half loaded
   | "part_gone"      // the page is there, the part of it that is watched is not
   | "not_public"     // an address on the person's own network
-  | "blocked"        // the organisation's policy does not let it open
+  | "blocked"        // the organization's policy does not let it open
   | "not_allowed"    // the person or a rule took from the Browser what a check needs
   | "mini_error"     // Mini itself could not finish the check
   | "no_model"       // the words need a model, and none is set up or allowed
@@ -114,9 +116,10 @@ export interface Watch {
   once: boolean;
   /**
    * `summary`: it waits for the person's one summary a day (docs/design/page-updates.md). `notice`: they asked to be told right away.
-   * `quiet`: only the event is kept, for a feature that tells in its own way.
+   * `quiet`: only the event is kept, for a feature that tells in its own way. `off`: not even that, and the watch is in no list; only
+   * for the Browser's own use of a page's checks (snoozeWatch.ts).
    */
-  tell: "summary" | "notice" | "quiet";
+  tell: "summary" | "notice" | "quiet" | "off";
   /** The person agreed that the page's text goes to their model for this watch. */
   allowModel: boolean;
   owner: WatchOwner;
@@ -156,6 +159,8 @@ export interface Watch {
   /** With a `price` or `stock` rule. */
   shop?: ShopState;
 }
+/** Whether what this watch finds, or cannot read, is ever said to the person by Mini. */
+export const tellsPerson = (w: { tell: Watch["tell"] }): boolean => w.tell === "summary" || w.tell === "notice";
 
 /** What one check found. The newest `CHECKS_KEPT` of each watch are kept. */
 export interface Check {

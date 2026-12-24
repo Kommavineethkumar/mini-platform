@@ -2,6 +2,24 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Which apps agents may use
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D173 | Which apps agents may use | (Builder's call; the owner asked to see what the agent did across apps and to keep it in hand.) (1) For each app the person chooses: agents can use it, only read it, or not use it. Everything starts as "can use", so nothing changes until they choose. (2) The host decides, before rules, modes and cards: a limit only takes away, and nothing but the person's own change in Settings gives it back. (3) It holds for every agent, helpers, schedules and outside agents too, never for the person's own presses. (4) An agent cannot leave a closed step in a recipe or routine that runs later. | `crates/mini-host/src/app_limits.rs`, `docs/design/agent-apps.md`. The line under a reply is worked out from the run's own steps; there is no second log |
+
+## 2026-12-24: Many small steps in one go (see [agent-scripts.md](design/agent-scripts.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D171 | A script over many items | (Builder's call; the owner asked for more of what an agent can do across apps, at a lower cost.) (1) The Agent may write one short script in place of a call for each item. The script only looks, and lists what it would change. (2) The list is whole and shown before the first change, and each change on it is then an ordinary call: the same rules, questions, guard, limits and way back. (3) Where a plan would come first, one question about the list takes its place. (4) A no, or a new message, leaves the rest of the list alone. (5) Web pages, commands and the Agent's own memory stay out of scripts. | A script cannot use what a change gives back: that takes a second one. Its language is MoldScript, now a package that Moldable and the Agent share. |
+
+## 2026-12-24: Changes across apps, all together or not at all (extends D164; see [agent-together.md](design/agent-together.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D167 | One list, one yes, one Undo | (Builder's call; the owner asked for what the agent can do across apps.) (1) When one request needs several changes, the Agent lists all of them first and Mini asks once. The yes covers exactly those calls, once each, and never more than Full mode would allow; what always asks still asks. (2) What can be put back is made first, the rest last. (3) When one can't be made, Mini puts back the ones before it by itself, as part of what the person said yes to. This is the one use of the Undo path (D164) without a press: a fixed rule, never a choice of the model's, and only a kept copy or the way back the app itself named, never anything that sends data out of Mini. (4) Once something has gone out, nothing before it is taken away. (5) What stays, and what is not known, is said. | `crates/mini-host/src/together.rs`, `apps/agent/src/core/together.ts` and `together-run.ts`. An app that gives an action an undo adds it to `core/way-back.ts`, or the list says it can't be put back. |
+
 ## 2026-12-24: Whose skills the Agent follows (see [apps/agent.md](apps/agent.md))
 
 | # | Topic | Decision | Consequence |

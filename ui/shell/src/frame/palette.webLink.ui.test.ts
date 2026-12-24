@@ -14,12 +14,12 @@ const SNOOZE = "browser.page.snooze.v1", UNDO = "browser.page.snooze.undo.v1", L
 const WATCH = "browser.watch.create.v1", PLAN = "browser.watch.plan.v1";
 const WATCHER = [
   { id: WATCH, appId: "dev.mini.browser", appName: "Browser", title: "Watch a page", sideEffect: "external", input: { type: "object", required: ["url"], properties: { url: { type: "string" } } } },
-  { id: PLAN, appId: "dev.mini.browser", appName: "Browser", title: "Say what a page watch would look for", sideEffect: "none", input: { type: "object", properties: {} } },
+  { id: PLAN, appId: "dev.mini.browser", appName: "Browser", title: "Say what Mini would look for on a page", sideEffect: "none", input: { type: "object", properties: {} } },
 ];
 let watcher = false;
 let answer: Record<string, unknown> = {};
 const ACTIONS = [
-  { id: SNOOZE, appId: "dev.mini.browser", appName: "Browser", title: "Snooze a link", sideEffect: "local", input: { type: "object", required: ["url", "until"], properties: { url: { type: "string" }, until: { type: "string" } } } },
+  { id: SNOOZE, appId: "dev.mini.browser", appName: "Browser", title: "Snooze a link", sideEffect: "local", input: { type: "object", required: ["url", "until"], properties: { url: { type: "string" }, until: { type: "string" }, repeat: { type: "object" } } } },
   { id: UNDO, appId: "dev.mini.browser", appName: "Browser", title: "Undo snoozing a link", sideEffect: "local", input: { type: "object", properties: {} } },
 ];
 const calls: { action: string; input: Record<string, unknown> }[] = [];
@@ -99,6 +99,9 @@ describe("a pasted web link", () => {
     expect(root.querySelector('input[type="date"]')).not.toBeNull();
     expect(root.querySelector('input[type="time"]')).not.toBeNull();
     expect(calls).toEqual([]);
+    // One press is one snooze, though both the field and the form hear it.
+    await key("Enter", { ctrlKey: true });
+    expect(calls).toEqual([expect.objectContaining({ action: SNOOZE })]);
   });
 
   it("with a sign-in code in it can only be opened", async () => {
@@ -116,6 +119,15 @@ describe("“snooze” and a link", () => {
     await key("Enter");
     expect(Date.parse(String(must(calls[0]).input.until)) - Date.now()).toBeGreaterThan(110 * 60_000);
   });
+  it("comes back on the days that were typed", async () => {
+    await show(`snooze ${LINK} every monday 9am`);
+    expect(selected()).toBe("Bring it back every Monday at 9:00 AM");
+    expect(root.querySelector(".pal-detail")?.textContent).toContain("Close it when you are done, and it comes back next time.");
+    await key("Enter");
+    expect(calls).toEqual([expect.objectContaining({ action: SNOOZE, input: { url: LINK, until: expect.any(String), repeat: { at: "09:00", days: [1] } } })]);
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Comes back every Monday at 9:00 AM: example.com/plans", action: "Undo" });
+  });
+
   it("does nothing on a link that may sign someone in, and says so", async () => {
     await show(`snooze ${LINK}?token=abc123 friday`);
     expect(selected()).toBe("Mini does not keep this link");

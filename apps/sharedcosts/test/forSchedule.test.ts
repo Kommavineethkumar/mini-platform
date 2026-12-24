@@ -2,6 +2,7 @@ import { DATES_INTERFACE, type DateItem, findDatesProviders, parseDatesList } fr
 import { createTestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import manifest from "../manifest.json";
+import { costsAhead } from "../src/forSchedule";
 import worker from "../src/worker";
 import { mismatch } from "./schema";
 
@@ -75,4 +76,26 @@ it("answers only Schedule and the person", async () => {
 it("is found by Schedule", () => {
   expect(findDatesProviders(manifest.actions.map((a) => ({ ...a, appId: manifest.id, appName: manifest.name })))).toEqual([{ appId: "dev.mini.sharedcosts", appName: "Shared costs", list: "sharedcosts.dates.list.v1" }]);
   expect(manifest.provides).toContainEqual({ id: DATES_INTERFACE, version: "1.0.0" });
+});
+
+it("tells an agent the same, with the day a waiting one was due, and never shows a teammate's own cost", async () => {
+  const group = await flat(), agent = { actor: { kind: "agent", appId: "dev.mini.agent", runId: "r" }, task: "r" };
+  const { entry } = await run("cost.add", { group, what: "Rent", amount: 900, date: "2026-11-05", monthly: true });
+  await run("group.update", { group, settleBy: "2026-12-31" });
+  const out = await host.run<{ coming: object[] }>(worker, "sharedcosts.coming.v1", { to: "2027-01-10" }, agent as never);
+  expect(out).toEqual({ today: "2026-12-20", coming: [
+    { kind: "monthly", id: `${entry.id}-202612`, name: "Rent", group, groupName: "Flat 12", date: "2026-12-05" },
+    { kind: "settle", id: `${group}/settle`, name: "Settle up", group, groupName: "Flat 12", date: "2026-12-31" },
+    { kind: "monthly", id: `${entry.id}-202701`, name: "Rent", group, groupName: "Flat 12", date: "2027-01-05" },
+  ] });
+  expect(mismatch(out, manifest.actions.find((a) => a.id === "sharedcosts.coming.v1")?.output)).toBeNull();
+  expect((await host.run<{ coming: object[] }>(worker, "sharedcosts.coming.v1", {}, agent as never)).coming).toHaveLength(3);
+  await expect(run("coming", { to: "soon" })).rejects.toThrow("written like");
+  // Schedule's own list still refuses an agent.
+  await expect(dates("2026-12-20", "2027-01-10", agent)).rejects.toThrow("only for the person");
+
+  const at = { id: "g", name: "Studio", people: [{ id: "me", name: "Vee", me: true }, { id: "a", name: "Asha" }, { id: "b", name: "Ben" }], team: { place: "Studio" }, sums: { mine: 0 } };
+  const theirs = { id: "g.1", at: 1, what: "Their lunch", date: "2026-12-05", amount: 10, paid: [["a", 10]], of: [["b", 10]], monthly: true };
+  expect(costsAhead([{ group: at, entries: [theirs] }] as never, "2027-01-31", "2026-12-20")).toEqual([]);
+  expect(costsAhead([{ group: at, entries: [{ ...theirs, of: [["me", 10]] }] }] as never, "2027-01-10", "2026-12-20")).toHaveLength(1);
 });

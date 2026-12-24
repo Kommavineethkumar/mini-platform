@@ -14,7 +14,7 @@ import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
-import { netSnapshotDiffs } from "../core/snapshots";
+import { netSnapshotDiffs, snapshotName, snapshotRefs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
 import { answerParam } from "../core/usedIn";
@@ -136,7 +136,7 @@ import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { readGathered } from "./askSetReads";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
-import { OFFICE_ATTACH, officeLabel, officeReadError, readOfficeFile } from "./officeText";
+import { OFFICE_ATTACH, isPdfFile, pdfFile, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
@@ -146,6 +146,7 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
+import { keptChange, noteGroupUndone, putGroupBack, type TogetherChange } from "../core/together";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
@@ -925,6 +926,7 @@ export class Controller {
       suggestSkills: cfg.suggestSkills,
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
       context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom(), ...this.customsCrossed(conversationId) },
       origin: "ui" as const,
@@ -2402,7 +2404,7 @@ export class Controller {
   }
 
   /**
-   * Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
+   * PDF, Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
    * is added as a chip of untrusted text. What cannot be read (empty, too big, protected, damaged, too many) is said in
    * the composer by file name; the rest are still attached.
    */
@@ -2423,7 +2425,7 @@ export class Controller {
           break;
         }
         try {
-          const doc = await readOfficeFile(f, ATTACH_MAX_CHARS);
+          const doc = isPdfFile(f) ? { label: officeLabel(f.name), cutFrom: undefined, ...(await (await import("./pdfWords")).readPdfWords(f, ATTACH_MAX_CHARS)) } : await readOfficeFile(f, ATTACH_MAX_CHARS);
           if (!read.current()) break;
           if (full(doc.label)) {
             errors.push(OFFICE_ATTACH.tooMany);
@@ -2434,7 +2436,7 @@ export class Controller {
           this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === doc.label)), a] });
           added++;
         } catch (e) {
-          errors.push(`${officeLabel(f.name)}: ${officeReadError(e)}`);
+          errors.push(`${officeLabel(f.name)}: ${isPdfFile(f) ? errMessage(e) : officeReadError(e)}`);
         }
       }
     } finally {
@@ -2469,6 +2471,7 @@ export class Controller {
     const send = l.send && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
     if (l.askedIn) void readGathered(this);
+    if (l.pdfs) void this.attachDocumentFiles(l.pdfs.map(pdfFile));
   }
 
   /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
@@ -8190,6 +8193,45 @@ export class Controller {
       said = true;
       try { this.mini.ui.toast?.("One of your rules asks first. Answer in Requests and this goes on."); } catch { /* outside the shell */ }
     });
+  }
+
+  /** Undo a group of changes the agent made together (core/together.ts), newest first; what changed since, and what can't go back, stays and is said. */
+  undoTogether(runId: string, stepId: string): Promise<string | undefined> {
+    return this.oneUndo(async () => {
+      const run = this.state.runs[runId] ?? await this.store.getRun(runId);
+      const conv = this.state.conv;
+      const from = run?.steps.find((x) => x.id === stepId)?.together;
+      if (!run || !conv || !from) return "This is no longer kept.";
+      if (this.state.sessions[conv.id]?.running) return "Wait for the agent to finish first.";
+      const next = structuredClone(run);
+      const together = next.steps.find((x) => x.id === stepId)!.together!;
+      const files = (conv.checkpoints ?? []).flatMap((x) => x.files);
+      // One that was under way when Mini closed may or may not be there.
+      for (const x of together.changes) if (x.state === "making") x.state = "unknown";
+      const back: TogetherChange[] = [];
+      await putGroupBack({
+        p: this.byPress(), together, task: `together:${stepId}`,
+        ctx: conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined,
+        load: (i) => keptChange(this.store.kv, together.changes[i]!, next.steps, files),
+        onBack: (i) => {
+          const change = together.changes[i]!;
+          back.push(change);
+          const step = next.steps.find((x) => x.id === change.stepId);
+          if (step) step.takenBack = true;
+        },
+      });
+      this.set({ runs: { ...this.state.runs, [runId]: next } });
+      await this.store.saveRun(next);
+      if (back.length) await this.editConv((c) => {
+        noteGroupUndone(c, together, back);
+        const refs = new Set(back.flatMap((x) => x.copies ?? []));
+        for (const cp of c.checkpoints ?? []) {
+          const gone = cp.files.filter((f) => snapshotRefs(f).some((r) => refs.has(r))).map(snapshotName);
+          if (gone.length) cp.undone = { ...cp.undone, at: Date.now(), files: [...new Set([...(cp.undone?.files ?? []), ...gone])] };
+        }
+      }, conv.id);
+      return undefined;
+    }, (error) => error).catch(errMessage);
   }
 
   private replayHost(): ReplayHost {

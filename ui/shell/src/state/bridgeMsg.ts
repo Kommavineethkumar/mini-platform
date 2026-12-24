@@ -68,6 +68,8 @@ export type AppMessage =
   | { type: "sidebar.shows"; id: string | null }
   /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
   | { type: "shared.show"; item: ShownItem | null }
+  /** The item this view shows that can be linked to items of other apps, for this person alone (state/linkedItems.ts). */
+  | { type: "shared.linkable"; item: SharedItem | null }
   /** The person changed the item on show, or the one named here (a row of a list). `whole`: that one is the whole workspace's, also in a project. */
   | { type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
@@ -445,6 +447,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.show": {
       const item = d.item === null ? null : parseShownItem(d.item);
       return item || d.item === null ? { type: "shared.show", item } : null;
+    }
+    case "shared.linkable": {
+      const item = d.item === null ? null : parseSharedItem(d.item);
+      return item || d.item === null ? { type: "shared.linkable", item } : null;
     }
     case "pages.into": {
       const into = parsePagesInto(d.into), rows = into ? parseRowsInto(d.rows) : null;

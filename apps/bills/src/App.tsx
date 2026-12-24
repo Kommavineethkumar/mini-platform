@@ -4,6 +4,7 @@ import { saveCsv, saveIcs } from "@mini/bring/save";
 import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, pickReceipt, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack, RollingFigures } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -24,7 +25,8 @@ import { sameKeeper } from "./keeper";
 import { useBeside, useShown } from "./motion";
 import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type PriceChange, type Say, toComeText } from "./outlook";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
-import { clock, RemindDialog, useReminder } from "./RemindDialog";
+import { clock } from "./remind";
+import { RemindDialog, useReminder } from "./RemindDialog";
 import { StepBackDialog } from "./StepBackDialog";
 import { TeamDialog } from "./TeamDialog";
 import { sayPrice, sayYear } from "./Price";
@@ -75,6 +77,8 @@ export function App() {
   const [workspace, setWorkspace] = useState(() => mini.context?.workspace), [openSubKey, setSubOpen] = useState<string | null>(null);
   /** A teammate's link, or one chosen in the launcher, that waits for the list. */
   const [sent, setSent] = useState<string | null>(() => sharedOf(mini.view?.params));
+  /** One of the person's own bills, from what it is linked to in another app: it waits for the list too. */
+  const [wanted, setWanted] = useState<string | null>(null);
   /** Mini asked for the first step (`startWith: "first"`), and how often. `lined`: the first bills are being typed as lines. */
   const [first, setFirst] = useState(() => (asksFirstStep(mini.view?.params) ? 1 : 0)), [lined, setLined] = useState(false);
   const today = list?.today ?? localDay(Date.now());
@@ -87,7 +91,14 @@ export function App() {
   useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setTab("list"); setSubOpen(null); setLined(false); }), []);
   // The subscription on show is one the whole team can open, so Mini gives it a discussion and "Hand to a teammate". A person's own bill never is.
   useEffect(() => { mini.shared?.show(shownSub ?? null); }, [shownSub?.key, shownSub?.title]);
-  useEffect(() => mini.shared?.onOpen(setSent), []);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setWanted(id); else setSent(key); }), []);
+  useEffect(() => {
+    if (!wanted || !list) return;
+    setWanted(null);
+    if (!list.bills.some((b) => b.id === wanted)) { failed(new Error("That bill is not there any more.")); return; }
+    setTab((t) => (t === "team" ? "list" : t));
+    setOpenId(wanted);
+  }, [wanted, list]);
   useEffect(() => {
     if (!sent || !list || (team && subs.state === "opening")) return;
     setSent(null);
@@ -319,6 +330,8 @@ export function App() {
   const theirs = (b: BillOut) => (team ? subs.rowOf(subKey(b.id)) : undefined);
 
   const all = list?.bills ?? [], open = onTeam ? undefined : all.find((b) => b.id === openId), running = all.some((b) => b.group !== "over");
+  // For "Linked items" alone: nobody else hears of the person's own bill.
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
   const close = () => { const id = onTeam ? openSubKey : openId; if (onTeam) setSubOpen(null); else setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
   const openMore = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); };

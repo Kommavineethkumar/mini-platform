@@ -26,7 +26,7 @@ export function byThePerson(p: Pick<AgentPlatform, "invoke" | "store" | "listToo
   return { ...own, listTools: () => p.listTools() };
 }
 
-export type StayKind = "sent" | "ran" | "assistant" | "elsewhere" | "here";
+export type StayKind = "sent" | "ran" | "assistant" | "elsewhere" | "here" | "gone";
 
 export interface Stay {
   kind: StayKind;
@@ -35,7 +35,7 @@ export interface Stay {
 }
 
 /** The order the groups are shown in: what other people may have seen first. */
-const ORDER: readonly StayKind[] = ["sent", "ran", "assistant", "elsewhere", "here"];
+const ORDER: readonly StayKind[] = ["sent", "ran", "assistant", "elsewhere", "here", "gone"];
 /** What each group is called. */
 export const STAY_WORDS: Readonly<Record<StayKind, string>> = {
   sent: "Already sent or posted",
@@ -43,6 +43,7 @@ export const STAY_WORDS: Readonly<Record<StayKind, string>> = {
   assistant: "Work another assistant did by itself",
   elsewhere: "Done on websites or in other services",
   here: "Changes in Mini that have no undo",
+  gone: "You deleted the details, so Mini can’t tell what stays",
 };
 
 const BACKGROUND = toolNameWords("bash_background");
@@ -71,7 +72,7 @@ function commandOf(input: unknown): string | undefined {
 
 /** Which group a step falls in, or undefined when it did nothing that stays. */
 function kindOf(s: Step, copied: ReadonlySet<string>): StayKind | undefined {
-  if (s.simulated || s.virtual) return undefined;
+  if (s.simulated || s.virtual || s.takenBack) return undefined;
   if (s.kind === "agent") {
     // One cut short may have got part of the way, and nobody can say how far.
     if (s.status !== "ok" && s.status !== "stopped") return undefined;
@@ -103,6 +104,7 @@ export function staysDone(runs: Readonly<Record<string, Run | undefined>>, runId
       group.set(title, (group.get(title) ?? 0) + 1);
       found.set(kind, group);
     };
+    if (run.cleared) add("gone", run.title);
     // A background command's step holds only its name: the run keeps what each one was.
     for (const t of run.bgTasks ?? []) add("ran", t.command);
     for (const s of run.steps) {

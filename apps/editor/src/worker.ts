@@ -5,10 +5,13 @@ import { actionPath } from "./openPath";
 import { relPath, toHostPath } from "./paths";
 import { isNoWorkspaceError, projectWidget, recentWidget, scanChanged, type FsListEntry } from "./widgets";
 import { changesWidget, noChanges } from "./changesWidget";
-import { recentKey } from "./recent";
+import { readRecent, recentKey } from "./recent";
 import { readWork, workKey } from "./lastWork";
 import { recentScreen } from "./launcherScreen";
 import type { GitStatus, LauncherAnswer, WidgetData } from "@mini/types";
+import { changeLook, type LookAnswer, type LookAsk } from "./pagelook/change";
+import { changeClasses, type ClassesAnswer, type ClassesAsk } from "./pagelook/classes";
+import { changeInFiles, type WordsAnswer, type WordsAsk } from "./pagewords/change";
 import { readSession, sessionKey } from "./session";
 import { madeKey, readMade, withMade } from "./place";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
@@ -20,6 +23,9 @@ export type EditorActions = {
   "editor.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; content: string; size: number; sha256?: string } };
   "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean; kinFrom?: string; expectedSha256?: string }; output: { path: string; bytes: number; undo?: EditorUndo } };
   "editor.write.undo.v1": { input: { id: string; path: string; writtenHash: string }; output: { path: string; bytes: number; restored: true; undo?: EditorUndo } };
+  "editor.words.change.v1": { input: WordsAsk; output: WordsAnswer };
+  "editor.look.change.v1": { input: LookAsk; output: LookAnswer };
+  "editor.classes.change.v1": { input: ClassesAsk; output: ClassesAnswer };
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.comments.list.v1": { input: { path?: string } | undefined; output: CommentList };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
@@ -44,6 +50,11 @@ export function makerOf(kinFrom: unknown, actor: unknown): { appId: string; id: 
   if (a?.kind !== "agent" || typeof a.appId !== "string" || a.appId.trim() === APP_ID || typeof kinFrom !== "string") return undefined;
   const link = kinSourceOf({ [KIN_SOURCE_FIELD]: { id: kinFrom, appId: a.appId } });
   return link?.appId ? { appId: link.appId, id: link.id } : undefined;
+}
+
+/** Is the file still in the folder? Yes too when that can't be told: only a file known to be gone is left out. */
+async function stillThere(ctx: WorkerCtx, path: string): Promise<boolean> {
+  try { return (await ctx.cap<{ exists?: boolean } | undefined>("host.fs", "stat", { path: toHostPath(relPath(path)) }))?.exists !== false; } catch (e) { return (e as { code?: unknown })?.code !== "not_found"; }
 }
 
 /** The line the person edited last here (lastWork.ts), if that file is still there. The widget does without when it can't be told. */
@@ -150,6 +161,21 @@ async function checkExpected(ctx: WorkerCtx, rel: string, expected: unknown): Pr
   if ((await sha256Hex(held)) !== want) throw refuse(WRITE_CHANGED);
 }
 
+/** The workspace's files, for what a person changed on a page they are building: found by the words in them, read and written. */
+function folderFiles(ctx: WorkerCtx): { search(query: string): Promise<string[]>; read(path: string): Promise<string>; write(path: string, content: string): Promise<void> } {
+  let scanned: Promise<string[]> | null = null;
+  // Without the Files app, or when it does not answer, every file of the folder is looked in, up to a point.
+  const scan = () => (scanned ??= scanChanged(async (dir) => (await ctx.cap<{ entries?: FsListEntry[] }>("host.fs", "list", { path: toHostPath(dir) }))?.entries ?? []).then((r) => r.files.map((f) => f.path)));
+  return {
+    search: async (query) => {
+      const r = await ctx.invoke<{ results?: { path?: unknown; kind?: unknown }[] }>("files.search.v1", { query, maxDepth: 8, byteBudget: 5_000_000 }).catch(() => null);
+      return Array.isArray(r?.results) ? r.results.flatMap((x) => (x.kind === "file" && typeof x.path === "string" ? [x.path] : [])) : scan();
+    },
+    read: async (path) => String((await ctx.cap<{ content?: unknown }>("host.fs", "read", { path: toHostPath(path) }))?.content ?? ""),
+    write: async (path, content) => { await ctx.cap("host.fs", "write", { path: toHostPath(path), content }); ctx.log("changed from the page", path); },
+  };
+}
+
 const isPerson = (actor: unknown) => (actor as { kind?: unknown } | null | undefined)?.kind === "user";
 
 export default defineWorker<EditorActions>({
@@ -221,6 +247,15 @@ export default defineWorker<EditorActions>({
     return { path: rel, bytes: new TextEncoder().encode(kept.before).length, restored: true, ...(undo ? { undo } : {}) };
   },
 
+  /** Words a person changed on a page they are building, in the file that has them (./pagewords/change). */
+  "editor.words.change.v1": (input, ctx) => changeInFiles(input, folderFiles(ctx)),
+
+  /** How a part looks, changed on that page, in the style sheet that says so (./pagelook/change). */
+  "editor.look.change.v1": (input, ctx) => changeLook(input, folderFiles(ctx)),
+
+  /** The same where the look comes from classes that a tool makes: other classes in the code that draws the part (./pagelook/classes). */
+  "editor.classes.change.v1": (input, ctx) => changeClasses(input, folderFiles(ctx)),
+
   /**
    * The files the Editor has open in this workspace, read from the same per-workspace session the UI keeps (session.ts) in
    * storage.kv, which the host scopes to the calling workspace. Only file paths: draft tabs and their text are never kept
@@ -264,11 +299,13 @@ export default defineWorker<EditorActions>({
 
   /**
    * The "Recent files" widget: the files the person opened lately in this workspace, from the list the view keeps in
-   * storage.kv (recent.ts), which the host scopes to the calling workspace. Paths only; it reads no file.
+   * storage.kv (recent.ts), which the host scopes to the calling workspace. Paths only; it reads no file. One that is gone from
+   * the folder is left out: Home offers the first of these as the way back.
    */
   async "editor.widget.recent.v1"(_input, ctx) {
     const stored = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: recentKey(ctx.context?.workspace ?? "") });
-    return recentWidget({ stored: stored?.value });
+    const files = readRecent(stored?.value), here = await Promise.all(files.map((f) => stillThere(ctx, f.path)));
+    return recentWidget({ stored: files.filter((_, i) => here[i]) });
   },
 
   /** The "Changes to commit" widget: `status` alone, which reads the folder and changes nothing. */

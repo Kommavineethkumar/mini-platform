@@ -11,6 +11,7 @@ import { FILE_MAX, type FileChoices } from "./csv";
 import { dayInWords, dayOf } from "./days";
 import { entriesWord, knownWords } from "./importPlan";
 import { type Desk, messageOf, signedOf, spending } from "./shared";
+import { columnDecimals } from "./viewMoney";
 import type { PreviewOut } from "./worker";
 
 type Chosen = { name: string; text: string }[];
@@ -92,6 +93,7 @@ export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** Files
   const adds = preview?.adds ?? 0, several = names.length > 1, these = several ? "these files" : "this file";
   const dated = preview?.files.find((f) => f.dayExample), mixed = preview?.files.find((f) => f.signsMixed);
   const from = [...new Set(preview?.files.flatMap((f) => f.from ?? []))];
+  const decimals = columnDecimals(preview?.sample.map((e) => signedOf(e, money)) ?? [], money.cash);
   return (
     <Dialog title="Import a file" width={480} typed={adds ? [names.join("/"), choices] : []} onClose={onClose} sub="From your bank or another money app: CSV, Excel, OFX, QFX or QIF. You see what it would add before anything changes." footer={
       <>
@@ -131,7 +133,7 @@ export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** Files
             {preview.sample.length > 0 && (
               <table class="sample">
                 <caption class="sr-only">The first entries</caption>
-                <tbody>{preview.sample.map((e, i) => <tr key={i}><td class="num">{dayInWords(e.date, today)}</td><td class="ell">{nameOf(e)}</td><td class="muted">{e.category}</td><td class="num">{money.say(signedOf(e, money))}</td></tr>)}</tbody>
+                <tbody>{preview.sample.map((e, i) => <tr key={i}><td class="num">{dayInWords(e.date, today)}</td><td class="ell">{nameOf(e)}</td><td class="muted">{e.category}</td><td class="num">{money.column(signedOf(e, money), decimals)}</td></tr>)}</tbody>
               </table>
             )}
             {preview.newCategories.length > 0 && !preview.hasTheirCategories && <p>{`${preview.newCategories.length === 1 ? "New category" : "New categories"}: ${preview.newCategories.join(", ")}.`}</p>}

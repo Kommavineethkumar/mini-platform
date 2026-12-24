@@ -28,6 +28,13 @@ const refused = (action: keyof Actions & string, input: unknown) => expect(worke
 const back = (days: number) => dateText(localDay() - days);
 const add = async (input: Actions["habits.add.v1"]["input"]) => (await run("habits.add.v1", input)).habit;
 
+it("leaves a year of ticks it cannot read as it is, and says so", async () => {
+  const h = await add({ name: "Read" }), key = `ticks:${h.id}:2026`, year = { v: 2, marks: [["2026-01-05", 1]] };
+  host.kv.set(key, structuredClone(year));
+  await expect(worker["habits.tick.v1"]({ id: h.id }, host.ctx)).rejects.toThrow("The ticks of this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
+  expect(host.kv.get(key)).toEqual(year);
+});
+
 describe("adding a habit", () => {
   it("needs only a name, and is due every day from today", async () => {
     expect(await add({ name: "  Read  " })).toMatchObject({ name: "Read", every: "day", from: "2026-12-24", howOften: "Every day", status: "active", today: { due: true, state: "open", amount: 0 }, note: "Every day" });
@@ -154,11 +161,15 @@ describe("changing a habit", () => {
     await add({ name: "D" });
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["C", "A", "B", "D"]);
   });
+  it("says how to take back a new habit", async () => {
+    const made = await run("habits.add.v1", { name: "Walk" });
+    expect(made.undo).toEqual({ action: "habits.delete.v1", input: { id: made.habit.id }, title: "Take off “Walk”" });
+  });
   it("deletes and brings back with its history and its place; 30 days later it is gone for good", async () => {
     const a = await add({ name: "A", from: back(3) }); await add({ name: "B" });
     await run("habits.order.v1", { ids: [a.id] });
     await run("habits.tick.v1", { id: a.id, date: back(1) });
-    expect(await run("habits.delete.v1", { name: "A" })).toEqual({ id: a.id, name: "A" });
+    expect(await run("habits.delete.v1", { name: "A" })).toEqual({ id: a.id, name: "A", undo: { action: "habits.restore.v1", input: { id: a.id }, title: "Bring back “A”" } });
     expect((await run("habits.list.v1", {})).habits).toHaveLength(1);
     expect((await run("habits.restore.v1", { id: a.id })).habit.run.count).toBe(1);
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["A", "B"]);
@@ -358,7 +369,7 @@ describe("the launcher", () => {
 
 describe("the manifest", () => {
   it("names every action the worker has, says when to use it, and asks for no more than it needs", () => {
-    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
     for (const a of manifest.actions) {
       expect(a.description.length, a.id).toBeGreaterThan(20);
       if ("preview" in a) expect(checkActionPreview(a.preview, a.input), a.id).toMatchObject({ ok: true });

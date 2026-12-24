@@ -452,3 +452,17 @@ it("keeps More to ten rows, and everything else one press away in it", async () 
   await press(by('[role="menuitem"]', "More…"));
   for (const waited of ["Terminal profiles…", "Agent commands…", "Export output…", "Copy last command's output"]) expect(rows().some((r) => r.startsWith(waited))).toBe(true);
 });
+
+it("gives one time for a command, in the bar and in the line, however slowly the marks are handled", async () => {
+  await boot({ labsAfterFail: true });
+  const real = Date.now.bind(Date);
+  let late = 0;
+  // Each look at the clock comes 700 ms after the one before: two of them for one end would not agree.
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => { late += 700; return real() + late; });
+  try { await feed(ran("make", ERRORS(2), 2)); } finally { clock.mockRestore(); }
+  await vi.waitFor(() => expect(bar()?.textContent).toContain("Failed"));
+  const line = /Failed (?:after|in) (under 1s|\d+s)/.exec(bar()?.textContent ?? "")?.[1];
+  await press(by(".after-line button", "Close"));
+  expect(line).toBeTruthy();
+  expect(root.querySelector(".cmdpill")?.textContent).toBe(`Failed · ${line}`);
+});
