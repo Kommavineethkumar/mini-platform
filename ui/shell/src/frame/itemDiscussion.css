@@ -61,6 +61,11 @@ button.idisc-dec:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 /* Someone wrote while the reader was further up: a button at the foot takes them down. */
 .btn.idisc-new { position: absolute; left: 50%; bottom: var(--sp-2); translate: -50% 0; box-shadow: var(--pop-shadow); animation: mini-fade var(--dur-fast) var(--ease); }
 
+/* Not sent yet: between the comments and the box, as quiet as a draft. */
+.idisc-wait { flex: none; max-height: 40%; overflow-y: auto; margin: 0; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair-0); list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
+.idisc-wait .idisc-text { margin: 0; color: var(--ink2); }
+.idisc-wait .idisc-made { margin-top: var(--sp-05); }
+
 /* Writing, and handing over in its place. */
 .idisc-foot { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); border-top: 1px solid var(--hair-0); }
 .idisc-write { position: relative; }

@@ -8,6 +8,7 @@ import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { OFF_ID } from "@mini/types/discussionTidy";
 import { api } from "../api/client";
 import { politeText } from "../state/announce";
+import { parseWaiting, resetWaitingForTests, sendWaiting, waitingComments, wireWaitingComments } from "../state/waitingComments";
 import { sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedSaid, sharedViews } from "../state/sharedItems";
 import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsForTests, wireDiscussions } from "../state/itemDiscussions";
 import { inboxItems, openInboxItem } from "../state/inbox";
@@ -34,6 +35,7 @@ const portal = vi.hoisted(() => ({
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
   tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>, words: {} as Record<string, unknown>,
   picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false, noIndex: false,
+  /** The Portal takes a message, and its answer is lost on the way. */ noAnswer: false,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -73,7 +75,9 @@ vi.mock("../api/client", async (orig) => {
     if (m2[2] === "read") return {};
     if (method === "POST") {
       if (portal.viewer) throw readOnly();
-      return json({ message: say(c, "user:u_me", body.body, body) });
+      const message = say(c, "user:u_me", body.body, body);
+      if (portal.noAnswer) throw new m.HostError(504, { code: "timeout", message: "no answer" } as never);
+      return json({ message });
     }
     const q = new URLSearchParams(m2[3]), limit = Number(q.get("limit")), since = q.get("since");
     return json({ conversation: c.id, head: c.messages.length, messages: since === null ? c.messages.slice(-limit) : c.messages.filter((x) => (x.seq as number) > Number(since)).slice(0, limit), more: false });
@@ -161,7 +165,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, noIndex: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
+  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, noIndex: false, noAnswer: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -171,7 +175,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = []; mutes.value = [];
-  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); resetWordsForTests(); resetQuestionsForTests(); contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); resetWordsForTests(); resetQuestionsForTests(); resetWaitingForTests(); waitingComments.value = []; contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -384,23 +388,6 @@ describe("writing", () => {
     // From the hand-over it comes back to writing.
     await open({ hand: true }); await open({ mention: priya });
     expect(box().value).toBe("@Priya ");
-  });
-
-  it("keeps the words when it could not be sent, and sends them once on Try again", async () => {
-    await show(); await open();
-    await type(box(), "Keep me");
-    portal.offline = true;
-    await press(box(), "Enter");
-    expect(must(sheet().querySelector('[role="alert"]')).textContent).toMatch(/^Not sent\. Cannot reach Mini/);
-    expect(box().value).toBe("Keep me");
-    // It stays through closing the sheet too.
-    await act(async () => { discussionSheet.value = null; }); await flush();
-    portal.offline = false;
-    await open();
-    expect(box().value).toBe("Keep me");
-    await press(box(), "Enter");
-    expect(said()).toEqual(["Keep me"]);
-    expect(portal.convs[0].messages).toHaveLength(1);
   });
 
   it("puts its note on top of a teammate's that came first", async () => {
@@ -1170,6 +1157,132 @@ describe("asking for a look", () => {
     expect(top()).toEqual(["Waiting for you and Dev."]);
     expect(sheet().querySelector(".idisc-decs .btn")).toBeNull();
     await act(async () => { expect(runDiscussionCommand(LOOK)).toBe(false); });
+  });
+});
+
+describe("a comment without a connection", () => {
+  const status = async (to: "online" | "offline") => {
+    portal.offline = to === "offline";
+    await act(async () => { contexts.value = { ...must(contexts.value), accounts: must(contexts.value).accounts.map((a) => ({ ...a, status: to })) } as never; });
+    await flush(600); await flush();
+  };
+  const waits = () => [...document.querySelectorAll(".idisc-wait li")].map((x) => x.textContent);
+  const bodies = () => portal.convs[0]?.messages.map((m) => m.body) ?? [];
+  /** Mini closes, with all this window knew, and opens again. What is on the disk stays. */
+  const restart = async () => {
+    await act(async () => { render(null, root); sharedForgot("p"); resetDiscussionsForTests(); resetWaitingForTests(); contexts.value = null; });
+    await show();
+    await act(async () => { wireWaitingComments(); });
+  };
+
+  it("takes it out of the box, says that it waits, and sends it once when the connection is back, also after Mini was closed", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    portal.offline = true;
+    await type(box(), "Yes, @Pri"); await press(box(), "Enter"); // the person from the list
+    await type(box(), `${box().value}almost`); await press(box(), "Enter");
+    expect(box().value).toBe("");
+    expect(sheet().querySelector('[role="alert"]')).toBeNull();
+    expect(waits()).toEqual([expect.stringMatching(/^Yes, @Pri.*almost.*Not sent yet\. It goes out when you are online\./)]);
+    await restart(); await status("offline");
+    expect(bodies()).toEqual(["Ready?"]);
+    await status("online");
+    expect(bodies()).toHaveLength(2);
+    expect(entry()).toMatchObject({ count: 2, title: "Launch plan" });
+    expect(waitingComments.value).toEqual([]);
+    expect(localStorage.getItem("mini.discussions.waiting.v1")).toBeNull();
+    expect(toasts.value.map((x) => x.text)).toEqual(["Your comment on Launch plan is sent."]);
+    await status("offline"); await status("online");
+    expect(bodies()).toHaveLength(2);
+  });
+
+  it("sends one whose answer was lost only once, and does not call while the account is known to be offline", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    portal.noAnswer = true;
+    await type(box(), "Yes"); await press(box(), "Enter");
+    expect([bodies(), waits().length]).toEqual([["Ready?", "Yes"], 1]);
+    portal.noAnswer = false;
+    await status("offline");
+    portal.log = [];
+    await type(box(), "And no"); await press(box(), "Enter");
+    expect(portal.log).toEqual([]);
+    await act(async () => { wireWaitingComments(); });
+    await status("online");
+    expect(bodies()).toEqual(["Ready?", "Yes", "And no"]);
+    // The sheet is open on them, so nothing else says it.
+    expect(said()).toEqual(["Ready?", "Yes", "And no"]);
+    expect([waits(), toasts.value]).toEqual([[], []]);
+  });
+
+  it("goes back into the box to be changed, before what is written there", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    portal.offline = true;
+    await type(box(), "Yes"); await press(box(), "Enter");
+    await type(box(), "and more");
+    await click(button("Edit: Yes", sheet()));
+    expect([box().value, waits(), waitingComments.value]).toEqual(["Yes\nand more", [], []]);
+    expect(document.activeElement).toBe(box());
+    portal.offline = false;
+    await press(box(), "Enter");
+    expect(bodies()).toEqual(["Ready?", "Yes\nand more"]);
+  });
+
+  it("does not name an item nobody has commented on until the item is open again", async () => {
+    await show(); await open();
+    await status("offline");
+    await type(box(), "First"); await press(box(), "Enter");
+    // Its owner may have made it private meanwhile: no view says that it is the team's.
+    await act(async () => { discussionSheet.value = null; sharedForgot("p"); wireWaitingComments(); });
+    await status("online");
+    expect([portal.convs, portal.room.size]).toEqual([[], 0]);
+    expect(toasts.value.map((x) => x.text)).toEqual(["Your comment on Launch plan is not sent. Nobody has commented here yet. Open the item, then send it."]);
+    await show(); await status("online"); await open();
+    await click(button("Try again: First", sheet()));
+    expect(bodies()).toEqual(["First"]);
+    expect(entry()).toMatchObject({ title: "Launch plan", count: 1 });
+  });
+
+  it("says why when it is refused, keeps the words, and never sends it as somebody else", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    await status("offline");
+    await type(box(), "Yes"); await press(box(), "Enter");
+    const mine = contexts.value;
+    await act(async () => { wireWaitingComments(); contexts.value = { ...must(mine), accounts: must(mine).accounts.map((a) => ({ ...a, user: { id: "u_other", name: "Kim" } })) } as never; });
+    await status("online");
+    expect(bodies()).toEqual(["Ready?"]);
+    await act(async () => { contexts.value = mine; });
+    portal.viewer = true;
+    await status("online");
+    expect(waits()).toEqual([expect.stringContaining("Not sent. You can read this discussion but not write in it.")]);
+    expect(bodies()).toEqual(["Ready?"]);
+    // The account is taken off this computer: its words go with it.
+    await act(async () => { contexts.value = { ...must(mine), accounts: [{ ...must(mine).accounts[0], id: "acc2", status: "online" }] } as never; });
+    await act(async () => { await sendWaiting(); });
+    expect(localStorage.getItem("mini.discussions.waiting.v1")).toBeNull();
+  });
+
+  it("keeps the words in the box when the Portal refuses them at once", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    portal.viewer = true;
+    await type(box(), "Keep me"); await press(box(), "Enter");
+    expect(must(sheet().querySelector('[role="alert"]')).textContent).toBe("Not sent. You can read this discussion but not write in it.");
+    // It stays through closing the sheet too.
+    await act(async () => { discussionSheet.value = null; }); await flush();
+    portal.viewer = false;
+    await open();
+    expect([box().value, waitingComments.value]).toEqual(["Keep me", []]);
+    await press(box(), "Enter");
+    expect(bodies()).toEqual(["Ready?", "Keep me"]);
+  });
+
+  it("reads nothing it cannot use from the disk", () => {
+    const good = { id: "a", by: "u", ref: "r", at: { account: "acc", workspace: "ws" }, appId: "x", key: "k", title: "", body: "b", text: "b", picked: [], written: 1000 };
+    expect(parseWaiting([good, null, 3, { ...good, at: {} }, { ...good, body: "" }, { ...good, picked: [1] }, { ...good, items: [{}] }, { ...good, written: 1000 - 31 * 86_400_000 }], 2000)).toEqual([good]);
+    expect(parseWaiting({}, 0)).toEqual([]);
   });
 });
 

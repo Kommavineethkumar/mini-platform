@@ -15,6 +15,7 @@ import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDis
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, withLinks, type Looked, type PickedLink } from "./itemThreadLogic";
 import { itemDid, itemMoment, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
+import { addWaiting, dropWaiting, leaveWaiting, outOfReach, sendWaiting, waitingAt } from "./waitingComments";
 
 export interface Thread {
   ref: string;
@@ -259,16 +260,29 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
   try { await changeEntry(item, id, then(message, by)); return { message, noted: null }; } catch (e) { return { message, noted: explain(e) }; }
 }
 
-/** What became of something said. `warning`: it went, and there is something the person should still know. */
-export type Said = { ok: true; warning?: string } | { ok: false; message: string };
+/** What became of something said. `warning`: it went, and there is something the person should still know. `later`: it could not get out. */
+export type Said = { ok: true; warning?: string; later?: true } | { ok: false; message: string; later?: true };
+/** No connection, or no answer in time: the same message can go again. */
+const noWayOut = (e: unknown): boolean => e instanceof TypeError || (e instanceof HostError && (e.code === "upstream_error" || e.code === "timeout"));
+const notSaid = (e: unknown): Said => ({ ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e), ...(noWayOut(e) ? { later: true } : {}) });
 
-/** Send what is in the composer; when it did not go, the draft is the caller's to keep. */
+/** Send what is in the composer. Without a connection it waits and goes by itself (waitingComments.ts); a refused one stays the draft. */
 export async function sendComment(t: Thread, d: Draft): Promise<Said> {
   const body = wireBody(withLinks(d.text, d.items), d.picked);
   if (!body) return { ok: true };
+  if (utf8Bytes(body) > MESSAGE_LIMITS.bodyBytes) return { ok: false, message: TOO_LONG };
   const clientId = d.sent?.body === body ? d.sent.clientId : newId();
+  // After the ones that wait here already, so that they come in the order they were written.
+  const behind = untracked(() => waitingAt(t.ref)).some((w) => !w.why), wait = behind || outOfReach(t.item.scope);
+  const kept = addWaiting(t.item, { id: clientId, body, text: d.text, picked: d.picked, ...(d.items ? { items: d.items } : {}) }, !wait);
+  if (kept && wait) { drafts.delete(t.ref); if (behind) void sendWaiting(); return { ok: true, later: true }; }
   keepDraft(t.ref, { ...d, sent: { body, clientId } });
-  return sendWords(t, d.picked, body, clientId, () => drafts.delete(t.ref));
+  const r = await sendWords(t, d.picked, body, clientId, () => { drafts.delete(t.ref); dropWaiting(clientId); });
+  if (r.ok || !kept) return r;
+  if (!r.later) { dropWaiting(clientId); return r; }
+  drafts.delete(t.ref);
+  leaveWaiting(clientId);
+  return { ok: true, later: true };
 }
 
 /** Send a comment's body, or a question's. `gone`: it is on the Portal, whatever else is to be said of it. */
@@ -281,7 +295,15 @@ export async function sendWords(t: Thread, picked: readonly Person[], body: stri
     if (noted && !known) return { ok: true, warning: `Your comment is sent, but teammates will not see this discussion listed. ${noted}` };
     const missed = message.mentions.length ? await notReached(t, message.mentions, picked) : [];
     return missed.length ? { ok: true, warning: cannotOpen(missed, t.item.scope) } : { ok: true };
-  } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e) }; }
+  } catch (e) { return notSaid(e); }
+}
+
+/** Send a comment that waited, whether or not its item's sheet is open. */
+export async function sendKept(item: DiscussedItem, picked: readonly Person[], body: string, clientId: string): Promise<Said> {
+  try {
+    const open = thread.peek(), here = open?.ref === refOf(item) && open.status === "ready" && open.conversation;
+    return await sendWords(here ? { ...open, item } : quietThread(item, await join(item)), picked, body, clientId, () => {});
+  } catch (e) { return notSaid(e); }
 }
 
 /** An item's thread while its sheet need not be open: only what sending needs. */
