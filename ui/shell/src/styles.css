@@ -73,8 +73,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead.tb-crumb .sub { font-size: var(--fs-body); font-weight: var(--fw-regular); }
 /* A long title must give way inside its band slot (.tb-title.solo is capped above), not run past it under the island: the crumb shrinks, so the title (.ttl) and subtitle end in an ellipsis. */
 .tb-title.solo > .phead.tb-crumb { flex: 0 1 auto; max-width: 100%; }
-/* In a narrow pane the detail gives way first, then the app and the title. */
-.phead .sub { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 100 auto; }
+/* In a narrow pane the detail gives way first, then the app and the title: so much sooner that they do not lose the part of a
+   pixel that already draws an ellipsis. */
+.phead .sub { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 99999 auto; }
 /* The pane's state word ("Working", "Needs you"): the same meta step as the subtitle, agent ink when it asks for you. */
 .phead .ph-state { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .phead .ph-state[data-kind="needs"] { color: var(--agent-ink); }
