@@ -108,7 +108,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   function ask(what: MenuAsk, row: ChoreRow) {
     hold(row.id); // anything else done to it ends the wait in its old place
     if (what === "done-on" || what === "put-off" || what === "edit" || what === "share") { setDialog({ kind: what, row }); return; }
-    if (what === "ask-hand" || what === "help") return; // only of a shared one
+    if (what === "ask-hand" || what === "help" || what === "note") return; // only of a shared one
     if (what === "pause") { void setPaused(row, row.status !== "paused"); return; }
     void attempt(async () => {
       if (what === "delete") {
