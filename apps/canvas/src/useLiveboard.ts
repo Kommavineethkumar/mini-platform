@@ -12,7 +12,7 @@ import { ChatBoards } from "./chatBoards";
 import type { CanvasRoom } from "./collab";
 import type { EditConfirmation, EditRevision } from "./edits";
 import {
-  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, editBatches, focusKey, frameLabel, isFocusEntry, isTaskEntry, markSent,
+  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, cutShort, detect, editBatches, focusKey, frameLabel, isFocusEntry, isTaskEntry, markSent,
   planApply, readFrames, readResolves, stamp, sumOf, taskKey, taskOfKey, unsent, validDoc, validEntry,
   type ApplyInput, type ApplyOutput, type FocusEntry, type LiveBoardDoc, type LiveEntry, type ReadInput, type ReadOutput,
   type Stamp, type TaskEntry,
@@ -107,6 +107,8 @@ export class LiveboardEngine {
   private readonly docs = new Map<string, LiveBoardDoc>();
   /** Where each card was when it was last drawn: tells a card that was moved and changed at once from one that was only changed. */
   private readonly placed = new Map<ShapeId, { x: number; y: number }>();
+  /** Drawings that reached the board only in part, until the next look or drawing puts them in the books: with the books' sequence number then. */
+  private readonly cut = new Map<string, { entry: TaskEntry; over: number | undefined }>();
   private readonly gone = new Map<ShapeId, { by: string; at: number }>();
   /** Edit ids on their way to the Agent, and how often each has failed. */
   private readonly sending = new Set<string>();
@@ -154,8 +156,9 @@ export class LiveboardEngine {
     return run;
   }
   private entry(task: string): TaskEntry | undefined {
-    const v = this.room.get(taskKey(task))?.value;
-    return isTaskEntry(v) ? v : undefined;
+    const book = this.room.get(taskKey(task)), cut = this.cut.get(task);
+    if (cut && cut.over === book?.seq) return cut.entry;
+    return isTaskEntry(book?.value) ? book.value : undefined;
   }
   private tasks(): Array<[string, TaskEntry]> {
     const out: Array<[string, TaskEntry]> = [];
@@ -238,7 +241,8 @@ export class LiveboardEngine {
       if (!current()) return { applied: false };
       const host = this.host(), task = doc.task;
       const others = new Map(this.tasks().filter(([t]) => t !== task));
-      const plan = planApply(doc, resolves, { board: host.board(), entry: this.entry(task), others, nextId: host.nextId, now: this.now(), saving: (id) => this.canvas.get(id)?.pending === true, ...(host.cardMeasure ? { cardMeasure: host.cardMeasure } : {}) });
+      const before = this.entry(task);
+      const plan = planApply(doc, resolves, { board: host.board(), entry: before, others, nextId: host.nextId, now: this.now(), saving: (id) => this.canvas.get(id)?.pending === true, ...(host.cardMeasure ? { cardMeasure: host.cardMeasure } : {}) });
       if (!plan.ok) return { applied: false };
       if (original) {
         // Only the label may change. No new frames, redrawing, layout changes, deletions or adoption.
@@ -250,7 +254,12 @@ export class LiveboardEngine {
       // On a chat's board, which is left and come back to all the time, the books first where shapes are made: a drawing that is cut short (the board is left, Canvas closes) is then found and
       // finished by the next one, not drawn a second time beside itself.
       if (isChatBoard(this.canvas.name) && plan.ops.some((o) => o.op === "create") && !(await this.keep(taskKey(task), { ...plan.entry, status: "active", drawing: 1 }))) return { applied: false };
-      if (!current() || (plan.ops.length && await host.commitConfirmed(plan.ops, original?.frame) !== "confirmed")) return { applied: false };
+      if (!current()) return { applied: false };
+      if (plan.ops.length && await host.commitConfirmed(plan.ops, original?.frame) !== "confirmed") {
+        const part = original ? undefined : cutShort(before, plan.entry, this.host().board(), this.info);
+        if (part) this.cut.set(task, { entry: part, over: this.room.get(taskKey(task))?.seq });
+        return { applied: false };
+      }
       const touched = new Set(plan.ops.map((o) => o.id));
       if (!current()) return { applied: false };
       const entry = stamp(plan.entry, touched, this.host().board(), this.info);

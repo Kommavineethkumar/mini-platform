@@ -66,6 +66,15 @@
       "handler": "ui"
     },
     {
+      "id": "canvas.board.forget.v1",
+      "title": "Forget a deleted chat's board",
+      "description": "Removes the board of a chat or bot that was deleted, with what was kept about it, from this device. The Agent app calls it when it deletes the chat; any other caller is refused.",
+      "input": { "type": "object", "properties": { "session": { "type": "string", "minLength": 1, "maxLength": 200 } }, "required": ["session"] },
+      "output": { "type": "object", "properties": { "forgotten": { "type": "boolean" } }, "required": ["forgotten"] },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
       "id": "canvas.liveboard.read.v1",
       "title": "Read the tasks on the board",
       "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",

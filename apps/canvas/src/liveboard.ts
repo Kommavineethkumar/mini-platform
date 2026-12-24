@@ -369,6 +369,9 @@ const clip = (s: string, max: number): string => (s.length <= max ? s : s.slice(
 /** The edits that hold a shape as a person left it until the Agent has answered. */
 const HOLDS: ReadonlySet<EditKind> = new Set<EditKind>(["change", "remove", "disconnect"]);
 
+/** New words on a cable that the live board drew: they stay on it until the Agent has answered, as a card's do. */
+const relabelled = (e: BoardEdit, mine: ReadonlySet<string>): boolean => e.kind === "connect" && e.after !== undefined && !!e.shape && mine.has(e.shape);
+
 interface Aside { key: string; text: string; color: GraphColor; step?: string; shape?: ShapeId; /** The same as a card, for a board with a picture. */ face?: Omit<CardFace, "id"> }
 /** What the Agent says beside a card that a person holds. */
 const UNANSWERED = "Changed, not answered before the task ended";
@@ -395,7 +398,7 @@ function patchOf(cur: Shape, want: Shape, keep: { place?: boolean; text?: boolea
     if (attached(f) && attached(t) && !sameEnds(cur, f.shape, t.shape)) { patch.from = f; patch.to = t; }
     if (cur.fromHead !== want.fromHead) patch.fromHead = want.fromHead;
     if (cur.toHead !== want.toHead) patch.toHead = want.toHead;
-    if (want.text !== undefined && cur.text !== want.text) patch.text = want.text;
+    if (!keep.text && want.text !== undefined && (cur.text ?? "") !== want.text) patch.text = want.text;
     if (cur.cable !== want.cable) patch.cable = want.cable;
   } else if (isBox(cur) && isBox(want)) {
     if (!keep.kind && cur.kind !== want.kind) patch.kind = want.kind;
@@ -425,7 +428,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const known = new Set<ShapeId>(old?.known ?? []);
   const mine = old ? writtenIds(old) : new Set<ShapeId>();
   const stepById = new Map(doc.steps.map((s) => [s.id, s]));
-  const unwire = new Set<ShapeId>();
+  const unwire = new Set<ShapeId>(), unsaid = new Set<ShapeId>();
   const picture = doc.board, cards = new Set(picture ? ["goal", "decision", ...picture.picture.parts.map((p) => p.id), ...(picture.checks?.items ?? []).map((c) => c.id), ...(picture.thinking ?? []).map((t) => t.id)] : []);
   /** Why a card reads as it does: a note on it, or the reason for a no. By its key in the books, "s:" for a step. */
   const whys = new Map<string, string>();
@@ -438,6 +441,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     const e = p.edit, shape = isShapeId(e.shape) ? e.shape : undefined;
     if (shape && (e.kind === "add" || e.kind === "connect") && !mine.has(shape)) known.add(shape);
     if (r.verdict !== "decline") continue;
+    if (shape && relabelled(e, mine)) unsaid.add(shape);
     if (shape && e.kind === "add") {
       // Out of the flow, and the shape stays: the lines people drew between it and the Agent's shapes go.
       for (const [id, s] of board) {
@@ -456,7 +460,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const done = doc.status === "complete";
   const pending = done ? [] : Object.entries(edits);
   const held = new Set<ShapeId>();
-  for (const [, p] of pending) if (HOLDS.has(p.edit.kind) && isShapeId(p.edit.shape)) held.add(p.edit.shape);
+  for (const [, p] of pending) if (isShapeId(p.edit.shape) && (HOLDS.has(p.edit.kind) || relabelled(p.edit, mine))) held.add(p.edit.shape);
   if (ctx.saving) for (const id of mine) if (ctx.saving(id)) held.add(id);
   // A task that ends with a change to a card unanswered leaves the card as the person has it, and says so.
   const unanswered = new Set<ShapeId>();
@@ -624,7 +628,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     }
     graphEdges.forEach((e, i) => {
       const from = nodeIds.get(e.from), to = nodeIds.get(e.to), id = lineIds[i];
-      if (from && to && id) want.set(id, { kind: "connector", parent: inFrame(), from: { shape: from, side: "auto" }, to: { shape: to, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: CONNECTOR_STROKE, cable: kinds.get(lineKeys[i]) ?? "step", ...(sayings.has(lineKeys[i]) ? { text: sayings.get(lineKeys[i]) } : {}) });
+      if (from && to && id) want.set(id, { kind: "connector", parent: inFrame(), from: { shape: from, side: "auto" }, to: { shape: to, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: CONNECTOR_STROKE, cable: kinds.get(lineKeys[i]) ?? "step", ...(sayings.has(lineKeys[i]) ? { text: sayings.get(lineKeys[i]) } : unsaid.has(id) ? { text: "" } : {}) });
     });
   }
   const frameNow = board.get(frameId), frameWant = want.get(frameId);
@@ -808,6 +812,33 @@ export function stamp(entry: TaskEntry, touched: ReadonlySet<ShapeId>, board: Do
   return { ...entry, frame: one(entry.frame), steps: each(entry.steps) ?? {}, ...(lines ? { lines } : {}), ...(extra ? { extra } : {}) };
 }
 
+/**
+ * The books after a drawing that only reached the board in part, as when a teammate changed one of its shapes at that moment: what
+ * arrived reads as the live board's own, and the rest as it stood before, so that only what someone else did is still an edit.
+ * Undefined when none of it arrived.
+ */
+export function cutShort(was: TaskEntry | undefined, plan: TaskEntry, board: Doc, info: (id: ShapeId) => Stamp | undefined): TaskEntry | undefined {
+  const before = new Map((was ? everyWrote(was) : []).map((w) => [w[0], w]));
+  let arrived = false, unfinished = false;
+  const one = (w: Wrote): Wrote => {
+    const s = board.get(w[0]), seq = s && sumOf(s) === w[2] ? info(w[0])?.seq : undefined, old = before.get(w[0]);
+    if (seq && seq !== old?.[1]) { arrived = true; return w[3] ? [w[0], seq, w[2], 1] : [w[0], seq, w[2]]; }
+    if (old) return old;
+    unfinished = true;
+    return [w[0], 0, w[2]];
+  };
+  /** What the drawing was to take away and is still there stays in the books too. */
+  const each = (now: Record<string, Wrote> = {}, then: Record<string, Wrote> = {}) => ({
+    ...Object.fromEntries(Object.entries(then).filter(([k, w]) => !(k in now) && board.has(w[0]))), ...Object.fromEntries(Object.entries(now).map(([k, w]) => [k, one(w)])),
+  });
+  const next: TaskEntry = {
+    ...(was ?? plan), frame: one(plan.frame), steps: each(plan.steps, was?.steps), lines: each(plan.lines, was?.lines), extra: each(plan.extra, was?.extra), ...(plan.cells ? { cells: plan.cells } : {}), status: "active",
+  };
+  if (!arrived) return undefined;
+  if (unfinished) next.drawing = 1;
+  return next;
+}
+
 // ---------------------------------------------------------------- people's edits
 
 export interface DetectContext {
@@ -901,8 +932,12 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
     if (!about.quiet) {
       const step = about.step ? lastStep.get(about.step) : undefined;
       const near = about.line && isConnector(s) ? [s.from, s.to].flatMap((e) => (attached(e) ? stepsAt(e.shape) : [])) : about.near;
+      const words = about.line && isConnector(s) && s.cable ? text(s.text ?? "") : undefined, was = words === undefined ? undefined : ctx.last?.board?.picture.links?.find((l) => l[0] === near?.[0] && l[1] === near[1])?.[3];
+      // Typed over again before the Agent answered: only the newest words are still a question.
+      if (words !== undefined) for (const p of Object.values(edits)) if (p.edit.shape === id && p.edit.kind === "connect") delete edits[p.edit.id];
       add({ id: `${about.line ? "connect" : "change"}-${id}-${now.seq}`, ...who(now.by, now.at), kind: about.line ? "connect" : "change", shape: id,
         ...(about.step ? { step: about.step } : {}), ...(step ? { before: text(step.text) } : {}), ...(isBox(s) ? { after: text(ownText(s.text ?? "", step)) } : {}),
+        ...(was ? { before: text(was) } : {}), ...(words !== undefined ? { after: words } : {}),
         ...(near?.length ? { near } : {}) });
     }
     return keep(stays);

@@ -603,7 +603,7 @@ With **Live board** on in Settings › Labs (off by default), the Agent draws wh
 
 ### Whose board it is
 
-A chat's own board is kept on this device and nobody else sees it, also in a team workspace. The pane's title says so. Before a task starts, the Agent's composer lets you pick a workspace's or project's shared board instead, and then everyone there sees the drawing. The Agent draws on a chat's board also while Canvas shows another one.
+A chat's own board is kept on this device and nobody else sees it, also in a team workspace. The pane's title says so. Before a task starts, the Agent's composer lets you pick a workspace's or project's shared board instead, and then everyone there sees the drawing. The Agent draws on a chat's board also while Canvas shows another one. It also draws with no Canvas pane open, as long as Mini's window is open: Mini runs Canvas out of sight for it.
 
 ### What is on it
 
@@ -611,7 +611,9 @@ The drawing is made of cards: the goal, the parts of the work (stores, limits, s
 
 ### Changing a card
 
-Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays.
+Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays. A card with more than five fields shows the first five, and **More fields** shows the rest.
+
+Words you type on a cable, new or drawn by the Agent, reach it as a change like any other.
 
 The Agent hears of each change once the board has been still for about a second, and answers it on the card. When it follows, the card is drawn with your value and says what follows from it. When it does not, the card goes back and the reason stands beside it with your value. While it has not answered, your value stays on the card. A step that cannot be undone waits until every change is answered.
 
@@ -619,7 +621,7 @@ You can move, add and remove cards as any shape. A card you moved stays where yo
 
 ### Limits
 
-A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat's board is not carried to your other devices, and deleting a chat does not delete its board.
+A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat and its board both stay on the device they were made on; neither is carried to your other devices. Deleting a chat or a bot deletes its board, what Canvas kept about it included. If Canvas has that board open at that moment, the pane goes on showing it until you leave it, and a change you make there is kept again.
 
 ## Mind maps
 

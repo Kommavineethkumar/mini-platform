@@ -34,7 +34,7 @@ vi.mock("@mini/sdk", async (actual) => {
     },
   };
 });
-import type { MiniCollab } from "@mini/sdk";
+import { mini, type MiniCollab } from "@mini/sdk";
 import type { Run } from "../../agent/src/core/types";
 import worker from "../../agent/src/worker";
 import { boardPane } from "../../agent/src/ui/boardModel";
@@ -169,6 +169,24 @@ describe("a chat's own board", () => {
     const doc = { v: 1, task: "run_x", title: "Ship the report", status: "active", steps: STEPS };
     expect(await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { session: ONE } })).toMatchObject({ applied: true });
     await opening;
+    expect(await words(board(ONE))).toContain("Ship the report");
+  });
+
+  it("draws with no pane open, in the hidden Canvas the shell mounts for the call, and the pane opened later shows it", async () => {
+    await join.closePane();
+    const visible = Object.getOwnPropertyDescriptor(mini, "visible");
+    Object.defineProperty(mini, "visible", { configurable: true, get: () => false });
+    try {
+      const opening = join.openPane();
+      await until("Canvas takes calls", () => mocks.handlers.has(APPLY_ACTION));
+      const doc = { v: 1, task: "run_x", title: "Ship the report", status: "active", steps: STEPS };
+      expect(await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { ws: "-", session: ONE } })).toMatchObject({ applied: true });
+      await opening;
+    } finally {
+      await join.closePane();
+      if (visible) Object.defineProperty(mini, "visible", visible); else delete (mini as { visible?: boolean }).visible;
+    }
+    await join.openPane();
     expect(await words(board(ONE))).toContain("Ship the report");
   });
 

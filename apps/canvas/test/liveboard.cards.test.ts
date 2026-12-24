@@ -266,4 +266,28 @@ describe("words, groups and what a check holds up", () => {
     expect(said(b, "count").holds).toBeUndefined();
     expect(card(b, "count").text).not.toContain("Holds");
   });
+
+  /** What a person types on a cable, as the board's own text editor writes it. */
+  const typed = (b: Board, from: string, to: string, text: string) => { const line = between(b, from, to); b.write([{ op: "update", id: need([...b.doc].find(([, s]) => s === line), "cable")[0], patch: { text } }], ANA); };
+  it("tells the Agent the words a person types on a cable, and leaves them until it has answered", () => {
+    const b = new Board(); b.apply(whole(said4("50 rows")));
+    typed(b, "reader", "shape", "10 rows");
+    expect(b.look()).toEqual([expect.objectContaining({ kind: "connect", near: ["reader", "shape"], before: "50 rows", after: "10 rows" })]);
+    b.apply(whole(said4("50 rows")));
+    expect(between(b, "reader", "shape")?.text).toBe("10 rows");
+    typed(b, "reader", "shape", "5 rows");
+    const again = b.look();
+    expect(again.map((e) => e.after)).toEqual(["5 rows"]);
+    expect(Object.values(b.entry().edits ?? {}).map((p) => p.edit.after)).toEqual(["5 rows"]);
+    b.apply(whole(said4("50 rows")), [{ edit: again[0].id, verdict: "decline", note: "Too slow" }]);
+    expect(between(b, "reader", "shape")?.text).toBe("50 rows");
+  });
+  it("takes a person's words off a cable that had none when the Agent declines them", () => {
+    const b = new Board(); b.apply(whole());
+    typed(b, "reader", "shape", "Nightly");
+    const [e] = b.look();
+    expect(e).toMatchObject({ kind: "connect", near: ["reader", "shape"], after: "Nightly" });
+    b.apply(whole(), [{ edit: e.id, verdict: "decline", note: "It runs all day" }]);
+    expect(between(b, "reader", "shape")?.text ?? "").toBe("");
+  });
 });

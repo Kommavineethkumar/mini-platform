@@ -16,6 +16,8 @@ const OFFERED: Readonly<Record<CardFace["as"], readonly TextField[]>> = {
 };
 
 const WIDTH = 260, GAP = 12, EDGE = 8, ROOM = 320;
+/** How many fields a card opens with; the others are one press away. */
+const FIRST = 5;
 /** A step, an idea or a note comes from the plan, where its words may be this long. */
 const PLAN_TEXT = 300;
 /** Where the editor goes: beside the card, on the side with room for it, and always on the stage. */
@@ -40,7 +42,7 @@ export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
   const [change, setChange] = useState<CardChange>({});
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState(false), [more, setMore] = useState(false);
   const now = { ...was, ...change, ...(change.facts ? { facts: { ...was.facts, ...change.facts } } : {}), ...(change.object ? { object: { ...was.object, ...change.object } } : {}) } as CardFace;
   const slide = slideOf(now);
   const set = (next: CardChange) => setChange((c) => ({ ...c, ...next }));
@@ -69,6 +71,36 @@ export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
     return () => document.removeEventListener("pointerdown", away, true);
   }, []);
 
+  const words = OFFERED[was.as].map((f) => ({ key: `${id}-${f}`, row: (
+    <div key={f} class="card-edit-row">
+      <label for={`${id}-${f}`}>{LABEL[f]}</label>
+      {f === "note" || (f === "title" && was.as === "goal")
+        ? <textarea id={`${id}-${f}`} class="inp" data-field={f} rows={2} maxLength={most(f)} value={now[f] ?? ""} onInput={(e) => set({ [f]: e.currentTarget.value })} />
+        : <input id={`${id}-${f}`} class="inp" data-field={f} maxLength={most(f)} value={now[f] ?? ""} onInput={(e) => set({ [f]: e.currentTarget.value })} />}
+    </div>
+  ) }));
+  const number = slide ? [{ key: `${id}-slide`, row: (
+    <div key="slide" class="card-edit-row">
+      <label for={`${id}-slide`}>Number</label>
+      <div class="mini-range-row">
+        <input id={`${id}-slide`} class="mini-range" type="range" min={slide.min} max={slide.max} step={slide.step} value={slide.now}
+          style={{ "--p": `${((slide.now - slide.min) / (slide.max - slide.min)) * 100}%` } as never}
+          onInput={(e) => set(slideTo(now, Number(e.currentTarget.value)))} />
+        <span class="mini-range-v" aria-hidden="true">{slide.now}</span>
+      </div>
+    </div>
+  ) }] : [];
+  const facts = was.as === "step" ? [] : Object.entries(now.facts ?? {}).map(([k, v]) => ({ key: `${id}-fact-${k}`, row: (
+    <div key={`fact-${k}`} class="card-edit-row">
+      <label for={`${id}-fact-${k}`}>{k}</label>
+      <input id={`${id}-fact-${k}`} class="inp" maxLength={MAX.factValue} value={v} onInput={(e) => set({ facts: { ...change.facts, [k]: e.currentTarget.value } })} />
+    </div>
+  ) }));
+  // The number stands with the words it changes, near the top, so it is never behind the button.
+  const rows = [...words.slice(0, 2), ...number, ...words.slice(2), ...facts], next = rows[FIRST]?.key;
+  // Pressing the button takes it away, so the keyboard goes on to the first field it brought.
+  useEffect(() => { if (more && next) form.current?.querySelector<HTMLElement>(`#${CSS.escape(next)}`)?.focus(); }, [more]);
+
   const name = cardName(was);
   return (
     <form ref={form} class="card-edit" style={style} aria-label={`Change ${name}`} onSubmit={(e) => { e.preventDefault(); save(); }}
@@ -78,31 +110,8 @@ export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
         else if (e.key === "Enter" && !e.isComposing && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
       }}>
       <div class="card-edit-name">{name}</div>
-      {OFFERED[was.as].map((f) => (
-        <div key={f} class="card-edit-row">
-          <label for={`${id}-${f}`}>{LABEL[f]}</label>
-          {f === "note" || (f === "title" && was.as === "goal")
-            ? <textarea id={`${id}-${f}`} class="inp" data-field={f} rows={2} maxLength={most(f)} value={now[f] ?? ""} onInput={(e) => set({ [f]: e.currentTarget.value })} />
-            : <input id={`${id}-${f}`} class="inp" data-field={f} maxLength={most(f)} value={now[f] ?? ""} onInput={(e) => set({ [f]: e.currentTarget.value })} />}
-        </div>
-      ))}
-      {slide && (
-        <div class="card-edit-row">
-          <label for={`${id}-slide`}>Number</label>
-          <div class="mini-range-row">
-            <input id={`${id}-slide`} class="mini-range" type="range" min={slide.min} max={slide.max} step={slide.step} value={slide.now}
-              style={{ "--p": `${((slide.now - slide.min) / (slide.max - slide.min)) * 100}%` } as never}
-              onInput={(e) => set(slideTo(now, Number(e.currentTarget.value)))} />
-            <span class="mini-range-v" aria-hidden="true">{slide.now}</span>
-          </div>
-        </div>
-      )}
-      {was.as !== "step" && Object.entries(now.facts ?? {}).map(([k, v]) => (
-        <div key={k} class="card-edit-row">
-          <label for={`${id}-fact-${k}`}>{k}</label>
-          <input id={`${id}-fact-${k}`} class="inp" maxLength={MAX.factValue} value={v} onInput={(e) => set({ facts: { ...change.facts, [k]: e.currentTarget.value } })} />
-        </div>
-      ))}
+      {(more ? rows : rows.slice(0, FIRST)).map((r) => r.row)}
+      {!more && rows.length > FIRST && <Button size="sm" kind="ghost" type="button" onClick={() => setMore(true)}>More fields</Button>}
       {gone && <div class="card-edit-gone" role="alert">This card is no longer on the board, so the change was not kept. Copy what you need, then press Cancel.</div>}
       <div class="card-edit-acts">
         <Button size="sm" kind="ghost" type="button" onClick={onClose}>Cancel</Button>

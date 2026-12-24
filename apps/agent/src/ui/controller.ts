@@ -67,6 +67,7 @@ import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } 
 import { importWords } from "../core/memory/importText";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
+import { boardForgetter } from "../core/liveboard/forget";
 import { boardStatus } from "../core/liveboard/view";
 import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardChoice } from "./boardModel";
 import { nightCrewOn } from "../core/nightcrew";
@@ -623,6 +624,10 @@ export class Controller {
     this.stainSentStore = new KeptStainList({ key: STAIN_SENT_KEY, clean: cleanStainSent, kv: stainKv, local, changed: () => { if (!this.disposed) this.set({ stainSent: this.stainSentStore.list }); } });
     this.store = new AgentStore(platform.store, {
       candidateKeys: (words) => indexedSearchKeys(mini, "conversations", words, workspace),
+      onDeleted: boardForgetter(platform.store, async (action, input) => {
+        const r = await mini.invoke(action, input, { waitMs: 0 });
+        if (r.status !== "ok") throw Object.assign(new Error("Canvas did not forget the board."), { code: r.status === "denied" ? r.error?.code : r.status });
+      }),
     });
     const cfg = readSettings(init.settings);
     // Read on use: a setting changed while the app is open (who may tidy, what follows the person) applies to the sheet at once.

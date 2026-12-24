@@ -63,7 +63,11 @@ function changeOf(p: LivePicture, e: BoardEdit): Obj | undefined {
   const ids = new Set(cardsOf(p).map((c) => c.id)), who = `${e.by.name.replace(/\s+/g, " ").trim().slice(0, 40) || "Someone"} changed this`;
   if (e.kind === "connect" || e.kind === "disconnect") {
     const [a, b] = e.near ?? [], parts = new Set(p.picture.parts.map((x) => x.id));
-    return a && b && a !== b && parts.has(a) && parts.has(b) ? { picture: { links: [[a, b, ...(e.kind === "disconnect" ? ["remove"] : [])]] } } : undefined;
+    // The cable from a check to the step it holds up is drawn from the check itself.
+    if (e.kind === "disconnect" && p.checks?.items.some((c) => c.id === a && c.blocks === b)) return { checks: { items: [{ id: a, blocks: null, why: who }] } };
+    if (!a || !b || a === b || !parts.has(a) || !parts.has(b)) return undefined;
+    const kind = p.picture.links?.find((l) => l[0] === a && l[1] === b)?.[2];
+    return { picture: { links: [e.kind === "disconnect" ? [a, b, "remove"] : e.after === undefined ? [a, b, ...(kind ? [kind] : [])] : [a, b, kind ?? "flow", e.after]] } };
   }
   if (!e.card || (e.card !== "goal" && e.card !== "decision" && !ids.has(e.card))) return undefined;
   if (e.card === "goal") return e.field === "title" && e.after ? { goal: e.after } : undefined;

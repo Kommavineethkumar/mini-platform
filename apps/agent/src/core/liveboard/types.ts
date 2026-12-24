@@ -153,6 +153,7 @@ export interface LiveBoardOptions {
 
 export const APPLY_ACTION = "canvas.liveboard.apply.v1";
 export const READ_ACTION = "canvas.liveboard.read.v1";
+export const FORGET_ACTION = "canvas.board.forget.v1";
 export const BOARD_ACTION = "agent.run.board.v1";
 
 export const MAX_STEPS = 60;

@@ -933,6 +933,8 @@ export class AgentStore {
     now?: () => number;
     onIndexError?: (id: string, error: unknown) => void;
     candidateKeys?: CandidateKeys;
+    /** A chat's deletion is complete: what other apps keep for it can go. Its failure never fails the deletion. */
+    onDeleted?: (id: string) => Promise<void>;
   } = {}) {
     this.now = o.now ?? Date.now;
   }
@@ -2240,6 +2242,7 @@ export class AgentStore {
     if (!done) throw new Error("The chat's runs kept changing while it was being deleted. Delete it again to finish.");
     await this.updateIndex<ConversationSummary>(K.convIndex, (list) => list.filter((x) => x.id !== id));
     await this.forgetDeleting(id);
+    try { await this.o.onDeleted?.(id); } catch { /* the chat is gone whatever another app answers */ }
   }
 
   /**

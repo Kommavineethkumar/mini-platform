@@ -32,9 +32,10 @@ export function takeEdits(state: LiveBoardState, delivered: readonly BoardEdit[]
     const step = edit.step && ids.has(edit.step) ? edit.step : edit.near?.find((n) => ids.has(n)) ?? (aboutPicture(state.doc, edit) ? undefined : currentStep(state.doc));
     fresh.push({ edit, state: "new", ...(step ? { step } : {}) });
   }
-  // A field changed again (or undone) before the first change was answered: only the newest is still a question.
-  const newest = new Map([...state.edits.filter((t) => OPEN.includes(t.state)), ...fresh].flatMap((t) => (t.edit.card && t.edit.field ? [[`${t.edit.card} ${t.edit.field}`, t.edit.id] as const] : [])));
-  const passed = (t: TrackedEdit): boolean => OPEN.includes(t.state) && !!t.edit.card && !!t.edit.field && newest.get(`${t.edit.card} ${t.edit.field}`) !== t.edit.id;
+  // A field, or the words on a cable, changed again (or undone) before the first change was answered: only the newest is still a question.
+  const about = ({ edit: e }: TrackedEdit): string | undefined => (e.card && e.field ? `${e.card} ${e.field}` : e.kind === "connect" && e.shape && e.after !== undefined ? `line ${e.shape}` : undefined);
+  const newest = new Map([...state.edits.filter((t) => OPEN.includes(t.state)), ...fresh].flatMap((t) => { const k = about(t); return k ? [[k, t.edit.id] as const] : []; }));
+  const passed = (t: TrackedEdit): boolean => { const k = about(t); return OPEN.includes(t.state) && !!k && newest.get(k) !== t.edit.id; };
   const gone = new Set([...state.edits, ...fresh].filter(passed).map((t) => t.edit.id));
   if (gone.size) {
     state.edits = state.edits.filter((t) => !gone.has(t.edit.id));

@@ -80,6 +80,7 @@ describe("CardEditor", () => {
     const step = open({ as: "step", id: "s", title: "Send", state: "todo", n: 2 });
     expect([...step.at.querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Title"]);
     const e = open(limit({ facts: { Cost: "$20", Time: "2 days" } }));
+    await e.click("More fields");
     expect(e.field("Value").maxLength).toBe(32);
     await e.type("Cost", "$30");
     await e.submit();
@@ -112,5 +113,17 @@ describe("where the editor goes", () => {
     expect(besideCard({ x: 100, y: 80, w: 180 }, { w: 900, h: 700 })).toEqual({ left: 292, top: 80, maxHeight: 612 });
     expect(besideCard({ x: 600, y: 80, w: 180 }, { w: 900, h: 700 })).toEqual({ left: 328, top: 80, maxHeight: 612 });
     expect(besideCard({ x: -400, y: 900, w: 180 }, { w: 300, h: 700 })).toEqual({ left: 8, top: 380, maxHeight: 312 });
+  });
+  it("shows five fields first, the number among them, and the rest behind More fields", async () => {
+    const e = open(limit({ note: "By date", facts: { Owner: "Ana", Cost: "$4", Region: "EU" } })), labels = () => [...e.at.querySelectorAll("label")].map((l) => l.textContent);
+    expect(labels()).toEqual(["Title", "Value", "Number", "Note", "When"]);
+    await e.click("More fields");
+    expect(labels()).toEqual(["Title", "Value", "Number", "Note", "When", "Owner", "Cost", "Region"]);
+    expect(document.activeElement).toBe(e.field("Owner"));
+    await e.type("Cost", "$5"); await e.submit();
+    expect(e.onSave).toHaveBeenCalledWith({ facts: { Cost: "$5" } });
+  });
+  it("offers no More fields when all fit", () => {
+    expect(open(limit()).at.textContent).not.toContain("More fields");
   });
 });
