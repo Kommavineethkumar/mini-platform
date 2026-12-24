@@ -144,6 +144,8 @@ const selectionText = () => { try { return String(window.getSelection() ?? ""); 
 const paragraphsOn = () => { try { return (mini.settings as { copyParagraphs?: unknown } | undefined)?.copyParagraphs !== false; } catch { return true; } };
 /** Read to the end and no text found: pictures of pages. A text that failed to read is not one. */
 const isScan = (st: DocState) => st.textless && !st.textFailed;
+/** Said where a search of one would answer "No matches", though the words are plain to see on the page. */
+const SCAN_WORDS = "This PDF is a scan: its pages are pictures, so its words can’t be searched.";
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** The Portal as the signed-in person, when this workspace has an account; null keeps Reader a plain PDF reader. */
@@ -290,8 +292,6 @@ export function App() {
   const pendingPrefEdits = useRef<Partial<Prefs>>({});
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-
-  // Fill in and sign (Labs: the Reader's `labsFillSign`; fill/): a form is filled in on its pages, whatever view is kept.
   // What was chosen last, anywhere; the PDF on screen may be in a view of its own (useOwnView.ts).
   const lastPrefs = useRef(prefs);
   const ownView = useOwnView({ session, last: () => lastPrefs.current, show: (own) => {
@@ -299,6 +299,8 @@ export function App() {
     prefsRef.current = next;
     setPrefs(next);
   } });
+
+  // Fill in and sign (Labs: the Reader's `labsFillSign`; fill/): a form is filled in on its pages, whatever view is kept.
   const fill = useFill({ session, pages: pagesHandle, say: (t) => say(t), tell: (t) => mini.ui.toast(t), problem: setNotice, focusPage: () => scroller.current?.focus({ preventScroll: true }),
     busy: !!notice || findOpen || !!presented }, s);
   const view = fill.on ? "page" : effectiveView(prefs.view, width, isScan(s));
@@ -436,11 +438,11 @@ export function App() {
     const next = cleanPrefs(edits, base);
     const delta = Object.fromEntries((Object.keys(edits) as Array<keyof Prefs>).map(key => [key, next[key]]));
     prefsRef.current = next;
-    setPrefs(next);
-    if (initialPrefEdits.current) Object.assign(initialPrefEdits.current, delta);
     lastPrefs.current = { ...lastPrefs.current, ...delta };
-    Object.assign(pendingPrefEdits.current, delta);
+    setPrefs(next);
     ownView.changed(delta, next);
+    if (initialPrefEdits.current) Object.assign(initialPrefEdits.current, delta);
+    Object.assign(pendingPrefEdits.current, delta);
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(flushPrefs, 400);
   }, [flushPrefs]);
@@ -1431,9 +1433,9 @@ export function App() {
       await opening;
     } catch (e) { if (sameWorkspace(pathContext, activeContext())) setNotice(explain(e)); }
   };
+  const [takenOff, setTakenOff] = useState<readonly string[]>([]);
   const removal = useRemoveRecent({
     docs: () => recent, problem: setNotice, reload: () => loadRecent(activeContext()),
-  const [takenOff, setTakenOff] = useState<readonly string[]>([]);
     take: (path) => { setTakenOff((t) => [...t, path]); setRecent((r) => (r?.documents ? { ...r, documents: r.documents.filter((d) => d.path !== path) } : r)); },
   });
   const bookmarks = useBookmarks({ session, label: (page) => pageLabels?.[page - 1] || String(page), say, problem: setNotice, moves: home.moves });
@@ -1793,7 +1795,7 @@ export function App() {
   const side = {
     tab, onTab: setTab, outline: s.outline, times: chapterTime?.times, outlineRead: s.outlineRead, textFailed: s.textFailed,
     chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
-    onPage: onSidePage, onClose: () => setSidebar(false), onFind: () => ui.current.focusFind(), pagesPanel,
+    noWords: isScan(s) ? SCAN_WORDS : undefined, onPage: onSidePage, onClose: () => setSidebar(false), onFind: () => ui.current.focusFind(), pagesPanel,
     bookmarks: <BookmarkList current={s.page} onPage={onSidePage} onRemove={(n) => void bookmarks.remove(n)}
       rows={bookmarks.pages.map((page) => ({ page, label: pageLabels?.[page - 1] || String(page), words: bookmarkWords(page, s.outline, model) }))} />,
   };
@@ -1899,7 +1901,7 @@ export function App() {
             {/* The "/" key comes back here from the page; its keycap shows while the field is empty and not in use. */}
             {!findText && <span class="find-key" aria-hidden="true"><Kbd>/</Kbd></span>}
             {view === "page"
-              ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
+              ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{isScan(s) ? query && <span class="sr">{SCAN_WORDS}</span> : pf.count}</span>
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${reflowMatchCount}` : "No matches") : ""}</span>}
             {/* At rest the bar is the field and Close. The steps arrive with a query; the count above stays mounted (and
                 empty) so its live region is in place before the first result is announced. */}
@@ -1909,7 +1911,8 @@ export function App() {
             </>}
             <button type="button" class="tool plain" aria-label="Close find" title="Close find (Esc)" onClick={closeFind}><Icon name="x" size={14} /></button>
             {findPending && <span class="searching">Searching…</span>}
-            {view === "page" && (findText || matchCase || wholeWord) && <div class="opts">
+            {view === "page" && query && isScan(s) && !(sidebar && tab === "results") && <p class="opts scan" aria-hidden="true">{SCAN_WORDS}</p>}
+            {view === "page" && !isScan(s) && (findText || matchCase || wholeWord) && <div class="opts">
               <label class="opt"><Toggle on={matchCase} onChange={setFindOption(setMatchCase, wholeWord)} label="Match case" /><span aria-hidden="true">Match case</span></label>
               <label class="opt"><Toggle on={wholeWord} onChange={setFindOption(setWholeWord, matchCase)} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
               {/* Outside the count's live region: progress is not announced as it goes. */}
@@ -1991,9 +1994,9 @@ export function App() {
       {ready && !presenting && sidebar && (
         view === "page"
           // Page hits come in as pages are read: the list shows them, and how far the search has got, from the start.
-          ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching} incompleteSearch={pf.incompleteResults}
+          ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching} incompleteSearch={pf.incompleteResults} currentHit={pf.current ? pf.hits.indexOf(pf.current) : -1} findOpts={findOpts}
               onHit={(h) => { if (currentFindResult() && pf.pick(h)) narrowClose(); }} />
-          : <Sidebar {...side} hits={found.hits} totalHits={found.total}
+          : <Sidebar {...side} hits={found.hits} totalHits={found.total} currentHit={found.hits.length ? cursor : -1}
               onHit={(h) => {
                 if (currentFindResult() && ui.current.view() === "reflow" && chooseReflowHit(found.hits.indexOf(h))) narrowClose();
               }} />
