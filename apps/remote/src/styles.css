@@ -487,6 +487,15 @@ textarea { resize: vertical; min-height: 64px; }
 .tm-one .pp-acts { margin-top: var(--sp-1); }
 .tm-one .tb-btn { min-height: 44px; /* style-ok: a thumb's size */ }
 
+/* "Your status" on the paired phone: one row until it is pressed or something is said. */
+.ms-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ms-top > .m-h { margin: 0; }
+.ms-words { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.ms-form { display: flex; flex-direction: column; gap: var(--sp-25); }
+.ms-form > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.ms-do { display: flex; justify-content: flex-end; gap: var(--sp-15); }
+.ms :is(.tb-btn, .btn, .chip) { min-height: 44px; /* style-ok: a thumb's size */ }
+
 /* The run on the phone (Labs: labs.runcard): a pinned card for each running Agent run on the Mac, with its plan, progress, Steer
    chips and a two-press Stop. The bar is the agent's own colour; Stop's second press is the only danger-filled control. */
 .rc { display: flex; flex-direction: column; gap: var(--sp-2); }

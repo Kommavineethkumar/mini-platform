@@ -18,7 +18,9 @@ import { Hand } from "./Hand";
 import { handCommand, type HandWire } from "../remotehand";
 import { PhonePad } from "./PhonePad";
 import { padCommand, type PadWire } from "../phonepad";
+import { MyStatus } from "./MyStatus";
 import { TeamCards } from "./TeamCards";
+import { statusCommand, type StatusWire } from "../mystatus";
 import { teamCommand, type TeamWire } from "../teamcard";
 import { RunCards } from "./RunCards";
 import { runCardCommand, type RunCardWire } from "../runcard";
@@ -66,6 +68,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   // The pad an app puts on the phone while it presents: only on a paired phone.
   const sendPad = useCallback((params: PadWire) => ctl.source.send(padCommand(params), null), [ctl.source]);
   const sendTeam = useCallback((params: TeamWire) => ctl.source.send(teamCommand(params), null), [ctl.source]);
+  const sendStatus = useCallback((params: StatusWire) => ctl.source.send(statusCommand(params), null), [ctl.source]);
   // Presenting and the top bar are one tap away in the strip: its alerts pill, or More → "Top bar and system".
   const toggleDnd = () => {
     ctl.haptic();
@@ -111,6 +114,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             {phone && <RunningNow ctl={ctl} runCards={!!s.runcard?.runs.length} />}
             <FocusedApp ctl={ctl} />
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
+            {phone && <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />}
             <h2 class="m-h">Actions</h2>
             <ActionsList ctl={ctl} />
             <AppOptions ctl={ctl} />
