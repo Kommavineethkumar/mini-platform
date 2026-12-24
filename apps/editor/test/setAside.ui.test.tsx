@@ -134,7 +134,7 @@ it("asks before it deletes, and deletes only then", async () => {
   await setAside();
   await act(async () => { root.querySelector<HTMLButtonElement>(".sa-what")?.click(); });
   await press("Delete…");
-  await soon(() => expect(dialog()?.textContent).toContain("The changes to 3 files are only in this set-aside copy. This can't be undone."));
+  await soon(() => expect(dialog()?.textContent).toContain("The set-aside copy of your changes to 3 files goes. This can't be undone."));
   await press("Keep them"); expect(mocks.stash).not.toContain("drop");
   await press("Delete…"); await press("Delete for good");
   await soon(() => expect(kept()).toEqual([])); expect(h().run("stash", "list")).toBe("");
@@ -151,7 +151,7 @@ it("only some files: the command goes to Terminal and nothing is done here", asy
 });
 
 it("edits that are not saved are saved first, on a press, and never lost", async () => {
-  await mount({ labsCommit: true, autosave: "off" }); await open("a.txt"); await type("typed "); h().put("b.txt", "B\n"); await back();
+  await mount({ labsCommit: true, autosave: false }); await open("a.txt"); await type("typed "); h().put("b.txt", "B\n"); await back();
   await changesOpen(); await press("Set these aside…");
   await soon(() => expect(dialog()?.textContent).toContain("a.txt has edits that are not saved. Save it first"));
   expect(find("Set aside")?.disabled).toBe(true);

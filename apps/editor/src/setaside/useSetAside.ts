@@ -82,6 +82,9 @@ export function useSetAside(d: SetAsideDeps): SetAside {
     const once = async () => {
       const mine = turn.current, got = await (async () => mini.git.stashList(repo()))().catch(() => null);
       if (mine !== turn.current) return;
+      // Set aside or brought back in Terminal meanwhile: what the last press here did is no longer the news.
+      const { host } = now.current.commits, was = listRef.current;
+      if (got && was && !host.state().busy && got.map((s) => s.sha).join() !== was.map((a) => a.sha).join()) host.hush();
       put(got && got.map(({ sha, branch: b, message, at }) => ({ sha, branch: b, message, at, files: files.current.get(sha) })));
       await Promise.all((got ?? []).slice(0, READ).map((s) => readFiles(s.sha)));
     };
@@ -104,7 +107,7 @@ export function useSetAside(d: SetAsideDeps): SetAside {
     if (!commits.on) { setBranch(git.current); void look(); }
     if (last.current !== null && last.current !== git.current) setCameTo(git.current);
     last.current = git.current;
-  }, [git, look]);
+  }, [git, commits.on, look]);
   useEffect(() => {
     const reset = () => { turn.current++; files.current.clear(); last.current = null; put(null); open(null); setBranch(null); setCameTo(null); };
     if (!on) { reset(); return; }

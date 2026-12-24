@@ -1,7 +1,7 @@
 // Set changes aside: the three dialogs. What goes aside and a few words for it; what was set aside, file by file, to read before
 // it comes back; and the question before a set-aside copy is deleted, which can't be undone.
 import { useEffect, useId, useState } from "preact/hooks";
-import { Button, Dialog, Empty, formatShortcut, Icon, Spinner } from "@mini/kit";
+import { Button, Dialog, Empty, Icon, Spinner } from "@mini/kit";
 import type { FileDiff } from "../commit/model";
 import { DiffView } from "../DiffView";
 import { FileName } from "../fileName";
@@ -32,7 +32,7 @@ function Save({ aside, ask: { files, all, total, idea } }: { aside: SetAside; as
     <Dialog title={`Set ${filesWord(n)} aside?`} width={480} first="input" onClose={close} footer={<>
       <Button onClick={close}>Cancel</Button>
       {some && <Button disabled={aside.unsaved().length > 0} onClick={everything}>Set all {total.toLocaleString("en-US")} aside</Button>}
-      <Button kind="primary" disabled={late.length > 0 || !!why} title={some ? "Nothing runs until you press Enter there" : formatShortcut("Mod+Enter")} onClick={go}>{some ? "Put the command in Terminal" : "Set aside"}</Button>
+      <Button kind="primary" disabled={late.length > 0 || !!why} title={some ? "Nothing runs until you press Enter there" : undefined} onClick={go}>{some ? "Put the command in Terminal" : "Set aside"}</Button>
     </>}>
       <div class="sa-form" onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); go(); } }}>
         <p>{some ? `These go out of the folder and are kept for later: ${names(files.map((f) => f.path))}. The Editor can only set aside all changes at once, so for these alone it puts the command in Terminal, for you to start.`
@@ -55,7 +55,6 @@ function Look({ aside, a }: { aside: SetAside; a: Aside }) {
     <Dialog title={a.message || "Changes set aside"} sub={asideWords({ ...a, message: null }, a.message ? aside.branch : null, Date.now())} width={760} onClose={close} footer={<>
       <Button kind="ghost" onClick={() => aside.open({ what: "delete", sha: a.sha, back: true })}>Delete…</Button>
       <span class="sa-grow" />
-      <Button onClick={close}>Close</Button>
       <Button kind="primary" onClick={() => { close(); void aside.bringBack(a.sha); }}>Bring back</Button>
     </>}>
       {!files ? files === null ? <Empty icon="warn" title="Can't read what is in it" sub="It is still kept, and can be brought back." /> : <Spinner color="var(--muted)" />
@@ -93,7 +92,7 @@ function Delete({ aside, a, back }: { aside: SetAside; a: Aside; back: boolean }
   return (
     <Dialog title="Delete these changes for good?" sub={asideWords(a, aside.branch, Date.now())} width={440} alert onClose={close}
       footer={<><Button onClick={close}>Keep them</Button><Button kind="danger" onClick={() => { aside.open(null); void aside.drop(a.sha); }}>Delete for good</Button></>}>
-      <p>{a.files?.length ? `The changes to ${filesWord(a.files.length)} are` : "They are"} only in this set-aside copy. This can't be undone.</p>
+      <p>{a.files?.length ? `The set-aside copy of your changes to ${filesWord(a.files.length)} goes.` : "The set-aside copy goes."} This can't be undone.</p>
     </Dialog>
   );
 }
