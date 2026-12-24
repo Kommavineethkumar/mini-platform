@@ -2,7 +2,6 @@
 // The Browser's bar in the top band (docs/design/browser-chrome-in-topbar.md): it takes the title's place with a domain pill, carries the
 // app's page items and one More menu, opens an address field with suggestions, hands the band to the right view among several panes,
 // steps aside in narrow windows, and sends every press back to the app as a `toolbar.*` command.
-import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
