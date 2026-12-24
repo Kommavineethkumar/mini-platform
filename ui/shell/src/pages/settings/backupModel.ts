@@ -44,14 +44,13 @@ export function undoneLine(r: RestoreUndone): string {
   ]);
 }
 
-/** Where restored data is found: a backup keeps its own workspaces, and nobody looks for their notes in another one unasked. */
-export function workspaceLine(w: { names?: string[] } | undefined): string | undefined {
+/** The workspaces a restore adds: nobody looks for their notes in another workspace unasked. `did` once it has happened. */
+export function workspaceLine(w: { names?: string[] } | undefined, did = false): string | undefined {
   const names = w?.names ?? [];
   if (!names.length) return undefined;
-  const shown = names.slice(0, 3).join(", ");
   const more = names.length - 3;
-  return names.length === 1 ? `Your data comes back in its own workspace: ${shown}. Switch workspaces at the top of the sidebar.`
-    : `Your data comes back in its own workspaces: ${shown}${more > 0 ? ` and ${more} more` : ""}. Switch workspaces at the top of the sidebar.`;
+  const what = names.length === 1 ? `the workspace ${names[0]}` : `the workspaces ${names.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return `${did ? "Added" : "Adds"} ${what}. Switch workspaces at the top of the sidebar to see what is in ${names.length === 1 ? "it" : "them"}.`;
 }
 
 // ---------------------------------------------------------------- choosing what comes back
@@ -137,7 +136,7 @@ export function restoreSummary(r: RestoreReport): string {
     replaced > 0 && `Replaced ${count(replaced, "older entry", "older entries")}.`,
     kept > 0 && `${count(kept, "entry differs and stays", "entries differ and stay")} as ${kept === 1 ? "it was" : "they were"} here.`,
     ...(r.kv?.appsLeftOut ?? []).map((l) => l.why),
-    workspaceLine(r.workspaces),
+    workspaceLine(r.workspaces, true),
   ]);
 }
 

@@ -106,7 +106,9 @@ function useChoice(seen: RestorePreview | undefined) {
 function Choices({ seen, choice: c }: { seen: RestorePreview; choice: ReturnType<typeof useChoice> }) {
   const [all, setAll] = useState(false);
   const shown = all || c.lines.length <= LINES ? c.lines : c.lines.slice(0, LINES);
-  const places = c.ticked.size > 0 && c.lines.length > 0 ? workspaceLine(seen.workspaces) : undefined;
+  // With less than everything chosen, only the workspaces the chosen data is in come along.
+  const some = c.lines.some((l) => !l.disabled && !c.ticked.has(l.id));
+  const places = seen.workspaces.names?.length ? (some ? "What you choose comes back in the workspace it was in." : workspaceLine(seen.workspaces)) : undefined;
   return (
     <>
       {c.lines.length > 0 ? (

@@ -53,8 +53,8 @@ describe("where it is found afterwards", () => {
   it("names the workspaces that come along, and says nothing when none do", () => {
     expect(workspaceLine(undefined)).toBeUndefined();
     expect(workspaceLine({ names: [] })).toBeUndefined();
-    expect(workspaceLine({ names: ["Writing"] })).toBe("Your data comes back in its own workspace: Writing. Switch workspaces at the top of the sidebar.");
-    expect(workspaceLine({ names: ["A", "B", "C", "D"] })).toContain("workspaces: A, B, C and 1 more.");
+    expect(workspaceLine({ names: ["Writing"] })).toBe("Adds the workspace Writing. Switch workspaces at the top of the sidebar to see what is in it.");
+    expect(workspaceLine({ names: ["A", "B", "C", "D"] }, true)).toBe("Added the workspaces A, B, C and 1 more. Switch workspaces at the top of the sidebar to see what is in them.");
   });
   it("says what Mini's own part is", () => {
     expect(restoreLines(preview({ apps: [app("core", "Mini itself", { add: 2 })] })).lines[0]?.note).toBe("Schedules, lists and other things Mini keeps. 2 to add");
