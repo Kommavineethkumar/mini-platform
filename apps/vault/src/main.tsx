@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, useListMotion } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -312,6 +312,8 @@ export function App() {
   const generatedStore = useRef<GeneratedStore>({ secret: "", rating: "", listeners: new Set() }).current;
   const request = useRef(0);
   const items = useMemo(() => filterItems(vault.items, query, filter), [vault.items, query, filter]);
+  const listRef = useRef<HTMLUListElement>(null);
+  useListMotion(listRef, items.map(item => item.id), { view: `${filter}|${query}` });
   const reused = useMemo(() => reuse.current?.groups(vault.items.filter(item => item.kind === "login").map(item => item.id)) ?? new Map<string, string[]>(), [vault.items, reuseTick]);
 
   // Mini holds a vault call until the person answers its approval request, and says nothing meanwhile: after a
@@ -586,8 +588,8 @@ export function App() {
 
         <div class={`browse${detail ? " with-detail" : ""}`}>
           {vault.status === "unlocked" && (items.length ? // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
-          <ul class="item-list" role="list" aria-label="Items">
-            {items.map(item => <li key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
+          <ul class="item-list" role="list" aria-label="Items" ref={listRef}>
+            {items.map(item => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
               <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} onClick={() => { setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">

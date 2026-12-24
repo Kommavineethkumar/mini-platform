@@ -99,7 +99,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
   return (
     <Page>
-      <PageHead title="Projects" sub="Progress, overdue work and what is yours, across every project you can see." count={all.filter((r) => r.kind === "project").length || undefined}
+      <PageHead title="Projects" sub={projectsLine(all.filter((r) => r.kind === "project").length)}
         right={s.isAdmin ? <Button kind={all.length > 0 ? "primary" : undefined} icon="plus" onClick={() => s.go("adminws")}>New project</Button> : undefined}
         more={s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : undefined} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
@@ -158,6 +158,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
   );
 }
 
+/** What the page holds, with the number in words rather than a bare count beside the line. */
+export const projectsLine = (n: number) => `${n ? `${plural(n, "project")}. ` : ""}Progress, overdue work and what is yours, across every project you can see.`;
+
 /** The notices a search still matches: by the project or workspace name, as the project rows are. */
 export function lostMatching(list: AccessNotice[], q: string): AccessNotice[] {
   const t = q.trim().toLowerCase();
@@ -196,7 +199,8 @@ function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: Proje
           <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
           <span class="muted ell" style={{ fontSize: "var(--fs-meta)", maxWidth: "100%" }}>{row.kind === "workspace" ? "Workspace board" : row.workspaceName}{row.targetDate ? ` · Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}` : ""}{row.leadName ? ` · Lead ${row.leadName}` : ""}</span>
         </button>
-        {(countsStatus === "known" || row.healthFrom !== "tasks") && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
+        {/* Health worked out from tasks says nothing about a board with none: "No tasks yet" under the bar is the fact. */}
+        {(row.healthFrom !== "tasks" || (countsStatus === "known" && row.total > 0)) && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
       </div>
       {row.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.description}</div>}
       {countsStatus === "known" ? <Progress row={row} /> : <span class="muted">

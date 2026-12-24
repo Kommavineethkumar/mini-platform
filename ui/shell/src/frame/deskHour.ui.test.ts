@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-// The desk at this hour (Labs), in the shell: with the switch off the start page is unchanged. On, the first empty pane is
-// a desk lit by the device's clock (morning, afternoon, evening lamp, night) with the start page's own buttons still on the
-// wall; the next thing sits on it as a note (and its plain card does not show twice), today's next Schedule event as a
-// card, a kept Cairn stone, the season, the lit pane; each opens with one press and nothing happens on its own; nothing
-// with a title shows while presenting; the scene carries both the drifting and the still light for reduced motion.
+// The desk at this hour (Labs), in the shell: with the switch off the home page has no light, arc or day's list. On, the page
+// wears the light of the device's clock (morning, afternoon, evening, night) with the sun or moon on its arc, everything else
+// on the page stays, and the day's list shows today's next Schedule event, a kept Cairn stone and the lit pane; each opens with
+// one press and nothing happens on its own; nothing with a title shows while presenting; the drifting and the still light are
+// both there for reduced motion.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -17,11 +17,12 @@ import { layoutMode } from "../state/layoutModeModel";
 import { labCairn, labDeskHour, labMise, labNextThing, labSeasons } from "../state/labs";
 import { NOTES_APP, SCHEDULE_APP } from "../state/mise";
 import { __resetMiseForTests } from "../state/miseStore";
-import { __resetNextForTests, nextClock, nextEvents, nextState, theNextThing, wireNextThing } from "../state/nextThingStore";
+import { __resetNextForTests, nextClock, nextEvents, wireNextThing } from "../state/nextThingStore";
 import { __resetRoomsForTests, currentRoomId } from "../state/roomsStore";
+import { now } from "../state/sidebar";
 import { apps, focusedId, layout, layoutHistory, toasts, winW } from "../state/store";
 import { emptyHistory } from "../state/layoutHistory";
-import { DeskHour } from "./DeskHour";
+import { Home } from "./Home";
 import { Panes } from "./Panes";
 
 vi.mock("./layer/FrameLayer", () => ({ FrameSlot: () => null, FrameLayer: () => null }));
@@ -39,9 +40,9 @@ const oneEditor: ShellLayout = { mode: 2, items: [{ id: "e1", appId: EDITOR, vie
 
 let root: HTMLElement;
 const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];
-const byText = (t: string) => buttons().find((b) => b.textContent?.trim() === t);
+const _byText = (t: string) => buttons().find((b) => b.textContent?.trim() === t);
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
-const renderDesk = () => act(() => render(h(DeskHour, { column: 1, children: h("div", { class: "start" }, "Open something here") }), root));
+const renderDesk = () => act(() => render(h(Home, { column: 1 }), root));
 const setClock = (t: number) => act(() => { vi.setSystemTime(t); nextClock.value = t; });
 
 beforeEach(() => {
@@ -62,6 +63,7 @@ beforeEach(() => {
   apps.value = [app(SCHEDULE_APP, "Schedule"), app(NOTES_APP, "Notes"), app(EDITOR, "Editor")];
   layout.value = oneEditor;
   layoutHistory.value = emptyHistory;
+  now.value = NOW;
   root = document.createElement("div");
   document.body.append(root);
 });
@@ -79,38 +81,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("in the shell's start page", () => {
-  it("with the lab off, the empty pane is the plain start page", () => {
+describe("on the home page", () => {
+  it("with the lab off, there is no light, no arc and no list", () => {
     layout.value = emptyLayout();
+    nextEvents.value = [retro];
     act(() => render(h(Panes, {}), root));
-    const slot = root.querySelector(".slot-empty");
-    expect(slot?.classList.contains("desk-hour")).toBe(false);
-    expect(root.querySelector(".dh-room")).toBeNull();
-    expect(slot?.textContent).toContain("Open something here");
+    expect(root.querySelector(".slot-empty .home-hi")?.textContent).toBe("Good morning");
+    expect(root.querySelector(".dh-light, .dh-hour, .dh-list")).toBeNull();
     expect(deskScene.value).toBeNull();
   });
 
-  it("with the lab on, the first empty pane is the desk, the start page's own buttons still on its wall", () => {
+  it("with the lab on, the page keeps its apps and gains the light and the arc", () => {
     layout.value = emptyLayout();
     labDeskHour.value = true;
     act(() => render(h(Panes, {}), root));
-    const slot = root.querySelector(".slot-empty");
-    expect(slot?.classList.contains("desk-hour")).toBe(true);
-    expect(slot?.querySelector(".dh-room")?.getAttribute("data-phase")).toBe("morning");
-    expect(slot?.querySelector(".dh-wall")?.textContent).toContain("Open something here");
-    expect(slot?.querySelector(".dh-wall .apps")).not.toBeNull();
-    expect(slot?.querySelector(".dh-backdrop")?.getAttribute("aria-hidden")).toBe("true");
-    expect(slot?.querySelector(".dh-desk")?.getAttribute("aria-label")).toBe("Morning light. The desk is clear.");
+    expect(root.querySelector(".dh-light")?.getAttribute("data-phase")).toBe("morning");
+    expect(root.querySelector(".dh-light")?.getAttribute("aria-hidden")).toBe("true");
+    expect(root.querySelector(".dh-time")?.textContent).toMatch(/^Morning · 9:40/);
+    expect(root.querySelectorAll(".home-app").length).toBe(4); // the three apps and Library
+    expect(root.querySelector(".dh-list")).toBeNull(); // nothing on today
   });
 
-  it("shows the next thing on the desk as a note, not as a second card", async () => {
+  it("shows the next thing once, as its card, with either lab on", () => {
     layout.value = emptyLayout();
-    labDeskHour.value = true; labNextThing.value = true;
+    labDeskHour.value = true;
     nextEvents.value = [review];
     act(() => render(h(Panes, {}), root));
-    expect(root.querySelector(".next-thing")).toBeNull();
-    expect(root.querySelectorAll(".dh-note")).toHaveLength(1);
-    expect(root.querySelector(".dh-note .dh-title")?.textContent).toBe("Open the notes for Design review");
+    expect(root.querySelectorAll(".next-thing")).toHaveLength(1);
+    expect(root.querySelector(".next-thing-title")?.textContent).toBe("Open the notes for Design review");
+    expect(root.querySelector(".dh-list")).toBeNull(); // the card is that meeting
   });
 });
 
@@ -119,14 +118,14 @@ describe("the light of the hour", () => {
 
   it("follows the device's clock through the four phases", () => {
     renderDesk();
-    const dh = () => root.querySelector<HTMLElement>(".dh-room");
+    const dh = () => root.querySelector<HTMLElement>(".dh-hour");
     expect(dh()?.dataset.phase).toBe("morning");
     expect(dh()?.dataset.body).toBe("sun");
     setClock(day(14, 30));
     expect(dh()?.dataset.phase).toBe("afternoon");
     setClock(day(18, 15));
     expect(dh()?.dataset.phase).toBe("evening");
-    expect(root.querySelector(".dh-caption")?.textContent).toMatch(/^Evening, the lamp is on · /);
+    expect(root.querySelector(".dh-time")?.textContent).toMatch(/^Evening · /);
     setClock(day(23, 5));
     expect(dh()?.dataset.phase).toBe("night");
     expect(dh()?.dataset.body).toBe("moon");
@@ -134,7 +133,7 @@ describe("the light of the hour", () => {
 
   it("carries a still light beside the drifting one, so reduced motion can keep it from moving", () => {
     renderDesk();
-    const dh = () => root.querySelector<HTMLElement>(".dh-room");
+    const dh = () => root.querySelector<HTMLElement>(".dh-hour");
     const still = dh()?.style.getPropertyValue("--dh-sx");
     const x = dh()?.style.getPropertyValue("--dh-x");
     setClock(day(10, 40));
@@ -159,15 +158,15 @@ describe("the light of the hour", () => {
   });
 });
 
-describe("the things on the desk", () => {
+describe("the day's list", () => {
   beforeEach(() => { labDeskHour.value = true; });
 
   it("shows today's next event as a card that opens Schedule in this pane with one press, and nothing before the press", async () => {
     nextEvents.value = [retro];
     renderDesk();
-    const card = root.querySelector<HTMLButtonElement>(".dh-card");
+    const card = root.querySelector<HTMLButtonElement>("[data-kind=event]");
     expect(card?.textContent).toContain("Retro");
-    expect(card?.getAttribute("aria-label")).toMatch(/^Today's next event, Retro, at .+\. Opens Schedule\.$/);
+    expect(card?.getAttribute("aria-label")).toMatch(/^\d.+ Retro\. Opens Schedule\.$/);
     expect(layout.value).toBe(oneEditor);
     await act(async () => { card?.click(); await flush(); });
     expect(layout.value.items.some((i) => i.appId === SCHEDULE_APP)).toBe(true);
@@ -178,47 +177,28 @@ describe("the things on the desk", () => {
     nextEvents.value = [{ id: "p1", title: "Doctor", start: day(11), private: true }];
     renderDesk();
     expect(root.textContent).not.toContain("Doctor");
-    expect(root.querySelector(".dh-card")?.textContent).toContain("A private event");
+    expect(root.querySelector("[data-kind=event]")?.textContent).toContain("A private event");
   });
 
-  it("a kept stone in an editing pane is the next thing, so it sits on the desk once, as the note", () => {
+  it("a kept stone in an editing pane is the next thing, so it is on the page once, as its card", () => {
     cairnState.value = { ...emptyCairn(), stones: [keptStone()] };
     labCairn.value = true;
     renderDesk();
-    expect(root.querySelector(".dh-note .dh-title")?.textContent).toBe("Pick up Launch plan");
-    expect(root.querySelector(".dh-stone")).toBeNull();
+    expect(root.querySelector(".next-thing-title")?.textContent).toBe("Pick up Launch plan");
+    expect(root.querySelector("[data-kind=stone]")).toBeNull();
   });
 
   it("shows a kept Cairn stone (with Cairn on) and picks it up with one press", async () => {
-    // A reading pane's stone: The next thing picks up only edits, so this one is a pebble of its own.
+    // A reading pane's stone: The next thing picks up only edits, so this one is a row of its own.
     cairnState.value = { ...emptyCairn(), stones: [{ ...keptStone(), kind: "read" }] };
     renderDesk();
-    expect(root.querySelector(".dh-stone")).toBeNull(); // Cairn off: not read
+    expect(root.querySelector("[data-kind=stone]")).toBeNull(); // Cairn off: not read
     act(() => { labCairn.value = true; });
-    const pebble = root.querySelector<HTMLButtonElement>(".dh-stone");
-    expect(pebble?.textContent).toContain("Launch plan");
-    await act(async () => { pebble?.click(); await flush(); });
+    const row = root.querySelector<HTMLButtonElement>("[data-kind=stone]");
+    expect(row?.textContent).toContain("Launch plan");
+    await act(async () => { row?.click(); await flush(); });
     expect(cairnState.value.stones[0]?.state).toBe("dissolved");
     expect(layout.value.items.some((i) => i.appId === NOTES_APP)).toBe(true);
-  });
-
-  it("does the next thing on the note's press, and Not now hides it with Undo", async () => {
-    nextEvents.value = [review];
-    renderDesk();
-    expect(theNextThing.value?.kind).toBe("meeting");
-    expect(root.querySelector(".dh-card")).toBeNull(); // the note is that meeting
-    expect(byText("Not now")).toBeDefined();
-    act(() => { byText("Not now")?.click(); });
-    expect(root.querySelector(".dh-note")).toBeNull();
-    expect(Object.keys(nextState.value.snoozed)).toHaveLength(1);
-    expect(toasts.value.at(-1)?.action).toBe("Undo");
-    act(() => { toasts.value.at(-1)?.onAction?.(); });
-    const main = root.querySelector<HTMLButtonElement>(".dh-note-main");
-    expect(main).not.toBeNull();
-    await act(async () => { main?.click(); await flush(); });
-    expect(layout.value.items.some((i) => i.appId === NOTES_APP)).toBe(true);
-    expect(layoutHistory.value.past).toHaveLength(1);
-    expect(root.querySelector(".dh-note")).toBeNull(); // done: not offered again for this moment
   });
 
   it("shows nothing with a title while presenting", () => {
@@ -226,22 +206,22 @@ describe("the things on the desk", () => {
     cairnState.value = { ...emptyCairn(), stones: [keptStone()] };
     labCairn.value = true;
     renderDesk();
-    expect(root.querySelectorAll(".dh-objects li").length).toBeGreaterThan(0);
+    expect(root.querySelectorAll(".dh-list li").length).toBeGreaterThan(0);
     act(() => { presenting.value = true; });
-    expect(root.querySelector(".dh-objects")).toBeNull();
-    expect(root.querySelector(".dh-room")).not.toBeNull(); // the scene stays, quiet
+    expect(root.querySelector(".dh-list")).toBeNull();
+    expect(root.querySelector(".dh-hour")).not.toBeNull(); // the page stays, quiet
     expect(root.textContent).not.toContain("Retro");
     expect(root.textContent).not.toContain("Launch plan");
   });
 
-  it("goes to the lit pane from the laptop, and does nothing with the lab off", async () => {
+  it("goes to the lit pane from its row, and does nothing with the lab off", async () => {
     focusedId.value = null;
-    expect(await openDeskObject({ kind: "laptop", paneId: "e1", app: "Editor", rim: "needs" }, 1)).toBe(true);
+    expect(await openDeskObject({ kind: "pane", paneId: "e1", app: "Editor", rim: "needs" }, 1)).toBe(true);
     expect(focusedId.value).toBe("e1");
-    expect(await openDeskObject({ kind: "laptop", paneId: "gone", app: "Editor", rim: "needs" }, 1)).toBe(false);
+    expect(await openDeskObject({ kind: "pane", paneId: "gone", app: "Editor", rim: "needs" }, 1)).toBe(false);
     labDeskHour.value = false;
     focusedId.value = null;
-    expect(await openDeskObject({ kind: "laptop", paneId: "e1", app: "Editor", rim: "needs" }, 1)).toBe(false);
+    expect(await openDeskObject({ kind: "pane", paneId: "e1", app: "Editor", rim: "needs" }, 1)).toBe(false);
     expect(focusedId.value).toBeNull();
   });
 });

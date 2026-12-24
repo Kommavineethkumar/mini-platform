@@ -9,6 +9,7 @@ import { Fold } from "../fold";
 import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
+import "./admin.css";
 import { CapabilitiesCard, ScanCard } from "./ListingFacts";
 import { templatePreview, templateSummary, templateVersionLabel, type SavedRequiredTemplate } from "../templatepreview";
 import { templateCreationJournal } from "../templateCreationJournal";
@@ -45,7 +46,7 @@ export function Catalog() {
       <PageHead title="Catalog" sub="What members can find, get, or must have." more={more}
         right={mayTry(s.role, "publish") ? <Button kind="primary" icon="upload" onClick={() => setPublishing(true)}>Publish…</Button> : undefined} />
       {/* Apps' page tabs sit above this section (nav.ts), so its own views are one picker, one level down. */}
-      {views.length > 1 && <div class="portal-subtabs"><Select label="Show" value={active} onChange={setTab} options={views} /></div>}
+      {views.length > 1 && <div class="adm-show"><Select label="Show" value={active} onChange={setTab} options={views} /></div>}
       {active === "listings" && <Listings onOpen={setOpen} />}
       {active === "review" && (
         <Async res={pending} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="check" title="Nothing to review" sub="Requests for project, workspace and organisation listings you can decide arrive here." />}>
@@ -65,14 +66,14 @@ function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: L
   const nameOf = usePackageNames(rows.filter((r) => !r.name).map((r) => r.packageId));
   return (
     <Table label="Catalog listings" rows={rows} onRowClick={onOpen} columns={[
-      { key: "app", title: "Package", render: (l) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Tile icon="box" size={26} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b></span> },
-      { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
+      { key: "app", title: "App", render: (l) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Tile icon="box" size={26} svg={l.icon ?? undefined} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b></span> },
+      { key: "v", title: "Version", width: 80, render: (l) => <span class="num">{l.version}</span> },
       ...(bundle && Object.keys(bundle.origins).length > 0 ? [{ key: "origin", title: "Origin", render: (l: Listing) => <span class="muted">{originLine(bundle, l.packageId, l.version) ?? "Published here"}</span> }] : []),
       { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
       { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
       { key: "av", title: "Members", width: 110, render: (l) => <StatusPill status={l.availability} /> },
       { key: "by", title: "Requested by", width: 150, render: (l) => l.requestedByName ?? s.nameOf(l.requestedBy) },
-      { key: "at", title: <span class="sr-only">Requested</span>, width: 90, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
+      { key: "at", title: "Asked", width: 90, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
     ]} />
   );
 }

@@ -41,7 +41,7 @@ export function looseThreadsNow(loose: readonly SbEntry[]): LooseThread[] {
 export const kinTidyHint = (loose: readonly SbEntry[]): string[] => kinTidyLines(looseThreadsNow(loose));
 
 /** The offer's words, on the tray's Stack button and in the palette: "Stack 3 tabs from the Ring buffers thread". */
-export const looseOfferLabel = (t: LooseThread) => `Stack ${looseThreadWords(t)}`;
+export const looseOfferLabel = (t: LooseThread) => `Group ${looseThreadWords(t)}`;
 
 /**
  * The palette's "Stack 3 tabs from the … thread" rows (frame/roomsCommands.ts `kinLoosePaletteCommands`): the sets the loose
@@ -149,9 +149,9 @@ export function KinLooseOffers({ loose, threads: given, canShow = true, home = "
             ) : (
               <span class="t" title={t.tabs.map((x) => x.title).join(", ")}>{words}</span>
             )}
-            <button type="button" class="rm-ghost kin-loose-stack" title={`Put these ${t.tabs.length} Browser tabs in one stack`}
+            <button type="button" class="rm-ghost kin-loose-stack" title={`Put these ${t.tabs.length} Browser tabs in one group`}
               aria-label={looseOfferLabel(t)} onClick={(ev) => { void stack(t, ev); }}>
-              <Icon name="layers" size={12} />Stack them
+              <Icon name="layers" size={12} />Group them
             </button>
             <button type="button" class="rm-ghost kin-loose-not" title="Not now" aria-label={`Not now, keep ${words} loose`}
               onClick={(ev) => { notNow(t, ev); }}>

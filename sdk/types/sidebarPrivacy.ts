@@ -32,6 +32,19 @@ export function sidebarRowsPrivate(manifest: { capabilities?: unknown } | undefi
   return isObj(c) && c.privacy === "private";
 }
 
+/** The longest `create` label an app may declare. */
+export const SIDEBAR_CREATE_MAX = 40;
+/**
+ * What the plus on an open app's row says ("New board"), or null when the app offers none (`capabilities[]` entry `shell.sidebar`
+ * with `create`). A press is `sidebar.create {}` (CONTRACT § 3.4).
+ */
+export function sidebarCreateLabel(manifest: { capabilities?: unknown } | undefined | null): string | null {
+  const caps = manifest?.capabilities;
+  const c = Array.isArray(caps) ? caps.find((x) => isObj(x) && x.id === SIDEBAR_CAPABILITY) : undefined;
+  const label = isObj(c) && typeof c.create === "string" ? c.create.trim() : "";
+  return label && label.length <= SIDEBAR_CREATE_MAX ? label : null;
+}
+
 /** The row's own mark wins; otherwise the app's declaration. */
 export const rowIsPrivate = (appPrivate: boolean, entry: unknown): boolean => (isObj(entry) && typeof entry.private === "boolean" ? entry.private : appPrivate);
 

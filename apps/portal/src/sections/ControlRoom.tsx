@@ -55,7 +55,7 @@ export function ControlRoom() {
           <div style={{ display: "flex", gap: "var(--sp-4)", alignItems: "flex-start", flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 360px", minWidth: 0 }}>
               <Table label="Shared runs" rows={rows} columns={[
-                { key: "t", title: "Work order", render: (o) => <button type="button" class="link" aria-current={o.id === sel ? "true" : undefined} onClick={() => select(o.id)}><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.title ?? "Work order you cannot read"}</b></button> },
+                { key: "t", title: "Work order", render: (o) => <button type="button" class="portal-linkbtn" aria-current={o.id === sel ? "true" : undefined} onClick={() => select(o.id)}><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.title ?? "Work order you cannot read"}</b></button> },
                 { key: "team", title: "Team", width: 140, render: (o) => <span class="muted">{o.team?.name ?? "Another team"}</span> },
                 { key: "st", title: "State", width: 150, render: (o) => <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
                   {blocked.has(o.id) && <Pill kind="danger" dot>Blocked</Pill>}

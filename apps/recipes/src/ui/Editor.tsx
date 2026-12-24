@@ -2,10 +2,11 @@
 // the agent prompt, and the actions it may use (the apps follow from them).
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
+import { useHeld } from "./drafts";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
 /** The plain name each icon choice reads out, instead of its kit id. */
@@ -35,25 +36,50 @@ function botDraft(input: Record<string, unknown> | undefined): BotDraft {
   return { botId: String(input?.botId ?? ""), botTitle: String(input?.botTitle ?? ""), event: String(input?.event ?? STEP_EVENT), send, extra };
 }
 
-export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDeleted }: { recipe?: Recipe; actions: ActionInfo[]; routines?: RoutineRow[]; onClose: () => void; onSaved: (r: Recipe) => void; onDeleted?: () => void }) {
+/** Everything the person can change here, as it is edited. A draft is kept in this form (drafts.ts), so it is plain JSON. */
+export interface RecipeForm {
+  title: string; description: string; icon: string; category: Category; mode: Mode; prompt: string; picked: string[];
+  inputs: (RecipeInput & { optionsText?: string })[]; steps: StepDraft[];
+}
+const formOf = (r: Recipe): RecipeForm => ({
+  title: r.title, description: r.description, icon: r.icon, category: r.category, mode: r.mode, prompt: r.prompt, picked: r.actions,
+  inputs: r.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })),
+  steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })),
+});
+
+/**
+ * `draft`: what the person had written before, over the recipe as saved. `onDraft` hears each change (null: as saved), and
+ * `asking` shows the question whether to discard it.
+ */
+export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep }: {
+  recipe?: Recipe; draft?: RecipeForm; actions: ActionInfo[]; routines?: RoutineRow[]; onClose: () => void; onSaved: (r: Recipe) => void; onDeleted?: () => void;
+  onDraft?: (form: RecipeForm | null) => void; onHeld?: (held: boolean) => void; asking?: boolean; onKeep?: () => void;
+}) {
   const base = recipe ?? BLANK;
-  const [title, setTitle] = useState(base.title);
-  const [description, setDescription] = useState(base.description);
-  const [icon, setIcon] = useState(base.icon);
-  const [category, setCategory] = useState<Category>(base.category);
-  const [mode, setMode] = useState<Mode>(base.mode);
+  const [asSaved] = useState(() => JSON.stringify(formOf(base)));
+  const [start] = useState<RecipeForm>(() => ({ ...formOf(base), ...draft }));
+  const [title, setTitle] = useState(start.title);
+  const [description, setDescription] = useState(start.description);
+  const [icon, setIcon] = useState(start.icon);
+  const [category, setCategory] = useState<Category>(start.category);
+  const [mode, setMode] = useState<Mode>(start.mode);
   const currentMode = useRef(mode);
-  const [inputs, setInputs] = useState<(RecipeInput & { optionsText?: string })[]>(base.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })));
-  const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
-  const [prompt, setPrompt] = useState(base.prompt);
+  const [inputs, setInputs] = useState(start.inputs);
+  const [steps, setSteps] = useState(start.steps);
+  const [prompt, setPrompt] = useState(start.prompt);
   const currentText = useRef({ title, description, prompt });
   const composingText = useRef(new Set<keyof typeof currentText.current>());
   const [isComposing, setIsComposing] = useState(false);
-  const [picked, setPicked] = useState<string[]>(base.actions);
+  const [picked, setPicked] = useState(start.picked);
   // Simple first: a new recipe is a title, a line and what the agent should do. Inputs, steps, actions,
   // category and icon wait under "More options", open from the start when this recipe already uses them.
-  const [moreOpen, setMoreOpen] = useState(() => base.inputs.length > 0 || base.steps.length > 0 || base.actions.length > 0
-    || base.category !== BLANK.category || base.icon !== BLANK.icon);
+  const [moreOpen, setMoreOpen] = useState(() => start.inputs.length > 0 || start.steps.length > 0 || start.picked.length > 0
+    || start.category !== BLANK.category || start.icon !== BLANK.icon);
+  const form: RecipeForm = { title, description, icon, category, mode, prompt, picked, inputs, steps };
+  const words = JSON.stringify(form);
+  const changed = words !== asSaved;
+  useHeld(changed, onHeld);
+  useEffect(() => { onDraft?.(changed ? form : null); }, [words]);
   const [error, paintError] = useState<string | null>(null);
   const setError = (message: string | null) => {
     paintError(message);
@@ -260,6 +286,11 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
 
       {error && <div class="rc-err" role="alert">{error}</div>}
       {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
+      {asking && changed && (
+        <Dialog title={recipe ? `Discard your changes to “${recipe.title}”?` : "Discard this new recipe?"} width={420} onClose={() => onKeep?.()}
+          sub="What you wrote has not been saved. If you discard it, it is gone."
+          footer={<><Button onClick={() => onKeep?.()}>Keep writing</Button><Button kind="danger" icon="trash" onClick={close} disabled={busy}>{recipe ? "Discard changes" : "Discard recipe"}</Button></>} />
+      )}
       {confirmDelete && deletable && (
         <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
           sub={`"${deletable.title}" will be removed and cannot be recovered.${dependants ? ` ${dependants === 1 ? "The routine that runs it is" : `The ${dependants} routines that run it are`} paused, and keep their history.` : ""}`}

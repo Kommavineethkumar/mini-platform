@@ -15,6 +15,7 @@ import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
 } from "./widgetsModel";
+import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { visibleInterval } from "./visibleInterval";
 import { labTouch } from "./labSignals";
 import { checkWidgetRefusal, plainRefusal, recheckWidgetsTaken, widgetsTaken, widgetTakenNow } from "./widgetsTaken";
@@ -230,7 +231,7 @@ function saveTopbar(next: SidebarWidget[]): void {
 }
 export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w));
 export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));
-export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => save(addSidebarWidget(sidebarWidgets.value, w));
+export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => { unfold(WIDGETS_FOLD); return save(addSidebarWidget(sidebarWidgets.value, w)); };
 export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
 export function moveInSidebar(id: string, delta: number) {
   const stored = sidebarWidgets.value;

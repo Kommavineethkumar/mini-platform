@@ -1,3 +1,5 @@
+/* Mini's menu bar window: ask, see, start. The window is as tall as its content (MenuBarPopover.tsx `useFit`), so nothing here
+   stretches to fill a gap. */
 .mb-pop {
   width: 100vw;
   height: calc(100 * var(--dvh));
@@ -17,7 +19,98 @@
 .mb-head {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
+  flex: none;
+  min-height: 32px;
+}
+
+.mb-head .mb-face {
+  margin-right: var(--sp-1);
+}
+
+/* The conversation's head: Mini in the middle, a button or two on each side. */
+.mb-head.is-chat {
+  align-items: flex-start;
+}
+
+.mb-head.is-chat .mb-title {
+  align-items: center;
+  gap: var(--sp-05);
+}
+
+.mb-head.is-chat .mb-face {
+  margin: 0;
+  animation: mb-arrive var(--dur-enter) var(--ease) backwards;
+}
+
+.mb-side {
+  display: flex;
+  width: 64px;
+  flex: none;
+}
+
+.mb-side.is-end {
+  justify-content: flex-end;
+}
+
+@keyframes mb-arrive {
+  from { opacity: 0; transform: translateY(6px) scale(.7); }
+}
+
+/* Mini's face (MiniFace.tsx). Its colours are the app icon's own, the same in light and dark, like any app icon. */
+.mb-face {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  /* style-ok: the app icon's own colours (assets/brand/mini-icon-flat.svg) */
+  --face-hi: #ffe489; --face-lo: #fc9e3d; --face-eye: #211742;
+}
+
+.mb-face-hi { stop-color: var(--face-hi); }
+.mb-face-lo { stop-color: var(--face-lo); }
+.mb-face-core { fill: var(--face-lo); }
+.mb-face-eyes { fill: var(--face-eye); }
+
+.mb-face-shut {
+  fill: none;
+  stroke: var(--face-eye);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.mb-face-petals,
+.mb-face-eyes {
+  transform-origin: 32px 32px;
+}
+
+.mb-face[data-mood="paused"] {
+  opacity: var(--op-dim);
+}
+
+.mb-face-dot {
+  position: absolute;
+  right: -1px;
+  top: -1px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--sheet);
+  border-radius: var(--r-round);
+  background: var(--accent);
+}
+
+/* The loops run only while the window is up. */
+.mb-pop.is-open .mb-face:is([data-mood="working"], [data-mood="thinking"]) .mb-face-petals {
+  animation: mb-turn calc(5 * var(--dur-loop-slow)) linear infinite;
+}
+
+.mb-pop.is-open .mb-face[data-mood="thinking"] .mb-face-eyes {
+  animation: mb-look calc(2 * var(--dur-loop-slow)) var(--ease-in-out) infinite;
+}
+
+.mb-pop.is-open .mb-face:is([data-mood="idle"], [data-mood="working"], [data-mood="needs-you"]) .mb-face-eyes {
+  transform-origin: 32px 31px;
+  animation: mb-blink calc(2 * var(--dur-loop-slow)) var(--ease-in-out) var(--dur-slow) infinite;
 }
 
 .mb-title {
@@ -34,6 +127,57 @@
   letter-spacing: var(--track-title);
 }
 
+/* The name as a button, when there is someone else to talk to. */
+.mb-who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-05);
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 0 0 0 calc(-1 * var(--sp-1));
+  padding: 0 var(--sp-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  line-height: inherit;
+}
+
+.mb-head.is-chat .mb-who {
+  align-self: center;
+}
+
+.mb-who:hover,
+.mb-who[aria-expanded="true"] {
+  background: var(--fill2);
+}
+
+.mb-who .t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-who > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.mb-who-bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-15);
+}
+
+.mb-hello {
+  color: var(--muted);
+  font-size: var(--fs-body);
+  line-height: var(--lh);
+  text-align: center;
+  padding: 0 var(--sp-4);
+}
+
 /* The one line that says what Mini is doing. It is keyed on its words, so a change slides the new words in. */
 .mb-line {
   font-size: var(--fs-sm);
@@ -45,59 +189,115 @@
   animation: mb-rise var(--dur-enter) var(--ease) backwards;
 }
 
-/* The status light: green when all is well, the accent when something waits, amber when paused, grey when locked.
-   A soft ring breathes out from it while something waits or runs. */
-.mb-dot {
-  position: relative;
-  width: 10px;
-  height: 10px;
-  margin: 0 var(--sp-05);
-  border-radius: var(--r-round);
-  background: var(--ok);
+/* The box: the one place to type. It is the brightest surface in the window, and its ring is the focus ring. */
+.mb-ask {
   flex: none;
-  transition: background-color var(--dur-slow) var(--ease);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-15);
+  padding: var(--sp-25) var(--sp-2) var(--sp-2) var(--sp-3);
+  border-radius: var(--c-card-r, var(--r-xl));
+  background: var(--field);
+  box-shadow: var(--ns-composer-shadow);
+  transition: box-shadow var(--dur-fast) var(--ease);
 }
 
-.mb-dot::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: inherit;
-  opacity: 0;
-  pointer-events: none;
+.mb-ask:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
 }
 
-.mb-pop[data-mood="attn"] .mb-dot { background: var(--accent); }
-
-.mb-pop.is-open[data-mood="attn"] .mb-dot::after,
-.mb-pop.is-open[data-mood="busy"] .mb-dot::after {
-  animation: mb-ping var(--dur-loop-slow) var(--ease) infinite;
-}
-
-.mb-dot.paused {
-  background: var(--warn);
-}
-
-.mb-dot.locked {
-  background: var(--muted);
-}
-
-/* How much of the pause is left: a thin line under the head that drains toward the left. */
-.mb-pause {
-  height: 2px;
-  margin-top: calc(-1 * var(--sp-15));
-  border-radius: var(--r-2xs);
-  background: var(--hair);
-  overflow: hidden;
-}
-
-.mb-pause > span {
+.mb-ask-in {
+  min-height: 1lh;
   display: block;
-  height: 100%;
-  background: var(--warn);
-  transform-origin: left center;
-  transition: transform var(--dur-slow) var(--ease);
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 22px;
+  max-height: 120px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-lead);
+  line-height: var(--lh);
+  overflow-y: auto;
+  user-select: text;
+}
+
+.mb-ask-in::placeholder {
+  color: var(--faint);
+}
+
+.mb-ask-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.mb-held {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.mb-ask-gap {
+  flex: 1;
+}
+
+.mb-modes {
+  display: flex;
+  gap: var(--sp-05);
+  margin-left: calc(-1 * var(--sp-1));
+}
+
+.mb-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--hit-sm);
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.mb-mode:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.mb-mode[data-on] {
+  color: var(--ink);
+  background: var(--sel);
+  font-weight: var(--fw-medium, 500);
+}
+
+.mb-send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-round);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.mb-send:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+
+.mb-send:disabled {
+  background: var(--fill2);
+  color: var(--faint);
 }
 
 .mb-metrics {
@@ -134,7 +334,7 @@ button.mb-stat:hover {
 }
 
 .mb-stat .v {
-  font-size: calc(20px * var(--text-scale));
+  font-size: var(--fs-head);
   line-height: var(--lh-tight);
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
@@ -145,100 +345,7 @@ button.mb-stat:hover {
   color: var(--muted);
 }
 
-/* The launcher: three tiles at the foot of the body, one press each. */
-.mb-list {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--sp-15);
-  flex: none;
-}
-
-.mb-tile {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-15);
-  min-width: 0;
-  padding: var(--sp-2) 9px;
-  border: 1px solid var(--hair);
-  border-radius: var(--c-card-r, var(--r-lg));
-  background: var(--fill);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: default;
-  transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
-}
-
-.mb-tile:hover {
-  background: var(--c-row-hov-c, var(--hover));
-  border-color: var(--hair3);
-}
-
-.mb-tile:hover .mb-tile-ico {
-  transform: translateY(-1px) scale(1.06);
-  color: var(--accent);
-}
-
-.mb-tile:active,
-.mb-stat:active {
-  transform: scale(var(--press-scale, .97));
-  transition-duration: var(--t-press);
-}
-
-.mb-tile:focus-visible,
-.mb-stat:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.mb-tile-ico {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--ink);
-  transition: transform var(--dur-base) var(--ease-pop), color var(--dur-fast) var(--ease);
-}
-
-.mb-tile-t {
-  font-size: var(--fs-sm);
-  line-height: var(--lh-tight);
-}
-
-.mb-tile .kbd {
-  font-size: var(--fs-micro);
-  opacity: var(--op-soft);
-}
-
-/* Compact: the body has things to show, so each tile is one short centred stack and the key is left to its title. */
-.mb-list.compact .mb-tile {
-  align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-15) var(--sp-1);
-  text-align: center;
-}
-
-.mb-list.compact .mb-tile-ico {
-  width: 24px;
-  height: 24px;
-  background: transparent;
-}
-
-.mb-list.compact .mb-tile-t {
-  font-size: var(--fs-micro);
-  color: var(--muted);
-}
-
-.mb-list.compact .kbd {
-  display: none;
-}
-
 .mb-locked-card {
-  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -262,8 +369,7 @@ button.mb-stat:hover {
   max-width: 240px;
 }
 
-.mb-locked-ico,
-.mb-calm-orb {
+.mb-locked-ico {
   display: grid;
   place-items: center;
   width: 44px;
@@ -272,56 +378,40 @@ button.mb-stat:hover {
   background: var(--fill2);
 }
 
-.mb-foot {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-15);
-  padding-top: var(--sp-25);
-  border-top: 1px solid var(--hair);
-}
-
-/* All quiet: a calm mark, two short lines, nothing to do. */
-.mb-calm {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-1);
-  padding: var(--sp-4) var(--sp-2);
-  text-align: center;
-}
-
-.mb-calm-orb {
-  margin-bottom: var(--sp-15);
-  color: var(--ok-ink, var(--ok));
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-}
-
-.mb-pop.is-open .mb-calm-orb {
-  animation: mb-pop-in var(--dur-slow) var(--ease-pop) backwards, mb-float calc(2 * var(--dur-loop-slow)) var(--ease-in-out) var(--dur-slow) infinite;
-}
-
-.mb-calm .mb-quiet {
-  padding: 0;
-  font-size: var(--fs-title);
-  font-weight: var(--fw-semibold);
-  color: var(--ink);
-}
-
-.mb-calm-sub {
-  font-size: var(--fs-sm);
-  color: var(--muted);
-}
-
 /* Live sections drawn from the glance model (GlanceSections.tsx). */
 .mb-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mb-flow {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-25);
+  gap: var(--sp-3);
+}
+
+/* Nothing under the box yet: no empty gap either. */
+.mb-flow:empty {
+  display: none;
+}
+
+/* A conversation reads from the box up, so a short one sits on it. */
+.mb-body.is-chat {
+  display: flex;
+  flex-direction: column;
+  /* Turns that scroll up fade under the head instead of being cut by it. */
+  mask-image: linear-gradient(transparent, var(--ink) var(--sp-3));
+}
+
+.mb-body.is-chat .mb-flow {
+  flex: none;
+  margin-top: auto;
+  min-height: 96px;
+  box-sizing: border-box;
+  justify-content: flex-end;
+  padding: var(--sp-3) 0 var(--sp-1);
 }
 
 .mb-sec {
@@ -339,19 +429,12 @@ button.mb-stat:hover {
   font-size: var(--fs-micro);
   font-weight: var(--fw-semibold);
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
-.mb-quiet,
 .mb-note {
   padding: var(--sp-25) var(--sp-2);
   font-size: var(--fs-sm);
   color: var(--muted);
-}
-
-.mb-quiet {
-  text-align: center;
 }
 
 .mb-req,
@@ -444,6 +527,261 @@ button.mb-stat:hover {
 
 .mb-act.ended {
   opacity: 0.7;
+}
+
+/* At work: a thin arc turns round the icon. The words beside it say the same, so Reduce Motion only stops the turning. */
+.mb-act-ico[data-agent] {
+  color: var(--agent-ink);
+  background: var(--agent-wash);
+}
+
+.mb-act-ico.is-live {
+  position: relative;
+}
+
+.mb-act-ico.is-live::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 1.5px solid transparent;
+  border-top-color: currentColor;
+  border-radius: var(--r-round);
+  animation: mini-spin var(--dur-loop-fast) linear infinite;
+}
+
+/* Plain rows: what to go back to, the starters, the way to search. */
+.mb-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.mb-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 30px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--c-row-r, var(--r-md));
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.mb-row > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.mb-row:hover {
+  background: var(--c-row-hov-c, var(--hover));
+}
+
+.mb-row:active {
+  background: var(--press);
+}
+
+.mb-row .t,
+.mb-notice .t {
+  flex: 1;
+  min-width: 0;
+}
+
+.mb-row .t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-row .when {
+  font-size: var(--fs-sm);
+  color: var(--faint);
+}
+
+.mb-row.is-held {
+  background: var(--fill);
+}
+
+.mb-find {
+  flex: none;
+  color: var(--muted);
+}
+
+.mb-notice,
+.mb-made {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25);
+  border-radius: var(--c-card-r, var(--r-md));
+  background: var(--fill);
+  font-size: var(--fs-sm);
+}
+
+.mb-notice > svg {
+  flex: none;
+  color: var(--warn-ink);
+}
+
+.mb-notice {
+  min-height: 34px;
+  box-sizing: border-box;
+}
+
+.mb-made .mb-act-text {
+  flex: 1;
+}
+
+.mb-made .sub {
+  white-space: normal;
+}
+
+.mb-made[data-error] .mb-act-ico {
+  color: var(--warn-ink);
+}
+
+/* ---------------------------------------------------------------- the conversation */
+.mb-chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.mb-you {
+  align-self: flex-end;
+  max-width: 86%;
+  box-sizing: border-box;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-xl) var(--r-xl) var(--r-xs) var(--r-xl);
+  background: var(--fill2);
+  font-size: var(--fs-body);
+  line-height: var(--lh);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.mb-mini {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-15);
+  user-select: text;
+}
+
+.mb-mini > svg {
+  flex: none;
+  margin-top: var(--sp-05);
+}
+
+.mb-answer {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-15);
+  font-size: var(--fs-body);
+  line-height: var(--lh);
+  overflow-wrap: anywhere;
+}
+
+.mb-answer p {
+  margin: 0;
+}
+
+.mb-answer .h {
+  font-weight: var(--fw-semibold);
+}
+
+.mb-answer .li {
+  display: flex;
+  gap: var(--sp-15);
+}
+
+.mb-answer .li .n {
+  flex: none;
+  min-width: 12px;
+  color: var(--muted);
+}
+
+.mb-answer code,
+.mb-answer pre {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  background: var(--fill2);
+  border-radius: var(--r-xs);
+}
+
+.mb-answer code {
+  padding: 0 var(--sp-1);
+}
+
+.mb-answer pre {
+  margin: 0;
+  padding: var(--sp-2);
+  overflow-x: auto;
+}
+
+/* What can be done with the last answer: quiet until the pointer or the keyboard is near. */
+.mb-after {
+  flex-basis: 100%;
+  margin: calc(-1 * var(--sp-1)) 0 0 calc(-1 * var(--sp-1));
+  opacity: var(--op-dim);
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.mb-mini:hover .mb-after,
+.mb-after:focus-within {
+  opacity: 1;
+}
+
+.mb-going {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-body);
+  color: var(--muted);
+}
+
+.mb-going .t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-going .n {
+  font-size: var(--fs-sm);
+}
+
+.mb-going-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.mb-going-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--r-round);
+  background: var(--agent);
+  animation: mb-dots var(--dur-loop-fast) var(--ease-in-out) infinite;
+}
+
+.mb-going-dots i:nth-child(2) {
+  animation-delay: calc(var(--dur-loop-fast) / 8);
+}
+
+.mb-going-dots i:nth-child(3) {
+  animation-delay: calc(var(--dur-loop-fast) / 4);
+}
+
+.mb-going[data-state="waiting"] .mb-going-dots i {
+  background: var(--warn);
+  animation: none;
 }
 
 .mb-req-text,
@@ -600,33 +938,34 @@ button.mb-stat:hover {
 @keyframes mb-drop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
 @keyframes mb-rise { from { opacity: 0; transform: translateY(5px); } }
 @keyframes mb-pop-in { from { opacity: 0; transform: scale(.6); } }
-@keyframes mb-ping { 0% { opacity: .5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
-@keyframes mb-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes mb-turn { to { transform: rotate(360deg); } }
+@keyframes mb-look { 0%, 100% { transform: none; } 20%, 40% { transform: translate(-3px, -3px); } 60%, 80% { transform: translate(3px, -3px); } }
+@keyframes mb-blink { 0%, 4%, 8%, 100% { transform: none; } 6% { transform: scaleY(.1); } }
+@keyframes mb-dots { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
 
 .mb-pop.is-open {
   transform-origin: top center;
   animation: mb-drop var(--dur-enter) var(--ease) backwards;
 }
 
-.mb-pop.is-open .mb-head,
 .mb-pop.is-open .mb-sec,
 .mb-pop.is-open .mb-metrics,
-.mb-pop.is-open .mb-calm,
 .mb-pop.is-open .mb-locked-card,
-.mb-pop.is-open .mb-list,
-.mb-pop.is-open .mb-foot,
+.mb-pop.is-open .mb-made,
+.mb-pop.is-open .mb-notice,
+.mb-pop.is-open .mb-you,
+.mb-pop.is-open .mb-mini,
 .mb-pop.is-open .mb-req,
 .mb-pop.is-open .mb-act {
   animation: mb-rise var(--dur-slow) var(--ease) backwards;
 }
 
-.mb-pop.is-open .mb-body > :nth-child(1) { animation-delay: calc(2 * var(--t-stagger)); }
-.mb-pop.is-open .mb-body > :nth-child(2) { animation-delay: calc(4 * var(--t-stagger)); }
-.mb-pop.is-open .mb-body > :nth-child(3) { animation-delay: calc(6 * var(--t-stagger)); }
-.mb-pop.is-open .mb-body > :nth-child(4) { animation-delay: calc(8 * var(--t-stagger)); }
-.mb-pop.is-open .mb-body > :nth-child(n + 5) { animation-delay: calc(10 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(1) { animation-delay: calc(2 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(2) { animation-delay: calc(4 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(3) { animation-delay: calc(6 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(4) { animation-delay: calc(8 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(n + 5) { animation-delay: calc(10 * var(--t-stagger)); }
 .mb-pop.is-open .mb-locked-card { animation-delay: calc(2 * var(--t-stagger)); }
-.mb-pop.is-open .mb-foot { animation-delay: calc(8 * var(--t-stagger)); }
 .mb-pop.is-open .mb-sec > :nth-child(3) { animation-delay: calc(3 * var(--t-stagger)); }
 .mb-pop.is-open .mb-sec > :nth-child(n + 4) { animation-delay: calc(6 * var(--t-stagger)); }
 
@@ -638,16 +977,11 @@ button.mb-stat:hover {
   animation: none;
 }
 
-:root[data-motion="reduced"] .mb-tile:hover .mb-tile-ico { transform: none; }
-
 /* Colour may still ease; nothing slides, grows or lifts. */
 :root[data-motion="reduced"] .mb-act,
 :root[data-motion="reduced"] .mb-req,
 :root[data-motion="reduced"] .mb-stat,
-:root[data-motion="reduced"] .mb-bar > span,
-:root[data-motion="reduced"] .mb-pause > span,
-:root[data-motion="reduced"] .mb-tile,
-:root[data-motion="reduced"] .mb-tile-ico {
+:root[data-motion="reduced"] .mb-bar > span {
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
@@ -658,15 +992,71 @@ button.mb-stat:hover {
     animation: none;
   }
 
-  :root:not([data-motion="full"]) .mb-tile:hover .mb-tile-ico { transform: none; }
-
   :root:not([data-motion="full"]) .mb-act,
   :root:not([data-motion="full"]) .mb-req,
   :root:not([data-motion="full"]) .mb-stat,
-  :root:not([data-motion="full"]) .mb-bar > span,
-  :root:not([data-motion="full"]) .mb-pause > span,
-  :root:not([data-motion="full"]) .mb-tile,
-  :root:not([data-motion="full"]) .mb-tile-ico {
+  :root:not([data-motion="full"]) .mb-bar > span {
     transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
   }
+}
+
+/* ---------------------------------------------------------------- the control panel */
+.mb-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.mb-tile {
+  flex: 1 0 calc((100% - (var(--cols, 3) - 1) * var(--sp-2)) / var(--cols, 3) - .5px);
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-height: 64px;
+  padding: var(--sp-2) var(--sp-1);
+  border: 0;
+  border-radius: var(--r-xl);
+  background: var(--fill2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+  text-align: center;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.mb-tile:hover {
+  background: var(--sel);
+}
+
+/* Inside its own edge: the scrolling middle would cut a ring drawn outside. */
+.mb-tile:focus-visible {
+  outline-offset: -2px;
+}
+
+.mb-tile:active {
+  transform: scale(var(--press-scale));
+}
+
+.mb-tile[data-on] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.mb-tile .t {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.mb-tile .s {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.mb-tile[data-on] .s {
+  color: inherit;
 }

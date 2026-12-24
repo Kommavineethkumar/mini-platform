@@ -5,9 +5,12 @@ import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
 import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
 import { Fold } from "../fold";
+import { PortalSettings } from "./PortalSettings";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
 import { fmtDate, fmtTime } from "../util";
+import { healthWords, plainCount } from "../adminWords";
+import "./admin.css";
 
 const LABELS: Record<string, string> = { users: "Users", orgs: "Organisations", organisations: "Organisations", packages: "Packages", listings: "Listings", devices: "Devices", invites: "Invites", audit: "Audit events", blobBytes: "Package storage", packageBytes: "Package storage", auditRows: "Audit events", versions: "Package versions" };
 const pretty = (k: string) => LABELS[k] ?? k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
@@ -257,7 +260,7 @@ function Health({ account }: { account: string }) {
   }, [account]);
   return (
     <section aria-label="Service health">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div class="adm-health-head">
         <span role="status">{report
           ? `${stale ? "Last report (not current)" : "Last report"}: ${fmtTime(report.generatedAt)}`
           : loading ? "Checking Portal…" : "No current health report."}</span>
@@ -266,12 +269,12 @@ function Health({ account }: { account: string }) {
       {error && <div role="alert">{error}</div>}
       {!report && loading && <LoadingRows rows={4} />}
       {report && <Table rows={report.components} columns={[
-        { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: "var(--fw-semibold)" }}>{c.label}</b><div class="muted">{c.affectedWorkflow}</div></> },
+        { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: "var(--fw-semibold)" }}>{c.label}</b><div class="muted adm-wrap">{c.affectedWorkflow}</div></> },
         { key: "s", title: "State", width: 110, render: (c: api.HealthComponent) => stale
-          ? <Pill kind="warn" dot>stale report</Pill> : <Pill kind={HEALTH_KIND[c.status]} dot>{c.status}</Pill> },
-        { key: "o", title: "Observed", width: 150, render: (c: api.HealthComponent) => <span class="muted">{c.observedAt ? fmtTime(c.observedAt) : "never observed"}</span> },
-        { key: "d", title: "What we know", render: (c: api.HealthComponent) => stale ? `Last reported ${c.status}. ${c.detail}` : c.detail },
-        { key: "n", title: "Next check", render: (c: api.HealthComponent) => stale ? "Refresh Portal health." : c.status === "healthy" ? <span class="muted">—</span> : c.nextCheck },
+          ? <Pill kind="warn" dot>Out of date</Pill> : <Pill kind={HEALTH_KIND[c.status]} dot>{healthWords(c.status)}</Pill> },
+        { key: "o", title: "Observed", width: 150, render: (c: api.HealthComponent) => <span class="muted">{c.observedAt ? fmtTime(c.observedAt) : "Never"}</span> },
+        { key: "d", title: "What we know", render: (c: api.HealthComponent) => <div class="adm-wrap">{stale ? `Last reported ${healthWords(c.status).toLowerCase()}. ` : ""}{plainCount(c.detail)}</div> },
+        { key: "n", title: "Next check", render: (c: api.HealthComponent) => stale ? "Refresh Portal health." : c.status === "healthy" ? <span class="muted">—</span> : <div class="adm-wrap">{c.nextCheck}</div> },
       ]} />}
       {report && <RestoreRehearsal proof={report.restoreProof} oldReport={stale} />}
       {report?.restoreProof && <RestoreReceiptReview account={account} proof={report.restoreProof}
@@ -496,6 +499,7 @@ function OperatorServer({ session: s }: { session: Session }) {
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
       <Health account={s.account} />
+      <PortalSettings account={s.account} />
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");

@@ -52,15 +52,15 @@ function ScopedCompute({ account, person, workspace, org, owner, teamName }: { a
   const empty = (p: ComputePools) => p.owned.length === 0 && p.granted.length === 0 && !owner;
   return (
     <Page>
-      <PageHead title="Shared compute" sub="Capacity another team runs for you, or that you run for others. Each job gets only its own input." />
+      <PageHead title="Shared compute" sub="Capacity another team runs for you, or that you run for others. Each job gets only its own input."
+        right={<>{jobs.loading && <span role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{jobs.data === undefined ? "Checking job status…" : "Checking job status. Showing the last confirmed results."}</span>}
+          <Button size="sm" icon="refresh" disabled={jobs.loading} onClick={refreshJobs}>Refresh job status</Button></>} />
       <Note icon="lock">
         Shared compute takes number summaries and test prompts only. It never takes remote shells, private repositories, private memories, credentials or personal hosts, and a job that cannot run here waits. It is never moved to another host.
       </Note>
-      <div style={{ display:"flex", alignItems:"center", gap:"var(--sp-2)" }}>
-        <Button size="sm" disabled={jobs.loading} onClick={refreshJobs}>Refresh job status</Button>
-        {jobs.loading && <span role="status">{jobs.data === undefined ? "Checking job status…" : "Checking job status. Showing the last confirmed results."}</span>}
-        {jobs.error && <span role="status">{jobs.data === undefined ? "Could not check job status." : "Could not refresh job status. Showing the last confirmed results."}</span>}
-      </div>
+      {jobs.error && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+        <span role="status">{jobs.data === undefined ? "Could not check job status." : "Could not refresh job status. Showing the last confirmed results."}</span>
+      </div>}
       <Async res={pools} isEmpty={empty} empty={<EmptyState icon="cpu" title="No shared compute yet" sub="When another organisation gives yours a share of a pool, it appears here." />}>
         {(p) => (
           <div style={{ display: "flex", flexDirection: "column", gap: 22, marginTop: "var(--sp-35)" }}>
@@ -408,7 +408,7 @@ function NewPool({ account, org, onChange }: { account: string; org: string; onC
     <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <b style={{ fontSize: "var(--fs-body)" }}>Start a pool</b>
       <Field label="Pool name" value={name} disabled={busy} onInput={next => { if (!creating.current) editName(next); }} />
-      <div><Button disabled={busy || !name.trim()} onClick={create}>Create pool</Button></div>
+      <div><Button disabled={busy || !name.trim()} title={name.trim() ? undefined : "Name the pool first"} onClick={create}>Create pool</Button></div>
     </Card>
   );
 }

@@ -111,7 +111,7 @@ fn new_project(p: &TestPortal, t: &Teams, ws: &str, name: &str) -> String {
 }
 
 /// Calls the service as the token's user, so a test can say what time it is.
-fn as_user<T: Send + 'static>(p: &TestPortal, token: &str, f: impl FnOnce(&mut dyn Tx, &User) -> MiniResult<T> + Send + 'static) -> MiniResult<T> {
+fn as_user<T: Send + 'static>(p: &TestPortal, token: &str, f: impl FnOnce(&mut Tx<'_>, &User) -> MiniResult<T> + Send + 'static) -> MiniResult<T> {
     let me = p.ok(p.get("/me", token))["user"]["id"].as_str().unwrap().to_string();
     p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
         let u = tx.user_by_id(&me)?.unwrap();

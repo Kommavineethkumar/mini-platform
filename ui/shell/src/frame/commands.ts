@@ -18,6 +18,7 @@ import { FULL_SCREEN_COMMANDS, FULL_SCREEN_PALETTE_COMMANDS } from "./fullScreen
 import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
+import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
 import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
@@ -67,6 +68,7 @@ import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
+import { canSplitWorkspaces, openOtherWorkspace } from "../state/otherWorkspace";
 import { goToWorkspace, orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
 import { askFor, makeStackAsk, pickMoreWords, pickedRows, pickedTabs } from "../state/makeStack";
 import { shortcutOs } from "../state/shortcuts";
@@ -76,7 +78,9 @@ import { kitAdoptions } from "../state/kitActions";
 import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
-import { PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
+import { toggleMenubarWindow } from "../state/desktopBridge";
+import { isDesktop } from "../state/popWindows";
+import { MENUBAR_COMMAND, PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
 import { stepPane } from "../state/gesturesModel";
 import { announce } from "../state/announce";
@@ -116,6 +120,8 @@ const arrangeCommand = (id: string) => `arrange.${id}`;
 const SAVED = "savedLayout:";
 /** Switching to a workspace by name: `workspace:<id>` (resolved by `runCommand`, since workspaces come and go). */
 const WORKSPACE = "workspace:";
+/** Showing a workspace in a pane beside this one: `workspaceBeside:<id>`. */
+const WORKSPACE_BESIDE = "workspaceBeside:";
 
 /** Every workspace but the one in front, as the sidebar's switcher lists them. */
 const otherWorkspaces = () => orderedWorkspaces(contexts.value).filter((w) => w.context.workspace !== contexts.value?.active?.workspace);
@@ -177,6 +183,8 @@ export const COMMANDS: Record<string, () => void> = {
   openLauncher,
   /** Start a voice session (or open Voice; a toast says so when it is not installed). */
   voice: () => startVoice("native"),
+  // The menu bar window is the desktop's: a browser has none, so the command is not there to run, list or give a key.
+  ...(isDesktop() ? { [MENUBAR_COMMAND]: toggleMenubarWindow } : {}),
   // Stage modes (state/stageMode.ts), windows and runtimes.
   stageStrip: enterStrip,
   stageFull: attachStage,
@@ -296,6 +304,8 @@ export const COMMANDS: Record<string, () => void> = {
   // What sits beside the Chat: add it, or add a note beside (frame/besideCommands.ts).
   ...BESIDE_COMMANDS,
   ...SPLIT_ADD_COMMANDS,
+  // Moving between the open apps (frame/openAppsCommands.ts).
+  ...OPEN_APPS_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -345,6 +355,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "openBuilder", title: "Open visual Builder", sub: "Make or change an app", keywords: ["builder", "visual builder", "build", "make", "create", "app", "widget", "compose"], icon: "box", available: builderInstalled },
   { name: "buildWithAgent", title: "Build an app with the Agent", sub: "Start a chat that follows the Mini app skill", keywords: ["agent", "build", "make", "create", "app", "skill", "claude", "code"], icon: "box", available: agentInstalled },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
+  { name: MENUBAR_COMMAND, title: "Open the menu bar window", sub: "Chat, build or note from any app", keywords: ["menu bar", "tray", "quick", "small window", "popover", "chat", "ask", "note", "control panel"], icon: "dock", available: isDesktop },
   { name: "stageStrip", title: "Sidebar only", sub: "Opening an app attaches the workspace", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
   { name: "stageFull", title: "Show full workspace", sub: "Leave the launcher strip", keywords: ["workspace", "attach", "stage", "strip", "expand"], icon: "lay1", available: () => shellStageMode.value === "launcher-strip" },
   { name: "toggleSkin", title: "Fill window (Full skin)", sub: "The focused view takes the whole window", keywords: ["full", "skin", "fill", "fullscreen", "zoom", "maximize"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value !== "full-skin" && !!focused.value },
@@ -387,7 +398,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "layoutEdit.toggleMine", get title() { return layoutEditSaved.value.enabled ? "My layout: on (turn off)" : "My layout: off (turn on)"; }, get sub() { return layoutEditSaved.value.enabled ? "Turn off your saved edits; they are kept" : "Turn your saved layout back on"; }, keywords: ["my layout", "layout", "custom", "restore", "edits", "revert", "original", "reset", "default", "toggle", "on", "off"], icon: "layers", available: () => hasSavedEdits.value },
   { name: "workspaceMenu", title: "Go to workspace…", sub: "Pick a workspace from the list", keywords: ["workspace", "profile", "space", "switch", "go", "jump", "1", "2", "3"], icon: "layers", available: () => workspaceMenuHost.value !== null && orderedWorkspaces(contexts.value).length > 1 },
   { name: "workspacePrev", title: "Previous workspace", sub: "Switch to the previous workspace", keywords: ["workspace", "profile", "space", "previous", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+[" },
-  { name: "makeStack", title: "Make a stack from the picked tabs…", sub: "Group the tabs you picked in the sidebar", keywords: ["stack", "group", "tabs", "picked", "selected", "folder"], icon: "layers", available: () => pickedTabs(sidebarLayoutEntries.value, pickedRows.value).length >= 2 },
+  { name: "makeStack", title: "Make a group from the picked tabs…", sub: "Group the tabs you picked in the sidebar", keywords: ["stack", "group", "tabs", "picked", "selected", "folder"], icon: "layers", available: () => pickedTabs(sidebarLayoutEntries.value, pickedRows.value).length >= 2 },
   { name: "workspaceNext", title: "Next workspace", sub: "Switch to the next workspace", keywords: ["workspace", "profile", "space", "next", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+]" },
   // "Workspace 1".."Workspace 9": jump straight to the nth workspace in the switcher's order (same rule as the keys).
   ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => ({ name: workspaceGoCommand(i + 1), title: `Workspace ${i + 1}`, sub: `Switch to workspace ${i + 1} in the switcher`, keywords: ["workspace", "profile", "space", "switch", "jump", "go to", "number", String(i + 1)], icon: "layers", available: () => orderedWorkspaces(contexts.value).length >= i + 1 && orderedWorkspaces(contexts.value).length > 1 })),
@@ -424,6 +435,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...PANE_TRUST_PALETTE_COMMANDS,
   ...BESIDE_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
+  ...OPEN_APPS_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,
@@ -470,6 +482,12 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
       available: () => !isRuntimeWindow,
     })),
+    // Another workspace in a pane beside what is in front (D103); this window stays where it is.
+    ...otherWorkspaces().map((w) => ({
+      name: `${WORKSPACE_BESIDE}${w.context.workspace}`, title: `Show beside this: ${w.label}`, sub: "An app of that workspace in a pane of its own; you stay in this one", icon: "beside",
+      keywords: ["workspace", "beside", "split", "side by side", "another", "pane", ...w.label.toLowerCase().split(/\s+/)],
+      available: () => canSplitWorkspaces.value,
+    })),
     ...savedLayouts.value.map((s) => ({
       name: `${SAVED}${s.id}`, title: s.kind === "recipe" ? `New workspace from recipe: ${s.name}` : `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "structure" ? "columns" : "layers",
       keywords: ["layout", "saved", "apply", "arrangement", ...(s.kind === "recipe" ? ["recipe", "workspace", "launch"] : []), ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
@@ -486,6 +504,10 @@ export function runCommand(name: string): boolean {
     if (!savedLayouts.value.some((s) => s.id === id)) return false;
     openOnStage(() => { applySavedLayout(id); });
     return true;
+  }
+  if (name.startsWith(WORKSPACE_BESIDE)) {
+    const w = otherWorkspaces().find((x) => x.context.workspace === name.slice(WORKSPACE_BESIDE.length));
+    return !!w && canSplitWorkspaces.peek() && !!openOtherWorkspace({ context: w.context });
   }
   if (name.startsWith(WORKSPACE)) return switchToWorkspace(name.slice(WORKSPACE.length));
   // "Layouts I had" (labs.recall; frame/recallCommands.ts): bring back a recorded layout.

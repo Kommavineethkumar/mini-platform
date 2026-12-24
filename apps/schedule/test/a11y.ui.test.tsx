@@ -76,7 +76,9 @@ it("names each day of the week with its date, today and how many events are on i
   expect(columns.map((c) => c.getAttribute("aria-label"))).toContain(`${long(at(0, 0, 7))}, 1 event`);
   expect(columns.filter((c) => c.getAttribute("aria-current") === "date")).toHaveLength(1);
   // The drawn header row ("MON 5 2") would say the same again, with a count that has no noun.
-  expect(root.querySelector(".grid-head")?.getAttribute("aria-hidden")).toBe("true");
+  const heads = [...root.querySelectorAll(".day-head")];
+  expect(heads).toHaveLength(columns.length);
+  expect(heads.every((h) => h.getAttribute("aria-hidden") === "true")).toBe(true);
 });
 
 it("says today in the month and names each day's list of events", async () => {
