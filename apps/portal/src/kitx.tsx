@@ -9,6 +9,7 @@ import { avatarLook, initialsOf } from "./avatar";
 import { missingRouteToast, premendedOn, usePremended } from "./premended";
 import { PremendedError } from "./premendedCard";
 import { withFreshPortalReads } from "./portal";
+import { Count, answered } from "./moves";
 
 // ---------------------------------------------------------------- toasts
 
@@ -191,6 +192,7 @@ export async function run<T>(what: { doing?: string; done: string | ((r: T) => s
     const r = await fn();
     if (what.signal?.aborted) return true;
     toast(typeof what.done === "function" ? what.done(r) : what.done, "ok", what.undo);
+    answered();
     try { await after?.(); } catch { /* the refresh failing is shown by its own resource */ }
     return true;
   } catch (e) {
@@ -326,7 +328,7 @@ export function PageHead(props: PageHeadProps) {
   return (
     <div class="portal-head embedded">
       <h1 class="sr-only">{title}</h1>
-      {count !== undefined && <Badge>{count}</Badge>}
+      {count !== undefined && <Badge><Count n={count} /></Badge>}
       {sub && <div class="muted portal-head-sub">{sub}</div>}
       {right && <div class="portal-head-right">{right}</div>}
     </div>

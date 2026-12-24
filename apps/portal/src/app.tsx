@@ -19,6 +19,7 @@ import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } 
 import { ADMIN_FOLD, groupLabel, hasTabs, isAdminItem, navFrom, type NavId, type NavItem } from "./nav";
 import { bare, isLocalContext } from "./util";
 import { entryParam } from "./kept";
+import { Count } from "./moves";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
 export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
@@ -150,7 +151,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
   /** What waits under a nav item: the counts of its sections, added up. */
   const itemBadge = (n: NavItem): number | undefined => n.sections.reduce((sum, x) => sum + badge(x.id), 0) || undefined;
-  const row = (n: NavItem) => ({ value: n.id, label: n.label, icon: n.icon, right: itemBadge(n) });
+  const row = (n: NavItem) => ({ value: n.id, label: n.label, icon: n.icon, right: itemBadge(n) === undefined ? undefined : <Count n={itemBadge(n)} /> });
   const inGroup = (g: NavItem["group"]) => nav.filter((n) => n.group === g);
   const items = [{ group: s.org.name }, ...inGroup("org").map(row)];
   /** Opening a nav item shows its first section; choosing the open item again leaves the open tab as it is. */
@@ -180,7 +181,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   const showList = () => { setDrillAdmin(inAdmin); setPicking(true); };
   const openFound = (id: SectionId) => { setPicking(false); if (id !== section) s.go(id); };
   const find = <FindPage items={nav} groupLabel={whereLabel} onOpen={openFound} />;
-  const tabs = item && hasTabs(item) ? item.sections.map((x) => ({ value: x.id, label: badge(x.id) > 0 ? <>{x.label}<span class="num portal-navtabs-count" aria-hidden="true">{badge(x.id)}</span><span class="sr-only">, {badge(x.id)} waiting</span></> : x.label })) : undefined;
+  const tabs = item && hasTabs(item) ? item.sections.map((x) => ({ value: x.id, label: badge(x.id) > 0 ? <>{x.label}<span class="num portal-navtabs-count" aria-hidden="true"><Count n={badge(x.id)} /></span><span class="sr-only">, {badge(x.id)} waiting</span></> : x.label })) : undefined;
 
   return (
     <div ref={rootRef} class="portal-shell" style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>

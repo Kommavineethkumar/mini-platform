@@ -124,3 +124,20 @@ it.each(["rejection", "synchronous refusal"] as const)("recovers the base branch
     root.remove();
   }
 });
+
+it("says at once that a folder is not a git repository, and makes nothing", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const make = vi.fn<Controller["newWorktreeThread"]>();
+  const branches = vi.fn<Controller["gitBranches"]>().mockRejectedValue(new Error("that folder is not inside a git repository"));
+  try {
+    await act(async () => { render(<WorktreeDialog c={{ gitBranches: branches, newWorktreeThread: make }} onClose={vi.fn()} />, root); });
+    await vi.waitFor(() => expect(root.textContent).toContain("not a git repository"));
+    expect(root.textContent).not.toContain("Could not list base branches");
+    expect([...root.querySelectorAll("button")].find((b) => b.textContent === "Make thread")?.disabled).toBe(true);
+    await act(() => { root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(make).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

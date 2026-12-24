@@ -343,8 +343,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   }
 
   /**
-   * `shell.keys`: the lab keys the shell keeps in this frame right now (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H, each only while its
-   * lab is on and this app does not use the key itself). The listener is replaced by one for exactly that list; an empty or
+   * `shell.keys`: the lab keys the shell keeps in this frame right now (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H, the desk's ⌘⇧D, each only
+   * while its lab is on and this app does not use the key itself). The listener is replaced by one for exactly that list; an empty or
    * malformed list takes it off, so with those labs off, or in a shell that never sends this, the keys are the app's own.
    */
   function applyShellKeys(m: Envelope) {
@@ -919,7 +919,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       bridge.on("pack", applyPack);
       // Glide's chord (the shell's lab `labs.glide`): listened for only while the shell says it keeps Control+Tab.
       bridge.on("shell.chords", applyShellChords);
-      // The cue sheet's and the Commons' keys (labs.cuesheet, labs.commons): forwarded only those the shell says it keeps here.
+      // The cue sheet's, the Commons' and the desk's keys (labs.cuesheet, labs.commons, labs.zoomout): forwarded only those the shell says it keeps here.
       bridge.on("shell.keys", applyShellKeys);
       // The shell's run keys and the recent-tabs list's steps (./shellKeys `RUN_KEYS`, `RECENT_ACTS`).
       bridge.on("shell.runkeys", applyShellRunKeys);

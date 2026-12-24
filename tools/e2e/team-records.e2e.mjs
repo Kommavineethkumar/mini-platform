@@ -147,6 +147,18 @@ try {
     await sam.sees(["Acme · New"]); await kim.sees(["Kim's own · New"]);
     await sam.picture("1-private");
   });
+  await check("the connection goes while Sam shares: nothing of Sam's leaves, then or when others share later", async () => {
+    const posts = /\/api\/v1\/collab\/workspace\/.*\/ops/;
+    await sam.view.route(posts, (r) => r.abort());
+    await sam.press("Share"); await sam.press("Share with my 1 record"); await sam.says("You are offline");
+    await sam.view.unroute(posts); await sam.press("Cancel");
+    await kim.press("Share"); await kim.press("Share without them"); await kim.says("Shared with Sales");
+    await sam.says("Kim shares this app's records with Sales."); await sam.press("Open the shared records"); await sam.says("Shared with Sales");
+    await new Promise((r) => setTimeout(r, 1500));
+    await kim.sees([]); await sam.sees([]);
+    await kim.press("Manage"); await kim.press("Stop sharing for everyone"); await kim.press("Stop sharing");
+    await kim.sees(["Kim's own · New"]); await sam.sees(["Acme · New"]);
+  });
   await check("Sam shares, Kim is asked, joins and sees the same records", async () => {
     await sam.press("Share"); await sam.says("Share this app's records with Sales?"); await sam.picture("2-share");
     await sam.press("Share with my 1 record"); await sam.says("Shared with Sales");
@@ -208,6 +220,22 @@ try {
     must((await lee.people()) === "Kim Sam", `Lee is told ${await lee.people()}`);
     await sam.sees(["Acme · Won", "Beta · New"]);
   });
+  await check("Kim has the app open twice: going back to Kim's own in one counts for both, and so does coming back", async () => {
+    const second = await kim.view.context().newPage();
+    await second.goto(`${kim.url}/#/app/${APP}`);
+    const other = () => second.frames().filter((f) => f !== second.mainFrame() && f.url().includes(`/apps/${APP}/`)).at(-1);
+    const line = () => other()?.locator("[data-mini-team-bar]").textContent().catch(() => "");
+    await until("the second one to show the shared records", async () => (await line())?.includes("Shared with Sales"), 20000);
+    await kim.press("Manage"); await kim.press("Use only my own records"); await kim.sees(["Kim's own · New"]);
+    await until("the second one to follow", async () => (await line())?.includes("Only you can see these records"), 8000);
+    await new Promise((r) => setTimeout(r, 1500));
+    await kim.sees(["Kim's own · New"]);
+    must((await action(kim, "list")).items[0]?.name === "Kim's own", "its actions answer from the shared records");
+    await other().locator("[data-mini-team-bar]").getByRole("button", { name: "Open the shared records" }).click();
+    await kim.sees(["Acme · Won", "Beta · New"], 8000);
+    must(/shared with the workspace/.test((await action(kim, "list")).note ?? ""), "its actions answer from Kim's own records");
+    await second.close();
+  });
   await check("both change the same record at once: two different fields are both kept", async () => {
     await Promise.all([sam.on("Beta", "Won"), kim.on("Beta", "Note")]);
     for (const p of [sam, kim]) await p.sees(["Acme · Won", "Beta · Won · call back"], 8000);
@@ -233,7 +261,8 @@ try {
   await check("Sam stops sharing and keeps a copy; the Portal answers that it is off", async () => {
     await sam.press("Manage"); await sam.picture("7-manage"); await sam.press("Stop sharing for everyone"); await sam.says("Stop sharing for everyone?"); await sam.picture("8-stop");
     await sam.press("Stop and keep a copy for me"); await sam.says("Only you can see these records");
-    await sam.sees(["Acme · New", "Beta · Won · call back", "Written offline · New"]);
+    // Acme was Sam's own and is there twice: the copy is what the team made of it, not what Sam started with.
+    await sam.sees(["Acme · Won", "Beta · Won · call back", "Written offline · New"]);
   });
   await check("no page reported an error", async () => { must(!sam.errors.length && !kim.errors.length && !lee.errors.length, [...sam.errors, ...kim.errors, ...lee.errors].join(" | ")); });
 } catch (e) { failed++; console.log(`FAIL setup: ${e.stack}`); }

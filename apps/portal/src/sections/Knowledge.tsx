@@ -13,6 +13,7 @@ import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { safeEntryPath } from "../kept";
+import { Panel } from "../moves";
 
 const FAULT_TEXT = "This folder's access file could not be read. Only organisation owners can open it.";
 const NOT_CONNECTED = "Your organisation has not connected a knowledge repository yet.";
@@ -135,6 +136,9 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     setEntryPath(null);
   };
 
+  // What the page shows now: an entry, search results or a folder (once it is read). Another one settles into place.
+  const shows = entryPath !== null ? `entry ${entryPath}` : term !== null ? "search" : tree.data?.connected ? `folder ${tree.data.path}` : "";
+
   const body = () => {
     if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={backFromEntry} onFolder={() => openFolder(parentPath(entryPath))} />;
     if (term !== null) return <Results key={term} account={s.account} org={org} term={term} settling={searchTerm(q) !== term} tick={tick} now={now} labels={labels} onOpen={setEntryPath} />;
@@ -196,7 +200,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
           <Button icon="refresh" onClick={refreshNow}>Refresh</Button>
         </div>
       )}
-      {body()}
+      {entryPath === null && term === null && tree.data?.connected === false ? body() : <Panel shows={shows}>{body()}</Panel>}
       {manage && <RepoPanel org={org} status={status} now={now} onChanged={onChanged} onReset={reset} />}
     </Page>
   );

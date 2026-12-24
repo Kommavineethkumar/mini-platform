@@ -72,7 +72,7 @@ Declare settings in the manifest. Mini draws the form in your app's settings pag
 ]
 ```
 
-Types are `string`, `number`, `boolean`, `enum` (with `options`) and `secret`. The full table is in the [manifest reference](manifest.md#settings).
+Types are `string`, `number` (with an optional `min` and `max`), `boolean`, `enum` (with `options`), `secret` and `json`. The full table is in the [manifest reference](manifest.md#settings).
 
 **Reading.** In a view, `mini.settings` is the saved values merged over the defaults, and `mini.on("settings", ...)` fires when they change. In a worker, `ctx.settings` is the same merge, read fresh for every call:
 
@@ -83,9 +83,9 @@ export function goalOf(settings: Record<string, unknown> | undefined): number {
 }
 ```
 
-**Writing.** The person edits settings in the settings page. Your view may also save a change with `await mini.updateSettings({ goalMl: 3000 })`. The host validates against the manifest and refuses a value of the wrong type or a key you did not declare, with `invalid_input`. The Water example checks this against the real host: a `PUT` of `{"goalMl": 3000}` makes the next `water.today.v1` return `goalMl: 3000`.
+**Writing.** The person edits settings in the settings page. Your view may also save a change with `await mini.updateSettings({ goalMl: 3000 })`. The host validates against the manifest and refuses a value of the wrong type, a number outside its `min` and `max`, a `json` value over 64 KB or a key you did not declare, with `invalid_input`. Nothing in a refused save is kept. The Water example checks this against the real host: a `PUT` of `{"goalMl": 3000}` makes the next `water.today.v1` return `goalMl: 3000`.
 
-**Always sanitise on read.** The host validates types, but a stored value can still be out of range for your logic (`0`, `-5`). `goalOf` above falls back to the default for anything that is not a positive number.
+**Always sanitise on read.** The host validates types and ranges when a value is saved, but one saved before you added a `min`, or one with no range, can still be wrong for your logic (`0`, `-5`), and a `json` value can have any shape. `goalOf` above falls back to the default for anything that is not a positive number.
 
 ### Secrets
 

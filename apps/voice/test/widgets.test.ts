@@ -34,7 +34,7 @@ describe("voice widget", () => {
     expect(calls).toEqual([{ capability: "storage.kv", op: "get", args: { key: "voice.target" } }]);
     expect(d.items.map((i) => [i.id, i.subtitle])).toEqual([["shortcut", "Ctrl+Alt+V"], ["target", "A bot you chose"], ["language", "Deutsch"], ["send", "Answers are silent"]]);
     expect(d.items[1]?.title).toBe("Talk to");
-    expect(d.items[3]?.title).toBe("Waits for you to press Done");
+    expect(d.items[3]?.title).toBe("Waits for you to press Send");
     expect(JSON.stringify(d)).not.toContain("conv_secret_42");
   });
 

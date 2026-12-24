@@ -39,6 +39,11 @@ it("only a person can press it: the app's own script cannot share the records", 
   off = mountTeamBar(team, document); await tick();
   bar()?.querySelector("button")?.click(); await tick();
   expect(team.join).not.toHaveBeenCalled();
+  // Nor by putting its own in place of what the page listens with.
+  const was = EventTarget.prototype.addEventListener, caught: unknown[] = [];
+  EventTarget.prototype.addEventListener = function (this: EventTarget, ...a: Parameters<typeof was>) { caught.push(a[1]); return was.apply(this, a); };
+  try { off?.(); off = mountTeamBar(team, document); await tick(); } finally { EventTarget.prototype.addEventListener = was; }
+  expect(caught).toEqual([]);
   await press("Open the shared records");
   expect(team.join).toHaveBeenCalledOnce();
 });
@@ -51,6 +56,8 @@ describe("what the line says", () => {
   it("says who can see the records before anything is shared, and what sharing does before it happens", () => {
     expect(says({})).toEqual({ text: "Only you can see these records", more: undefined, buttons: ["Share"] });
     expect(says({}, "share", 12)).toEqual({ text: "Share this app's records with Design?", more: "Everyone in the workspace can see and change them. Guests and viewers can only look.", buttons: ["Share with my 12 records", "Share without them", "Cancel"] });
+    expect(says({ kept: true, canDelete: true }, "share")?.buttons).toContain("Delete the ones shared before");
+    expect(says({ kept: true }, "share")?.buttons).not.toContain("Delete the ones shared before");
     expect(says({ kept: true }, "share")?.more).toContain("Records shared before come back too.");
   });
   it("offers to send lost changes again, and never lets them go without saying so", () => {

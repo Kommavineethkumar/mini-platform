@@ -182,7 +182,7 @@
 .ag-agent-tech > summary:hover { color: var(--ink); }
 .ag-agent-tech > .ag-agent-facts { margin-top: var(--sp-15); }
 .ag-agent-detail-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); }
-/* Led by the ghost Open trace (no Stop before it), the row is pulled back by the button's side padding, so its icon
+/* Led by the ghost See steps (no Stop before it), the row is pulled back by the button's side padding, so its icon
    stands on the facts' left edge. */
 .ag-agent-detail-acts[data-lead="trace"] { margin-inline-start: calc(var(--sp-2) * -1); }
 .ag-agent-sec { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
