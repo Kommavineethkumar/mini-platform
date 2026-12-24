@@ -122,6 +122,14 @@ describe("the ones for notes and files", () => {
     const none = await run("tidy-folder", { folder: "D" }, { "files.tidy.plan.v1": { ...PLAN, count: 0, groups: [] } });
     expect(none.out).toMatchObject({ status: "ok", summary: "Nothing to do: step 1 found nothing" });
   });
+  it("Mini takes too much: asks with the limits as numbers, and says it only when it is over one", async () => {
+    const over = { ok: false, over: [{ what: "disk", text: "x" }], count: 1, notChecked: [], text: "Mini uses 21 GB of disk space, over your limit of 20 GB." };
+    const { out, invoked } = await run("mini-size", { disk: "20 GB", memory: "25 percent" }, { "sysmon.check.v1": over, "platform.notify.v1": { shown: true } });
+    expect(out.status).toBe("ok");
+    expect(invoked).toMatchObject([{ action: "sysmon.check.v1", input: { diskGb: 20, memoryPercent: 25 } }, { action: "platform.notify.v1", input: { text: over.text } }]);
+    const fine = await run("mini-size", {}, { "sysmon.check.v1": { ...over, ok: true, over: [], count: 0, text: "Mini uses 2 GB." } });
+    expect(fine.out).toMatchObject({ status: "ok", summary: "Nothing to do: step 1 found nothing" });
+  });
   it("back up notes: hands the whole list on in one call, whatever its size", async () => {
     const files = Array.from({ length: 300 }, (_, i) => ({ name: `Note ${i}.md`, content: "x".repeat(200) }));
     const { out, invoked } = await run("backup-notes", { changed: "Last 7 days" }, { "notes.backup.v1": { files, count: 300, text: "" }, "files.write.many.v1": { path: "Backups/Notes/x", written: 300 } });
