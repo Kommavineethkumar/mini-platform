@@ -245,6 +245,7 @@ export function sourceMarkdown(s: Source): string | null {
   switch (ref.kind) {
     case "page": return `[${title || siteOf(ref.url)}](${linkUrl(ref.url)})`;
     case "document": return [title && title !== ref.path ? title : "", `${plain(ref.path)}${ref.page ? `, page ${ref.page}` : ""}`].filter(Boolean).join(" · ");
+    case "file": return [title && title !== ref.path ? title : "", plain(ref.path)].filter(Boolean).join(" · ");
     case "note": return title ? `[[${title}]]` : "A note";
     case "chat": return title ? `${title} · a chat` : "A chat";
   }

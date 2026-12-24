@@ -42,6 +42,15 @@ export function parseProjectHere(args: unknown): ProjectHere | null {
   };
 }
 
+/** The message an app says it with (ui/shell/src/frame/projectKeepFrames.ts). */
+export const PROJECT_KEEP = "project.keep";
+/**
+ * Something this app just made goes in a project, once the sidebar lists it: `id` as its row there has it. `project` when the person started
+ * it for one by a press; without it, the project the window is in. Mini decides, and says nothing back.
+ */
+export function keepInProject(id: string, project?: string): void {
+  try { if (window.parent !== window) window.parent.postMessage({ mini: 1, type: PROJECT_KEEP, id, ...(project ? { project } : {}) }, "*"); } catch { /* the shell is gone */ }
+}
 /** The command that tells the Browser which of its tabs are in any project: ids alone, so what it keeps of a closed page is for those. */
 export const PROJECT_PAGES_COMMAND = "labs.projectPages";
 export const MAX_PROJECT_PAGES = 2000;

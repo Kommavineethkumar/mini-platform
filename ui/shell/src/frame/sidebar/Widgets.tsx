@@ -111,7 +111,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
               <Icon name={expanded ? "up" : "down"} size={12} />
             </button>
           )}
-          <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
+          <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} title={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
         </div>
         {inline && <span class="sr-only" role="status">{inline.text}</span>}
         {inline?.action && <button type="button" class="sw-fix" onClick={fix}>{inline.actionLabel}</button>}

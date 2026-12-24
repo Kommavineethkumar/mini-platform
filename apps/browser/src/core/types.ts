@@ -172,6 +172,8 @@ export interface Settings {
   labsFrameRefused: boolean;
   /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
   labsPageChecks: boolean;
+  /** Labs, Calls this page makes (pagecalls/): what a page asks its server for, which failed or were slow, and what one press caused. Off by default. */
+  labsPageCalls: boolean;
   /** Labs, Controls for what's playing (player.ts, core/player.ts): the shell's top bar shows what plays in a tab that is not in front, with its controls. Off by default. */
   labsPlayer: boolean;
   /** Labs, Translate a page (translateLab.ts, pageTranslate.ts): the page's own words change into another language in place, through the person's model, when they press Translate. Off by default. */
@@ -186,6 +188,8 @@ export interface Settings {
   labsDarkPages: boolean;
   /** Labs, Fill in your details (detailsGate.ts, details.ts): a form's name, address, phone and email fields filled in one press. Off by default. */
   labsDetails: boolean;
+  /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
+  labsPageLinks: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -222,6 +226,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsCollect: false,
   labsFrameRefused: false,
   labsPageChecks: false,
+  labsPageCalls: false,
   labsPlayer: false,
   labsTranslate: false,
   translateTo: "",
@@ -229,6 +234,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsNotices: false,
   labsDarkPages: false,
   labsDetails: false,
+  labsPageLinks: false,
 };
 
 export const KV = {

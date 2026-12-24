@@ -5,6 +5,7 @@
 // put at the prompt: the person presses Enter there.
 import { Button, Icon, LinkButton, ago } from "@mini/kit";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
+import { allUndone } from "../core/rewind-files";
 import type { Conversation, RanCommand } from "../core/types";
 import { addCheckResult, useCheck } from "./checks";
 import { toastError } from "./common";
@@ -37,7 +38,7 @@ export function latestChange(conv: Pick<Conversation, "items" | "checkpoints"> |
   conv.items.forEach((it, i) => { if (it.kind === "user") turn = i; });
   for (let i = conv.items.length - 1; i >= 0; i--) {
     const it = conv.items[i];
-    const cp = it?.kind === "run" ? conv.checkpoints.find((x) => x.runId === it.runId && x.files.length > 0) : undefined;
+    const cp = it?.kind === "run" ? conv.checkpoints.find((x) => x.runId === it.runId && x.files.length > 0 && !allUndone(x)) : undefined;
     if (!cp?.runId) continue;
     const asked = conv.items[turn];
     const ran = i > turn && asked?.kind === "user" ? asked.attachments?.filter((a) => a.ran).at(-1)?.ran : undefined;
@@ -86,10 +87,10 @@ export function CheckAgain({ c, conv, change }: { c: Controller; conv: Conversat
   if (!ran || !here) return null;
   const command = shownMasked(ran.command), code = <code title={command}>{command}</code>, { last } = check ?? {};
   if (check?.running) return <div class="ag-check-again" role="status"><span class="ag-check-words">Running {code} in Terminal</span></div>;
-  if (last?.exit === 0) return <div class="ag-check-again" role="status"><span class="ag-check-words ok"><Icon name="check" size={13} /> {code} passed {passedWhen(last.endedAt)}</span></div>;
+  if (last?.exit === 0) return <div class="ag-check-again" role="status"><span class="ag-check-words ok"><Icon name="check" size={14} /> {code} passed {passedWhen(last.endedAt)}</span></div>;
   if (last) return (
     <div class="ag-check-again" role="status">
-      <span class="ag-check-words bad"><Icon name="danger" size={13} /> {code} still fails{last.errors ? `: ${last.errors} ${last.errors === 1 ? "error" : "errors"}` : ""}</span>
+      <span class="ag-check-words bad"><Icon name="danger" size={14} /> {code} still fails{last.errors ? `: ${last.errors} ${last.errors === 1 ? "error" : "errors"}` : ""}</span>
       <Button size="sm" icon="plus" title="Puts the errors and what it printed in the message box. Nothing is sent until you send it" onClick={() => void addCheckResult(c, conv.id)}>Add the result</Button>
     </div>
   );

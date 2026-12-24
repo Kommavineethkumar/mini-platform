@@ -108,7 +108,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   function ask(what: MenuAsk, row: ChoreRow) {
     hold(row.id); // anything else done to it ends the wait in its old place
     if (what === "done-on" || what === "put-off" || what === "edit" || what === "share") { setDialog({ kind: what, row }); return; }
-    if (what === "ask-hand" || what === "help") return; // only of a shared one
+    if (what === "ask-hand" || what === "help" || what === "note") return; // only of a shared one
     if (what === "pause") { void setPaused(row, row.status !== "paused"); return; }
     void attempt(async () => {
       if (what === "delete") {
@@ -220,7 +220,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
           {switcher}
           {error && <ErrorNote error={error} />}
           {rows.length === 0 ? (
-            <EmptyPanel fill level={2} icon="refresh" title="When did I last do that?" body="Add the things you do every so often. Chores remembers when each was done and says when it is due again."
+            <EmptyPanel fill level={2} icon="sync" title="When did I last do that?" body="Add the things you do every so often. Chores remembers when each was done and says when it is due again."
               action={{ label: "Add chore", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" }} secondary={{ label: "Pick from ideas", onClick: () => setDialog({ kind: "ideas" }), haspopup: "dialog" }}>
               <div class="ch-first"><ChipGroup label="Start with one of these" class="ch-starters">{STARTERS.map((i) => <Chip key={i.name} icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", idea: i })}>{i.name}</Chip>)}</ChipGroup>
               <p class="muted ch-import">{"Do you have a list already? "}<LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import it</LinkButton></p>

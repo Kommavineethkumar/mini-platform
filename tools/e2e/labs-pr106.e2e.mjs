@@ -384,7 +384,7 @@ try {
       await page.reload(); await boot();
       await tabsLens();
       await offer.waitFor();
-      assert.match(await offer.getAttribute("aria-label") ?? "", /^Sunk tabs related to /);
+      assert.match(await offer.getAttribute("aria-label") ?? "", /^Tabs in Later related to /);
       assert.match(await offer.locator(".th-rs-t").textContent() ?? "", /moved to Later and (is|are) related to/);
       assert.equal(await offer.getByRole("button", { name: /^Bring back/ }).count(), 1);
       assert.equal(await offer.getByRole("button", { name: /^Not now/ }).count(), 1);

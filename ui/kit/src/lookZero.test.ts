@@ -18,8 +18,12 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // "Choose from People" at the end of a box for names (contactPick.tsx): the text stops before it (controls.css).
+  ".inp:has(+ span [data-pick-contact]){padding-right: calc(var(--icon-hit) + var(--sp-2));}",
   // A dialog opened from inside a sheet that scrolls is not cut off by the sheet's faded edges (tokens.css).
   ".mini-sheet .db:is([data-more-top], [data-more-bottom]):has(.mini-dialog, .mini-sheet){-webkit-mask-image: none;mask-image: none;}",
+  // The second city of a small world clock.
+  ".wv-small .wv-first > .wv-badge{flex: none;margin-inline-start: auto;padding: 0;background: none;box-shadow: none;overflow: visible;}",
   // "Show 3 more" under a widget's list (widgets.tsx, WgUnfold).
   ".wv-more-b{border: 0;background: none;font-family: inherit;text-align: start;border-radius: var(--r-sm);padding: var(--sp-1) 0;}",
   ".wv-more-b:hover{color: var(--wv-ink);}",
@@ -287,6 +291,12 @@ const ADDED_RULES: readonly string[] = [
   // Choosing between kept versions of the same text (versions.tsx).
   ".versions-line{color: var(--ink2);}",
   ".versions{list-style: none;margin: 0;padding: 0;display: grid;gap: var(--sp-35);}",
+  // One of Mini's bot icons in place of the orb, and the orb for someone on the Classic icons.
+  '.mini-bot[data-drawn] .mini-bot-art, :root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-art{background: none;border-radius: 0;overflow: visible;transform: none;}',
+  '.mini-bot-icon{display: block;width: 100%;height: 100%;-webkit-user-drag: none;}',
+  ':root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-ring, :root[data-icon-pack="classic"] .mini-bot-icon{display: none;}',
+  ':root[data-icon-pack="classic"] .mini-bot[data-icon]:not([data-flat]):is([data-badge="think"], [data-badge="work"]) .mini-bot-badge{display: none;}',
+  ':root:not([data-icon-pack="classic"]) .mini-bot[data-icon]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge, .mini-bot[data-drawn]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge{color: var(--ink2);}',
   ".versions-head{display: flex;align-items: center;justify-content: space-between;gap: var(--sp-2);margin-bottom: var(--sp-1);color: var(--ink2);font-size: var(--fs-sm);}",
   ".versions-text{margin: 0;padding: var(--sp-2) var(--sp-3);border: 1px solid var(--hair);border-radius: var(--r-md);color: var(--ink);white-space: pre-wrap;overflow-wrap: anywhere;max-height: 12em;overflow: auto;}",
   // Pour's open sheet lies over the app and under its dialogs (pour.css).

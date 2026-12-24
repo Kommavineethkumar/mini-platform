@@ -173,7 +173,9 @@ describe("AGT-65: a failed routine's row", () => {
     expect(fail?.textContent).toContain("files.read.v1");
     await click(byText("Run again", must(fail)));
     expect(runNow).toHaveBeenCalledWith("rt_a");
-    expect(v.toast).toHaveBeenCalledWith("Weekly vendor check: Ran again: 3 vendors flagged");
+    // Its history opened at the run and says how it went: no pop-up says it again.
+    expect(v.root.querySelector('[aria-label="History of Weekly vendor check"]')).not.toBeNull();
+    expect(v.toast).not.toHaveBeenCalled();
     await click(byLabel("Show history of Standup digest", v.root));
     expect(v.root.querySelector('[aria-label="Why Standup digest did not finish"]')).toBeNull();
     await v.close();

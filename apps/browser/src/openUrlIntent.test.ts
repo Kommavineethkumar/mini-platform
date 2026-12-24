@@ -25,6 +25,15 @@ describe("without peek (today's behaviour)", () => {
     expect(deps.peekFromIntent).not.toHaveBeenCalled();
     expect(deps.ask).not.toHaveBeenCalled();
   });
+  it("brings a page of this computer forward that is open already, and opens a tab when there is none", async () => {
+    deps.showLocal = vi.fn(async () => true);
+    await handleOpenUrlIntent(intent({}), deps);
+    expect(deps.showLocal).toHaveBeenCalledWith(url);
+    expect(deps.openIn).not.toHaveBeenCalled();
+    deps.showLocal = vi.fn(async () => { throw new Error("gone"); });
+    await handleOpenUrlIntent(intent({}), deps);
+    expect(deps.openIn).toHaveBeenCalledTimes(1);
+  });
   it("asks which profile when the plan says ask", async () => {
     plan = { ask: { projectId: "p1", projectName: "Plan", reason: "no_profile" }, why: "x" };
     await handleOpenUrlIntent(intent({ project: { id: "p1" } }), deps);

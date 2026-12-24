@@ -114,6 +114,10 @@ The shell answers only the apps and rooms listed in `ui/shell/src/state/elsewher
 
 To let a person take something to another place, call `mini.places.take({view, params, carries, what})` when they press for it (CONTRACT § 5, "Taking something to another place"). They choose the place in Mini's own dialog and your `view` opens there with `params`: show what came, and add it only on their press. Say `carries: "words"` whenever anything a person wrote goes along; a team's words stay in its organisation. The app never learns which place was chosen. Only for the apps listed in `ui/shell/src/state/takeTo.ts` (Creative today).
 
+You need nothing for "Another project…" in the "Send to…" window (Labs): Mini opens your view for `share.text`, `share.url` or `create.event` in the other project. Its `data` has the words alone, with no `back`, and `from` may name an app that is not there (CONTRACT § 3.8, "To another project").
+
+To let a person bring something from another place, call `mini.places.look(context, "<room>")` for the one place and thing they picked (CONTRACT § 5, "Looking into one room of another place"), show what may be brought, and add only what they tick. The shell refuses a team's room outside its organisation. Apply your own rules about what is hidden from this person before you show anything.
+
 ## `kept.items`: an interface consumed by action
 
 Status: v1, 2026-12. The full page for app authors is [developer/kept-items.md](../developer/kept-items.md); the shapes and parsers are `@mini/sdk/kept`.
@@ -368,15 +372,36 @@ typing or running anything; `result { chat }`, on the person's press on "Add the
 "Tell the Agent it still fails" would hand over, or `{ ok: false, say }` once another command ran there. Without Terminal the line stays
 as it was. `ui/shell/src/state/codingChecksMixed.test.ts` runs the real broker with the manifests both apps ship.
 
+## `ask.agent` with `reply`: an answer the sender takes back
+
+Status: 2026-12, no link: two intents (CONTRACT § 3.8). An app that asks the Agent for a commit message adds
+`reply: { intent: "commit.message", ref? }` to the data of `ask.agent`. The Agent keeps the sender the host stamped with that message,
+and only in that chat its newest finished answer has "Use as commit message"; the press sends `commit.message { text, ref }` to the
+sender with `replyTo`. The Agent knows no other intent here: a new kind of answer needs its own words on the button and its own rule
+for what of the answer is taken (`apps/agent/src/core/commitMessage.ts`). The Editor sends it from Review and commit and handles the
+answer. An older Agent ignores `reply`, and the answer is copied by hand. The full table is in
+[design/cross-app-flow.md](design/cross-app-flow.md).
+
 ## `editor.saved`: a frame link for "a file was saved"
 
-Status: v1.0, 2026-12, part of "Run again when you save" (Labs). The Editor provides it (`apps/editor/src/saved.ts`), Terminal consumes
-it, `optional`, only while a command repeats (`apps/terminal/src/repeatSaves.ts`); the Editor refuses any other consumer. The state is
+Status: v1.0, 2026-12. The parser and the listener are `@mini/sdk/editor-saved` (`sdk/js/src/editorSaved.ts`). The Editor provides it
+(`apps/editor/src/saved.ts`). Terminal consumes it, `optional`, only while a command repeats ("Run again when you save", Labs;
+`apps/terminal/src/repeatSaves.ts`), and so does the Browser, only while a page is open that the person chose "Refresh when files are
+saved" for (`apps/browser/src/refreshOnSave.ts`: pages of this computer alone); the Editor refuses any other consumer. The state is
 `{ count, at, path? }`: how many files this view of the Editor has written, when the last one was (Unix ms), and its place in the
 workspace folder, left out when its name says it may hold passwords or keys (`.env`, `*.pem`, `.ssh/`). Never what is in a file. No
 calls. A consumer takes the first state after the link comes up as where the count stands; a save is a higher count with an `at` after
 the consumer began to listen. With several views of the Editor open, the link holds one of them. No provider or `down`: Terminal still
-has the host's watch on the command's own folder.
+has the host's watch on the command's own folder, and the Browser refreshes nothing.
+
+## `coding.site`: a frame link for the page a command serves
+
+Status: v1.0, 2026-12. The shapes and parsers are `@mini/sdk/coding-site` (`sdk/js/src/codingSite.ts`). Terminal provides it
+(`apps/terminal/src/siteLink.ts`), the Editor consumes it, `optional`, for "See your site beside" in its More menu; Terminal refuses any
+other consumer. The state is `{ v: 1, site: { url, label } | null }`: the address a running command printed for its own server, which
+Terminal's bar shows as "Running at localhost:5173" already. Only this computer's own names count (`localhost`, `*.localhost`,
+`127.x.x.x`, `[::1]`), and an address with a sign-in, a query or a part after `#` is never told, since those can carry a key. When
+several sessions serve, the one in front is told of. No calls, and nobody checks that the server answers. No provider or `down`: no row.
 
 ## `work.cards`: a frame link for the cards a session has now
 

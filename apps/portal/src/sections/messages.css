@@ -28,31 +28,48 @@
 .msg-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .msg-row-top { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .msg-row-title { flex: 1; min-width: 0; font-size: var(--fs-body); }
-.msg-row[data-unread] .msg-row-title { font-weight: 650; }
+.msg-row[data-unread] .msg-row-title { font-weight: var(--fw-semibold); }
 .msg-row-time { flex: none; font-size: var(--fs-meta); color: var(--muted); }
 .msg-row-app { color: var(--muted); }
+.msg-row-draft { color: var(--ink); font-weight: var(--fw-medium); }
 .msg-row-line { font-size: var(--fs-sm); color: var(--muted); min-width: 0; }
 .msg-row[data-unread] .msg-row-line { color: var(--ink2); }
 /* Discussions of items, under the conversations people started. The line stays in sight at the foot of a long list, so what is unread there is never out of view. */
 .msg-group { position: sticky; bottom: 0; background: var(--ground); }
-.msg-group-head { width: 100%; display: flex; align-items: center; gap: var(--sp-15); min-height: max(36px, var(--row)); padding: var(--sp-15) var(--sp-2); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; }
+.msg-group-head { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--sp-15); min-height: max(36px, var(--row)); padding: var(--sp-15) var(--sp-2); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; }
 button.msg-group-head { cursor: pointer; border-radius: var(--c-row-r, var(--r-md)); }
 button.msg-group-head:hover { background: var(--c-row-hov-c, var(--hover)); }
 button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-group-head > .mini-badge { margin-inline-start: auto; }
 /* A row the keyboard reaches never stops behind that line. */
 .msg-rows[data-grouped] { scroll-padding-bottom: calc(max(36px, var(--row)) + var(--sp-2)); }
+/* What was written, found by its words: under the conversations, in rows of the same shape with two lines of the message. */
+.msg-found-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.msg-found-words mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: var(--r-2xs); }
 .msg-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-35); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .msg-list > .msg-note { padding-inline-start: var(--pt-page-x); }
 
 .msg-thread { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .msg-thread-empty { align-items: center; justify-content: center; padding: var(--sp-6); }
 .msg-thread-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); min-height: 52px; }
-.msg-thread-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
-.msg-thread-title h2 { margin: 0; font-size: var(--fs-title); font-weight: 650; min-width: 0; }
+.msg-thread-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh-tight); }
+.msg-thread-title h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); min-width: 0; }
 .msg-thread-title .muted { font-size: var(--fs-meta); }
 /* Keep the exact confirmed place readable when two conversations have the same title. */
 .msg-thread-title > .muted.ell[title] { white-space: normal; overflow-wrap: anywhere; }
+/* What the conversation keeps at its top (PinnedMessages.tsx): one line, and the rest under a press. */
+.msg-pins { border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }
+.msg-pins-line, .msg-pins li { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-05) var(--sp-25) var(--sp-05) var(--sp-15); }
+.msg-pins-head { flex: 1; min-width: 0; padding-inline-start: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.msg-pins ul { list-style: none; margin: 0; padding: 0 0 var(--sp-1); min-height: 0; overflow-y: auto; }
+.msg-pins[data-open] { display: flex; flex-direction: column; min-height: 0; max-height: 45%; }
+.msg-pin { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.msg-pin > .ell, .msg-pin-words { flex: 1; min-width: 0; }
+.msg-pin > .mi, .msg-pin > svg { flex: none; color: var(--muted); }
+.msg-pin b { color: var(--ink); font-weight: var(--fw-semibold); }
+.msg-pin-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.msg-pin:hover { background: var(--hover); }
+.msg-pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-log { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2) 0 var(--sp-3); }
 .msg-log:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-more { display: flex; flex-direction: column; align-items: center; padding: var(--sp-15) 0 var(--sp-05); }
@@ -76,13 +93,13 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 .msg-item[data-highlight] { background: var(--progress-wash); border-left-color: var(--progress); }
 .msg-item[data-pending] .msg-body { color: var(--muted); }
 .msg-meta { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-meta); }
-.msg-who { font-weight: 650; font-size: var(--fs-sm); color: var(--ink); }
+.msg-who { font-weight: var(--fw-semibold); font-size: var(--fs-sm); color: var(--ink); }
 .msg-item[data-mine] .msg-who { color: var(--progress-ink); }
 .msg-host { color: var(--muted); font-size: var(--fs-meta); }
 .msg-via { color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--c-badge-r, var(--r-pill)); padding: 1px var(--sp-15); }
 .msg-state { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .msg-subject { font-weight: var(--fw-semibold); font-size: var(--fs-body); overflow-wrap: anywhere; }
-.msg-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.45; user-select: text; }
+.msg-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh); user-select: text; }
 .msg-mention { display: inline; font: inherit; padding: 0 3px; border-radius: var(--r-xs); border: 0; color: var(--progress-ink); background: var(--progress-wash); }
 button.msg-mention { cursor: pointer; }
 button.msg-mention:hover { text-decoration: underline; }
@@ -160,6 +177,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 @media (prefers-reduced-motion: reduce) { .msg-row { transition: none; } }
 :root[data-motion="reduced"] .msg-row { transition: none; }
 @media (forced-colors: active) {
+  .msg-found-words mark { background: Highlight; color: HighlightText; }
   .msg-row[aria-current="true"] { outline: 1px solid CanvasText; }
   .msg-notice, .msg-mention, .msg-people { border: 1px solid CanvasText; }
   .msg-people li[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -186,8 +204,8 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-card[data-note] { background: transparent; box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
 .msg-card-icon { flex: none; display: inline-flex; color: var(--muted); padding-top: var(--sp-05); }
 .msg-card-main { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.msg-card-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }
-.msg-card-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
+.msg-card-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.msg-card-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; font-size: var(--fs-meta); color: var(--ink2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .msg-card[data-note] .msg-card-facts { display: block; font-size: var(--fs-sm); color: var(--muted); }
 .msg-card-state { display: inline-flex; }
 .msg-card-late { color: var(--danger-ink); font-weight: var(--fw-semibold); }
@@ -199,7 +217,7 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-picker .msg-search { flex: none; }
 .msg-picker .msg-search > .inp { width: 100%; padding-left: calc(var(--sp-25) + var(--sp-5)); }
 .msg-pick-group { display: flex; flex-direction: column; gap: var(--sp-1); }
-.msg-pick-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.msg-pick-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .msg-pick { width: 100%; }
 .msg-pick-main { min-width: 0; display: flex; flex-direction: column; }
 .msg-pick-title { font-size: var(--fs-body); overflow-wrap: anywhere; }

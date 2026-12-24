@@ -4,13 +4,14 @@
 // (`note-list`, `note-list/header`, `note-list/items`), so the three elements that carry those marks stay in App.tsx and
 // these are what goes inside and between them. Every piece takes the same `NoteListProps`.
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut } from "@mini/kit";
 import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
+import { nearQueries } from "../find/near";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
@@ -41,6 +42,8 @@ export interface NoteListProps {
   room: NotesRoom | null; scope: CollabScope | null; team: boolean; personalCopy: boolean; readOnly: boolean; compact: boolean;
   workspace: Ref<string | undefined>;
   sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>; /** Open the import window; absent where importing does not apply. */ importNotes?: () => void;
+  /** A new note with these words as its title. */
+  startNamed: (title: string) => Promise<boolean>;
   closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
   /** The shared notes a teammate changed since this person last read them (since/). */
   changedSince: ReadonlySet<string>;
@@ -74,12 +77,14 @@ export interface NoteListProps {
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
 export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew, newLabel, ask, cards, compact }: NoteListProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const clear = () => { setQuery(""); box.current?.querySelector("input")?.focus(); };
   return (
     <>
-    {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Mod+Enter; the row under it is the button */}
-    <div class="grow" onKeyDown={ask?.onKeyDown}>
+    {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Mod+Enter and Escape; the row under it and the button in it do the same */}
+    <div ref={box} class="grow" onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); clear(); } else ask?.onKeyDown(e); }}>
       {/* "/" anywhere outside a text box jumps here (App.tsx); the keycap says so while the box is empty. */}
-      <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? undefined : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
+      <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clear} /> : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
     {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
     {cards?.wide ? cards.arrange : <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
@@ -141,7 +146,7 @@ export function NoteListNotices({ moreNotes, todayRow, backChip, inTrash, railOn
         // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the kind and tag filters; a fieldset would restyle the chips
         <div class="tags quick" role="group" aria-label="Quick filters" data-mini-region="note-list/quick" data-mini-region-label="Quick filters">
           {quickShown.map((q) => (
-            <Chip key={q} icon={q === "pinned" ? "pin" : quick === q ? undefined : "check"} pressed={quick === q} count={counted(quickCount[q])} onClick={() => setQuick(quick === q ? null : q)}>{QUICK_LABEL[q]}</Chip>
+            <Chip key={q} icon={q === "pinned" ? "pin" : undefined} pressed={quick === q} count={counted(quickCount[q])} onClick={() => setQuick(quick === q ? null : q)}>{QUICK_LABEL[q]}</Chip>
           ))}
           {backChip}
         </div>
@@ -179,8 +184,30 @@ export function NoteListNotices({ moreNotes, todayRow, backChip, inTrash, railOn
   );
 }
 
+/** What stands in for a search that found nothing: whether a filter hides matches, a spelling that does find one, or a new note. */
+function NoMatches({ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind, quick, setQuick, readOnly, startNamed }: Pick<NoteListProps, "query" | "setQuery" | "notes" | "tag" | "tagsOn" | "setTag" | "kind" | "setKind" | "quick" | "setQuick" | "readOnly" | "startNamed">) {
+  const tagged = tagsOn.map((t) => `#${t}`).join(" and ");
+  const asked = query.trim(), filtered = !!(tag || kind || quick);
+  const near = useMemo(() => (filtered ? [] : nearQueries(asked, (notes ?? []).map((n) => n.text))), [asked, filtered, notes]);
+  // The press takes its button away: the keyboard goes back to the search, which holds what it asked for.
+  const go = (e: MouseEvent, act: () => void) => {
+    const field = (e.currentTarget as HTMLElement).closest(".list")?.querySelector<HTMLInputElement>(".list-head input");
+    act();
+    field?.focus({ preventScroll: true });
+  };
+  const inside = quick ? `No note with ${tag || kind ? "these filters" : quick === "pinned" ? "a pin" : "open to-dos"} has “${asked}”.`
+    : kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged ${tagged}` : ""} has “${asked}”.` : tag ? `Nothing tagged ${tagged} has “${asked}”.` : `Nothing in your notes has “${asked}”.`;
+  return (
+    <Empty icon="search" title="No matches" sub={inside} action={<div class="no-match">
+      {near.length > 0 && <p class="near"><span>Did you mean</span>{near.map((w) => <Chip key={w} icon="search" onClick={(e) => go(e, () => setQuery(w))}>{w}</Chip>)}</p>}
+      {filtered ? <Button size="sm" onClick={(e) => go(e, () => { setTag(null); setKind(null); setQuick(null); })}>Search all notes</Button>
+        : !readOnly && <Button size="sm" kind="ghost" icon="plus" onClick={() => void startNamed(asked)}>New note “{asked.length > 24 ? `${asked.slice(0, 23)}…` : asked}”</Button>}
+    </div>} />
+  );
+}
+
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, room, readOnly, compact, firstNote, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, askedToRead, pickRow, lastRow, sortBy, pick, moreNotes, through, backDays }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuery, startNamed, notes, listError, error, room, readOnly, compact, firstNote, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, askedToRead, pickRow, lastRow, sortBy, pick, moreNotes, through, backDays }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const tagged = tagsOn.map((t) => `#${t}`).join(" and ");
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
@@ -209,9 +236,9 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : shown.length === 0 && nothing && !inTrash && !error && !listError ? (
         nothing
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
-        <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged ${tagged}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged ${tagged} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
+        <NoMatches {...{ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind, quick, setQuick, readOnly, startNamed }} />
       ) : shown.length === 0 && quick && !error && !listError ? (
-        <Empty icon={quick === "pinned" ? "pin" : "check"} title={quick === "pinned" ? "No pinned notes here" : "No open to-dos here"} sub={quick === "pinned" ? "Pin a note to keep it at the top." : "Write “- [ ] ” at the start of a line to add a to-do."} action={<Button size="sm" onClick={() => { setQuick(null); setKind(null); setTag(null); }}>Show all notes</Button>} />
+        <Empty icon={quick === "pinned" ? "pin" : "check"} title={quick === "pinned" ? "No pinned notes here" : "No open to-dos here"} sub={quick === "pinned" ? "Pin a note to keep it at the top." : `Press ${formatShortcut("Mod+Enter")} on a line of a note to make it a to-do.`} action={<Button size="sm" onClick={() => { setQuick(null); setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && kind && !error && !listError ? (
         <Empty icon="filter" title={`No ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged ${tagged}` : ""}`} sub={moreNotes.total === undefined ? "Nothing in this library matches the filters." : undefined} action={<Button size="sm" onClick={() => { setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && tag && !error && !listError ? (

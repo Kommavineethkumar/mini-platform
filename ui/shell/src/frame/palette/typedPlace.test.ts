@@ -40,7 +40,7 @@ describe("offeredPlaces", () => {
     expect(offer("in ")).toHaveLength(PLACE_OFFERS);
     expect(offer("in ")[0]).toBe("notes");
     expect(offer("in no")).toEqual(["notes"]);
-    expect(offer("in t")).toEqual(["tabs", "tasks"]);
+    expect(offer("in t")).toEqual(["tabs", "tasks", "team"]);
     expect(offer("in notes")).toEqual(["notes"]);
   });
   it("offers nothing for words that become none", () => {

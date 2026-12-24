@@ -13,6 +13,8 @@ import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, t
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
+import { WorkHoursDialog } from "./WorkHoursDialog";
+import { COMMON, HOURS_KEY, hoursOf, hoursSaid, hoursShort, reachSaid, sameHours, usualOf, worksOn, type WorkHours } from "./workHours";
 import { isWholeDays, wholeSaid } from "./wholeDays";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River, useFrameWidth } from "./RiverView";
@@ -27,6 +29,9 @@ import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
 import { DayTogether } from "./DayTogether";
+import { GoToDate } from "./GoToDate";
+import { SameTimeLine } from "./SameTimeLine";
+import { sameTime } from "./sameTime";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
 import { NoteTodos, todosSaid } from "./NoteTodos";
@@ -40,6 +45,10 @@ import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDia
 import { WeekWentDialog } from "./WeekWentDialog";
 import { nextSteps, stepsSaid } from "./nextSteps";
 import { NextStepsDialog } from "./NextStepsDialog";
+import { caughtFrom, caughtKey, caughtSaid, caughtUp, readSeen } from "./catchUp";
+import { CatchUpDialog } from "./CatchUpDialog";
+import { findSaid } from "./saidFound";
+import { SaidFound } from "./SaidLines";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { StartLine, readsEnglish } from "./StartLine";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
@@ -65,12 +74,12 @@ import { TurnsAbout } from "./TurnsView";
 import { LOST, useTurns } from "./useTurns";
 import { cut, NAME_MAX, type Meeting } from "./talk";
 import { dayLabel, samePerson, takesTimeOf } from "./freeTime";
-import { addThing, bringTo, broughtTo, sameKey, type BringTo } from "./bring";
+import { addThing, bringTo, broughtTo, countSaid, sameKey, type BringTo } from "./bring";
 import { lastEnded } from "./bringChanged";
 import { followDraft, hasSomething } from "./followUp";
-import { AfterMeeting } from "./AfterMeeting";
 import { duringOf, onNow } from "./during";
 import { DuringCard } from "./DuringCard";
+import { BESIDE_VIEW, MeetingBeside, besideOf, isBeside } from "./MeetingBeside";
 import { gather, hasReady, readyFor, whoSaid } from "./getReady";
 import { EarlierTimes } from "./EarlierTimes";
 import { GetReady } from "./GetReadyCard";
@@ -83,7 +92,7 @@ import { SHARED_EVENT_WORDS, dayToOpen, useSharedEvent } from "./sharedEvent";
 import { BOARD_APP } from "./stepTask";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
-import { UndoStack, backSaid, blocksBackSaid, deletedSaid, laterChangedSaid, leftSaid, movedSaid, oneChangedSaid, takeBackAll, UNDO_KEY_MS, type Undoable } from "./undo";
+import { UndoStack, backSaid, addedSaid, blocksBackSaid, deletedSaid, laterChangedSaid, leftSaid, movedSaid, oneChangedSaid, savedSaid, takeBackAll, UNDO_KEY_MS, type Undoable } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form";
@@ -93,11 +102,13 @@ import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, wit
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
 import { eventBack, eventText, eventToTask, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
+import { PastePlan } from "./PastePlan";
+import { pasteIsOurs, readPasted, type Pasted } from "./pasted";
 import { findMany, isMany, type Many } from "./sentMany";
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
-  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
+  KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
   monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOnDay, startOfMonth, startOfWeek, statusOf, upNext, validEvent, weekDays, withoutAbout,
   type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored,
 } from "./model";
@@ -109,7 +120,8 @@ import { pickedSaid, rangeAround, undoOf } from "./appDates";
 import { AppDatesDialog } from "./AppDatesDialog";
 import { useAppDates } from "./useAppDates";
 import { whenSaid } from "./taskBlocks";
-import { DateMenu, DATE_MENU_WIDTH } from "./DateMenu";
+import { awayDraft, duringSaid, eventsDuring } from "./duringDate";
+import { DateMenu, DATE_MENU_WIDTH, DuringLine } from "./DateMenu";
 import { asideBlock, asideDraft, asideFor, asideTimes, aboutDate, dateAsked, dateGone, daySaid, isAhead, movedDateSaid, movedDates, withDate, type MovedDate } from "./dateTime";
 import { AlsoThen, AwayCard, AwayRow, ClashMark } from "./AwayEvents";
 import { PlacesLine } from "./PlacesLine";
@@ -121,21 +133,20 @@ import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, ta
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
-import { ItsBoard } from "./ItsBoard";
-import { RecipeThis } from "./RecipeThis";
 import { OpenFocus } from "./OpenFocus";
-import { StripNotes, TakeNotes } from "./TakeNotes";
-import { OpenWith } from "./OpenWithLine";
+import { StripNotes } from "./TakeNotes";
+import type { EventMeeting, Fold } from "./EventKnown";
+import { comingSaid, leadSaid, talkSaid } from "./foldSaid";
 import { othersWith } from "./openWith";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
-import { meetingFacts, meetingId, notesOf, occurrenceOn } from "./meetingNotes";
+import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { bindNoter, type Noter } from "./aroundPress";
 import { bindOpener, type Opener } from "./readyPress";
 import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, aboutThing, boardTaskOf, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
+import { aboutSaid, aboutThing, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -150,7 +161,7 @@ const ARRIVALS_MAX = 10;
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question.
  *  `ready`: which meeting something sent here is for (Labs), from the form it came in. */
-type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
+type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many; /** Pasted here, and not sent by an app. */ pasted?: true } | { mode: "paste" } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
  *  happens it can still be that one date alone that goes to `to`. `value` is the series as it was, `seq` its version now. */
 type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room> };
@@ -167,6 +178,8 @@ type Planned = { id: string; taskId: string | undefined; day: number; private: b
 const DAY_MS = 1440 * MINUTE;
 /** The button of the message after a delete or a move; the shell sends it back as `command toast.action`. */
 const UNDO = "Undo";
+/** The button of the message about an event that was added on a day out of sight. */
+const SHOW = "Show";
 /** The message about a move waits this long, so a nudge with the keys says where the event came to rest, once. */
 const REST_MS = 500;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
@@ -259,13 +272,13 @@ function Marks({ occ, who, talk, leads, now, clash }: { occ: Occurrence; who: Tu
   return (
     <span class="marks-text">
       {leading && <span class="mark">{YOU_LEAD}</span>}
-      {repeat && <span class="mark"><Icon name="sync" size={11} />{repeat}</span>}
-      {occ.private && <span class="mark"><Icon name="lock" size={11} />Only me</span>}
-      {occ.value.live && <span class="mark"><Icon name="play" size={11} />Live in Mini</span>}
-      {asks && who && <span class="mark ask"><Icon name="mail" size={11} />{askWords(who)}</span>}
+      {repeat && <span class="mark"><Icon name="sync" size={12} />{repeat}</span>}
+      {occ.private && <span class="mark"><Icon name="lock" size={12} />Only me</span>}
+      {occ.value.live && <span class="mark"><Icon name="play" size={12} />Live in Mini</span>}
+      {asks && who && <span class="mark ask"><Icon name="mail" size={12} />{askWords(who)}</span>}
       {cant && <span class="mark">{CANT}</span>}
-      {coming !== null && <span class="mark"><Icon name="users" size={11} />{coming} coming</span>}
-      {points > 0 && <span class="mark"><Icon name="list" size={11} />{points} to talk about</span>}
+      {coming !== null && <span class="mark"><Icon name="users" size={12} />{coming} coming</span>}
+      {points > 0 && <span class="mark"><Icon name="list" size={12} />{points} to talk about</span>}
       {clash && <span class="mark clash-said"><ClashMark />{clash}</span>}
     </span>
   );
@@ -296,7 +309,7 @@ function PossibleRow({ mark: m, flipKey, hour12, onOpen }: { mark: TimeMark; fli
     <li data-flip-key={flipKey} class="row ov possible">
       <button type="button" class="row-open" data-event={m.question} onClick={() => onOpen(m.question)}>
         <span class="row-time">{rangeLabel(m.start, m.end, hour12)}</span>
-        <span class="row-title"><Icon name="cal" size={13} /><span class="t">{m.title}?</span></span>
+        <span class="row-title"><Icon name="cal" size={14} /><span class="t">{m.title}?</span></span>
         <span class="row-who" aria-hidden="true">{m.said}</span><span class="sr-only">, {m.spoken}</span>
       </button>
     </li>
@@ -336,6 +349,7 @@ export function App() {
   const undos = useRef(new UndoStack<Room>());
   const restTimer = useRef<number>();
   const undoLast = useRef<(() => void) | null>(null);
+  const showAdded = useRef<(() => void) | null>(null);
   const importBack = useRef<(() => void) | null>(null);
   const [onlyThis, setOnlyThis] = useState<OnlyThis | null>(null);
   const onlyTimer = useRef<number>();
@@ -387,8 +401,12 @@ export function App() {
   /** "Where the week went" (Labs): its dialog is open. */
   const [wentOpen, setWentOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
+  const [catching, setCatching] = useState(false);
+  const [makingTasks, setMakingTasks] = useState(false);
   /** "Everyone's day" (Labs): Day has a column for each person. */
   const [together, setTogether] = useState(false);
+  /** The panel that goes to a date is open. */
+  const [dating, setDating] = useState(false);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
   const [weekStart] = useState(localeWeekStart);
@@ -415,6 +433,12 @@ export function App() {
   const riverRef = useRef(river);
   // Schedule's other Labs switches (labs.ts), followed live with the River's.
   const [labs, setLabs] = useState(() => { try { return labsOf(mini.settings); } catch { return NO_LABS; } });
+  // "My working hours" (Labs, workHours.ts): the person's own, from Schedule's settings, so that another window's change counts here
+  // too. Null while the lab is off or none are set: everything then goes by the common hours, as it always did.
+  const [hours, setHours] = useState<WorkHours | null>(() => { try { return hoursOf(mini.settings); } catch { return null; } });
+  const [hoursOpen, setHoursOpen] = useState(false);
+  /** What the last save here changed, for the way back. */
+  const [hoursKept, setHoursKept] = useState<{ before: WorkHours | null; after: WorkHours | null } | null>(null);
   /** "To-dos from your notes" (Labs) is on: only then is Notes one of the apps asked, offered and shown. */
   const noteTodosRef = useRef(labs.noteTodos);
   noteTodosRef.current = labs.noteTodos;
@@ -495,12 +519,14 @@ export function App() {
       setRepeating(false);
       setWentOpen(false);
       setStepsOpen(false);
+      setCatching(false);
       setPlanned(null);
       setOpenFailure(null);
       setPrivateRecovery(null);
       setNotice(null);
       setQueuedGridRoom(undefined);
       undos.current.clear();
+      showAdded.current = null;
       dateUndo.current = null;
       offerOnly(null);
       setBlocks(null);
@@ -574,6 +600,10 @@ export function App() {
         riverRef.current = riverLab(s);
         setRiver(riverRef.current);
         setLabs(labsOf(s));
+        // The same hours stay the same value: what is worked out from them is not done again for another setting.
+        const own = hoursOf(s);
+        setHours((was) => (sameHours(was, own) ? was : own));
+        setHoursKept((k) => (k && !sameHours(k.after, own) ? null : k));
         setRemind(remindersOn(s));
       });
     } catch { return undefined; }
@@ -582,6 +612,7 @@ export function App() {
 
   useEffect(() => { if (!labs.typeEvent) setOpen((o) => (o?.mode === "line" ? null : o)); }, [labs.typeEvent]);
   useEffect(() => { if (!labs.shareFree) setSharing(false); }, [labs.shareFree]);
+  useEffect(() => { if (!labs.workHours) { setHoursOpen(false); setHoursKept(null); } }, [labs.workHours]);
   useEffect(() => { if (!labs.repeatWeek) setRepeating(false); }, [labs.repeatWeek]);
   useEffect(() => { if (!labs.appDates) setPickingApps(false); }, [labs.appDates]);
   useEffect(() => { if (!labs.dateTime && !labs.dateDone) setDateMenu(null); }, [labs.dateTime, labs.dateDone]);
@@ -796,7 +827,7 @@ export function App() {
   // A search is not only for the days on screen: what matches at other times is one press away (elsewhere.ts).
   const searchDay = startOfDay(now);
   const elsewhereFound = useMemo(() => (q && view !== "river" ? foundElsewhere(stored, occurrences, (e) => matches(e, q), searchDay) : []), [stored, occurrences, q, view, searchDay]);
-  const goingTo = useRef<Occurrence | null>(null);
+  const goingTo = useRef<Pick<Occurrence, "eventId" | "day"> | null>(null);
   useLayoutEffect(() => {
     const to = goingTo.current;
     if (!to) return;
@@ -850,6 +881,16 @@ export function App() {
   const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
   // What to talk about (talk.ts): another room beside it, with an agenda for each time of each shared event.
   const talk = useTalk({ room, read: rs.status === "live" || rs.status === "offline", stored, known, now, owns: ownsOverlayRoom });
+  /** When this person last closed "Catch up on meetings" (Labs), for this schedule. */
+  const [seen, setSeen] = useState<number | null>(null);
+  const seenKey = labs.catchUp && room ? caughtKey(room.scope.key) : null;
+  useEffect(() => {
+    setSeen(null);
+    if (!seenKey) return;
+    let alive = true;
+    mini.cap<{ value?: unknown }>("storage.kv", "get", { key: seenKey }).then((r) => { if (alive) setSeen(readSeen(r?.value, Date.now())); }, () => { /* nothing is called new then */ });
+    return () => { alive = false; };
+  }, [seenKey]);
   // What this person wants to have ready for an event (bring.ts, Labs): kept on this device beside the schedule on screen.
   const bring = useBring(labs.bring && room ? room.scope.key : null);
   const talkOf = (o: Occurrence) => { const on = askedOf(o); return on.private ? 0 : talk.open(on.eventId, on.day); };
@@ -876,6 +917,7 @@ export function App() {
     ready: rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading"), canWrite: fitWhere !== null,
     othersSeeBusy: fitWhere === "private" && busy.on && !busy.readOnly,
     week: fitWeek, drawn: { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) },
+    hours: hours ?? undefined,
     alsoTaken: () => alsoTaken.current,
     roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
     onShowDay: (day, ask) => { setAnchor(day); if (ask) setView("day"); },
@@ -888,7 +930,7 @@ export function App() {
     place: room && ownsOverlayRoom() && rs.status !== "loading" && replies.state !== "opening" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading") ? room.scope.key : null,
     stored, rows: { own: ps.entries, shared: rs.entries }, allMine: room?.scope.kind === "personal", now, hour12, week: fitWeek,
     me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
-    declined: (o) => whoOf(o)?.mine?.answer === "no", board: labs.fitTasks ? fit : null,
+    declined: (o) => whoOf(o)?.mine?.answer === "no", board: labs.fitTasks ? fit : null, hours: hours ?? undefined,
     roomNow: (own) => (ownsOverlayRoom() ? own ? privateRef.current : roomRef.current : null),
     onCannot: setNotice, onMoved: (undo, said) => landedMoved.current(undo, said),
   });
@@ -954,6 +996,7 @@ export function App() {
       off = mini.on("command", ({ name, args }) => {
         const action = name === "toast.action" ? (args as { action?: unknown } | undefined)?.action : undefined;
         if (action === UNDO && undoIs("screen")) undoLast.current?.();
+        else if (action === SHOW) showAdded.current?.();
         else if (action === TAKE_BACK) importBack.current?.();
       });
     } catch { /* not hosted yet */ }
@@ -1075,14 +1118,25 @@ export function App() {
     } catch { return undefined; }
   }, []);
   const settleArrival = (key: string) => {
+    if (key.startsWith("paste/")) return; // no view params to come back
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY })
       .then((r) => mini.cap("storage.kv", "set", { key: DONE_KEY, value: withDone(readDone(r?.value), key) }))
       .catch(() => { /* not remembered: a reload shows it once more, and nothing is saved by that */ });
   };
   const toldWaiting = useRef(new WeakSet<Arrival>());
+  const paste = useRef<((text: string) => boolean) | null>(null);
+  paste.current = null;
+  useEffect(() => {
+    const listen = (e: ClipboardEvent) => {
+      const text = e.defaultPrevented || !pasteIsOurs(e.target) ? "" : e.clipboardData?.getData("text/plain") ?? "";
+      if (text.trim() && paste.current?.(text)) e.preventDefault();
+    };
+    document.addEventListener("paste", listen);
+    return () => document.removeEventListener("paste", listen);
+  }, []);
   const arrive = useRef<(() => void) | null>(null);
   arrive.current = null;
-  const waiting = !!open || !!moving || sharing || repeating || wentOpen;
+  const waiting = !!open || !!moving || sharing || repeating || wentOpen || stepsOpen;
   useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
@@ -1111,10 +1165,12 @@ export function App() {
     to?.focus({ preventScroll: true });
   };
   /** The line under the time in the event dialog. An event of a shared schedule this person is not on takes none of their time. */
-  const alsoThen = (own: boolean): EventDialogProps["alsoThen"] => (others.on ? (value, at) => ((own || scope.kind === "personal" || [value.host, ...value.attendees].some((p) => samePerson(p, me))) && (
-    <AlsoThen span={{ ...at, title: value.title }} items={others.shown} hour12={hour12} days={labs.findTime ? LOOK_DAYS : 1}
-      onLook={(day, n) => { const from = day === null ? null : dayFromKey(day); setLooking(from === null ? null : { start: from, end: addDays(from, n) }); }} />
-  )) : undefined);
+  const alsoThen = (own: boolean): EventDialogProps["alsoThen"] => (others.on || appDates.items.length > 0 ? (value, at) => ((own || scope.kind === "personal" || [value.host, ...value.attendees].some((p) => samePerson(p, me))) && (<>
+    {/* A trip on that day, or a flight then, of the apps picked in Schedule (duringDate.ts). */}
+    {appDates.items.length > 0 && <DuringLine words={duringSaid(at, appDates.items, hour12, value.about?.title)} />}
+    {others.on && <AlsoThen span={{ ...at, title: value.title }} items={others.shown} hour12={hour12} days={labs.findTime ? LOOK_DAYS : 1}
+      onLook={(day, n) => { const from = day === null ? null : dayFromKey(day); setLooking(from === null ? null : { start: from, end: addDays(from, n) }); }} />}
+  </>)) : undefined);
   const everyone = scope.kind === "personal" ? "Only you, on this device" : `Everyone in ${place}`;
   /** This computer shares when they are busy: said wherever Only me is explained. */
   const busyShown = busy.on && !busy.readOnly;
@@ -1145,8 +1201,16 @@ export function App() {
   onShortcut.current = open || moving || sharing || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
+    else if (s === "date") setDating(true);
     else if (s === "undo") undoLast.current?.();
     else stepBy(s === "previous" ? -1 : 1);
+  };
+  const clearSearch = () => { setQuery(""); searchRegion.current?.querySelector("input")?.focus(); };
+  /** The event of something written down in a meeting, on the day it was. */
+  const openMeeting = (s: { event: string; day: string }) => {
+    const from = dayFromKey(s.day), event = stored.find((e) => !e.private && e.id === s.event);
+    const at = event && from !== null ? expandEvents([event], { start: from, end: addDays(from, 1) }).find((o) => o.day === s.day) : undefined;
+    if (at) openOccurrence(at); else setNotice("That meeting is no longer on the schedule.");
   };
   const goToFound = (o: Occurrence) => {
     portfolio.close();
@@ -1251,6 +1315,22 @@ export function App() {
     // The week behind the form is the one the event would land in.
     setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));
     setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key, said: filled.said, from: sent, ...(isMany(many) ? { many } : {}) } });
+  };
+  /** What was pasted here (pasted.ts): several events as the list, one as the filled form. */
+  const openPasted = ({ sent, many }: Pasted) => {
+    const key = `paste/${crypto.randomUUID()}`;
+    setNotice(null);
+    if (!isMany(many)) { openSent(key, sent, many); return; }
+    setAnchor(dayFromKey(many.rows[0]?.date ?? "") ?? startOfDay(Date.now()));
+    setOpen({ mode: "many", key, sent, many, pasted: true });
+  };
+  /** Pasted on the schedule itself, with no form or menu up. False where it is not taken. */
+  paste.current = (text) => {
+    if (waiting || moreAt || rs.status === "loading") return false;
+    if (!canCreate) { setNotice("Your role cannot add events to this schedule, so nothing was added."); return true; }
+    const found = readPasted(text, { now: Date.now(), weekStart, stored });
+    if (found.count === 0) toast("No day still ahead was found in what you pasted.", true); else openPasted(found);
+    return true;
   };
   /** "Have it ready there" (Labs, readyFor.ts): what was sent goes beside a meeting that is there already, and no event is made. */
   const readyThere = (request: NewEvent) => {
@@ -1539,9 +1619,22 @@ export function App() {
     const saved = await target.update(request.id, value, { ifSeq: 0 });
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
     if (saved?.pending) throw new Error(awaitingSync);
-    setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, visibility === "me" && chooseVisibility, false, "").event);
     if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); }
+    // On a day that is not on screen, or left out by the search, nothing would tell that it was saved: the message does, and its button goes there.
+    else if (typeof mini.ui.toast === "function" && ((q && !matches(value, q)) ||
+      expandEvents([{ id: request.id, value, private: false, readOnly: false }], { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) }).length === 0)) {
+      showAdded.current = () => {
+        if (roomFor(target === privateRef.current) !== target) return;
+        setQuery("");
+        portfolio.close();
+        goingTo.current = { eventId: request.id, day: dayKey(value.start) };
+        setAnchor(startOfDay(value.start));
+      };
+      mini.ui.toast(addedSaid(value, Date.now(), hour12), SHOW);
+      return;
+    }
+    setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
   };
 
   const reviewedRoom = (s: Stored, seq: number) => {
@@ -1570,7 +1663,11 @@ export function App() {
       const comparable = visibility === "everyone" && !s.private && oneOff(s.value) && oneOff(value) && currentEdit();
       const saved = await source.update(s.id, value, { ifSeq: seq });
       remember();
-      if (!saved?.pending) { setSpoken(`Saved “${value.title}”.`); return; }
+      if (!saved?.pending) {
+        if (saved && numbered(saved)) offerUndo({ room: source, private: s.private, id: s.id, value: s.value, before: seq, after: saved.seq, day: s.value.start }, savedSaid(s.value, value, Date.now(), hour12), `Saved “${value.title}”.`);
+        else setSpoken(`Saved “${value.title}”.`);
+        return;
+      }
       if (!comparable || !currentEdit()) {
         throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       }
@@ -1772,9 +1869,10 @@ export function App() {
     } catch (e) { if (scheduleContext() === place) setNotice(`${overlayApp(it)} could not do that: ${explain(e)}`); }
     finally { finishing.current = false; }
   };
-  const mineBusy = (span: Span): Span[] => expandEvents(stored, span).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)).map((o) => o.value);
+  const mineIn = (span: Span) => expandEvents(stored, span).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me));
+  const mineBusy = (span: Span): Span[] => mineIn(span).map((o) => o.value);
   const menuItem = dateMenu && (labs.dateTime || labs.dateDone) ? appDates.items.find((i) => i.id === dateMenu.id) : undefined;
-  const timesFor = (it: OverlayItem) => asideTimes(it, mineBusy({ start: todayStart, end: addDays(Math.max(todayStart, dayFromKey(it.day) ?? todayStart), 1) }), now);
+  const timesFor = (it: OverlayItem) => asideTimes(it, mineBusy({ start: todayStart, end: addDays(Math.max(todayStart, dayFromKey(it.day) ?? todayStart), 1) }), now, hours ?? undefined);
   const menuTimes = menuItem && offersTime(menuItem) ? timesFor(menuItem) : null;
   const keepHour = async (it: OverlayItem, at: Span) => {
     const own = planWhere === "private", target = planWhere ? roomFor(own) : null;
@@ -1805,6 +1903,13 @@ export function App() {
     const o = expandEvents([s], { start: s.value.start, end: s.value.end })[0];
     if (o) { setAnchor(startOfDay(s.value.start)); openOccurrence(o); }
   };
+  /** "Away" on a trip's days, for a schedule others see: the form is filled in, and the person creates it or not. */
+  const sayAway = (it: OverlayItem) => {
+    const draft = scope.kind === "personal" || rs.readOnly ? null
+      : awayDraft(it, stored.filter((s) => !s.private && samePerson(s.value.host, me)).map((s) => s.value), now);
+    return draft ? () => { setAnchor(dayFromKey(draft.date) ?? todayStart); openNew(draft, true); } : undefined;
+  };
+  const openDuring = (o: Occurrence) => { setAnchor(dayFromKey(o.day) ?? startOfDay(o.value.start)); openOccurrence(o); };
   const moved = labs.dateTime && blocksRead ? movedDates(dateWhose, appDates.items, now)[0] : undefined;
   const movedClash = moved?.to ? expandEvents(stored.filter((s) => s !== moved.event), moved.to).find((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)) : undefined;
   const settleMoved = async (m: MovedDate, to: Span | null) => {
@@ -1952,7 +2057,8 @@ export function App() {
   const forTask = (about: EventAbout | undefined, more?: ComponentChildren): EventDialogProps["about"] => {
     const said = aboutSaid(about);
     return about && said ? { said, title: about.title, more, open: () => {
-      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } }); }
+      const context = taskPlace(about, mini.context);
+      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task }, ...(context ? { context } : {}) }); }
       catch (e) { setNotice(`Could not open that ${aboutThing(about)}: ${explain(e)}`); }
     } } : undefined;
   };
@@ -1976,7 +2082,7 @@ export function App() {
     .sort((a, b) => a.value.start - b.value.start)[0]?.id;
   // Free time left today in working hours (lengths.ts), counted from every event, whatever the search shows.
   const todayFree = view === "agenda" && days.includes(todayStart)
-    ? freeLeft(occurrences.map((o) => o.value), todayStart, now) : 0;
+    && (hours === null || worksOn(todayStart, hours)) ? freeLeft(occurrences.map((o) => o.value), todayStart, now, hours ?? undefined) : 0;
   const agenda = days
     .map((d) => {
       const on = overlaysOnDay(overlays, d);
@@ -2037,9 +2143,33 @@ export function App() {
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
   const wentShown = labs.weekWent && view === "week";
+  const hoursWords = hours ? hoursSaid(hours, { hour12, weekStart, lunch: true }) : undefined;
+  /** Rejects when the setting could not be written, for the form to say. */
+  const keepHours = async (next: WorkHours | null) => {
+    const before = hours;
+    await mini.updateSettings({ [HOURS_KEY]: next });
+    // The host tells every window; this one does not wait for it.
+    setHours(next);
+    setHoursKept({ before, after: next });
+    setHoursOpen(false);
+  };
+  // "Find what was said" (Labs, saidFound.ts): only read through once something is typed.
+  const saidLines = labs.findSaid && q ? findSaid(talk.said(), q) : [];
   // "Your next steps" (Labs, nextSteps.ts): from the agendas of this schedule, so there is none without them.
   const stepsShown = labs.nextSteps && talk.state !== "off";
-  const hasMore = offersBusy || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitShown;
+  // "Catch up on meetings" (Labs, catchUp.ts): the last two weeks, gone through only while the menu or the list is open.
+  const catchShown = labs.catchUp && talk.state !== "off";
+  const caught = catchShown && (catching || moreAt) && talk.state === "ready" ? caughtUp({
+    occurrences: expandEvents(stored.filter((s) => !s.private), { start: caughtFrom(now), end: now }), now, me: me.id, seen,
+    left: (o) => talk.left({ event: o.eventId, day: o.day }), mine: (o) => takesTimeOf(o, me, me), missed: (o) => whoOf(o)?.mine?.answer === "no",
+  }) : [];
+  const closeCaught = () => {
+    setCatching(false);
+    const at = Date.now();
+    setSeen(at);
+    if (seenKey) mini.cap("storage.kv", "set", { key: seenKey, value: { at } }).catch(() => { /* called new again next time */ });
+  };
+  const hasMore = offersBusy || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -2060,6 +2190,12 @@ export function App() {
       body: showGridReceipt ? "The timing change was queued for syncing. It wasn’t confirmed at submission." : info ?? "This event was changed every time it repeats.",
       action: !showGridReceipt && onlyThisNow ? <Button size="sm" onClick={() => keepOnlyThis(onlyThisNow)}>Change only {dayFromKeyLabel(dayKey(onlyThisNow.from))}</Button> : undefined,
       dismiss: () => { if (showGridReceipt) setQueuedGridRoom(undefined); else { setInfo(null); offerOnly(null); } } });
+  }
+  if (hoursKept && labs.workHours) {
+    const back = hoursKept.before;
+    banners.push({ key: "hours", role: "status", body: hoursWords ? `Your working hours are ${hoursWords}.` : `Your working hours are Monday to Friday, ${commonSaid(hour12)}, as before.`,
+      action: <Button size="sm" onClick={() => { keepHours(back).then(() => setHoursKept(null), () => setNotice("Your hours could not be put back. Open My working hours to change them.")); }}>Undo</Button>,
+      dismiss: () => setHoursKept(null) });
   }
   if (moved) {
     const { to } = moved;
@@ -2099,8 +2235,8 @@ export function App() {
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
-    const all = dayLoads(occurrences, days, mine, now);
-    return { days: all, said: holdShown || landedSays || fitSays ? null : weekSaid(all, occurrences, mine, now) };
+    const all = dayLoads(occurrences, days, mine, now, hours ?? undefined);
+    return { days: all, said: holdShown || landedSays || fitSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined) };
   };
 
   /** What the event that is open leads to: a focus block for it, and once it is over the one that follows it (doing.ts). */
@@ -2109,7 +2245,23 @@ export function App() {
     const task = boardTaskOf(value), ownTime = isOwnTime(value);
     // Time of the person's own may be started early; getting ready for a meeting ends when it begins.
     const block = blockFor(value, at, nextOn(ownTime ? stored.filter((x) => x.id !== s.id) : stored, mine, t), t);
+    const left: Meeting = { event: s.id, day, start: at.start, end: at.end }, o = labs.afterwards && over ? leftOver(s, left) : null;
     const made = single && over ? followUpOf(stored, s.id, (x) => x.private || scope.kind === "personal" ? readOrigin(x.value.from) ?? undefined : originOf(x.id)) : undefined;
+    const todo = o ? o.left.steps.filter((x) => !x.task && !x.done) : [];
+    const makeAll = async () => {
+      if (makingTasks) return;
+      setMakingTasks(true);
+      try {
+        let done = 0, why = "";
+        for (const x of todo) {
+          const r = await talk.makeTask(x, { title: s.value.title, when: dayLabel(at.start) }).catch((e: unknown) => ({ is: "refused" as const, why: explain(e) }));
+          if (r.is === "refused") { why = r.why; break; }
+          if (r.is === "made") done++;
+        }
+        const words = done > 0 ? `${done === 1 ? "1 next step is" : `${done} next steps are`} on the Board.` : "";
+        toast([words, why].filter(Boolean).join(" ") || "Someone else was first: they are on the Board already.", !!why);
+      } finally { setMakingTasks(false); }
+    };
     const start = async (): Promise<string> => {
       const workspace = mini.context?.workspace, from = Date.now(), now = blockFor(value, at, nextOn(ownTime ? stored.filter((x) => x.id !== s.id) : stored, mine, from), from);
       if (!workspace || now.minutes === null) return blockHint(now, from);
@@ -2120,10 +2272,16 @@ export function App() {
     };
     return {
       stands: over && !single ? "" : standsSaid(at, t),
-      next: !over || !single || !canCreate ? undefined
-        : made ? { said: "It goes on:", press: shortDay(made.value.start), run: () => openOrigin({ app: SELF, title: made.value.title, back: eventBack(made.id, dayKey(made.value.start)) }) }
-          // "After a meeting" (Labs) has it among its own buttons.
-          : labs.afterwards ? undefined : { press: "Plan a follow-up", run: () => planFollowUp(s, { event: s.id, day, start: at.start, end: at.end }) },
+      next: !made || !canCreate ? undefined
+        : { said: "It goes on:", press: shortDay(made.value.start), run: () => openOrigin({ app: SELF, title: made.value.title, back: eventBack(made.id, dayKey(made.value.start)) }) },
+      // With "After a meeting" (Labs, followUp.ts) also for one time of a series, and again when there is one already.
+      followUp: !over || !canCreate || (!labs.afterwards && (!single || made)) ? undefined : () => planFollowUp(s, left),
+      // One step has its own button beside it; more go to the Board with one press, in their order.
+      makeTasks: todo.length < 2 || !talk.board || talk.readOnly ? undefined : { count: todo.length, busy: makingTasks, run: () => void makeAll() },
+      sendLeft: !o || !hasSomething(o) ? undefined : () => {
+        mini.intents.send({ intent: "share.text", choose: true, data: { title: s.value.title, text: summaryText({ title: s.value.title, when: dayLabel(at.start), points: o.points, left: o.left, over: true }), back: eventBack(s.id, day) } })
+          .catch((e: unknown) => toast(`Could not send it: ${explain(e)}`, true));
+      },
       // A block for a task or to-dos has its own button there ("Fit my tasks", Labs).
       focus: over || !apps?.some((a) => a.id === FOCUS_APP && a.enabled) ? undefined
         : { hint: blockHint(block, t), off: block.minutes === null, offered: ownTime && at.start <= t && !(labs.fitTasks && (task || todosOf(value).length > 0)), start },
@@ -2134,18 +2292,15 @@ export function App() {
     const meeting = meetingId(s.id, s.private, s.value, day), source = s.private ? privateRoom : room;
     return meeting ? { meeting, current: () => roomFor(s.private) === source, facts: () => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12) } : undefined;
   };
-  /** "Take notes" on the event that is open. */
-  const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
+  /** The event that is open, as other apps know it (EventKnown.tsx). Time set aside for a task, with nobody else on it, is no meeting. */
+  const meetingFor = (s: Stored, day: string): EventMeeting | null => {
     const use = notesUse(s, day);
-    const team = scope.kind !== "personal", others = s.private && s.value.about ? [] : othersWith(s.value, me);
-    return use && ((changed) => <>
-      <TakeNotes {...use} changed={changed} shared={!s.private && team}
-        also={(alone) => <>
-          {!s.private && <ItsBoard {...use} alone={alone} changed={changed} topics={() => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text)} />}
-          <RecipeThis alone={alone} id={use.meeting.key} title={s.value.title} onlyMe={s.private || !team} />
-        </>} />
-      {others.length > 0 && <OpenWith key={use.meeting.key} id={use.meeting.key} people={others} me={me} team={team} shared={!s.private && team} facts={use.facts} current={use.current} />}
-    </>);
+    const team = scope.kind !== "personal", mine = s.private || !team, own = mine && !!s.value.about && s.value.attendees.length === 0, others = mine && s.value.about ? [] : othersWith(s.value, me);
+    return use ? {
+      use, own, shared: !s.private && team, recipe: { title: s.value.title, onlyMe: mine },
+      topics: s.private ? null : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text),
+      openWith: others.length > 0 ? { id: use.meeting.key, people: others, me, team, shared: !s.private && team, facts: use.facts, current: use.current } : null,
+    } : null;
   };
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
   const stripActs = (o: Occurrence) => {
@@ -2155,16 +2310,21 @@ export function App() {
     return use ? <StripNotes key={use.meeting.key} title={o.value.title} join={<>{toJoin}{focus}</>} {...use} /> : (toJoin || focus) && <span class="card-acts">{toJoin}{focus}</span>;
   };
   /** "Have things ready" (Labs, bring.ts) for the event that is open: this person's own list, whoever else is on the event. */
-  const bringFor = (s: Stored, day: string): EventDialogProps["bring"] => {
+  const bringFor = (s: Stored, day: string): Fold[] => {
     const source = s.private ? privateRoom : room, to = bringTo(s.id, s.private, !oneOff(s.value), day);
-    return labs.bring ? <BringList key={`${to.event}@${to.day ?? ""}`} store={bring} to={to} last={lastEnded(s.value, day)} title={s.value.title} shared={!s.private && scope.kind !== "personal"} current={() => roomFor(s.private) === source} /> : undefined;
+    if (!labs.bring) return [];
+    const kept = bring.of(to.event), n = kept ? broughtTo(kept, to).length : 0;
+    return [{ id: "ready", title: "Have ready", said: n > 0 ? countSaid(n) : undefined, body: <BringList key={`${to.event}@${to.day ?? ""}`} store={bring} to={to} last={lastEnded(s.value, day)} title={s.value.title} shared={!s.private && scope.kind !== "personal"} current={() => roomFor(s.private) === source} /> }];
   };
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   // Without it the form still says when someone on the event shares that they are busy then.
-  const finderFor = (id: string): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
-    <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} shared={busy.shared} sharedMissing={busy.state === "failed"} also={others.on ? others.shown : undefined}
-      offline={rs.status === "offline"} now={now} hour12={hour12} onPick={onPick} />
+  const finderFor = (id: string, folded = false): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
+    <FindTime folded={folded} value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} shared={busy.shared} sharedMissing={busy.state === "failed"} also={others.on ? others.shown : undefined}
+      offline={rs.status === "offline"} now={now} hour12={hour12} hours={hours ?? undefined} hoursWords={hoursWords} onPick={onPick} />
   ) : busy.shared.length > 0 ? (value) => (busyOf(busy.shared, value.attendees).length > 0 ? <BusyThen value={value} shared={busy.shared} me={me} now={now} /> : null) : undefined;
+  // What the person already has at the time the form says. "Find a time" says it for everyone on the event, this person included.
+  const alongsideFor = (id: string): EventDialogProps["alongside"] => !eventsRead ? undefined : (value, onPick) => (labs.findTime && value.attendees.length > 0 ? null
+    : <SameTimeLine found={sameTime({ stored, except: id, me, allMine: scope.kind === "personal", span: value, now, declined: (o) => whoOf(o)?.mine?.answer === "no" })} hour12={hour12} onPick={onPick} />);
   const onlyMeNote = busy.state === "off" ? undefined : <BusyChoice busy={busy} />;
 
   // Who is coming, in the dialog of a shared event: read from the event as it is now, not from the copy that is being changed.
@@ -2181,7 +2341,7 @@ export function App() {
     : askingWho && <WhoIsComing turnout={askingWho} day={editing && !oneOff(editing.value) ? occurrenceDay : undefined} readOnly={replies.readOnly}
       over={asking.end <= now} offline={replies.offline} onAnswer={(answer, note) => replies.answer(asking.on, answer, note)} />;
 
-  // What to talk about, below it: the same time of the same event. It comes with the answers, so nothing moves down under a press.
+  // What to talk about: the same time of the same event.
   const meeting: Meeting | null = asking && { event: asking.on.eventId, day: asking.on.day, start: asking.on.start, end: asking.end };
   const theirs = asking && stored.find((s) => !s.private && s.id === asking.on.eventId)?.value;
   const toTalkAbout = whoIsComing && meeting && theirs && editing && talk.state !== "off" ? <TalkAbout key={`${meeting.event}@${meeting.day}`} talk={talk} meeting={meeting}
@@ -2189,10 +2349,10 @@ export function App() {
     ticksSteps={labs.nextSteps} openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
     day={oneOff(editing.value) ? undefined : occurrenceDay} over={meeting.end <= now} hosts={!!talk.me && editing.value.host.id === talk.me.id} /> : undefined;
 
-  // Who leads it, between the two.
+  // Who leads it, under who is coming.
   const whoLeads = whoIsComing && meeting && theirs && editing && talk.state === "ready" ? <TurnsAbout key={`${meeting.event}@${meeting.day}`} turns={turns} id={meeting.event} event={theirs} day={meeting.day} over={meeting.end <= now} /> : undefined;
 
-  // "Earlier times of a meeting" (Labs, earlier.ts): the thread of a repeating event, under what to talk about now.
+  // "Earlier times of a meeting" (Labs, earlier.ts): the thread of a repeating event.
   const earlier = labs.earlier && meeting && toTalkAbout && talk.me ? talk.earlier(meeting) : [];
   const threadOf = earlier.length > 0 && meeting && talk.me ? <EarlierTimes key={`${meeting.event}@${meeting.day}`} times={earlier} me={talk.me} points={talk.points(meeting)}
     onAgain={talk.readOnly || meeting.end <= now ? undefined : async (what) => {
@@ -2207,18 +2367,25 @@ export function App() {
     const draft = followDraft({ ...leftOver(s, over), event: s.value, day: over.start, when: dayLabel(over.start), now: Date.now(), me, visibility: privateRoom && (s.private || rs.readOnly) ? "me" : "everyone" });
     setOpen({ mode: "new", id: crypto.randomUUID(), copied: true, follows: bringTo(s.id, s.private, !oneOff(s.value), over.day), draft: { ...draft, from: followsFrom(s.value.title, s.id, over.day) } });
   };
-  // "After a meeting" (Labs, followUp.ts): only once this time of it is over.
-  const afterwards = () => {
-    const at = labs.afterwards && open?.mode === "edit" && editing ? occurrenceOn(editing.value, open.day) : null;
-    if (!at || !editing || at.end > now) return null;
-    const over: Meeting = { event: editing.id, day: open?.mode === "edit" ? open.day : "", start: at.start, end: at.end };
-    const o = leftOver(editing, over), when = dayLabel(at.start);
-    return <AfterMeeting
-      onFollowUp={!canCreate ? undefined : () => planFollowUp(editing, over)}
-      onSend={!hasSomething(o) ? undefined : () => {
-        mini.intents.send({ intent: "share.text", choose: true, data: { title: editing.value.title, text: summaryText({ title: editing.value.title, when, points: o.points, left: o.left, over: true }), back: eventBack(editing.id, over.day) } })
-          .catch((e: unknown) => toast(`Could not send it: ${explain(e)}`, true));
-      }} />;
+  // Folded under the fields, each with what is in it (dialogLayout.ts).
+  const isOver = !!meeting && meeting.end <= now;
+  const whoFor = (): EventDialogProps["who"] => {
+    const kept = meeting && turns.series(meeting.event)?.kept, leader = kept && turns.of(meeting.event, meeting.day)?.leader;
+    const led = leader ? leadSaid(leader.name, !!turns.me && samePerson(leader, turns.me), isOver) : null;
+    const leads = whoLeads && (kept || (turns.canWrite && !isOver && theirs && !oneOff(theirs) && theirs.attendees.length > 0)) ? { said: led, view: whoLeads } : null;
+    const drawn = whoIsComing && (!askingWho || hasOthers(askingWho) || (!replies.readOnly && !isOver));
+    return drawn || leads ? { title: isOver ? "Answers" : "Who is coming", said: replies.state === "failed" ? "Could not be loaded" : comingSaid(askingWho || null, led), view: whoIsComing,
+      asks: !!askingWho?.asks && !replies.readOnly && !isOver, leads } : undefined;
+  };
+  const foldsFor = (s: Stored, day: string): Fold[] => {
+    const points = meeting ? talk.points(meeting) : [], left = meeting ? talk.left(meeting) : NOTHING, draft = `${meeting?.event}@${meeting?.day}`;
+    return [
+      ...(toTalkAbout && meeting && (points.length > 0 || !isEmpty(left) || !talk.readOnly) ? [{ id: "talk" as const, ...talkSaid(points, left, isOver), ...(talk.state === "failed" ? { said: "Could not be loaded" } : {}),
+        // While the meeting is on, what there is to talk about is what it was opened for; and words that were typed and not added are never folded away.
+        open: (points.length > 0 && meeting.start <= now && !isOver) || talk.drafts.has(draft) || talk.drafts.has(`${draft}/step`), body: toTalkAbout }] : []),
+      ...(threadOf ? [{ id: "earlier" as const, title: "Earlier", body: threadOf, bare: true as const }] : []),
+      ...bringFor(s, day),
+    ];
   };
 
   // Ask which time suits (WhichTimeView.tsx).
@@ -2239,6 +2406,10 @@ export function App() {
   const readyNow = labs.getReady ? readyFor(next, now, isMine) : null;
   // "While a meeting is on" (Labs, during.ts): the point it is at, and a line to write down what came of it.
   const running = labs.during && talk.state === "ready" ? onNow(next, now, isMine) : null;
+  // The same card beside another app (MeetingBeside.tsx): there an event opens in Schedule itself.
+  const beside = isBeside(mini.view);
+  const openInMain = (o: Occurrence) => mini.ui.openView({ app: "dev.mini.schedule", view: "main", params: { eventId: o.eventId, day: o.day } });
+  const openHere = beside ? openInMain : openOccurrence;
   const runningOf = (o: Occurrence) => {
     if (o.id !== running?.id || o.private) return null;
     const meeting: Meeting = { event: o.eventId, day: o.day, start: o.value.start, end: o.value.end };
@@ -2246,10 +2417,11 @@ export function App() {
     // Time blocked out for oneself is no meeting, unless there is something to go through.
     if (alone && points.length === 0) return null;
     const people = [me, o.value.host, ...o.value.attendees].map((p) => ({ id: p.id, name: cut(p.name, NAME_MAX) })).filter((p, i, all) => p.name && !p.id.startsWith("name:") && all.findIndex((q) => q.id === p.id) === i);
-    return <DuringCard key={`${o.id}`} title={o.value.title} meeting={meeting} during={duringOf({ points, left: talk.left(meeting), end: o.value.end, now })} talk={talk} people={people} onOpenEvent={() => openOccurrence(o)} />;
+    return <DuringCard key={`${o.id}`} title={o.value.title} meeting={meeting} points={points} during={duringOf({ points, left: talk.left(meeting), end: o.value.end, now })} talk={talk} people={people} onOpenEvent={() => openHere(o)}
+      onBeside={beside ? undefined : () => mini.ui.openView({ app: "dev.mini.schedule", view: BESIDE_VIEW, params: {} })} />;
   };
-  const readyOf = (o: Occurrence) => {
-    if (o.id !== readyNow?.id || hiddenReady.has(`${o.private} ${o.id}`)) return null;
+  const readyOf = (o: Occurrence, always = false) => {
+    if ((!always && o.id !== readyNow?.id) || hiddenReady.has(`${o.private} ${o.id}`)) return null;
     const kept = labs.bring ? bring.of(bringTo(o.eventId, o.private, o.repeating, o.day).event) : undefined;
     const on: Meeting = { event: o.eventId, day: o.day, start: o.value.start, end: o.value.end };
     const brought = kept ? broughtTo(kept, bringTo(o.eventId, o.private, o.repeating, o.day)) : [];
@@ -2266,13 +2438,28 @@ export function App() {
   };
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming" || o.id === readyNow?.id);
 
+  if (beside) {
+    const about = besideOf(running, next, isMine, now, addDays(startOfDay(now), 1)), live = !!about && about.value.start <= now, v = about?.value;
+    const prep = about && (labs.getReady || labs.bring) ? readyOf(about, true) : null, following = about && next.find((o) => o.value.start > now && o.id !== about.id && o.value.start < addDays(startOfDay(now), 1) && isMine(o));
+    const wait = v ? Math.max(1, Math.ceil((v.start - now) / MINUTE)) : 0;
+    return <MeetingBeside on={labs.during} ready={eventsRead && (talk.state === "ready" || talk.state === "off" || talk.state === "failed")} about={about} live={live} me={me}
+      when={!v ? "" : live ? timeLeft(v.end - now) : wait < 60 ? `in ${wait} min` : clock(v.start, hour12)} acts={about && stripActs(about)}
+      card={about && live ? runningOf(about) : null}
+      prep={about && prep && <GetReady key={about.id} title={about.value.title} ready={prep.ready} all={prep.all} last={prep.before} onOpenEvent={() => openInMain(about)} current={() => roomFor(about.private) !== null}
+        load={(again) => { if (labs.bring) bring.load(bringTo(about.eventId, about.private, about.repeating, about.day).event, again); }}
+        onHide={() => setHiddenReady((had) => new Set([...had, `${about.private} ${about.id}`]))} />}
+      left={about && !about.private ? talk.left({ event: about.eventId, day: about.day }) : NOTHING}
+      after={following ? `Then ${following.value.title}, ${clock(following.value.start, hour12)}.` : null}
+      onOpenEvent={openInMain} problem={notice} onOpenSchedule={() => mini.ui.openView({ app: "dev.mini.schedule", view: "main", params: {} })} />;
+  }
+
   /** Nothing on the schedule at all: ways to begin, in place of a sentence. */
   const beginning = blocksNow ? (
     <WeekBlocksPanel choice={blocks ?? firstChoice()} events={blocksNow} onlyMe={planWhere === "private"} day={todayStart} hour12={hour12} busy={addingBlocks}
       onChange={setBlocks} onAdd={() => void addBlocks()} onClose={() => setBlocks(null)} />
   ) : stored.length === 0 && eventsRead && !canCreate ? <p class="hint">Nothing is planned here yet.</p>
     : stored.length === 0 && eventsRead && !q && !fitSays ? (
-      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined}
+      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(navigator.language) ? () => setOpen({ mode: "paste" }) : undefined}
         typed={readsEnglish(navigator.language) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
           onOpen: (draft, exact) => openNew(draft, exact) } : undefined} />
     ) : null;
@@ -2287,12 +2474,14 @@ export function App() {
           <IconButton icon="right" label={`Next ${period}`} shortcut="ArrowRight" onClick={() => stepBy(1)} />
           {!showsToday && <Button size="sm" title="Go to today (T)" onClick={goToday}>Today</Button>}
         </div>
-        <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days, now)}</h1>
+        <GoToDate title={view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days, now)} day={showsToday ? todayStart : startOfDay(anchor)}
+          open={dating} setOpen={setDating} onGo={(day) => { portfolio.close(); setAnchor(day); }} />
         {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3]!)}</Pill>}
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
-        <div ref={searchRegion} class="bar-search"><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%"
-          trailing={query ? undefined : <Kbd>/</Kbd>} onEnter={() => { const to = elsewhereFound[0]; if (to && shown.length === 0) goToFound(to); }} onInput={(value) => {
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Escape; the button in the box does the same */}
+        <div ref={searchRegion} class="bar-search" onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); clearSearch(); } }}><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%"
+          trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clearSearch} /> : <Kbd>/</Kbd>} onEnter={() => { const to = elsewhereFound[0]; if (to && shown.length === 0) goToFound(to); }} onInput={(value) => {
           setQuery(value);
           if (view === "river" && value.trim()) { focusAgendaSearch.current = true; chooseView("agenda"); }
         }} /></div>
@@ -2330,21 +2519,24 @@ export function App() {
             {offered.length > 0 && <MenuSep />}
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
           </>}
-          {(canExport || importTo !== null) && <>
+          {(canExport || importTo !== null || canCreate) && <>
             {(offered.length > 0 || portfolio.applies) && <MenuSep />}
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
+            {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
           </>}
-          {(offersBusy || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitShown) && <>
-            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
+          {(offersBusy || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours) && <>
+            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
+            {catchShown && <MenuItem icon="clock" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
-            {wentShown && <MenuItem icon="clock" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
+            {wentShown && <MenuItem icon="chart" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
-            {offersBusy && <MenuItem icon="clock" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
+            {offersBusy && <MenuItem icon="share" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
               sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
             {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
+            {labs.workHours && <MenuItem icon="clock" sub={hours ? hoursShort(hours, { hour12, weekStart }) : `Monday to Friday, ${commonSaid(hour12)}`} onClick={() => moreRow(() => setHoursOpen(true))}>My working hours…</MenuItem>}
           </>}
         </Popover>
       )}
@@ -2367,6 +2559,8 @@ export function App() {
         <ElsewhereLine found={elsewhereFound} query={q} none={shown.length === 0} now={now} onGo={goToFound} />
       )}
 
+      {saidLines.length > 0 && <SaidFound found={saidLines} query={q} me={me.id} onOpen={openMeeting} />}
+
       <WhichTimeLine which={which} onOpen={openQuestion} />
 
       {nextShown.length > 0 && (
@@ -2377,7 +2571,7 @@ export function App() {
             return (
               <article key={o.id} class={`card ${helps || on ? "prep " : ""}${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
-                  <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={13} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
+                  <span class="card-title"><span class="card-kind" title={kindSaid(v)}><Icon name={iconFor(v)} size={14} /></span><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
                   <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} />
                 </button>
@@ -2408,6 +2602,7 @@ export function App() {
           tasksNote={tasksNote}
           now={now}
           hour12={hour12}
+          hours={hours ?? undefined}
           cannotPlan={cannotPlan}
           onlyMe={planWhere === "private"}
           othersSeeBusy={busyShown}
@@ -2425,14 +2620,14 @@ export function App() {
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
               <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
-              {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
+              {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart, hours ?? undefined).to, hour12)}</p>}
               {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
               <ul role="list">
                 {g.allDay.map((it) => (
                   <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                     <button type="button" class="row-open" title={`Open in ${overlayApp(it)}`} onClick={(e) => openItem(it, e.currentTarget)}>
                       <span class="row-time">All day</span>
-                      <span class="row-title"><Icon name={overlayIcon(it)} size={13} /><span class="t">{it.title}</span></span>
+                      <span class="row-title"><Icon name={overlayIcon(it)} size={14} /><span class="t">{it.title}</span></span>
                       <span class="row-who">{overlayApp(it)}{it.detail ? ` · ${it.detail}` : ""}</span>
                     </button>
                   </li>
@@ -2446,7 +2641,7 @@ export function App() {
                       <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                         <button type="button" class="row-open" title={`Open in ${overlayApp(it)}`} onClick={(e) => openItem(it, e.currentTarget)}>
                           <span class="row-time">{rangeLabel(it.start, it.end, hour12)}</span>
-                          <span class="row-title"><Icon name={overlayIcon(it)} size={13} /><span class="t">{it.title}</span></span>
+                          <span class="row-title"><Icon name={overlayIcon(it)} size={14} /><span class="t">{it.title}</span></span>
                           <span class="row-who">{overlayApp(it)}{it.detail ? ` · ${it.detail}` : ""}</span>
                         </button>
                       </li>
@@ -2459,7 +2654,7 @@ export function App() {
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                       <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} clash={clash.get(o.id)} /></span>
+                        <span class="row-title"><Icon name={iconFor(v)} size={14} /><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} clash={clash.get(o.id)} /></span>
                         {v.end - v.start < DAY_MS && !isWholeDays(v) && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         {!(scope.kind === "personal" && v.attendees.length === 0) && <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>}
                       </button>
@@ -2496,6 +2691,7 @@ export function App() {
             onOpen={openOccurrence}
             onOpenItem={openItem}
             onOpenDay={(day) => { setAnchor(day); chooseView("day"); }}
+            onCreate={canCreate ? (day) => openNew(newDraft(now, undefined, defaultVisibility, day)) : undefined}
           />
         </>
       ) : (
@@ -2505,7 +2701,7 @@ export function App() {
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && !blocksNow && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
-              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={aboveGrid} />
+              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={aboveGrid} hours={hours ?? undefined} />
           )}
           {!holdShown && !blocksNow && aboveGrid}
           <div class="grid-side">
@@ -2531,6 +2727,7 @@ export function App() {
             hour12={hour12}
             secondClock={secondClock}
             loads={loadsNow()}
+            hours={hours ?? undefined}
             planned={blocksNow ? ghostsOf(blocksNow, days) : undefined}
             turnout={whoOf}
             leads={leadsOf}
@@ -2555,7 +2752,8 @@ export function App() {
           />}
           {fitShown && fit.open && (
             <FitPanel fit={fit} now={now} hour12={hour12} narrow={fitNarrow} onClose={closeFit}
-              othersSeeBusy={busyShown && fitWhere === "private"} week={fitWeek} goesBy={`${goesBy({ onlyMe: privateRoom !== null, offline: rs.status === "offline", unknown: [] })} Weekdays, 8 AM to 6 PM.`} />
+              othersSeeBusy={busyShown && fitWhere === "private"} week={fitWeek} goesBy={`${goesBy({ onlyMe: privateRoom !== null, offline: rs.status === "offline", unknown: [] })}${hoursWords ? ` Your working hours: ${hoursWords}.` : " Weekdays, 8 AM to 6 PM."}`}
+              onHours={labs.workHours ? () => setHoursOpen(true) : undefined} />
           )}
           </div>
         </>
@@ -2563,8 +2761,9 @@ export function App() {
 
       {awayAt && awayOpen && <AwayCard item={awayOpen} at={awayAt} hour12={hour12} clash={clash.get(awayOpen.key)} onClose={() => setAwayAt(null)} onOpen={() => { setAwayAt(null); others.open(awayOpen); }} />}
       {clockDialog}
+      {hoursOpen && labs.workHours && <WorkHoursDialog hours={hours} hour12={hour12} weekStart={weekStart} onSave={keepHours} onClose={() => setHoursOpen(false)} />}
       {sharing && labs.shareFree && (
-        <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} also={others.on ? others.shown : undefined} offline={rs.status === "offline"}
+        <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} also={others.on ? others.shown : undefined} offline={rs.status === "offline"} hours={hours ?? undefined} hoursWords={hoursWords}
           now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
       )}
       {repeating && repeatShown && (
@@ -2572,20 +2771,23 @@ export function App() {
           shown={startOfWeek(view === "month" && showsToday ? now : anchor, weekStart)} weekStart={weekStart} now={now} hour12={hour12}
           shared={sharedCopies} own={ownCopies} audience={everyone} offline={rs.status === "offline"} onAdd={addCopies} onClose={() => setRepeating(false)} />
       )}
-      {dateMenu && menuItem && <DateMenu key={menuItem.id} item={menuItem} at={dateMenu} now={now} hour12={hour12} kept={asideFor(dateWhose, menuItem, now)} times={menuTimes} onDone={canFinish(menuItem) ? () => void finish(menuItem) : undefined}
+      {dateMenu && menuItem && <DateMenu key={menuItem.id} item={menuItem} at={dateMenu} now={now} hour12={hour12} kept={asideFor(dateWhose, menuItem, now)} times={menuTimes}
+        during={eventsDuring(menuItem, mineIn, now)} onOpenEvent={openDuring} onAway={sayAway(menuItem)} onShowDays={() => setAnchor(Math.max(todayStart, dayFromKey(menuItem.day) ?? todayStart))}
+        onDone={canFinish(menuItem) ? () => void finish(menuItem) : undefined}
         onOpenApp={() => openItem(menuItem)} onOpenKept={openKept} onKeep={(at) => void keepHour(menuItem, at)} onOther={() => otherHour(menuItem)} onClose={() => setDateMenu(null)} />}
       {pickingApps && labs.appDates && <AppDatesDialog dates={appDates} now={now} onClose={() => setPickingApps(false)} />}
+      {catching && catchShown && (
+        <CatchUpDialog list={caught} state={talk.state === "failed" ? "failed" : talk.state === "ready" ? "ready" : "opening"} me={me} onRetry={talk.retry} onClose={closeCaught}
+          onOpenEvent={(o) => { closeCaught(); openOccurrence(o); }} />
+      )}
       {stepsOpen && stepsShown && (
         <NextStepsDialog talk={talk} me={me} now={now} onClose={() => setStepsOpen(false)}
-          onOpenEvent={(s) => { setStepsOpen(false);
-            const from = dayFromKey(s.day), event = stored.find((e) => !e.private && e.id === s.event), at = event && from !== null ? expandEvents([event], { start: from, end: addDays(from, 1) }).find((o) => o.day === s.day) : undefined;
-            if (at) openOccurrence(at); else setNotice("That meeting is no longer on the schedule.");
-          }} />
+          onOpenEvent={(s) => { setStepsOpen(false); openMeeting(s); }} />
       )}
       {wentOpen && wentShown && (
         <WeekWentDialog stored={stored} me={me} week={firstDay} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
           answers={replies.state === "off" ? "none" : replies.state === "failed" ? "missing" : replies.state === "opening" ? "opening" : "read"}
-          declined={(o) => whoOf(o)?.mine?.answer === "no"} offline={rs.status === "offline"} now={now} hour12={hour12} onClose={() => setWentOpen(false)} />
+          declined={(o) => whoOf(o)?.mine?.answer === "no"} offline={rs.status === "offline"} hours={hours ?? undefined} hoursWords={hoursWords} now={now} hour12={hour12} onClose={() => setWentOpen(false)} />
       )}
       <CalendarImport open={moving === "import"} file={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack}
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
@@ -2599,11 +2801,11 @@ export function App() {
         <EventDialog
           key={open.id}
           mode="new" initial={open.draft} blank={open.blank} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
-          protectNewDraft={scope.kind !== "personal" && roomFor(false) === room && open.draft.visibility === "everyone"}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           openLinks={openMeetingLinks}
           onlyMeNote={onlyMeNote}
           finder={finderFor(open.id)}
+          alongside={alongsideFor(open.id)}
           early={labs.endEarly ? open.early : undefined}
           about={forTask(open.about)}
           onAskTimes={askTimes(open)}
@@ -2613,13 +2815,14 @@ export function App() {
           onClose={() => closeNew(open)}
         />
       )}
+      {open?.mode === "paste" && <PastePlan stored={stored} now={now} weekStart={weekStart} onOpen={openPasted} onClose={() => setOpen(null)} />}
       {open?.mode === "many" && (
-        <SeveralEvents key={open.key} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
+        <SeveralEvents key={open.key} pasted={open.pasted} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
           visibility={defaultVisibility} chooseVisibility={chooseVisibility} audienceOf={audienceOf} onOpenOrigin={openOrigin} onAdd={addSent}
           onOne={() => openSent(open.key, open.sent, open.many, true)} onClose={() => { settleArrival(open.key); setOpen(null); }} />
       )}
       {open?.mode === "ask" && (
-        <AskTimesDialog draft={open.from.draft} chosen={open.chosen} me={me} known={known} audience={everyone} stored={stored} shared={busy.shared} now={now} hour12={hour12} busyThen={busyThen}
+        <AskTimesDialog draft={open.from.draft} chosen={open.chosen} me={me} known={known} audience={everyone} stored={stored} shared={busy.shared} now={now} hour12={hour12} hours={hours ?? undefined} busyThen={busyThen}
           onAsk={async (value) => {
             await which.ask(open.from.id, value);
             setOpen(null);
@@ -2657,12 +2860,11 @@ export function App() {
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
-          replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
-          talk={whoLeads || toTalkAbout ? <>{whoLeads}{toTalkAbout}{threadOf}{afterwards()}</> : afterwards()}
-          bring={bringFor(editing, open.day)}
+          who={whoFor()} folds={foldsFor(editing, open.day)}
           onlyMeNote={onlyMeNote}
-          finder={finderFor(editing.id)}
-          notesFor={notesFor(editing, open.day)}
+          finder={finderFor(editing.id, true)}
+          alongside={alongsideFor(editing.id)}
+          meeting={meetingFor(editing, open.day)}
           landed={(changed) => <LandedLine landed={landed} now={now} hour12={hour12} inSight={() => true} dialog={{ changed, onMoved: () => setOpen(null) }}
             moves={landed.moves.filter((m) => m.block.private === editing.private && m.block.eventId === editing.id && (!m.block.repeating || m.block.day === open.day))} />}
           about={shared && !editing.private ? undefined : forTodos(editing.value) ?? forDate(editing.value) ?? forTask(editing.value.about, labs.fitTasks
@@ -2678,6 +2880,9 @@ export function App() {
     </main>
   );
 }
+
+/** "8 AM to 6 PM": the hours that count for someone who has set none. */
+const commonSaid = (hour12: boolean): string => reachSaid(usualOf(COMMON), hour12);
 
 /** "Tue, Feb 6" for a `YYYY-MM-DD`: what "this one" means in the delete question. */
 function dayFromKeyLabel(key: string): string {

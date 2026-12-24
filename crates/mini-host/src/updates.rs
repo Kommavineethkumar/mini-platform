@@ -362,6 +362,11 @@ fn local_prepared() -> &'static [Value] {
     })
 }
 
+/// The name of an app in Mini's own catalogue, whether it is installed or not.
+pub(crate) fn bundled_name(id: &str) -> Option<&'static str> {
+    local_prepared().iter().find(|e| e["packageId"].as_str() == Some(id)).and_then(|e| e["name"].as_str())
+}
+
 /// The connected portals' entries (fail-soft per portal), with the screenshot URLs filled in. Never cached: they depend on
 /// the network, the account and the context.
 async fn portal_entries(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
@@ -2109,7 +2114,12 @@ mod tests {
         // New: asked like any new capability, and the review names the actions.
         let a = permissions_added(&none, &kept);
         assert_eq!(a[0]["change"], "new");
-        assert_eq!(a[0]["label"], "Can use only these actions of other apps: *.kept.list.v1, *.kept.about.v1");
+        assert_eq!(a[0]["label"], "Can use only these actions of other apps: any app that has it (kept list, kept about)");
+        // Mini's own apps are named by what the person knows them as, installed or not.
+        let spending = caps(json!({"id": "actions.invoke", "actions": ["spending.add.v1", "acme.invoice_line.send.v2"]}));
+        let label = permissions_added(&none, &spending)[0]["label"].as_str().unwrap().to_string();
+        assert!(label.starts_with("Can use only these actions of other apps: Spending (add ") && label.ends_with(") and Acme (invoice line send)"), "{label}");
+        assert!(!label.contains(".v"), "{label}");
         assert!(permissions_added(&open, &kept).is_empty(), "narrowing an open grant needs no review");
         assert!(permissions_added(&kept, &list).is_empty(), "fewer actions are not more");
         assert_eq!(permissions_added(&kept, &more)[0]["change"], "wider");
