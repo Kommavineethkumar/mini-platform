@@ -38,6 +38,7 @@ import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./
 import { useTrashActions } from "./ui/useTrashActions";
 import { useSharedUndo } from "./ui/useSharedUndo";
 import { keepSame, useMoreNotes } from "./ui/moreNotes";
+import { reachedNothing, useSaveWhenBack } from "./ui/useSaveWhenBack";
 import { useSideRows, type SideRows } from "./ui/useSideRows";
 import { WS_CHANGED } from "./ui/types";
 import { CollabHeader } from "./ui/CollabHeader";
@@ -155,6 +156,8 @@ export function App() {
   /** Pre-mended (labs, STA-17): the three-part card for the failed save whose words `saveErr` holds right now. Drawn only while
    *  `saveErr` is still exactly `err` and the lab is on, so any later state of the save (saved, another error) hides it. */
   const [saveFail, setSaveFail] = useState<{ err: string; card: NoteSaveFailureCard } | null>(null);
+  /** The words of a save that did not reach Mini, made again once it can be (ui/useSaveWhenBack.ts); over once `saveErr` says anything else. */
+  const [unreached, setUnreached] = useState<string | null>(null);
   const premended = usePremended();
   const [confirmDelete, paintDeleteReview] = useState<DeleteReview | null>(null);
   const deleteReview = useRef<DeleteReview | null>(null);
@@ -538,6 +541,7 @@ export function App() {
         pending.current ??= text;
         const err = conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e);
         setSave("error"); setSaveErr(err);
+        setUnreached(!conflictRef.current && store.current === api && reachedNothing(e, s0 === "new") ? err : null);
         // Pre-mended: only a save of a note on this device, whose store the card's words are true of (saveFailure.ts). A
         // shared note's save and a conflict keep their own words.
         setSaveFail(premendedOn() && !conflictRef.current && store.current === api ? { err, card: noteSaveFailureCard({ error: e, isNew: s0 === "new" }) } : null);
@@ -548,6 +552,8 @@ export function App() {
     return chain.current;
   }, [upsert]);
   saveNow.current = runSave;
+
+  useSaveWhenBack(save === "error" && unreached !== null && unreached === saveErr, workspace.current, () => { if (pending.current !== null) void runSave(); });
 
   const checkingSaveRead = useRef(false);
   const checkSavedNote = () => {
