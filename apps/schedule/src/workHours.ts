@@ -140,9 +140,14 @@ export function hoursSaid(h: WorkHours, o: { hour12: boolean; weekStart: WeekSta
   return `${all}${other.length ? `, but ${listed(other)}` : ""}${o.lunch && h.lunch ? `, with lunch ${reachSaid(h.lunch, o.hour12)}` : ""}`;
 }
 
-/** The same in a few words, for a menu: "10 AM to 7 PM, Sunday to Thursday", or "Most days 10 AM to 7 PM" when a day differs. */
-export const hoursShort = (h: WorkHours, o: { hour12: boolean; weekStart: WeekStart }): string =>
-  ownDays(h).length > 0 ? `Most days ${reachSaid(usualOf(h), o.hour12)}` : hoursSaid(h, o);
+/**
+ * The same in a few words, for a menu: "10 AM to 7 PM, Sunday to Thursday", or "10 AM to 7 PM on most days" when a day differs.
+ * Never shorter than the 25 letters from which a menu row writes its second half on a line of its own: beside the name it is cut.
+ */
+export function hoursShort(h: WorkHours, o: { hour12: boolean; weekStart: WeekStart }): string {
+  const usual = reachSaid(usualOf(h), o.hour12);
+  return ownDays(h).length > 0 ? `${usual} on most days` : h.days.every(Boolean) ? `${usual}, every day of the week` : hoursSaid(h, o);
+}
 
 // ------------------------------------------------------------------ the form
 

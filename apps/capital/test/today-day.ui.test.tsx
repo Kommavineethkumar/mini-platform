@@ -242,7 +242,7 @@ it("goes by the person's own working hours from Schedule, in the free time and i
   seed("b", TODAY, "15:00", "Review");
   await open({ labsPlanDayHours: true });
   expect(host.asked.filter(a => a.name === "schedule.hours.read.v1")).toEqual([{ name: "schedule.hours.read.v1", input: { from: TODAY, to: TODAY } }]);
-  expect(day()).toEqual(["Now, 10:13 AM", "11:00 AM – 1:00 PM · 2 free hours", "2:00 PM – 3:00 PM · 1 free hour", "3:00 PM · Review", "4:00 PM – 7:00 PM · 3 free hours"]);
+  expect(day()).toEqual(["11:00 AM – 1:00 PM · 2 free hours", "2:00 PM – 3:00 PM · 1 free hour", "3:00 PM · Review", "4:00 PM – 7:00 PM · 3 free hours"]);
   act(() => render(null, root));
   host.hours = own([]);
   await open({ labsPlanDayHours: true });

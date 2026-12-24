@@ -104,7 +104,8 @@ describe("in words", () => {
   });
   it("is short in a menu", () => {
     expect(hoursShort(noWed, o)).toBe("9 AM to 6 PM, Monday, Tuesday, Thursday and Friday");
-    expect(hoursShort(rosa, o)).toBe("Most days 10 AM to 7 PM");
+    expect(hoursShort(rosa, o)).toBe("10 AM to 7 PM on most days");
+    expect(hoursShort(week(r(9, 17), r(9, 17), r(9, 17), r(9, 17), r(9, 17), r(9, 17), r(9, 17)), o)).toBe("9 AM to 5 PM, every day of the week");
   });
   it("names the days in the order of the person's week, on their own clock", () => {
     const two = week(r(9, 17), null, null, r(9, 17), null, null, null);
