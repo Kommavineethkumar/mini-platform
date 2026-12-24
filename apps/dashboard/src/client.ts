@@ -3,6 +3,7 @@
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
 import { normalizeWidgetData } from "./core/data";
+import { appNameOf } from "./core/shownActivity";
 import { appNameFromId } from "@mini/types/appNames";
 
 export class DashError extends Error {
@@ -178,9 +179,9 @@ export function parseRequests(json: unknown): PendingRequest[] {
   return out;
 }
 
-/** Reads another app makes only to draw the Dashboard's own widgets somewhere else (the Browser's new tab page). The host logs each
- *  one; they are not something the person did, and shown as activity they would push out what was. */
-const PLUMBING_ACTIONS: ReadonlySet<unknown> = new Set(["dashboard.widgets.read.v1"]);
+/** Reads another app makes only to draw the Dashboard's own widgets somewhere else (the Browser's new tab page), and Focus looking at
+ *  its own timer. The host logs each one; they are not something the person did, and shown as activity they would push out what was. */
+const PLUMBING_ACTIONS: ReadonlySet<unknown> = new Set(["dashboard.widgets.read.v1", "focus.session.status.v1"]);
 
 export function parseActivity(json: unknown): ActivityRow[] {
   const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.events) ? json.events : [];
@@ -203,8 +204,8 @@ export function activityTitle(r: Pick<ActivityRow, "summary"> & Partial<Pick<Act
   return r.actorKind === "user" ? text.replace(/^You:\s*(?=\S)/, "") : text;
 }
 /** The line under it: who did it, and how it ended when the title does not already say it failed. */
-export function activityBy(r: ActivityRow): string {
-  const who = r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : r.appId?.replace(/^dev\.mini\./, "") ?? r.actorKind;
+export function activityBy(r: ActivityRow, nameOf: (appId: string) => string = (id) => appNameOf(id, [])): string {
+  const who = r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : r.actorKind === "system" ? "Mini" : r.appId ? nameOf(r.appId) : r.actorKind;
   return r.result === "ok" || (r.result === "error" && /\bfailed$/i.test(r.summary)) ? who : `${who} · ${r.result === "error" ? "failed" : r.result}`;
 }
 

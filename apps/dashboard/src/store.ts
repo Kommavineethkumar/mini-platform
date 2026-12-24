@@ -11,6 +11,7 @@ import type { Cols } from "./core/grid";
 import { NO_HISTORY, back, carry, forget, forward, record, sameLayout, type History, type Step } from "./core/history";
 import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
+import { ACTIVITY_ASK, shownActivity } from "./core/shownActivity";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { DayParts } from "./dayPartsState";
 import { Pins } from "./pinState";
@@ -718,7 +719,7 @@ export class Store {
   private async fetchData(inst: Instance, look = false): Promise<unknown> {
     const r = inst.ref;
     // `look`: the person's own Refresh on a stopped tile asks once, past the stop, to see whether the area is back.
-    if (r.t === "builtin") return look && r.id === "activity" ? this.host.activity(30) : this.loadBuiltin(r.id);
+    if (r.t === "builtin") return this.loadBuiltin(r.id, look);
     if (r.t === "app") {
       const d = this.decl(inst);
       if (!d) {
@@ -768,7 +769,7 @@ export class Store {
     try { this.pinnable.value = (await this.host.actions()).filter((a) => a.sideEffect !== "none" && a.appId !== "dev.mini.dashboard"); } catch { this.pinnable.value = []; }
   }
 
-  async loadBuiltin(id: string): Promise<unknown> {
+  async loadBuiltin(id: string, look = false): Promise<unknown> {
     switch (id) {
       case "needs-you": {
         const [requests, runs, conversations] = await Promise.all([
@@ -778,7 +779,11 @@ export class Store {
         ]);
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
-      case "activity": return this.cachedActivity(30);
+      case "activity": {
+        const [rows, defs] = await Promise.all([look ? this.host.activity(ACTIVITY_ASK) : this.cachedActivity(ACTIVITY_ASK), this.actionDefs ?? this.host.actions().catch(() => null)]);
+        this.actionDefs = defs;
+        return shownActivity(rows, defs ?? []);
+      }
       case "today": {
         const boardScope = this.boardScope();
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.

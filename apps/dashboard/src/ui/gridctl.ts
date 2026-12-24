@@ -10,7 +10,7 @@ export const ROW_H = 150;
 /** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
 export const SHOWN_MS = 1600;
 const PHANTOM = "\u0000drop";
-/** The Greeting is a hello and one box: across the whole grid it needs one row, not two. */
+/** The Greeting is a hello and one box: across the grid it needs one row, not two, however narrow that is. */
 const isLow = (i: Instance): boolean => i.ref.t === "builtin" && i.ref.id === "greeting";
 
 /** Where a widget of `size` lands when its centre is under the point (px, py), relative to the grid's top-left corner. */
