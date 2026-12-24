@@ -1,6 +1,6 @@
 /* Settle merge conflicts (conflictField.ts): the two sides tinted, each under its name. The words say which is which, and an edge
    down the side parts them where colours are not told apart. */
-.ed .cm-line.cm-conflict { --side: var(--progress); --side-wash: var(--progress-wash); background-color: var(--side-wash); box-shadow: inset 3px 0 0 var(--side); }
+.ed .cm-line.cm-conflict { --side: var(--progress); --side-wash: var(--progress-wash); background-color: var(--side-wash); box-shadow: inset 3px 0 0 var(--side); /* style-ok: the edge down a side, drawn without moving its text */ }
 .ed .cm-line.cm-conflict.theirs { --side: var(--ok); --side-wash: var(--ok-wash); }
 .ed .cm-line.cm-conflict:is(.base, .unsure) { --side: var(--faint); --side-wash: var(--fill2); }
 .ed .cm-line.cm-conflict.end { background-color: transparent; box-shadow: inset 0 1px 0 var(--hair2); }
