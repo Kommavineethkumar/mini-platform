@@ -573,6 +573,14 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .mem-file { margin: var(--sp-2) 0 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Notebook (labs): memory as plain lines, provenance first; struck lines stay, crossed out; used lines light up. */
+/* The Setups sheet's rows: a line between them, and on a phone the buttons under the words instead of squeezing them. */
+.setup-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.setup-row { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
+.setup-row:last-child { border-bottom: 0; }
+/* The button names the model, and a model's name can be longer than a phone is wide. */
+.mc-switch > .btn { max-width: 100%; height: auto; padding-block: var(--sp-1); white-space: normal; }
+.setup-acts { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
+.setup-text { flex: 1 1 15rem; min-width: 0; line-height: 1.45; }
 .nb { display: flex; flex-direction: column; gap: var(--sp-2); }
 .nb-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding-top: var(--sp-1); }
 .ag-find-kbd { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: 1.6; }
@@ -1280,6 +1288,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-card-title > :where(.btn:last-child) { margin-inline-start: auto; }
 .bs-card > .mini-seg { align-self: flex-start; }
 .bs-card > .lbl { margin-bottom: 0; }
+.bs-card .mini-empty-panel[data-size="inline"] { padding-inline: 0; }
 .bs-row > :where(.btn.ghost.sm:first-child) { margin-inline-start: calc(var(--sp-2) * -1); }
 .bs-card-title .muted { font-weight: var(--fw-regular); font-size: var(--fs-meta); }
 .bs-row { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
@@ -1327,7 +1336,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-trigger-card .bd-text, .bs-handoff-row .bd-text, .bs-dlq-row .bd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 1px; }
 .bs-trigger-card .bd-s, .bs-handoff-row .bd-s, .bs-dlq-row .bd-s { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .bs-handoff-row > svg { flex: none; color: var(--agent); }
-.bs-dlq-row { align-items: flex-start; box-shadow: inset 2px 0 0 var(--danger); }
+.bs-dlq-row > .bd-text { flex-basis: 15rem; }
+.bs-dlq-row { flex-wrap: wrap; align-items: flex-start; box-shadow: inset 2px 0 0 var(--danger); }
 .bs-dlq-err { font-size: var(--fs-meta); color: var(--danger-ink); overflow-wrap: anywhere; }
 .bs-dlq-row[data-legacy] { box-shadow: inset 2px 0 0 var(--faint); }
 .bs-dlq-legacy { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
@@ -1336,7 +1346,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-payload { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); resize: vertical; }
 .bs-play-out { min-height: 180px; max-height: 60vh; overflow: auto; background: var(--wash); }
 .bs-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
-.bs-runs { width: 100%; border-collapse: collapse; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+/* Separate borders: collapsed ones are painted once per neighbour in WebKit, so a hairline came out three times as dark. */
+.bs-runs { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .bs-runs th, .bs-runs td { padding: var(--sp-15) var(--sp-25); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--hair); }
 .bs-runs th { background: var(--wash); color: var(--muted); font-weight: var(--fw-medium); }
 .bs-runs tbody tr:hover { background: var(--hover); }
@@ -1347,6 +1358,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-filter-bar button:focus-visible, .ag-turn-actions button:focus-visible, .ag-plus-menu button:focus-visible, .ag-mention-menu button:focus-visible,
 .ag-queue-chip button:focus-visible, .ag-palette-item:focus-visible, .diff-more:focus-visible, .plan-risks-toggle:focus-visible, .steps-toggle:focus-visible,
 .bot-create-template:focus-visible, .bots-template:focus-visible, .bots-card-open:focus-visible, .bot-advanced-summary:focus-visible, .bs-bot:focus-visible, .bs-tpl:focus-visible, .bs-day:focus-visible, .bs-table-wrap:focus-visible, .bs-state-json:focus-visible, .diff-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.bs-bot:focus-visible { outline-offset: -2px; } /* inside the row: the list scrolls, and cut an outside ring on three sides */
 .ag-palette-input:focus-visible { box-shadow: inset 0 -2px 0 var(--focus-ring); }
 
 /* narrow: the Studio stacks, the inspector becomes a sheet over the thread */
@@ -1379,8 +1391,6 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
   /* What starts the bot has the whole width, under its kind and its switch: between them it was a column of single words. */
   .bs-trigger-card > .bd-text { order: 1; flex-basis: 100%; }
   .bs-trigger-card > .bd-text + * { margin-inline-start: auto; }
-  .ag-rules th { width: 34%; }
-  .ag-rules td > * { flex: 1 1 100%; }
 }
 /* In a third-width pane the bar's buttons no longer fit one row: they wrap to a second row instead of running past the edge. */
 @container ag-workspace (max-width: 520px) {
@@ -1414,6 +1424,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-topbar.ag-topbar-compact { flex-wrap: nowrap; }
 @media (hover: none), (pointer: coarse) { .ag-turn-actions { opacity: 1; } }
 @media (pointer: coarse) {
+  .nc-link, .nc-more, .mem-filerow, .pb-find > .pick, .nb-tools > .pick { min-height: 40px; }
   .bs-bot { min-height: 44px; }
   .bs-tpl, .bs-day, .ag-palette-item, .ag-plus-menu button, .ag-mention-menu button, .ag-mention-menu [role="option"] { min-height: 40px; }
   .bs-trigger-card, .bs-handoff-row, .bs-dlq-row { min-height: 44px; }
@@ -2036,12 +2047,14 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-count { margin-left: var(--sp-15); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ag-mail-undo { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .ag-mail-undo-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.ag-rules { width: 100%; border-collapse: collapse; }
+.ag-rules { width: 100%; border-collapse: separate; border-spacing: 0; }
 .ag-rules th { text-align: left; font-weight: var(--fw-medium); padding: var(--sp-15) var(--sp-2) var(--sp-15) 0; vertical-align: top; }
 .ag-rules td { padding: var(--sp-15) 0; display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 .ag-board-limits { border: 0; padding: 0; margin: var(--sp-2) 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .ag-board-limits legend { padding: 0; }
-.ag-rules tr + tr { border-top: 1px solid var(--hair); }
+.ag-rules th { width: 36%; }
+.ag-rules td > .inp { flex: 1 1 11.5rem; min-width: 0; }
+.ag-rules tr + tr > * { border-top: 1px solid var(--hair); }
 @media (max-width: 560px) {
   .ag-mail { padding: var(--sp-4) var(--sp-35) var(--sp-5); }
   .ag-mail-list { grid-template-columns: minmax(0, 1fr) auto; }
