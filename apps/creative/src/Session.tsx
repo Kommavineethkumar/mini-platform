@@ -82,6 +82,7 @@ import { HandsLayer, useMyHold } from "./HandsLayer";
 import { findGroups, foldedText, groupedText, groupWrites, unfoldedText, type Found } from "./clusters";
 import { FindGroups } from "./FindGroups";
 import { PeerGathers, shareGather } from "./PeerGathers";
+import { startedNotice, type TemplateSeed } from "./welcome";
 
 /** No moments: what Occasions adds while its lab is off. */
 const NO_OCCASION_MOMENTS: readonly Moment[] = [];
@@ -1964,6 +1965,9 @@ interface SessionProps {
    */
   origin?: { from: string; text: string; cards: readonly string[]; back?: Back; seeds?: readonly SeedCard[] };
   onSeeded?: () => void;
+  /** Welcome home (Labs, welcome.ts): a template's cards, placed in their lanes once the board can take them (then `onTemplated`). */
+  template?: TemplateSeed;
+  onTemplated?: () => void;
   /**
    * Trail (Labs, trail.ts): the path the work came by, kept with the session on this device. Shown under the title in place of
    * the origin's words, and carried on by Put on a board and Make an app from this.
@@ -1982,7 +1986,7 @@ export const unsentKey = (session: string, laneOrCard: string): string => `${ses
 export const unfinishedIn = (...kept: readonly ReadonlyMap<string, unknown>[]): ReadonlySet<string> =>
   new Set(kept.flatMap((m) => [...m.keys()].map((k) => k.slice(0, k.indexOf("\u0001")))));
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, template, onTemplated, trail, unsent, unsaved }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -2217,6 +2221,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const ready = rs.status !== "loading" && rs.room === room && room !== null;
   // The starting cards a new session from another app came with go into the first lane, once, as the person's own cards.
   const seeded = useRef(false);
+  const templatePlaced = useRef(false);
+  useEffect(() => {
+    if (templatePlaced.current || !template?.cards.length || !ready || !room || rs.readOnly || (rs.status !== "live" && rs.status !== "offline")) return;
+    templatePlaced.current = true;
+    const lanes = new Set(LANES[opening.kind].map((l) => l.id));
+    const placed = template.cards.filter((c) => lanes.has(c.lane));
+    for (const c of placed) add(c.lane, c.text);
+    onTemplated?.();
+    if (placed.length) setNotice({ tone: "ok", text: startedNotice(template.name, placed.length) });
+  });
   useEffect(() => {
     const cards = origin?.cards ?? [], offered = origin?.seeds ?? [];
     if (seeded.current || (!cards.length && !offered.length) || !ready || !room || rs.readOnly || (rs.status !== "live" && rs.status !== "offline")) return;

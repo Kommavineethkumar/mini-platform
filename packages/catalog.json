@@ -13380,6 +13380,10 @@
           "type": "boolean",
           "title": "Labs: Move cards by holding them",
           "description": "Move cards by holding them in a Creative session on a touch screen, where cards could not be dragged before: rest a finger on a card for a moment and it lifts into a copy that follows the finger, leaning as it moves, while the lanes it can go to light up. Let go over another lane to move it there, or in its own lane to put it back. With one lane shown at a time, hold the card over another lane's name or at the side of the screen and that lane opens; near the top or bottom the board scrolls. Over the middle of another card it joins that card's stack when Card stacks is on. A finger that moves first scrolls as before, and a screen reader hears what was picked up and where it went. Under reduced motion the card moves without flying. Off by default; also in Settings › Labs.",
+          "key": "labsWelcome",
+          "type": "boolean",
+          "title": "Labs: Welcome home",
+          "description": "Creative's Home greets you for the time of day, with who else has Creative open, and says in one sentence what is going on: a session on now, one starting soon, or who is here. Sessions on now, just started or with people inside become tiles to hop into, and sessions starting within 12 hours get a ring that fills as they near. A deck of templates (Quick retro, Wild ideas, Weekly check-in and more) fans out the cards each starts with when you point at it; one press opens the session with those cards in their lanes, ready to change. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
