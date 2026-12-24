@@ -225,6 +225,9 @@ describe("a link to an item in a message", () => {
     expect(chips()[0]?.textContent).toContain("Monday");
     await changed("m9");
     expect(chips()[0]?.textContent).toBe("Bea Lund The hall is free on Tuesday.");
+    world.linked = { m9: { from: "user:bea", body: "This message was taken back." } };
+    await changed("m9");
+    expect(chips()[0]?.textContent).toBe("Bea Lund This message was taken back.");
     // Nobody may read it any more: nothing of it stays.
     world.linked = {};
     await changed("m9");
