@@ -25,7 +25,7 @@ import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents,
 import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
-import { hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
+import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
 import { collabScopeKey, type LauncherAnswer, type WidgetData } from "@mini/types";
 
@@ -343,7 +343,7 @@ export default defineWorker<ScheduleActions>({
   // The next open times of a length (openTime.ts), for Board's "Plan time". Times only: no title, no person, no reason.
   async "schedule.time.open.v1"(input, ctx) {
     const [{ events, capped }, me] = await Promise.all([readEvents(ctx), personHere(ctx)]);
-    const hours = mayReadHours(ctx.actor, ctx.task) ? hoursOf(ctx.settings) : null;
+    const hours = asksForOwnTimes(ctx.actor, ctx.task) ? hoursOf(ctx.settings) : null;
     return openTimesFor(events, input, Date.now(), me, capped, hours ?? undefined);
   },
 

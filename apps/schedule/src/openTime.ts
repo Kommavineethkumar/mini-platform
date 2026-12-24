@@ -5,8 +5,8 @@
 // hours on a weekday, and no event this person hosts or is on, and none of their Only me events, takes any of it. The answer
 // is times and nothing else: no title, no person and no word on why another time is left out.
 //
-// The person's own working hours (workHours.ts) count only for the person and for the apps that offer them their own time, which
-// may read those hours themselves. Anyone else, an assistant among them, is answered by the common hours, as before.
+// The person's own working hours (workHours.ts) count only for the person and for Board's "Plan time" (`asksForOwnTimes`).
+// Anyone else, an assistant among them, is answered by the common hours, as before.
 import { localStamp } from "./agentEvents";
 import { spacedTimes, takesTimeOf } from "./freeTime";
 import { MINUTE, addDays, dayFromKey, daysBetween, expandEvents, startOfDay, type Person, type Stored } from "./model";

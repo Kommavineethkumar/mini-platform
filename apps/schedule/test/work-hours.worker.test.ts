@@ -47,6 +47,6 @@ describe("schedule.time.open.v1", () => {
     expect(await first({ actor: BOARD, settings: { workingHours: mine } })).toBe("2024-02-09T09:30");
   });
   it("answers an assistant, a guest and every other app as it did before", async () => {
-    for (const o of [{ actor: { kind: "agent", appId: "dev.mini.agent" } }, { actor: BOARD, task: "t" }, { actor: { kind: "external" } }, { actor: { kind: "app", appId: "dev.mini.people" } }, { actor: { kind: "app", appId: "dev.mini.recipes" } }]) expect(await first(o)).toBe("2024-02-09T09:30");
+    for (const o of [{ actor: { kind: "agent", appId: "dev.mini.agent" } }, { actor: BOARD, task: "t" }, { actor: { kind: "external" } }, { actor: { kind: "app", appId: "dev.mini.people" } }, { actor: { kind: "app", appId: "dev.mini.dashboard" } }, { actor: { kind: "app", appId: "dev.mini.recipes" } }]) expect(await first(o)).toBe("2024-02-09T09:30");
   });
 });

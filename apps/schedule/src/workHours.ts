@@ -230,6 +230,12 @@ export const HOURS_APPS: readonly string[] = ["dev.mini.focus", "dev.mini.capita
 export const mayReadHours = (actor: Asker | undefined, task?: string): boolean =>
   !task && (actor?.kind === "user" || (actor?.kind === "app" && typeof actor.appId === "string" && HOURS_APPS.includes(actor.appId)));
 
+/**
+ * Whose question about open times (openTime.ts) is answered by them: the person's, and Board's "Plan time", which shows them only to
+ * the person. Not the Dashboard's, although it may read the hours for its own card: a tile there can be chosen by an assistant.
+ */
+export const asksForOwnTimes = (actor: Asker | undefined, task?: string): boolean => mayReadHours(actor, task) && (actor?.kind === "user" || actor?.appId === "dev.mini.teamboard");
+
 /** At most this many days in one answer. */
 export const HOURS_DAYS = 31;
 export interface HoursList {
