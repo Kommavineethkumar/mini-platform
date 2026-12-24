@@ -305,3 +305,22 @@ describe("a teammate's link", () => {
     expect(text()).toContain("Switch to that workspace");
   });
 });
+
+describe("the team's list with the keyboard alone", () => {
+  it("is one stop for Tab, and the keyboard stays in it when a row goes", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    for (const [i, name] of ["Hosting", "Mailbox", "Phones", "Tickets"].entries()) team.put("u1", `s:${i}aaa`, { ...hosting, name, start: "2027-03-01" });
+    await mount();
+    await press("Studio");
+    const rows = () => [...root.querySelectorAll<HTMLElement>(".bi-card button")], stops = () => rows().filter((b) => b.tabIndex === 0);
+    expect(rows().length).toBe(4);
+    expect(stops()).toHaveLength(1);
+    rows()[0]?.focus();
+    await does(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
+    expect(nameOf(document.activeElement ?? root)).toMatch(/^Tickets/);
+    expect(stops()).toEqual([document.activeElement]);
+    await does(() => { team.drop("s:3aaa"); });
+    expect(nameOf(document.activeElement ?? root)).toMatch(/^Phones/);
+    vi.restoreAllMocks();
+  });
+});
