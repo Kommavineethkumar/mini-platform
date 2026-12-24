@@ -7,7 +7,6 @@ import { ENV_KINDS, type EnvKind, envCommandProblem, parseCommands, parseVars, t
 import { envSheet, openEnvSheet, projects, saveEnvironment, skipEnvironment } from "../../state/projectsStore";
 import { ENV_LABEL, isStarterGuide, likelyKind, starterEnv } from "../../state/projectEnv";
 import type { Project } from "../../state/projects";
-import { current as device } from "../../state/environments";
 import { canAskAboutProject, askAgentForEnvironment } from "./projectAsk";
 import { canRunSetup, runSetup } from "./projectSetup";
 
@@ -17,7 +16,7 @@ export function EnvironmentLine({ p }: { p: Project }) {
     const n = p.env.setup.length;
     return (
       <button type="button" class="pj-env" title="Open the environment of this project" onClick={() => openEnvSheet(p.id)}>
-        <Icon name={p.env.kind === "development" ? "terminal" : p.env.kind === "research" ? "search" : "settings"} size={12} />
+        <Icon name={p.env.kind === "development" ? "code" : p.env.kind === "research" ? "search" : "gear"} size={12} />
         <span class="t">{ENV_LABEL[p.env.kind] === ENV_LABEL.other ? "Environment" : ENV_LABEL[p.env.kind]}</span>{n > 0 && <span class="pj-env-n">{n === 1 ? "1 setup command" : `${n} setup commands`}</span>}
       </button>
     );
@@ -61,11 +60,11 @@ function Sheet({ p, start, fromAgent }: { p: Project; start: ProjectEnv; fromAge
   const workshop = kind === "development" || more;
   return (
     <Dialog class="pj-env-sheet" width={520} title={`Environment for ${p.name}`} onClose={close}
-      sub={fromAgent ? "The Agent proposed this. Read it, change what you like, then save." : `What this project needs to be worked on. It is kept on this device and used on ${device.value.name}.`}
+      sub={fromAgent ? "The Agent proposed this. Read it, change what you like, then save." : "What this project needs to be worked on. It stays on this device."}
       footer={<>
         {!fromAgent && canAskAboutProject() && <Button kind="ghost" icon="agent" onClick={() => { close(); askAgentForEnvironment(p, read()); }}>Set it up with the Agent</Button>}
         <span class="grow" />
-        {workshop && c.setup.length > 0 && canRunSetup() && <Button icon="terminal" disabled={!!problem} onClick={() => void run()}>Save and run setup</Button>}
+        {workshop && c.setup.length > 0 && canRunSetup() && <Button icon="code" disabled={!!problem} onClick={() => void run()}>Save and run setup</Button>}
         <Button kind="primary" disabled={!!problem} onClick={() => { if (save()) close(); }}>Save</Button>
       </>}>
       <div class="pj-env-form">

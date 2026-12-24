@@ -40,8 +40,8 @@
 .pj-hint { margin: var(--sp-2) var(--sp-4); color: var(--sb-dim); font-size: var(--fs-meta); }
 
 /* ---- in a project: its colour washes down from the top of the list */
-.pj-head-loose { --pj: var(--sb-label2); }
 .pj-head { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: linear-gradient(color-mix(in srgb, var(--pj) 16%, transparent), color-mix(in srgb, var(--pj) 5%, transparent)); }
+.pj-head-loose { background: var(--sb-fill); }
 .pj-back { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm, 24px); margin-left: calc(-1 * var(--sp-1)); padding: 0 var(--sp-15) 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
 .pj-back .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pj-back:hover { background: var(--sb-fill2); color: var(--sb-label); }

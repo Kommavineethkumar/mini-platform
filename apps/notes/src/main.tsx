@@ -1,4 +1,4 @@
-import "@mini/kit";
+import { watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
