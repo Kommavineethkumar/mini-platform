@@ -4100,7 +4100,7 @@ export class Controller {
           }
           // A skill that asks for values (`{{client}}`) gets them before it starts. Typed after its name, the only one is that text.
           const inputs = skillInputs(body.body);
-          const values = opts.skillValues ?? (inputs.length === 1 && slash.rest ? { [inputs[0]!.name]: slash.rest } : undefined);
+          const values = opts.skillValues ?? (inputs[0] && inputs.length === 1 && slash.rest ? { [inputs[0].name]: slash.rest } : undefined);
           if (inputs.length && !values && opts.fromDraft && this.openId() === convId) {
             this.set({ skillAsk: { convId, name: body.name, inputs, ...(opts.how ? { how: opts.how } : {}) }, error: undefined });
             return;

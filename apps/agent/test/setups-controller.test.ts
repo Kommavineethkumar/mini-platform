@@ -19,7 +19,7 @@ function setup(saved: Setup[] = [DEEP]) {
   const a = new SetupActions({
     kv: { get: async <T,>(k: string) => kv.get(k) as T, set: async (k, v) => { kv.set(k, v); } },
     getState: () => state, set, isDisposed: () => false, setModel: (model) => set({ model }), newId: () => `su_${++n}`,
-    editConv: async (fn) => { const c = structuredClone(chats.get(state.conv!.id)!); if (fn(c) !== false) { chats.set(c.id, c); set({ conv: c }); } },
+    editConv: async (fn) => { const saved = chats.get(state.conv?.id ?? ""); if (!saved) throw new Error("No chat"); const c = structuredClone(saved); if (fn(c) !== false) { chats.set(c.id, c); set({ conv: c }); } },
   });
   const chat = (id: string, more: Partial<Conversation> = {}) => { const c = { id, title: id, createdAt: 1, updatedAt: 1, items: [], history: [], ...more } as Conversation; chats.set(id, c); return c; };
   /** What `Controller.open` and `enterNewChat` do: show the chat, then settle its setup. */
@@ -38,7 +38,7 @@ describe("using a setup", () => {
     expect(await t.a.choose("deep")).toBe(true);
     expect(choices(t.s)).toEqual(["p::big", "max", "hard", "full", true]);
     expect(t.s.interactionMode).toBe("plan");
-    expect(t.chats.get("one")!.setup).toEqual(DEEP);
+    expect(t.chats.get("one")?.setup).toEqual(DEEP);
   });
 
   it("does not follow the person into the next chat, or a new one", async () => {
@@ -71,7 +71,7 @@ describe("using a setup", () => {
     t.set({ model: "p::small", effort: "low", thinking: "off" });
     await t.a.choose(undefined);
     expect(choices(t.s)).toEqual(["p::small", "low", "off", "ask", false]);
-    expect(t.chats.get("one")!.setup).toBeUndefined();
+    expect(t.chats.get("one")?.setup).toBeUndefined();
   });
 
   it("brings back Act, Plan or Review for a new chat and when it is taken off, not in a chat that has its own", async () => {
@@ -79,9 +79,9 @@ describe("using a setup", () => {
     await t.a.load();
     t.show(t.chat("one", { interactionMode: "act" }));
     await t.a.choose("deep");
-    expect(t.chats.get("one")!.interactionMode).toBe("plan");
+    expect(t.chats.get("one")?.interactionMode).toBe("plan");
     await t.a.choose(undefined);
-    expect([t.s.interactionMode, t.chats.get("one")!.interactionMode]).toEqual(["act", "act"]);
+    expect([t.s.interactionMode, t.chats.get("one")?.interactionMode]).toEqual(["act", "act"]);
     await t.a.choose("deep");
     t.set({ interactionMode: "plan" });
     t.show(t.chat("two", { interactionMode: "plan" }));
@@ -182,7 +182,7 @@ describe("saving and deleting", () => {
     await t.a.choose("deep");
     await t.a.remove("deep");
     expect(t.kv.get(SETUPS_KEY)).toEqual([]);
-    expect(t.chats.get("one")!.setup).toEqual(DEEP);
+    expect(t.chats.get("one")?.setup).toEqual(DEEP);
     expect(t.s.setup).toEqual(DEEP);
   });
 

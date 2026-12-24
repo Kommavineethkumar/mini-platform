@@ -52,7 +52,7 @@ describe("the setup a new chat was sent with", () => {
     await s.idle();
     const chats = await new AgentStore(p.store).listConversations();
     expect(chats).toHaveLength(1);
-    expect((await new AgentStore(p.store).getConversation(chats[0]!.id))?.setup?.id).toBe("a");
+    expect((await new AgentStore(p.store).getConversation(chats[0]?.id ?? ""))?.setup?.id).toBe("a");
   });
 
   it("is not taken from the screen when the message had none", async () => {
@@ -61,7 +61,7 @@ describe("the setup a new chat was sent with", () => {
     s.send("first");
     await s.idle();
     const [chat] = await new AgentStore(p.store).listConversations();
-    expect((await new AgentStore(p.store).getConversation(chat!.id))?.setup).toBeUndefined();
+    expect((await new AgentStore(p.store).getConversation(chat?.id ?? ""))?.setup).toBeUndefined();
   });
 });
 
