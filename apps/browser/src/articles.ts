@@ -52,7 +52,7 @@ export async function lookForArticles(maxAge = FRESH_MS): Promise<void> {
   const mine = { at: Date.now(), workspace };
   asked = mine;
   try {
-    const found = articlesIn(await mini.actions.list());
+    const found = articlesIn(await mini.actions.list({ apps: [ARTICLES_APP] }));
     if (mine === asked) here.value = { workspace, ...found };
   } catch { if (mine === asked) asked = undefined; /* no list: the rows stay as they were, and the next menu asks again */ }
 }

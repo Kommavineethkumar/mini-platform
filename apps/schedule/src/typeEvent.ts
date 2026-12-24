@@ -94,7 +94,7 @@ const toHour = ([n = "", h = ""]: string[]): string | null => { const hour = hou
 const SPOKEN: [RegExp, (g: string[]) => string | null][] = [
   [new RegExp(`\\b(?:a\\s+)?(half|quarter|twenty|ten|five)\\s+past\\s+${NAMED_HOUR}`, "i"), pastHour],
   // The half of the day belongs to the 12, not to the time before it: "quarter to 12 pm" is 11:45 in the morning.
-  [new RegExp(`\\b(?:a\\s+)?(quarter)\\s+to\\s+(12|twelve)\\s*([ap])\\.?m\\b`, "i"), ([, , half]) => `11:45 ${half?.toLowerCase() === "p" ? "am" : "pm"}`],
+  [/\b(?:a\s+)?(quarter)\s+to\s+(12|twelve)\s*([ap])\.?m\b/i, ([, , half]) => `11:45 ${half?.toLowerCase() === "p" ? "am" : "pm"}`],
   [new RegExp(`\\b(?:a\\s+)?(quarter)\\s+to\\s+${NAMED_HOUR}`, "i"), toHour],
   // "For five to six people" is a number of people: only after "at" is it sure to be a time.
   [new RegExp(`(?<=\\bat\\s+)(twenty|ten|five)\\s+to\\s+${NAMED_HOUR}`, "i"), toHour],

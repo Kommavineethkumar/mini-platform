@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMenu, rotateMenu, DEEP, K, turned, afterTurn, settledFrom, percent, mounted, srcConst, viewMenu, reports, edgeOf, leadPage, TURN_REST_MS, swipeRest, middle, row }) => {
+run('modes', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, rotateMenu, DEEP, K, turned, afterTurn, settledFrom, percent, mounted, srcConst, viewMenu, reports, edgeOf, leadPage, TURN_REST_MS, swipeRest, middle, row }) => {
   const GAP = srcConst('view/layout.ts', 'GAP');
   const LAST = 300;
   /** How far the pane's leading edge is into page n along x, as a fraction of its width. */

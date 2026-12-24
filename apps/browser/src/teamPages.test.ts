@@ -541,8 +541,11 @@ describe("a passage on a page", () => {
 });
 
 it("no agent action reads or writes the list", () => {
-  const manifest = readFileSync("manifest.json", "utf8");
-  expect(manifest).not.toMatch(/team reading list|teamPages/i);
+  const { actions, ...rest } = JSON.parse(readFileSync("manifest.json", "utf8")) as { actions: { id: string }[] };
+  const about = (x: unknown) => /team reading list|teamPages/i.test(JSON.stringify(x));
+  expect(about(rest)).toBe(false);
+  // The person's own command shows the dialog, adds nothing itself and refuses an agent (Main.paletteActions.test.ts).
+  expect(actions.filter(about).map((a) => a.id)).toEqual(["browser.page.teamAdd.v1"]);
 });
 
 describe("a reply to a passage", () => {

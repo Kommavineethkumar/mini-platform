@@ -28,6 +28,7 @@ import { dock, firstTimeHere, globalShortcut, ISLAND_ITEM_ID, markRegistered, NO
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
 import { VoiceRim } from "./VoiceRim";
+import { bringVoiceFramesAfterFirstScreen, voiceFramesDue } from "./afterPage";
 import { fullScreen } from "../../state/fullScreen";
 import { windowChromePlatform } from "../../state/windowOps";
 import { CAPTION_W } from "../../state/windowState";
@@ -135,6 +136,9 @@ export function IslandHost() {
   const voice = voiceSessionApp(apps.value);
   const wrapRef = useRef<HTMLDivElement>(null);
   const appKey = `${app ? `${app.id}@${app.version}` : ""}|${voice ? `${voice.id}@${voice.version}` : ""}`;
+
+  const due = voiceFramesDue.value;
+  useEffect(bringVoiceFramesAfterFirstScreen, []);
 
   useEffect(() => {
     wireIsland();
@@ -373,7 +377,7 @@ export function IslandHost() {
   return (
     <>
       <VoiceRim />
-      {voice && (
+      {due && voice && (
         // Voice's session view holds the microphone and the voice session. It is a real, shown frame (a hidden one may not use the
         // microphone) of one pixel, invisible and out of the tab order; the person sees the island, not this.
         <div class="vi-session" aria-hidden="true" {...({ inert: true } as object)}>
@@ -381,7 +385,7 @@ export function IslandHost() {
         </div>
       )}
       {card && <div class="vi-scrim" data-testid="island-scrim" aria-hidden="true" onClick={() => { const c = frameById(ISLAND_ITEM_ID); if (c?.ready) post(c, { type: "command", name: "island.collapse", args: {} }); }} />}
-      {app && (
+      {due && app && (
         <div ref={wrapRef} class="vi-host" data-box="none" data-mode={takeover.value} role="region" aria-label={app.id === ISLAND_ID ? "Island" : "Voice"} aria-hidden={tailed || (takeover.value === "rest" && !(presenter.value === "app" && dock.value.w > 0 && app.id === ISLAND_ID)) ? "true" : undefined}
           {...(tailed ? { inert: true } : {})}>
           <AppFrame item={{ id: ISLAND_ITEM_ID, appId: app.id, viewId: "bar", slot: "pane" }} app={app} slotOverride="topbar-island" />

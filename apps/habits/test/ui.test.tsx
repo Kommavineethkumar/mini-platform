@@ -215,6 +215,17 @@ describe("today", () => {
     await press("More for Read"); await press("Pause until I start again"); await press("More for Read"); await press("Start again");
     expect(heading()).toBe("0 of 1 done");
   });
+  it("shows a pause that is still to come, brings it back with Undo, and calls it off from the menu", async () => {
+    const { habit } = await run("habits.add.v1", { name: "Read" });
+    await run("habits.update.v1", { id: habit.id, pausedFrom: "2027-01-04", pausedUntil: "2027-01-11" });
+    const planned = async () => (await run("habits.list.v1", {})).habits[0]?.nextPause;
+    await open();
+    expect(heading()).toBe("0 of 1 done"); expect(text()).toContain("paused from Monday 4 January");
+    await press("More for Read"); await press("Pause until I start again"); await press("Undo");
+    expect(await planned()).toEqual({ from: "2027-01-04", until: "2027-01-11" });
+    await press("More for Read"); await press("Call off the planned pause");
+    expect(await planned()).toBeUndefined(); expect(text()).not.toContain("4 January"); expect(heading()).toBe("0 of 1 done");
+  });
   it("deletes with an undo, and the keyboard goes to the next habit", async () => {
     for (const name of ["Read", "Walk"]) await run("habits.add.v1", { name });
     await run("habits.tick.v1", { name: "Read" });

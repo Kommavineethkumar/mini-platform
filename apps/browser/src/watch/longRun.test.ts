@@ -25,7 +25,7 @@ function computer(start: number, pages: Record<string, (now: number) => Answer>)
     const [m, h] = String(s.cron).split(" ").map(Number), d = Math.floor(from / DAY) * DAY + ((h ?? 0) * 60 + (m ?? 0)) * MIN;
     return d > from ? d : d + DAY;
   };
-  const cap = async (capability: string, op: string, a: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, a: any = {}): Promise<unknown> => {
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(a.key)) ?? null };
       case "storage.kv/getMany": return { values: Object.fromEntries(a.keys.map((k: string) => [k, structuredClone(kv.get(k))])) };

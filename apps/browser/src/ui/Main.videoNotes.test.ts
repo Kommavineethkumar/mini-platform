@@ -14,8 +14,7 @@ import { videoHere } from "../videoNotesGate";
 import { ready as init, mini } from "../mini";
 import { boot, dispatch, settings, tabs, uid } from "../state";
 
-// biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
-const handlers = new Map<string, (input: any, ctx?: any) => any>();
+const handlers = new Map<string, (input: unknown, ctx?: unknown) => unknown>();
 let root: HTMLElement;
 let spy: { mockRestore(): void };
 const settle = () => new Promise((r) => setTimeout(r, 40));

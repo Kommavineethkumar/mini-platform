@@ -107,7 +107,7 @@ export class WeekReview {
     };
     if (this.slow) clearTimeout(this.slow);
     this.slow = setTimeout(() => { late = true; show(); }, SLOW_MS);
-    const list = await store.host.actions().catch(() => null), here = new Set(list?.map((a) => a.id));
+    const list = await store.host.actions({ ids: [CREATE, TASKS, SEARCH, TICKED, DIGESTS, HOURS] }).catch(() => null), here = new Set(list?.map((a) => a.id));
     if (!current()) return;
     this.canWrite.value = here.has(CREATE);
     const personal = !store.orgWorkspace() || !this.ws || this.ws.startsWith("local:"), from = noon(week.first).setHours(0, 0, 0, 0);

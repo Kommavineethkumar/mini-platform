@@ -18,6 +18,8 @@ export interface Contact { phone?: string; email?: string; address?: string }
 /** One person whole. `contact` only when it was asked for; `has` always says what there is. */
 export interface PersonOut extends PersonRow { dates: OtherDate[]; notes: Note[]; gifts: Gift[]; promises: Promised[]; talks: Talk[]; talksInAll: number; has: ("phone" | "email" | "address")[]; contact?: Contact }
 export interface Changed { person: PersonRow; undo?: Undo }
+/** The same asked for twice by an assistant: it is there, and nothing was added. */
+type Added = Omit<Changed, "undo"> & { already?: true; undo?: Undo | null };
 /** A date ahead, with what is worth knowing before it: the gift ideas that were not given yet. */
 export interface Ahead extends Coming { gifts?: string[] }
 export interface Home { today: string; summary: string; coming: Coming[]; /** Promises that are not done yet. */ promises: Owed[]; /** Birthdays of the last week with no talk since. */ passed: Passed[]; people: PersonRow[]; circles: { name: string; count: number }[]; deleted: number }
@@ -36,11 +38,11 @@ export type Actions = {
   "keepintouch.person.add.v1": { input: NewPerson & { sameName?: boolean }; output: Changed };
   "keepintouch.person.update.v1": { input: PersonFields & { id: string }; output: Changed };
   "keepintouch.notnow.v1": { input: Which & { for?: NotNow; clear?: boolean }; output: Changed };
-  "keepintouch.note.add.v1": { input: Which & { text: string }; output: Changed };
+  "keepintouch.note.add.v1": { input: Which & { text: string }; output: Added };
   "keepintouch.note.update.v1": { input: { id: string; note: string; text: string }; output: Changed };
-  "keepintouch.gift.add.v1": { input: Which & { idea: string; given?: string }; output: Changed };
+  "keepintouch.gift.add.v1": { input: Which & { idea: string; given?: string }; output: Added };
   "keepintouch.gift.update.v1": { input: { id: string; gift: string; idea?: string; given?: string }; output: Changed };
-  "keepintouch.promise.add.v1": { input: Which & { text: string; by?: string }; output: Changed & { promise: string } };
+  "keepintouch.promise.add.v1": { input: Which & { text: string; by?: string }; output: Added & { promise: string } };
   "keepintouch.promise.update.v1": { input: { id: string; promise: string; text?: string; by?: string; done?: string }; output: Changed };
   "keepintouch.talk.update.v1": { input: { id: string; talk: string; date?: string; note?: string }; output: Changed };
   "keepintouch.entry.remove.v1": { input: { id: string; entry: string }; output: Changed };
@@ -83,6 +85,13 @@ async function change(ctx: WorkerCtx, id: string, make: (p: Person) => Person, t
   const r = await changePerson(ctx, id, make);
   return { person: rowOf(cardOf(r.person), today()), ...(r.change ? { undo: { action: "keepintouch.undo.v1", input: { id, change: r.change }, title: title(r.person) } } : {}) };
 }
+/** Adds one entry, `make`, unless an assistant asks for one that is there. A person who types it twice gets two. */
+async function adding<T extends { id: string }>(ctx: WorkerCtx, id: string, same: (p: Person) => T | undefined, make: (p: Person) => Person, title: (p: Person) => string): Promise<Added & { there?: T }> {
+  let there: T | undefined;
+  const r = await change(ctx, id, (p) => { there = isTheirs(ctx) ? undefined : same(p); return there ? p : make(p); }, title);
+  return there ? { person: r.person, already: true, undo: null, there } : r;
+}
+const plainly = <T,>({ there: _there, ...r }: Added & { there?: T }): Added => r;
 const named = (people: readonly Named[]): Named[] => people.map(({ id, name }) => ({ id, name }));
 const who = (people: readonly Named[]): string => (people.length === 1 && people[0] ? people[0].name : `${people.length} people`);
 const undoAdd = (people: readonly Named[]): Undo => ({ action: "keepintouch.person.delete.v1", input: { ids: people.map((p) => p.id) }, title: `Remove ${who(people)} again` });
@@ -186,7 +195,7 @@ export default defineWorker<Actions>({
 
   async "keepintouch.note.add.v1"(input, ctx) {
     const text = parseNote(input?.text);
-    return change(ctx, await idOf(ctx, input), (p) => addNote(p, newId(), text), (p) => `Remove this note about ${p.name} again`);
+    return plainly(await adding(ctx, await idOf(ctx, input), (p) => p.notes.find((n) => n.text === text), (p) => addNote(p, newId(), text), (p) => `Remove this note about ${p.name} again`));
   },
   async "keepintouch.note.update.v1"(input, ctx) {
     const text = parseNote(input?.text);
@@ -194,7 +203,7 @@ export default defineWorker<Actions>({
   },
   async "keepintouch.gift.add.v1"(input, ctx) {
     const idea = parseIdea(input?.idea), given = input?.given ? parsePast(input.given, today()) : undefined;
-    return change(ctx, await idOf(ctx, input), (p) => addGift(p, newId(), idea, given), (p) => `Remove this gift idea for ${p.name} again`);
+    return plainly(await adding(ctx, await idOf(ctx, input), (p) => p.gifts.find((g) => g.idea === idea && g.given === given), (p) => addGift(p, newId(), idea, given), (p) => `Remove this gift idea for ${p.name} again`));
   },
   async "keepintouch.gift.update.v1"(input, ctx) {
     const { idea, given } = input ?? {}, day = today();
@@ -206,7 +215,8 @@ export default defineWorker<Actions>({
   },
   async "keepintouch.promise.add.v1"(input, ctx) {
     const said = parsePromise(input?.text), by = input?.by ? parseBy(input.by, today()) : undefined, promise = newId();
-    return { ...(await change(ctx, await idOf(ctx, input), (p) => addPromise(p, promise, said, by), (p) => `Remove this promise to ${p.name} again`)), promise };
+    const { there, ...r } = await adding(ctx, await idOf(ctx, input), (p) => p.promises.find((x) => x.text === said && x.by === by && !x.done), (p) => addPromise(p, promise, said, by), (p) => `Remove this promise to ${p.name} again`);
+    return { ...r, promise: there?.id ?? promise };
   },
   async "keepintouch.promise.update.v1"(input, ctx) {
     const { text, by, done } = input ?? {}, day = today();
@@ -222,9 +232,9 @@ export default defineWorker<Actions>({
   async "keepintouch.undo.v1"(input, ctx) {
     const { person } = await changePerson(ctx, input?.id, (p, changes) => {
       const c = changes.find((x) => x.id === input.change);
-      if (!c) throw problem("That change is too long ago to take back.", "not_found");
+      if (!c) throw problem("That change was taken back already, or is too long ago to take back.", "not_found");
       return takeBack(p, c.steps);
-    });
+    }, input?.change);
     return { person: rowOf(cardOf(person), today()) };
   },
 

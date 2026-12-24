@@ -453,7 +453,8 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
       if ("tomb" in e && e.at < cutoff) { delete r.doc.entries[id]; void store.drop("e", id).catch(() => {}); }
     }
     origin = isRecord(r.meta?.origin) ? (r.meta?.origin as unknown as CollabOrigin) : undefined;
-    return (doc = r.doc);
+    doc = r.doc;
+    return doc;
   };
   const meta = (d: Pick<CollabDoc<unknown, unknown>, "head">) => ({ v: 1, head: d.head, ...(origin ? { origin } : {}) });
   const relay = (payload: WireLocal) => host.post?.("collab.local", { room: ctx.room, scopeKey: relayKey, payload });
@@ -1241,7 +1242,8 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (force) catchUpRequested = true;
     if (catchingUp) return catchingUp;
     if (!online || (covered >= head && !catchUpRequested)) return Promise.resolve();
-    return (catchingUp = fillGap());
+    catchingUp = fillGap();
+    return catchingUp;
   }
   async function fillGap(): Promise<void> {
     try {

@@ -70,7 +70,7 @@ export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void 
             onInput={(e) => setQuery(e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }} />
           {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" title="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={12} /></button>
-            : <kbd aria-hidden="true">/</kbd>}
+            : <span aria-hidden="true"><kbd>/</kbd></span>}
         </label>
       </div>
       <div class="sf-scroll">
