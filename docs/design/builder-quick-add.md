@@ -15,7 +15,8 @@ Pieces are parted by commas, semicolons or new lines. "Birch, Inc." and a piece 
 - **Days**: today, tomorrow, Friday, next Friday (the coming one, as in Mini's own quick add), in 3 days, 3 Jan, 2027-01-03. Without a year it is the next
   one, or for a birthday the last. "3/4/2027" can be two days, so it is none. English only.
 - **What cannot be told is not guessed**: a number that fits two fields, a name two records share. A word of two choices goes to the first, and the row
-  says which. What is left goes to a notes field, or stays in the name. Nothing typed is lost.
+  says which. What is left goes to a notes field, or stays in the name. Only words that lead to
+  a day ("call Friday", "by Friday") are left out, since the day says it.
 
 ## When the row shows
 

@@ -129,7 +129,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
   const phone = (s: string) => (/^\+?[\d\s().-]{6,24}$/.test(s) && !/^\d{4}-\d{2}-\d{2}$/.test(s) && /^\d{6,15}$/.test(s.replace(/\D/g, "")) ? s : undefined);
 
   /** All of `s` as a value of `f`, or undefined. Words are only taken for a text field that was named. */
-  const fit = (f: TableField, s: string, ask: QuickAsk): unknown => {
+  const asValue = (f: TableField, s: string, ask: QuickAsk): unknown => {
     const said = fold(s);
     if (f.type === "choice") return f.options?.find((o) => fold(o) === said);
     if (f.type === "link") {
@@ -250,7 +250,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
       return null;
     };
     const putDay = (words: string, lead: string): boolean => {
-      const at = when(words, ask.now, false), f = at && dateField(fold(lead), at.day, at.time), v = f && fit(f, words, ask);
+      const at = when(words, ask.now, false), f = at && dateField(fold(lead), at.day, at.time), v = f && asValue(f, words, ask);
       // "call" and a field for the next contact: that is this table's day, not just any.
       return f && v !== undefined ? found(f, v, CALLS.test(fold(lead)) && CALLED.test(nameOf(f))) : false;
     };
@@ -259,7 +259,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     const take = (s: string): boolean => {
       const low = fold(s);
       for (const f of free((f) => f.type === "choice" || f.type === "link")) {
-        const v = fit(f, f.type === "link" ? s.replace(/^(?:for|with|from|at)\s+/i, "") : s, ask);
+        const v = asValue(f, f.type === "link" ? s.replace(/^(?:for|with|from|at)\s+/i, "") : s, ask);
         if (v !== undefined) return found(f, v, true);
       }
       for (const f of free((f) => f.type === "yesno")) for (const l of labels(f)) if (low === l || low === `not ${l}` || low === `no ${l}`) return found(f, low === l, true);
@@ -269,7 +269,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
       for (const { f, l } of byName) {
         const m = new RegExp(`^${esc(l)}(?:\\s*[:=]\\s*|\\s+(?:is\\s+)?)(.+)$`, "is").exec(s.normalize("NFC")) ?? (f.type === "number" ? new RegExp(`^(\\S+)\\s+${esc(l)}$`, "i").exec(s) : null);
         if (!m?.[1]) continue;
-        const v = fit(f, m[1].trim(), ask);
+        const v = asValue(f, m[1].trim(), ask);
         if (v !== undefined) return found(f, v, true);
         if (f.type === "text" || f.type === "long") plainText.push({ f, v: m[1].trim() });
         if (f.type === "list") return found(f, m[1].split(/[\s#]+/).filter(Boolean), true);
@@ -289,7 +289,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
         const f = all.length === 1 ? all[0] : /[$€£₹]/.test(s) && money.length === 1 ? money[0] : undefined;
         if (f) return found(f, n, false);
       }
-      const tags = free((f) => f.type === "list")[0], list = tags && fit(tags, s, ask);
+      const tags = free((f) => f.type === "list")[0], list = tags && asValue(tags, s, ask);
       return tags && list !== undefined ? found(tags, list, false) : false;
     };
 

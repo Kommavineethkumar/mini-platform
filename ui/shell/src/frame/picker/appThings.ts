@@ -77,7 +77,7 @@ export function thingRows(search: AppSearch, output: unknown, query: string): Pa
 const changes = (r: PaletteItem): boolean => thingOf(r)?.changes === true;
 /** Rows that add what was typed are few, however many apps answer with one: of two apps, those named in the words first. */
 export function fewChanges(rows: readonly PaletteItem[], query: string): PaletteItem[] {
-  const typed = ` ${query.toLowerCase()} `, named = (r: PaletteItem) => (typed.includes(thingOf(r)!.search.appName.toLowerCase()) ? 0 : 1);
+  const typed = ` ${query.toLowerCase()} `, named = (r: PaletteItem) => (typed.includes(thingOf(r)?.search.appName.toLowerCase() ?? "") ? 0 : 1);
   const kept = new Set(rows.filter(changes).sort((a, b) => named(a) - named(b)).slice(0, CHANGES_FROM));
   return rows.filter((r) => !changes(r) || kept.has(r));
 }
