@@ -962,6 +962,8 @@ describe("showing an app to the team", () => {
     expect(ben.root.textContent).not.toMatch(/isn't among your apps here|Pay me/);
     await press(ben.button("Cancel"));
     expect(ben.root.querySelector(".bd-team-asks textarea")).toBeNull();
+    // Nor does the reason come up once the box is closed: it was answered.
+    expect(ben.root.textContent).not.toContain("isn't among your apps here");
     await asha.start(draftOf("focus"));
     await act(async () => { hers(came); });
     await until("the app itself", () => asha.root.querySelector(".bd-thread-composer"));
