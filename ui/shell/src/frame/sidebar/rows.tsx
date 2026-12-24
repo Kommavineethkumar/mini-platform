@@ -238,7 +238,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
           }}>
           {whole ? <EntryIcon e={e} agentMark={v.agentMark} sharing={v.sharing} /> : <span class="sb-fw" style={FAR_ICON} />}
           {live ? <span class="sb-two"><span class="t sb-head" dir="auto">{live.head}</span><span class="sb-live">{live.line}</span></span> : <span class="t" dir="auto">{e.title}</span>}
-          {whole && v.detail !== "" && !(live && !run) && <span class="sb-sub">{v.detail}</span>}
+          {whole && v.detail !== "" && !(live && !run) && <span class="sb-sub" dir="auto">{v.detail}</span>}
           {whole && <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{away && <WindowGlyph />}<Meta v={v} /></span>}
         </button>
         {whole && <span class="sb-hov">

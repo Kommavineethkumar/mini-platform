@@ -3,7 +3,7 @@
 /* A capsule that grows around its count at Large and Larger text instead of spilling out of a fixed height. */
 .tb-inbox-badge { position: absolute; top: -3px; right: -4px; display: inline-flex; align-items: center; justify-content: center; min-width: 15px; min-height: 15px; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); line-height: var(--lh-flat); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; text-align: center; box-sizing: border-box; }
 .tb-presence { display: inline-flex; align-items: center; }
-.tb-presence-av { display: inline-flex; margin-left: calc(-1 * var(--sp-15)); border-radius: var(--r-round); box-shadow: 0 0 0 2px var(--ground); }
+.tb-presence-av { display: inline-flex; margin-left: calc(-1 * var(--sp-05)); /* more overlap hid the second letter of the initials */ border-radius: var(--r-round); box-shadow: 0 0 0 2px var(--ground); }
 .tb-presence-av:first-child { margin-left: 0; }
 .tb-presence-more { margin-left: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 /* The header stays; the rows scroll under it (.inbox-body). */
