@@ -136,7 +136,7 @@ import { ExampleDetail, TryHint } from "./palette/SheetBits";
 import { openViews } from "./palette/openNowLive";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { useHeldHeight } from "./palette/heldHeight";
-import { LayersContext, keyIs, moveBy, type Layers } from "./picker/keys";
+import { LayersContext, composing, heldOn, keyIs, moveBy, type Layers } from "./picker/keys";
 import { kindWord, needsNoHeading } from "./picker/kind";
 import { LOOK_ID, isElsewhere, isElsewhereGroup, useElsewhere } from "./palette/elsewhere";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
@@ -1405,6 +1405,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const firstKey = fields.find((f) => !paneFilled.includes(f.key) && !(wordsSaid && f.key === wordsNow?.key))?.key ?? fields[0]?.key;
   // A confirm step belongs to its row: moving to another row or typing puts it away.
   useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); setAsk((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
+  // Nor for another workspace: a yes belongs to the one it was asked in, so the row asks again. (What the Actions menu and its steps
+  // do is checked where it is done, hitRun.ts.)
+  const askedIn = useRef(ws);
+  useEffect(() => {
+    const was = askedIn.current;
+    askedIn.current = ws;
+    if (!was || was === ws) return;
+    if (confirm || ask) input.current?.focus();
+    setConfirm(null); setAsk(null);
+  }, [ws]);
   useEffect(() => { setConfirm(null); setAsk(null); setSaid(""); setRefusedLong(false); setRowMenu(null); }, [q]);
   // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it. A
   // destructive step takes focus on Back instead: Return then cancels, and running it takes a Tab or a click.
@@ -1425,6 +1435,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (u) { setSel(0); setConfirm({ itemId: askedRow.id, action: u.action, input: u.undo.input }); }
   }, [askedRow?.id]);
   useEffect(() => () => { barUndoAsk.value = null; }, []);
+  // The list changed by itself under the same words (what was used most was read, an app came in): the row the person moved to stays
+  // the selected one, before it is drawn, or Return would run the row that slid under the mark.
+  const stood = useRef({ list: "", sel: 0, id: "" });
+  useLayoutEffect(() => {
+    const list = JSON.stringify([q, scope, source, placeFilter.place?.word]), was = stood.current;
+    stood.current = { list, sel, id: cur?.id ?? "" };
+    if (sel > 0 && was.list === list && was.sel === sel && was.id !== cur?.id && !follow.current) { const i = flat.findIndex((x) => x.id === was.id); if (i >= 0) setSel(i); }
+  });
   // A row that was pinned or unpinned moved: keep it selected where it went.
   useEffect(() => {
     if (!follow.current) return;
@@ -1566,9 +1584,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!a) return;
     // A slim row has no input schema, and `inputFn` may read it (botTriggerInput): wait for the host's full row first.
     if (fetched === null) {
-      const slim = a;
+      const slim = a, once = `full:${a.id}`;
+      if (pressing.current.has(once)) return; // pressed again while the list is on its way
+      pressing.current.add(once);
       try { a = (await (fullList.current ?? api.actions())).find((x) => x.appId === slim.appId && x.id === slim.id); }
       catch (e) { if (mounted.current) failToast(e); return; }
+      finally { pressing.current.delete(once); }
       if (!mounted.current) return;
       if (!a) { toast("No app provides that action.", { icon: "warn" }); return; }
     }
@@ -1620,8 +1641,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
   /** A slim row (no input schema) was picked before the host's full list arrived: wait for that list, then run its full row. */
   const runOnceFull = async (a: ActionInfo, opts: { fromList?: boolean }) => {
+    const once = `full:${a.id}`;
+    if (pressing.current.has(once)) return; // pressed again while the list is on its way
+    pressing.current.add(once);
     let row: ActionInfo | null;
     try { row = await fullAction(a, fullList.current); } catch (e) { if (mounted.current) failToast(e); return; }
+    finally { pressing.current.delete(once); }
     if (!mounted.current) return;
     if (!row) { toast("No app provides that action.", { icon: "warn" }); return; }
     const fs = schemaToFields(row.input);
@@ -1709,9 +1734,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** One of the person's own snippets, which they can delete; Mini's three stay. */
   const ownSnippet = (it: PaletteItem | undefined) => (it?.id.startsWith("snippet:") ? snippets.find((s) => `snippet:${s.id}` === it.id) : undefined);
   const deleteSnippet = (gone: Snippet) => {
-    const at = snippets.findIndex((s) => s.id === gone.id);
+    const at = Math.max(0, readSnippets().findIndex((s) => s.id === gone.id)); // read again: another window may have saved some since
     const put = (next: Snippet[]) => { saveSnippets(next); setSnippets(next); };
-    try { put(snippets.filter((s) => s.id !== gone.id)); } catch { toast("Mini could not delete that snippet.", { icon: "warn" }); return; }
+    try { put(readSnippets().filter((s) => s.id !== gone.id)); } catch { toast("Mini could not delete that snippet.", { icon: "warn" }); return; }
     input.current?.focus();
     toast(`Deleted ${gone.title}.`, { icon: "trash", action: "Undo", onAction: takesBack(`Deleted ${gone.title}`, () => { try { const now = readSnippets(); put([...now.slice(0, at), gone, ...now.slice(at)]); return true; } catch { toast("Mini could not put that snippet back.", { icon: "warn" }); return false; } }, { done: `Put ${gone.title} back.` }) });
   };
@@ -2257,8 +2282,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   const onKey = (e: KeyboardEvent) => {
-    // Let the input method use Enter and the vertical arrows to choose text, not a palette result.
-    if (e.target === input.current && (e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown") && (e.isComposing || e.keyCode === 229)) return;
+    // Let the input method use Enter, Tab, the arrows and the page keys to choose text, not a palette result.
+    if (e.target === input.current && composing(e)) return;
     // ⌥C copies the selected row's call line (the `code` is read, since ⌥C types "ç" on a Mac keyboard); with the calls
     // shown, so does the copy key while nothing is selected in the field.
     const field = e.currentTarget as HTMLInputElement | null;
@@ -2267,7 +2292,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (picks.key(e, field) || (picks.on && group.key(e))) return;
     if (callOn && isCopyCallKey(e, plat, showCalls && cur?.kind === "action", fieldSel)) { e.preventDefault(); if (!locked) copyCall(cur); return; }
     // SRC-15: ⌘⇧P (Ctrl+Shift+P elsewhere) pins or unpins the selected row; the menu key or Shift+F10 opens its menu.
-    if (pinsOn && isPinnable(cur) && cur && isPinKey(e, modPressed(e))) { e.preventDefault(); e.stopPropagation(); flipPin(cur); return; }
+    if (pinsOn && isPinnable(cur) && cur && isPinKey(e, modPressed(e))) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) flipPin(cur); return; }
     if (pinsOn && isPinnable(cur) && cur && isRowMenuKey(e)) {
       e.preventDefault(); e.stopPropagation();
       const r = document.getElementById(optionId(cur.id))?.getBoundingClientRect();
@@ -2285,7 +2310,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (reelOn && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); roll(e.key === "ArrowUp" ? -1 : 1); return; }
     // ⌘1 to ⌘9 (lab on) pick a row; kept from the window's ⌘1 to ⌘3, which set the number of panes.
     const pick = barOn ? digitPick(e, modPressed(e)) : null;
-    if (pick !== null) { e.preventDefault(); e.stopPropagation(); runAt(pick); return; }
+    if (pick !== null) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) runAt(pick); return; }
     // ⌘Z (Ctrl+Z elsewhere) with nothing typed (lab on) picks the bar's one undo; with text typed it edits the field as ever.
     if (barOn && !q && isUndoKey(e, modPressed(e))) {
       const row = flat.find((x) => x.id.startsWith(UNDO_PREFIX));
@@ -2699,7 +2724,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         style={place ? { left: `${place.centre}px`, width: `${place.width}px`, "--pal-top": `${place.top}px` } : undefined}>
         {place && <span class="pal-bar-tail" aria-hidden="true" style={{ left: `${place.tail}px` }} />}
         <LayersContext.Provider value={layers}>{late && <late.Places places={stepped} host={host} push={push} pop={pop} />}</LayersContext.Provider>
-        <div class="pal-root" hidden={stepped.length > 0} onKeyDown={(e) => {
+        <div class="pal-root" hidden={stepped.length > 0} onKeyDownCapture={(e) => { if (heldOn(e)) { e.preventDefault(); e.stopPropagation(); } }} onKeyDown={(e) => {
           // From the detail's fields too: ⌘K is the row's actions here, not the key that closes the launcher.
           if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); }
         }}>
@@ -2760,7 +2785,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         {scope === "snippets" && editingSnippet && <form class="pal-snippet-editor" onSubmit={(e) => {
           e.preventDefault();
           if (!snippetTitle.trim() || !snippetText) return;
-          const next = [...snippets, { id: crypto.randomUUID(), title: snippetTitle.trim(), text: snippetText }];
+          const next = [...readSnippets(), { id: crypto.randomUUID(), title: snippetTitle.trim(), text: snippetText }];
           try { saveSnippets(next); setSnippets(next); setSaid(`Saved ${snippetTitle.trim()}.`); closeSnippetEditor(); }
           catch { toast("Mini could not save that snippet.", { icon: "warn" }); }
         }}>

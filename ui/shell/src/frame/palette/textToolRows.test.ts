@@ -168,3 +168,16 @@ describe("where the rows stand", () => {
     expect(order(placeTextTools([keyed], textToolRows(ctx("password")), "password"))).toEqual(["setting", "TOOLS"]);
   });
 });
+
+describe("looking at a long selection as the launcher opens", () => {
+  it("does not hold the window up, whatever the text is", () => {
+    const at = performance.now();
+    for (const text of ["漢字".repeat(10_000), "a".repeat(100_000), "[".repeat(100_000), "![".repeat(50_000), "QUJD".repeat(25_000)]) fitting(text);
+    expect(performance.now() - at).toBeLessThan(1_500);
+  });
+  it("still knows words in capitals and a Markdown link", () => {
+    expect(fitting("PLEASE READ THIS")).toEqual(["sentence"]);
+    expect(fitting("NASA")).toEqual([]);
+    expect(fitting("see [the [plan](https://a.test)")).toContain("plain");
+  });
+});

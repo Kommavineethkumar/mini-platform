@@ -22,7 +22,7 @@ import { sidebarCommand } from "../sidebar/commands";
 import { isRisky } from "./barRows";
 import { FILE_OPEN, NOTE_CREATE, PAGE_OPEN, TASK_CREATE, askText, counted, eachOf, groupVerbs, noteText, planOpen, saidOf, taskInputs, wasOf, wentWords, type EachVerb, type GroupContext, type Went } from "./groupActions";
 import { named } from "./hitActions";
-import { elsewhere, readFor, tabRow } from "./hitRun";
+import { changedSince, elsewhere, readFor, tabRow } from "./hitRun";
 import { PICKS_MAX } from "./pickState";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -86,7 +86,10 @@ async function each(v: EachVerb, hits: readonly CrossHit[], c: GroupContext, act
     if (!a) return { is: "out", why: "No app provides that action." };
     const r = await run(a, does.input, asked), back = does.back;
     // The same place and the same kind of change they just agreed to, so their press of Undo is the whole question.
-    if (r.is === "ok" && back) backs.push({ hit, back: () => run(a, back.input, asked) });
+    if (r.is === "ok" && back) backs.push({ hit, back: async () => {
+      try { if (await changedSince(back, actions)) return { is: "out", why: "It was changed since, so it stays as it is." }; } catch (e) { return { is: "out", why: why(e) }; }
+      return run(a, back.input, asked);
+    } });
     return r;
   });
   const undo = backs.length > 0 && backs.length === t.ok.length;
