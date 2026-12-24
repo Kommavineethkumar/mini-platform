@@ -16,7 +16,7 @@ import { TidyOffer, tidyOfferTabs } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 
 /** The Tidy button's words for a screen reader. */
-export const TIDY_LABEL = "Tidy: review stacks for the loose tabs";
+export const TIDY_LABEL = "Tidy: review groups for the loose tabs";
 
 export function PileThumbs({ p }: { p: Pile }) {
   const th = [...p.thumbs].reverse();
@@ -78,10 +78,10 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       )}
       {piles.length > 0 && (
         <>
-          <div class="sb-secrow"><div class="sb-sechead static"><span class="grow">Stacks</span><span class="sb-meta num">{piles.length}</span></div></div>
+          <div class="sb-secrow"><div class="sb-sechead static"><span class="grow">Groups</span><span class="sb-meta num">{piles.length}</span></div></div>
           {piles.map((p) => (
             <GroupMenuHost key={p.id} rows={p.entries}>{(menu) => (
-              <button type="button" class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show stack`}
+              <button type="button" class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show group`}
                 {...menu} {...pileDrop(p)}>
                 <PileThumbs p={p} />
                 <span class="tx"><span class="nm" data-cut-tip="">{p.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(p)}</span></span>
@@ -101,12 +101,12 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {s.loose.length > 1 && <KinLooseOffers loose={s.loose} canShow={false} />}
       {!top && s.loose.length > 1 && !offered && (
         <div class="sb-loose">
-          <span class="t">Sort these into piles by task</span>
+          <span class="t">Sort these into groups by task</span>
           <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>
         </div>
       )}
       {s.loose.length > 0 && <TidyReview />}
-      {!top && !s.loose.length && !s.piles.length && <div class="sb-empty">No piles yet. Tabs your apps group together show up here as piles.</div>}
+      {!top && !s.loose.length && !s.piles.length && <div class="sb-empty">No groups yet. Tabs your apps group together show up here.</div>}
     </>
   );
 }

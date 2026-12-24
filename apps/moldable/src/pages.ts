@@ -11,6 +11,10 @@ export async function listPages(store: Store): Promise<Page[]> {
   return pages.sort((a, b) => a.title.localeCompare(b.title));
 }
 
+/** The page id of a storage key, or null for a key that is not a page. */
+export const pageIdOf = (k: string): string | null => (k.startsWith("page:") && k.length > 5 ? k.slice(5) : null);
+
+export const readPage = async (store: Store, id: string): Promise<Page | undefined> => (await store.get<Page>(key(id))) ?? undefined;
 export const savePage = (store: Store, page: Page): Promise<void> => store.set(key(page.id), page);
 export const deletePage = (store: Store, id: string): Promise<void> => store.delete(key(id));
 

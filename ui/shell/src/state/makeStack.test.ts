@@ -16,7 +16,7 @@ afterEach(() => clearPicked());
 
 describe("Make a stack", () => {
   it("offers only the Browser tabs a group may take", () => {
-    expect(stackMenuLabel(a, list, new Set())).toBe("Make a stack…");
+    expect(stackMenuLabel(a, list, new Set())).toBe("Make a group…");
     for (const e of others) expect(stackMenuLabel(e, list, new Set())).toBeNull();
     expect(keys(stackChoices(list, { anchor: c, picked: [keyOf(c)] }))).toEqual(["c", "a", "b"]);
   });
@@ -25,9 +25,9 @@ describe("Make a stack", () => {
     togglePicked(a); togglePicked(c); togglePicked(others[0] as SbEntry);
     const picked = pickedRows.value;
     expect(keys(pickedTabs(list, picked))).toEqual(["a", "c"]);
-    expect(stackMenuLabel(c, list, picked)).toBe("Make a stack of 2 tabs…");
+    expect(stackMenuLabel(c, list, picked)).toBe("Make a group of 2 tabs…");
     // A row outside the picks stacks alone.
-    expect(stackMenuLabel(b, list, picked)).toBe("Make a stack…");
+    expect(stackMenuLabel(b, list, picked)).toBe("Make a group…");
     expect(askFor(b, list, picked).picked).toEqual([keyOf(b)]);
     const ask = askFor(c, list, picked);
     expect(ask.picked).toEqual([keyOf(a), keyOf(c)]);
@@ -44,8 +44,8 @@ describe("Make a stack", () => {
 
   it("names it after the site its tabs share, else Stack N after the groups already there", () => {
     expect(defaultStackName([a, b], list)).toBe("a.example");
-    expect(defaultStackName([a, c], list)).toBe("Stack 2");
-    expect(defaultStackName([], [])).toBe("Stack 1");
+    expect(defaultStackName([a, c], list)).toBe("Group 2");
+    expect(defaultStackName([], [])).toBe("Group 1");
     expect(cleanStackName("  Trip \n planning  ")).toBe("Trip planning");
     expect(cleanStackName("   ")).toBe("");
     expect(cleanStackName("x".repeat(80))).toHaveLength(60);
@@ -56,7 +56,7 @@ describe("Make a stack", () => {
     expect(madeStack({ groupId: "", ids: ["a"] })).toBeNull();
     expect(madeStack({ groupId: "g", ids: [] })).toBeNull();
     expect(madeStack(null)).toBeNull();
-    expect(madeWords("Trip", 1)).toBe("Made the stack “Trip” with 1 tab.");
-    expect(madeWords("Trip", 3)).toBe("Made the stack “Trip” with 3 tabs.");
+    expect(madeWords("Trip", 1)).toBe("Made the group “Trip” with 1 tab.");
+    expect(madeWords("Trip", 3)).toBe("Made the group “Trip” with 3 tabs.");
   });
 });

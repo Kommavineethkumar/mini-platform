@@ -136,6 +136,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findtime: "Offers times when everyone on an event is free, and says who is busy.",
   holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",
   secondclock: "Shows another city's time beside yours in the week and day.",
+  typeevent: "Turns one typed line into a filled event form for you to check.",
+  dayload: "Shows how much of each weekday is booked, in the Week view.",
+  endearly: "Starts new events a little shorter, to leave a gap before the next.",
   pond: "Shows how hard each part of Mini is working, as a living picture.",
   moldtalk: "Say how a table or chart should change, and it changes.",
   policyread: "Read your organisation's rules in plain sentences.",
@@ -234,6 +237,51 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   focustasks: "Pick one of your own tasks to focus on, and open it when you finish.",
   parkthought: "Put a thought aside during a block, and deal with it after.",
   besthours: "Shows the hours and days when most of your focus blocks ran.",
+  nextstep: "Keeps a line about what comes next and offers it when you return.",
+  blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
+  quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
+  // Board
+  walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
+  whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
+  quietcards: "Marks the started cards that nobody has touched for a few days.",
+  // Check-ins
+  leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
+  blockersstay: "Lists what is still in everyone's way, and since when.",
+  healthweeks: "See how the last 8 weeks went, one mark for each week.",
+  roundup: "Gathers a week's check-ins from everyone into one page to read or copy.",
+  whosin: "Says how many people have checked in, and who has not yet.",
+  sayitshort: "Shows each check-in as short lists instead of one block of text.",
+  // Notes
+  todos: "Every open to-do from all your notes on one page, ready to tick.",
+  todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",
+  quickinsert: "Type / in a note to add a heading, to-do, table, date or link.",
+  outline: "See a long note's headings beside it, and jump to any of them.",
+  // Files
+  filepreviews: "See pictures and laid-out Markdown pages right in Files.",
+  filetables: "Sort and filter a CSV file, and see the total of each column.",
+  pickseveral: "Tick several files, then move, copy, rename or remove them together.",
+  filespace: "See which folders and files are biggest, and files kept twice.",
+  // Editor
+  grid: "Edit a CSV file as a table, with rows, columns and cells.",
+  parts: "Jump to a heading, function or column from a short list.",
+  bothviews: "Write Markdown on the left and see the finished page on the right.",
+  filechanges: "Marks beside the lines you changed, with what they said before.",
+  // Dashboard
+  wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
+  lookcloser: "Opens a widget large, with every row and its numbers.",
+  calmboard: "Softens the widgets that say the same as when you last looked.",
+  // Terminal
+  cmdlist: "A list of the commands you ran, how each ended, and a way back to it.",
+  openerrors: "When a command fails, lists the errors it named and opens each at its line.",
+  stickycmd: "Shows which command printed what you are reading while you scroll back.",
+  // Reader
+  pdfchanges: "Compare two versions of a PDF and go to each change.",
+  keyfacts: "Lists the dates, amounts, duties and contacts in a PDF.",
+  termsexplained: "Rest on a term in a PDF to see how the PDF defines it.",
+  // Recipes
+  practicerun: "See what each step of a recipe would do before it changes anything.",
+  routineweek: "See when your routines run over the next seven days.",
+  rundetail: "See what each step of a run returned and what is new since last time.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

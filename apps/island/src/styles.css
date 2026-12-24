@@ -22,7 +22,7 @@ body { background: transparent; }
 /* ---- the bar */
 .vi-bar { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: flex; align-items: center; color: #f2f3f7; }
 .vi-cap { position: absolute; left: var(--cap-l); right: calc(var(--chip-r) + 12px); top: 0; height: 48px; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; }
-/* The wave's glow runs behind the caption and lifts the surface under it. Two things keep the words at 4.5:1 through its loudest
+/* The wave keeps clear of the caption (waveSpan), but the light behind the bar still lifts the surface under it. Two things keep the words at 4.5:1 through its loudest
    moment: the quieter inks are quiet by size and weight, not by fading (.88; at .64 / .66 they fell to 3.4:1), and the words carry a
    soft shade of the bar's own colour, because at the glow's peak even full white ink measured 3.8:1 on it. */
 .vi-status, .vi-text { border-radius: 8px; background: rgba(9, 10, 18, .34); box-shadow: 0 0 6px 5px rgba(9, 10, 18, .34); }

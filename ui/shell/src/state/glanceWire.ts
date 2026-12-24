@@ -36,6 +36,20 @@ export function createGlancePublisher(post: (model: GlanceModel) => void, delayM
   };
 }
 
+/** Work shorter than this never shows on the menu bar icon, and the icon stays at work this long after it, so a run's gaps do not blink. */
+export const BUSY_ON_MS = 700;
+export const BUSY_OFF_MS = 1500;
+
+/** Passes `true` on once it has been so for `BUSY_ON_MS`, and `false` once for `BUSY_OFF_MS`. */
+export function createSteady(set: (on: boolean) => void): (on: boolean) => void {
+  let shown = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return (on) => {
+    if (on === shown) { if (timer) clearTimeout(timer); timer = null; return; }
+    timer ??= setTimeout(() => { timer = null; shown = on; set(on); }, on ? BUSY_ON_MS : BUSY_OFF_MS);
+  };
+}
+
 /** The surface a decision was made on, as the host records it (`via`, TRUST-HOST.md "Surfaces"). */
 export type GlanceSurface = "menubar" | "island";
 /**
@@ -59,6 +73,8 @@ export interface GlanceEnv {
   /** The menu bar's box and what it made (state/glanceAsk.ts). Only the menu bar has a box, so only it may ask. */
   ask?(to: GlanceAskTo, text: string, bot?: string): void;
   chat?(op: "stop" | "clear"): void;
+  /** Hands words to the run that is going. Rejects when it did not take them. */
+  steer?(text: string): Promise<void>;
   clearMade?(): void;
   /** Rejects with words the person can read when the chat has to stay in the Agent. */
   resume?(key: string): Promise<void>;
@@ -76,7 +92,7 @@ export interface GlanceResult { ok: boolean; message?: string }
 export async function performGlanceAct(model: GlanceModel, raw: unknown, env: GlanceEnv, from?: string): Promise<GlanceResult> {
   const act = parseGlanceAct(raw);
   if (!act || !glanceAllows(model, act)) return { ok: false, message: GONE };
-  if ((act.kind === "ask" || act.kind === "switch" || act.kind === "resume" || act.kind === "keep") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
+  if ((act.kind === "ask" || act.kind === "steer" || act.kind === "switch" || act.kind === "resume" || act.kind === "keep") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
   try {
     switch (act.kind) {
       case "decide": await env.decide(act.id, act.decision, glanceSurface(from)); break;
@@ -85,6 +101,7 @@ export async function performGlanceAct(model: GlanceModel, raw: unknown, env: Gl
       case "open": env.open(act.target); break;
       case "ask": env.ask?.(act.to, act.text, act.bot); break;
       case "chat": env.chat?.(act.op); break;
+      case "steer": await env.steer?.(act.text); break;
       case "made": env.clearMade?.(); break;
       case "resume": await env.resume?.(act.key); break;
       case "switch": env.setSwitch?.(act.name, act.on, act.until); break;

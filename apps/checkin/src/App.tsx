@@ -4,6 +4,14 @@ import { Button, Checkbox, Disclosure, Empty, ErrorNote, Field, formatShortcut, 
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { matches, streak, timeAgo } from "./recent";
+import { useLabs } from "./labs";
+import { signedBy } from "./checkinBody";
+import { LeftOffCard, useLeftOff } from "./LeftOffCard";
+import { BlockersStay, useMarkedEntry } from "./BlockersStay";
+import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
+import { RoundUpPage } from "./RoundUpPage";
+import { WhoLine } from "./WhoLine";
+import { GlanceBody } from "./GlanceBody";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
 import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
@@ -27,6 +35,7 @@ function setTitle(title: string): void {
 export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
   const activeContext = useRef(ctx);
+  const labs = useLabs();
   const [mode, setMode] = useState<"checkins" | "gates" | "check">("checkins");
   // Another view picked: it settles into place below the view switcher.
   const view = useRef<HTMLDivElement>(null);
@@ -45,8 +54,11 @@ export function App() {
   const [feedError, setFeedError] = useState<string | null>(null);
   const feedRetry = useRef<Context>();
   const [retryingFeed, setRetryingFeed] = useState<Context>();
-  const showConfirmedCheckin = (u: Update) => {
+  const showConfirmedCheckin = (confirmed: Update, author?: string) => {
+    const u = signedBy(confirmed, author);
     feedWrites.current++;
+    leftOff.posted(u.id);
+    weeks.pick(null);
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
   };
   const [search, setSearch] = useState("");
@@ -57,6 +69,7 @@ export function App() {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return; // the search is behind it
       const input = searchBox.current?.querySelector("input");
       if (!input) return;
       e.preventDefault();
@@ -300,7 +313,7 @@ export function App() {
         if (revision !== contextRevision.current || receipt.state === "not_recorded") return;
         setHeldCheckin({ scope, entry, confirmed: true });
         if (receipt.state === "recorded") {
-          showConfirmedCheckin(receipt.update);
+          showConfirmedCheckin(receipt.update, scope.author);
           setNotice(sent ? "The reviewed check-in is recorded." : "Your original check-in was recorded. Nothing was sent again.");
         } else setNotice("This check-in was recorded but has since been removed. Nothing was posted again.");
         const cleared = await journal.clear(entry).catch(() => false);
@@ -367,6 +380,15 @@ export function App() {
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
   const ready = readiness(milestoneTasks, checklist, doneColumn);
   const reviewedGatesRead = confirmedGatesRead.current;
+  const leftOff = useLeftOff({ on: labs.leftOff, ctx, client, feed, form, edit: change => {
+    if (activeContext.current !== ctx || composingDraft.current.size > 0) return false;
+    draftRevision.current++;
+    setForm(change);
+    return true;
+  } });
+  const sharedFeed = !personal(ctx) && !!ctx.project;
+  const marked = useMarkedEntry(labs.blockersStay, ctx, view);
+  const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), shown = weeks.within(feed);
   const patch = (field: "done" | "next" | "blockers", value: string) => { draftRevision.current++; setForm(f => ({ ...f, [field]: value })); };
   const draftFromTasks = () => {
     const revision = draftRevision.current, scope = contextRevision.current;
@@ -379,7 +401,7 @@ export function App() {
       });
       if (!draft || scope !== contextRevision.current) return;
       if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }
-      setForm(draft);
+      setForm(leftOff.keep(draft));
       setHealth(draft.suggestedHealth);
     });
   };
@@ -438,6 +460,7 @@ export function App() {
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
+      {leftOff.view && <LeftOffCard key={leftOff.view.key} view={leftOff.view} />}
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
         // Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
         if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing || !(e.target instanceof HTMLTextAreaElement)) return;
@@ -555,7 +578,7 @@ export function App() {
               }
             }
             if (isCurrent()) {
-              showConfirmedCheckin(u);
+              showConfirmedCheckin(u, identity?.author);
               if (revision === draftRevision.current) setForm(empty);
             }
             if (shareSnapshot && isCurrent()) {
@@ -569,7 +592,9 @@ export function App() {
         });
       }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
-      <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}</div>
+      {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} shared={sharedFeed} onNotice={setNotice} onOpen={id => { setSearch(""); weeks.pick(null); marked.open(id); }} />}
+      <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}</div>
+      {labs.whosIn && sharedFeed && !!feed?.length && <WhoLine key={milestoneScope} feed={feed} ctx={ctx} client={client} />}
       {feedError && <div class="actions">
         <ErrorNote error={feedError} />
         <Button disabled={retryingFeed === ctx} onClick={() => void retryFeed()}>
@@ -578,11 +603,12 @@ export function App() {
       </div>}
       {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet." sub="Your check-ins show up here once you post one." action={<Button onClick={() => (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus()}>Write your first check-in</Button>} />}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
+      {weeks.weeks && <HealthWeeks key={milestoneScope} filter={weeks} />}
       {feed && feed.length > 3 && <div class="feed-search" ref={searchBox}><Field ariaLabel="Search check-ins" placeholder="Search check-ins" icon="search" value={search} onInput={setSearch} trailing={search ? <IconButton icon="x" label="Clear search" onClick={() => setSearch("")} /> : <Kbd>/</Kbd>} /></div>}
-      {feed && search.trim() && !feed.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {feed?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy"><IconButton icon="copy" label="Copy as text" onClick={() => {
+      {shown && search.trim() && !shown.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing ${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
+      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy"><IconButton icon="copy" label="Copy as text" onClick={() => {
         void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
-      }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time><p class="body">{u.body}</p></article>)}
+      }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} /> : <p class="body">{u.body}</p>}</article>)}
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
         <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />

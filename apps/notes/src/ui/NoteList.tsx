@@ -3,6 +3,7 @@
 // Four pieces rather than one component: test/pointParts.test.ts reads App.tsx for the regions the part map names
 // (`note-list`, `note-list/header`, `note-list/items`), so the three elements that carry those marks stay in App.tsx and
 // these are what goes inside and between them. Every piece takes the same `NoteListProps`.
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
@@ -39,6 +40,8 @@ export interface NoteListProps {
   peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
   /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
   railOn?: boolean;
+  /** A note for today (labs): the way into it. */
+  todayRow?: ComponentChildren;
 }
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
@@ -69,7 +72,7 @@ export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, tra
 }
 
 /** Between the header and the rows: the kind and tag chips, and whatever could not be read (with its retry). */
-export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, quick, setQuick, quickCount, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKind, quick, setQuick, quickCount, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
   // The most-used tags show; "+N more" opens the rest in place.
   const [allTags, setAllTags] = useState(false);
   const { shown: shownTags, hidden: hiddenTags } = visibleTags(tags, tag, allTags);
@@ -87,6 +90,7 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, quick, 
   const quickShown = (["pinned", "tasks"] as const).filter((q) => quick === q || quickCount[q] > 0);
   return (
     <>
+      {!inTrash && todayRow}
       {!inTrash && !railOn && kinds.length > 0 && (
         // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the tag filters below; a fieldset would restyle the chips
         <div class="tags kinds" role="group" aria-label="Filter by kind" data-mini-region="note-list/kinds" data-mini-region-label="Kind filters">

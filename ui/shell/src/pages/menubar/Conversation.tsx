@@ -31,12 +31,15 @@ function Turn({ t, last, again, who }: { t: GlanceTurn; last: boolean; again?: s
   const going = t.state === "working" || t.state === "waiting";
   if (going) {
     return (
+      <>
+      {t.text && <div class="mb-mini" data-state="working"><span class="sr-only">{who?.title ?? "Mini"}: </span><Answer text={t.text} /></div>}
       <div class="mb-going" data-state={t.state}>
         <span class="mb-going-dots" aria-hidden="true"><i /><i /><i /></span>
         <span class="t">{t.line}</span>
         {!!t.total && <span class="n num">{t.done ?? 0} of {t.total}</span>}
         <button type="button" class="btn sm" onClick={() => { void sendGlanceAct({ kind: "chat", op: "stop" }); }}>Stop</button>
       </div>
+      </>
     );
   }
   return (
@@ -60,8 +63,20 @@ export function Conversation({ chat }: { chat: GlanceChat }) {
   const again = last?.who === "mini" && (last.state === "error" || last.state === "stopped") ? lastAsked(chat) : undefined;
   // A new turn, and the start of a new answer, come into view; a long answer is read from its first line.
   useEffect(() => { (end.current?.previousElementSibling ?? end.current)?.scrollIntoView?.({ block: last?.who === "mini" && last.state === "done" ? "nearest" : "end" }); }, [chat.turns.length, last?.state]);
+  // The end stays in view as an answer is written and as the box grows, unless the person has scrolled up to read.
+  useEffect(() => {
+    const body = end.current?.closest<HTMLElement>(".mb-body");
+    const flow = body?.querySelector(".mb-flow");
+    if (!body || !flow || typeof ResizeObserver === "undefined") return;
+    let follow = true;
+    const onScroll = () => { follow = body.scrollHeight - body.scrollTop - body.clientHeight < 40; };
+    const ro = new ResizeObserver(() => { if (follow) body.scrollTop = body.scrollHeight; });
+    body.addEventListener("scroll", onScroll, { passive: true });
+    ro.observe(body); ro.observe(flow);
+    return () => { ro.disconnect(); body.removeEventListener("scroll", onScroll); };
+  }, []);
   return (
-    <div class="mb-chat" role="log" aria-label={`Conversation with ${chat.with?.title ?? "Mini"}`}>
+    <div class="mb-chat" role="log" aria-busy={chat.busy ? "true" : undefined} aria-label={`Conversation with ${chat.with?.title ?? "Mini"}`}>
       {chat.turns.map((t) => <Turn key={t.id} t={t} last={t === last} again={t === last ? again : undefined} who={chat.with} />)}
       <div ref={end} />
     </div>

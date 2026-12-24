@@ -124,7 +124,7 @@
 .bd-app-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 /* The second line: what is worth knowing first (it is open, or it is new), then when it was changed. */
 .bd-app-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
-.bd-app-new { color: var(--ink); }
+.bd-app-new, .bd-app-in { color: var(--ink); }
 .bd-app-now { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); }
 .bd-app-rename { flex: 1; min-width: 0; margin: var(--sp-1); }
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
@@ -162,6 +162,8 @@
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 /* Plan first: the plan a turn was made from, closed until asked for. One quiet line; it opens in place. */
+/* What follows the question lines up with its words, not with the mark. */
+.bd-turn-hint, .bd-turn-skip { padding-left: calc(var(--sp-35) + var(--sp-2)); }
 .bd-turn-plan { padding-left: calc(var(--sp-35) + var(--sp-05)); font-size: var(--fs-sm); color: var(--muted); }
 .bd-turn-plan > summary { width: fit-content; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); cursor: pointer; }
 .bd-turn-plan > summary:hover { background: var(--hover); color: var(--ink); }
@@ -929,7 +931,7 @@ select.inp { padding-right: var(--sp-2); }
 .bd-sizes-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-1) var(--sp-2); margin: 0; }
 
 /* The turn in flight: its progress line, with a quiet count of how long it has run once that passes a few seconds. */
-.bd-turn-run { display: flex; align-items: baseline; gap: var(--sp-15); }
+.bd-turn-run { display: flex; align-items: baseline; gap: var(--sp-15); padding-left: calc(var(--sp-35) + var(--sp-2)); }
 .bd-turn-clock { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 
 /* Line up changes (Labs, docs/design/builder-lineup.md): changes typed while one runs wait under it, on the person's side of

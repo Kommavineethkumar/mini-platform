@@ -11,5 +11,5 @@ Terminal=false
 StartupNotify=true
 StartupWMClass=mini
 Categories=Utility;
-MimeType=x-scheme-handler/mini;
+MimeType=x-scheme-handler/mini;x-scheme-handler/ai;
 Keywords=browser;agent;terminal;notes;editor;workspace;ai;

@@ -2,69 +2,33 @@
 // of a big PDF. Closed, a slice waits and the host is asked nothing; opened again (the person's put-back, or a look the person
 // caused that is allowed), the slices that waited are read and pdf.js carries on where it stopped. A refusal for want of a
 // grant closes the gate too, so a slice is never refused over and over. Nothing here asks for, grants or changes access.
-import { folderBack, folderLost, refusedAccess, type AccessWord, type Taken } from "./accessTaken";
+import { FolderGateBase, type FolderGateBaseDeps } from "@mini/sdk/access-taken";
+import { refusedAccess } from "./accessTaken";
 import type { ReadRange } from "./ranged";
 
-export interface GateDeps<C> {
-  /** The workspace the view is in now: a word holds only in the workspace it was heard in. */
-  context: () => C;
-  same: (a: C, b: C) => boolean;
-  now?: () => number;
-}
+export type GateDeps<C> = FolderGateBaseDeps<C>;
 
 const aborted = () => Object.assign(new Error("The PDF was put away."), { name: "AbortError" });
 
-export class FolderGate<C = unknown> {
-  private record: Taken<C> | null = null;
-  /** Bumped by each word about the folder, so an answer to a read sent before the word cannot undo what the word said. */
-  private wordSeq = 0;
+export class FolderGate<C = unknown> extends FolderGateBase<C> {
   private waiting = new Set<() => void>();
-  private listeners = new Set<() => void>();
-  private looking = false;
-  private readonly now: () => number;
 
-  constructor(private readonly deps: GateDeps<C>) { this.now = deps.now ?? Date.now; }
-
-  subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
-  private notify() { for (const fn of [...this.listeners]) fn(); }
-
-  /** The record standing in the workspace the view is in now, or null: a word heard in another workspace does not carry over. */
-  get taken(): Taken<C> | null {
-    const r = this.record;
-    return r && this.deps.same(r.context, this.deps.context()) ? r : null;
-  }
-  get closed(): boolean { return this.taken !== null; }
   /** Which word a read was sent under (see `refused`). */
   get seq(): number { return this.wordSeq; }
   /** Slices waiting for the folder (tests and diagnostics). */
   get held(): number { return this.waiting.size; }
 
-  /**
-   * The shell's word that the person took the folder back on the map, or put it back (`mini.on("access")`). Any other area is
-   * not the Reader's to follow and is left alone. Returns true when the word was about the folder.
-   */
-  access(change: AccessWord): boolean {
-    if (folderLost(change)) {
-      this.wordSeq++;
-      this.record = { by: "word", at: this.now(), context: this.deps.context() };
-      this.notify();
-      return true;
-    }
-    if (folderBack(change)) {
-      this.wordSeq++;
-      if (this.record) { this.record = null; this.notify(); }
-      this.wake();
-      return true;
-    }
-    return false;
+  protected override onWordBack(hadRecord: boolean): void {
+    if (hadRecord) this.notify();
+    this.wake();
+  }
+  protected override onLookOpened(): void {
+    this.notify();
+    this.wake();
   }
 
   /** The host refused a read sent under `seq` for want of a grant: the gate closes, unless a word came in between. */
-  refused(seq: number) {
-    if (seq !== this.wordSeq || this.closed) return;
-    this.record = { by: "refusal", at: this.now(), context: this.deps.context() };
-    this.notify();
-  }
+  refused(seq: number) { this.markRefused(seq); }
 
   /** The view moved to another workspace: what waited there is read if the gate is open in this one. */
   contextChanged() { this.wake(); this.notify(); }
@@ -96,31 +60,5 @@ export class FolderGate<C = unknown> {
     const w = [...this.waiting];
     this.waiting.clear();
     for (const resolve of w) resolve();
-  }
-
-  /**
-   * One look the person caused (the view shown again), while the gate is closed: `probe` asks the host once. Allowed (or the
-   * file is gone, which still means the folder is reachable), the gate opens and the slices that waited are read; refused,
-   * the record says when it looked. Any other failure leaves the gate as it is. Never asks while the gate is open.
-   */
-  async lookAgain(probe: () => Promise<unknown>): Promise<"open" | "still" | "none"> {
-    if (!this.closed || this.looking) return "none";
-    this.looking = true;
-    const seq = this.wordSeq, record = this.record;
-    try {
-      await probe();
-    } catch (e) {
-      if (refusedAccess(e)) {
-        if (seq === this.wordSeq && this.record === record && record) { this.record = { ...record, lookedAt: this.now() }; this.notify(); }
-        return "still";
-      }
-      if ((e as { code?: unknown } | null)?.code !== "not_found") return "none";
-    } finally { this.looking = false; }
-    // A word that came while it looked says more than the look did.
-    if (seq !== this.wordSeq || this.record !== record) return "none";
-    this.record = null;
-    this.notify();
-    this.wake();
-    return "open";
   }
 }

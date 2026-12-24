@@ -196,7 +196,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
       ) : !found.length ? (
         <Empty icon="wand" title="No skill matches" sub="Try another word." />
       ) : (
-        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           {shown.map((k) => {
             const origin = sheet.canEdit ? editOrigin(s.skills ?? [], k) : undefined;
             const editing = sheet.edit?.name === k.name ? sheet.edit : undefined;

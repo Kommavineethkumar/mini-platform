@@ -8,8 +8,8 @@ export const GLANCE_ASK_TO: readonly GlanceAskTo[] = ["agent", "builder", "notes
 
 /** The desktop drops a message over 8 KB (crates/mini-desktop/src/ipc.rs `MAX_BODY`), counted in bytes: room is left for the envelope. */
 export const GLANCE_ASK_BYTES = 6000;
-/** The Builder reads one sentence of at most this many characters (`builder.draft.create.v1`). */
-export const GLANCE_BUILD_MAX = 600;
+/** The Builder reads a request of at most this many characters (`builder.draft.create.v1`). */
+export const GLANCE_BUILD_MAX = 2000;
 export const GLANCE_TURNS_MAX = 12;
 export const GLANCE_TURN_TEXT_MAX = 6000;
 /** The conversation's share of a published model, which the desktop takes up to 33 KB of (`MAX_RUNTIME_BODY` in crates/mini-desktop/src/ipc.rs). */
@@ -22,7 +22,7 @@ export interface GlanceTurn {
   text: string;
   /** Mini's turns only. */
   state?: GlanceTurnState;
-  /** While working: the step the run is on, in plain words. */
+  /** While working: the step the run is on, in plain words. `text` is then what is written so far. */
   line?: string;
   /** While working with a plan: how far it is. */
   done?: number;

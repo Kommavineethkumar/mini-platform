@@ -26,7 +26,7 @@ One data block in the app's own page, so history, undo, edits and the review of 
 - A type is one of `text`, `long`, `number`, `date`, `datetime`, `yesno`, `choice: A | B`, `link: <table>`, `email`, `url`,
   `list`. `!` means it must be given. A choice left out is its first option.
 - At most 8 tables, 30 fields, 5000 records in a table, 64 KB in a record. Table names are lower case in storage.
-- `share` is reserved for tables a team shares; nothing reads it yet, and without it records stay on this Mini.
+- Records stay on this Mini until a person shares them with the workspace: `builder-team-data.md`. The declaration has no say in it.
 
 A declaration that cannot be read, or a `mini.table("x")` that is not declared, is an error of the check `app.tables` with a
 sentence the model can act on, so it goes to a repair turn like any other.
@@ -77,7 +77,5 @@ Because records change from outside the page, an app works out totals from the r
 
 ## Not here yet
 
-- Tables a team shares (`share`).
 - Rules between fields ("closed needs a date"): the page checks those for its own form; the Agent's change does not run them.
-- Functions the app offers the Agent (convert an amount, draft an invoice). Those need code from the model in the worker,
-  bounded by the side effect Mini gives each one.
+Functions the app offers the Agent (convert an amount, draft an invoice) are tools: `builder-app-tools.md`.

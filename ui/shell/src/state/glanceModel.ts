@@ -109,6 +109,8 @@ export interface GlanceModel {
   widgets: GlanceWidget[];
   actions: GlanceAction[];
   counts: GlanceCounts;
+  /** Something is at work and has been for a moment: the menu bar icon's face says so (crates/mini-desktop/src/glance.rs). Says nothing about what. */
+  busy?: true;
   // The menu bar's "ask, see, start" parts. Each is optional and absent when it has nothing, so a presenter that does not know them
   // (the notch island, an older page) draws what it always did.
   work?: GlanceWork[];
@@ -155,6 +157,8 @@ export interface GlanceInput {
   made?: GlanceMade | null;
   switches?: GlanceSwitches;
   keep?: GlanceKeep;
+  /** Something is at work (`atWork`), steadied so the icon does not flicker. */
+  busy?: boolean;
   /** Labs Stain is on: a request that carries values a page showed says so on its row (`GlanceRequest.stain`). */
   stainLab?: boolean;
 }
@@ -174,6 +178,8 @@ export type GlanceAct =
   | { kind: "ask"; to: GlanceAskTo; text: string; /** Chat only: the bot it is for. */ bot?: string }
   /** The conversation in the menu bar: stop its run, or put it away (it stays in the Agent's own list). */
   | { kind: "chat"; op: "stop" | "clear" }
+  /** Words for the run that is going: it takes them at its next step, without waiting for its answer. */
+  | { kind: "steer"; text: string }
   /** Bring a recent chat into the menu bar window and go on in it. */
   | { kind: "resume"; key: string }
   | { kind: "made"; op: "clear" }
@@ -292,13 +298,26 @@ export function menubarActivities(m: GlanceModel): { shown: GlanceActivity[]; go
   return { shown, going: Math.max(0, m.counts.activities - m.activities.filter((a) => a.ended || a.key === AGENT_ENTRY).length) };
 }
 
+/** Activities that are the person's own and not Mini at work: a timer running down, music, a call. */
+const NOT_WORK: readonly string[] = ["timer", "media", "recording", "call"];
+/**
+ * Is anything at work right now? Activities still going, runs, and the answer being written in the menu bar. What waits for the
+ * person is not work: the icon has its own mark for that.
+ */
+export function atWork(o: { activities: readonly PresentedActivity[]; work: readonly GlanceWork[]; chat?: GlanceChat | null }): boolean {
+  return o.activities.some((a) => a.endedAt == null && !a.stale && !NOT_WORK.includes(a.kind) && (!a.legacy || a.legacy.state === "working"))
+    || o.work.some((w) => !w.waiting)
+    || (o.chat?.busy === true && o.chat.turns[o.chat.turns.length - 1]?.state !== "waiting");
+}
+
 export function buildGlance(input: GlanceInput): GlanceModel {
   const pending = input.requests.filter((r) => r.status === "pending").sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
   const cards = new Map(pending.map((r) => [r.id, hostCardOf(r)] as const));
   const urgent = pending.filter((r) => (cards.get(r.id)?.risk ?? r.risk) === "high").length;
   const counts: GlanceCounts = { requests: pending.length, urgent, activities: input.activities.length };
+  const busy = input.busy ? { busy: true as const } : {};
   if (input.audience === "locked") {
-    return { v: GLANCE_VERSION, audience: "locked", requests: [], requestsMore: 0, activities: [], status: [], widgets: [], actions: [], counts };
+    return { v: GLANCE_VERSION, audience: "locked", requests: [], requestsMore: 0, activities: [], status: [], widgets: [], actions: [], counts, ...busy };
   }
   const shown = pending.slice(0, GLANCE_REQUESTS_MAX);
   const open = input.audience !== "presenting";
@@ -315,6 +334,7 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     widgets: input.widgets.slice(0, GLANCE_WIDGETS_MAX).map(widgetRow),
     actions: input.actions.slice(0, GLANCE_ACTIONS_MAX).map((a) => dropUndefined({ appId: a.appId, id: a.id, label: cut(a.label, 40), icon: kitIcon(a.icon) })),
     counts,
+    ...busy,
     ...(work.length ? { work } : {}),
     ...(recent.length ? { recent } : {}),
     ...(open && input.ask?.length ? { ask: [...input.ask] } : {}),
@@ -372,6 +392,7 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     case "action": return model.actions.some((a) => a.appId === act.appId && a.id === act.id);
     // One question at a time: a new one waits for the answer on screen (or its Stop).
     case "ask": return !!model.ask?.includes(act.to) && (act.bot === undefined || (act.to === "agent" && (model.chat?.with?.id === act.bot || !!model.bots?.some((b) => b.id === act.bot)))) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
+    case "steer": return model.chat?.busy === true;
     case "chat": return !!model.chat && (act.op === "stop" ? model.chat.busy === true : !model.chat.busy);
     case "made": return !!model.made && !model.made.busy;
     case "switch": return !!model.switches && (act.until === undefined || (act.until > Date.now() && act.until <= Date.now() + DND_MAX_MS));
@@ -413,6 +434,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
       return text && (raw.to === "agent" || raw.to === "builder" || raw.to === "notes") && (raw.bot === undefined || (raw.to === "agent" && id(raw.bot)))
         ? { kind: "ask", to: raw.to, text, ...(raw.bot === undefined ? {} : { bot: raw.bot as string }) } : null;
     }
+    case "steer": { const text = parseAskText(raw.text); return text ? { kind: "steer", text } : null; }
     case "chat": return raw.op === "stop" || raw.op === "clear" ? { kind: "chat", op: raw.op } : null;
     case "made": return raw.op === "clear" ? { kind: "made", op: "clear" } : null;
     case "switch": return (raw.name === "dnd" || raw.name === "presenting") && typeof raw.on === "boolean" && (raw.until === undefined || (raw.name === "dnd" && raw.on && typeof raw.until === "number" && Number.isFinite(raw.until)))

@@ -465,6 +465,12 @@ pub enum ShellIpc {
     IslandExpand { expanded: bool },
     /// `{type:"menubar.ready"}`: menu bar popover mounted and asks for latest glance snapshot.
     MenubarReady,
+    /// `{type:"menubar.toggle"}`: open the menu bar window, or close it (the shell's command; its system-wide key is handled here).
+    MenubarToggle,
+    /// `{type:"menubar.drag"}`: the person pressed the window's head, with `window` `startDrag` right after it; dragged off, it stays open.
+    MenubarDrag,
+    /// `{type:"menubar.keep"}`: keep the window open where it is until it is closed.
+    MenubarKeep,
     /// `{type:"menubar.size", height}`: how tall the menu bar popover's content is, in points; the window is fitted to it.
     MenubarSize { height: f64 },
     /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
@@ -558,6 +564,9 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarClose
         | ShellIpc::MenubarReady
         | ShellIpc::MenubarSize { .. }
+        | ShellIpc::MenubarToggle
+        | ShellIpc::MenubarDrag
+        | ShellIpc::MenubarKeep
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
         | ShellIpc::IslandExpand { .. }
@@ -614,6 +623,9 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::IslandExpand { .. } => "island.expand",
         ShellIpc::MenubarReady => "menubar.ready",
         ShellIpc::MenubarSize { .. } => "menubar.size",
+        ShellIpc::MenubarToggle => "menubar.toggle",
+        ShellIpc::MenubarDrag => "menubar.drag",
+        ShellIpc::MenubarKeep => "menubar.keep",
         ShellIpc::MenubarAction { .. } => "menubar.action",
         ShellIpc::Glance { .. } => "glance",
         ShellIpc::GlanceAct { .. } => "glance.act",
@@ -1147,6 +1159,9 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::IslandExpand { expanded })
         }
         Some("menubar.ready") => Ok(ShellIpc::MenubarReady),
+        Some("menubar.toggle") => Ok(ShellIpc::MenubarToggle),
+        Some("menubar.drag") => Ok(ShellIpc::MenubarDrag),
+        Some("menubar.keep") => Ok(ShellIpc::MenubarKeep),
         Some("menubar.size") => {
             let height = v.get("height").and_then(|x| x.as_f64()).filter(|h| h.is_finite() && *h > 0.0).ok_or_else(|| MiniError::invalid("height must be a number above 0."))?;
             Ok(ShellIpc::MenubarSize { height })
@@ -1801,6 +1816,9 @@ mod tests {
         assert!(parse(r#"{"type":"island.expand","expanded":"yes"}"#).is_err());
         assert_eq!(island_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?island=1");
         assert_eq!(parse(r#"{"type":"menubar.ready"}"#).unwrap(), ShellIpc::MenubarReady);
+        assert_eq!(parse(r#"{"type":"menubar.toggle"}"#).unwrap(), ShellIpc::MenubarToggle);
+        assert_eq!(parse(r#"{"type":"menubar.drag"}"#).unwrap(), ShellIpc::MenubarDrag);
+        assert_eq!(parse(r#"{"type":"menubar.keep"}"#).unwrap(), ShellIpc::MenubarKeep);
         assert_eq!(
             parse(r#"{"type":"menubar.size","height":412.5}"#).unwrap(),
             ShellIpc::MenubarSize { height: 412.5 }
@@ -1985,6 +2003,9 @@ mod tests {
             ShellIpc::PaletteDispatch { payload: Value::Null },
             ShellIpc::MenubarClose,
             ShellIpc::MenubarReady,
+            ShellIpc::MenubarToggle,
+            ShellIpc::MenubarDrag,
+            ShellIpc::MenubarKeep,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
@@ -2104,6 +2125,9 @@ mod tests {
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
             ShellIpc::MenubarReady,
+            ShellIpc::MenubarToggle,
+            ShellIpc::MenubarDrag,
+            ShellIpc::MenubarKeep,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::Glance { model: Value::Null },
             ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },

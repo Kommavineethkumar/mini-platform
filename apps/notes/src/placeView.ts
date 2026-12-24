@@ -52,15 +52,21 @@ export function readSpotPosition(text: string, ta: HTMLTextAreaElement | null, p
   return { pos: 0, end: 0 };
 }
 
-/** How far from the text box's top (its padding edge) the character at `pos` sits, measured on a hidden copy styled like it. */
-export function caretTop(ta: HTMLTextAreaElement, pos: number): number {
+/** A hidden copy of the text box, styled like it, holding `before`: what is appended to it sits where it would in the box. */
+function mirrorOf(ta: HTMLTextAreaElement, before: string): HTMLDivElement {
   const cs = getComputedStyle(ta);
   const m = document.createElement("div");
   for (const p of ["boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "tabSize", "wordSpacing", "textIndent"] as const) {
     (m.style as unknown as Record<string, string>)[p] = (cs as unknown as Record<string, string>)[p] ?? "";
   }
   Object.assign(m.style, { position: "absolute", visibility: "hidden", top: "0", left: "-9999px", whiteSpace: "pre-wrap", overflowWrap: "break-word", height: "auto" });
-  m.textContent = ta.value.slice(0, pos);
+  m.textContent = before;
+  return m;
+}
+
+/** How far from the text box's top (its padding edge) the character at `pos` sits, measured on a hidden copy styled like it. */
+export function caretTop(ta: HTMLTextAreaElement, pos: number): number {
+  const m = mirrorOf(ta, ta.value.slice(0, pos));
   const mark = document.createElement("span");
   mark.textContent = "​";
   m.appendChild(mark);
@@ -68,6 +74,25 @@ export function caretTop(ta: HTMLTextAreaElement, pos: number): number {
   const top = mark.offsetTop;
   m.remove();
   return top;
+}
+
+/**
+ * Where the character at `pos` is on screen, as the text box shows it now: its left edge and its line's top and bottom, in
+ * the window. `end` is where the word being typed ends, so a word that wrapped is found on the line it wrapped to.
+ */
+export function caretBox(ta: HTMLTextAreaElement, pos: number, end = pos): { left: number; top: number; bottom: number } {
+  const m = mirrorOf(ta, ta.value.slice(0, pos));
+  // The box's own scroll bar takes room from its lines; the copy has none.
+  Object.assign(m.style, { boxSizing: "border-box", width: `${ta.clientWidth}px`, borderWidth: "0", fontKerning: getComputedStyle(ta).fontKerning, fontFeatureSettings: getComputedStyle(ta).fontFeatureSettings });
+  const mark = document.createElement("span");
+  mark.textContent = ta.value.slice(pos, end) || "​";
+  m.appendChild(mark);
+  document.body.appendChild(m);
+  const box = ta.getBoundingClientRect(), from = m.getBoundingClientRect(), at = mark.getClientRects()[0];
+  const glyph = at ? { left: at.left - from.left, top: at.top - from.top, height: at.height } : { left: 0, top: 0, height: 0 };
+  m.remove();
+  const top = box.top + ta.clientTop + glyph.top - ta.scrollTop;
+  return { left: box.left + ta.clientLeft + glyph.left - ta.scrollLeft, top, bottom: top + glyph.height };
 }
 
 /** Put the person at `pos` (selecting to `end`) in whichever views show the note: the text box, the preview, or both. */

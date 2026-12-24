@@ -9,11 +9,12 @@ import { parseAgentCard } from "./runCard";
 export const ASK_ACTION: Record<GlanceAskTo, string> = { agent: "agent.ask.v1", builder: "builder.draft.create.v1", notes: "notes.create.v1" };
 export const CHAT_READ = "agent.conversations.read.v1";
 export const RUN_GET = "agent.run.get.v1";
+export const RUN_STEER = "agent.run.steer.v1";
 export const RUN_CANCEL = "agent.run.cancel.v1";
 /** How often a run going from here is asked where it is. Only while one is. */
-export const ASK_POLL_MS = 1500;
+export const ASK_POLL_MS = 700;
 export const ASK_WORDS = {
-  thinking: "Thinking…", waiting: "Waiting for your answer", stopping: "Stopping…", stopped: "Stopped.", empty: "The agent gave no answer.",
+  thinking: "Thinking…", writing: "Writing…", waiting: "Waiting for your answer", stopping: "Stopping…", stopped: "Stopped.", empty: "The agent gave no answer.",
   failed: "That did not work.", approval: "This needs your approval first. It is under Needs you.",
 } as const;
 
@@ -36,6 +37,8 @@ export interface Asker {
   stop(): void;
   /** Go on in one of the Agent's chats: its newest turns are shown and the next message goes to it. Rejects when it has to stay there. */
   resume(id: string): Promise<void>;
+  /** Hands words to the run that is going, which takes them at its next step. Rejects when it is over or stopping. */
+  steer(text: string): Promise<void>;
   clearChat(): void;
   clearMade(): void;
   /** Mini was locked: what was asked and answered here is not kept on. A run going keeps going, in the Agent. */
@@ -69,6 +72,8 @@ export function createAsker(d: AskDeps): Asker {
       ...(conversationId ? { canOpen: true as const } : {}), ...(c.with ? { with: c.with } : {}),
     };
   };
+  /** What was written before the person's last words to the run, which stays above them. */
+  let before = "";
   const settle = (over: { text: string; state: "done" | "stopped" | "error" }) => {
     endPoll();
     runId = "";
@@ -77,7 +82,7 @@ export function createAsker(d: AskDeps): Asker {
   };
 
   const poll = async (at: number, id: string) => {
-    const r = await d.invoke({ action: RUN_GET, input: { task: id, card: true } }).catch(() => null);
+    const r = await d.invoke({ action: RUN_GET, input: { task: id, card: true, live: true } }).catch(() => null);
     if (at !== era || id !== runId || !unpoll || stopping || r?.status !== "ok") return;
     const conv = str(rec(r.output).conversationId);
     if (conv && !d.chat.value?.with) conversationId = conv;
@@ -85,13 +90,18 @@ export function createAsker(d: AskDeps): Asker {
     if (!card) return;
     const step = card.current >= 0 ? card.steps[card.current]?.title : "";
     const app = card.lastAction && !card.private ? d.appOfAction(card.lastAction) : undefined;
+    const had = d.chat.value?.turns.find((t) => t.id === turnId)?.text ?? "";
+    // Until the run has taken the words sent into it, it still writes what stands above them.
+    const wrote = str(rec(r.output).soFar);
+    const text = (before && wrote.startsWith(before) ? "" : wrote) || had;
     const next: Partial<GlanceTurn> = {
+      text,
       state: card.waiting ? "waiting" : "working",
-      line: card.waiting ? ASK_WORDS.waiting : step || (app ? `Using ${app}…` : ASK_WORDS.thinking),
+      line: card.waiting ? ASK_WORDS.waiting : step || (text !== had ? ASK_WORDS.writing : app ? `Using ${app}…` : ASK_WORDS.thinking),
       ...(card.steps.length ? { done: card.done, total: card.total } : { done: undefined, total: undefined }),
     };
     const cur = d.chat.value?.turns.find((t) => t.id === turnId);
-    if (cur && cur.state === next.state && cur.line === next.line && cur.done === next.done && cur.total === next.total && d.chat.value?.canOpen === (conversationId ? true : undefined)) return;
+    if (cur && cur.text === next.text && cur.state === next.state && cur.line === next.line && cur.done === next.done && cur.total === next.total && d.chat.value?.canOpen === (conversationId ? true : undefined)) return;
     patch(next, true);
   };
 
@@ -101,7 +111,7 @@ export function createAsker(d: AskDeps): Asker {
     if (d.chat.value && d.chat.value.with?.id !== bot?.id) clearChat();
     if (bot) conversationId = bot.id;
     const at = era, id = `run_${d.newId()}`;
-    runId = id; turnId = `t_${id}`; stopping = false;
+    runId = id; turnId = `t_${id}`; stopping = false; before = "";
     const turns: GlanceTurn[] = [
       ...(d.chat.value?.turns ?? []), { id: `q_${id}`, who: "you", text },
       { id: turnId, who: "mini", text: "", state: "working", line: ASK_WORDS.thinking },
@@ -110,7 +120,7 @@ export function createAsker(d: AskDeps): Asker {
     endPoll();
     unpoll = d.every(ASK_POLL_MS, () => { void poll(at, id); });
     try {
-      const r = await d.invoke({ action: ASK_ACTION.agent, input: { prompt: text, runId: id, ...(conversationId ? { conversationId } : {}), ...(bot ? { mustExist: true } : {}) } });
+      const r = await d.invoke({ action: ASK_ACTION.agent, input: { prompt: text, runId: id, live: true, ...(conversationId ? { conversationId } : {}), ...(bot ? { mustExist: true } : {}) } });
       if (at !== era || id !== runId) return;
       if (r.status === "pending") return settle({ text: ASK_WORDS.approval, state: "error" });
       if (r.status === "denied") return settle({ text: str(r.error?.message) || ASK_WORDS.failed, state: "error" });
@@ -144,10 +154,10 @@ export function createAsker(d: AskDeps): Asker {
         return;
       }
       madeId = str(out.draftId);
-      const missed = Array.isArray(out.notMade) ? out.notMade.length : 0;
       d.made.value = {
         to, title: str(out.name) || firstLine(text),
-        line: missed ? `Draft ready. ${missed === 1 ? "One thing" : `${missed} things`} you asked for could not be made.` : "Draft ready in Builder",
+        // The words wait in Builder's box; what a plain template would have left out of them says nothing about the app that is built.
+        line: "In Builder. Open it, then press Make it.",
         ...(madeId ? { canOpen: true as const } : {}),
       };
     } catch (e) {
@@ -172,6 +182,27 @@ export function createAsker(d: AskDeps): Asker {
     conversationId = id;
     d.chat.value = { turns: turns.slice(-GLANCE_TURNS_MAX), at: d.now(), canOpen: true };
   };
+  const steer = async (text: string) => {
+    const at = era, id = runId;
+    const late = "Mini is just finishing. This goes next.";
+    if (!id || stopping || !d.chat.value?.busy) throw new Error(late);
+    const r = await d.invoke({ action: RUN_STEER, input: { task: id, text, id: `steer_${d.newId()}` } });
+    if (r.status !== "ok" || rec(r.output).steered !== true) throw new Error(late);
+    const chat = d.chat.value;
+    if (at !== era || !chat) return;
+    // What was written so far stays, then their words, then what the run makes of them.
+    const i = chat.turns.findIndex((t) => t.id === `t_${id}`);
+    const now = chat.turns[i];
+    if (!now || !chat.busy) return;
+    before = now.text;
+    const turns: GlanceTurn[] = [
+      ...chat.turns.slice(0, i),
+      ...(before ? [{ id: `b_${d.newId()}`, who: "mini" as const, text: before, state: "done" as const }] : []),
+      { id: `q_${d.newId()}`, who: "you", text },
+      { ...now, text: "", line: ASK_WORDS.thinking },
+    ];
+    d.chat.value = { ...chat, turns: turns.slice(-GLANCE_TURNS_MAX), at: d.now() };
+  };
   const clearChat = () => { era++; endPoll(); conversationId = ""; runId = ""; turnId = ""; stopping = false; d.chat.value = null; };
   const clearMade = () => { madeEra++; madeId = ""; d.made.value = null; };
   return {
@@ -185,6 +216,7 @@ export function createAsker(d: AskDeps): Asker {
       void d.invoke({ action: RUN_CANCEL, input: { task: id } }).then((r) => { if (r.status !== "ok" && id === runId) stopping = false; }, () => { if (id === runId) stopping = false; });
     },
     resume,
+    steer,
     clearChat() { if (!d.chat.value?.busy) clearChat(); },
     clearMade() { if (!d.made.value?.busy) clearMade(); },
     forget() { clearChat(); clearMade(); },

@@ -130,6 +130,17 @@ export function runChordOf(chord: string, os: Os): RunChord | null {
   return code ? { key, code, ctrl, alt, shift: has("Shift"), meta } : null;
 }
 
+/** `chord` as the desktop registers it with the system (crates/mini-desktop/src/shortcuts.rs): `Control+Alt+Shift+Super+KeyM`. */
+export function nativeAcceleratorOf(chord: string, os: Os): string | null {
+  const key = canonical(chord, os);
+  const c = key ? parseChord(key) : null;
+  const code = c && codeOfKey(c.key);
+  if (!c || !code) return null;
+  const has = (...m: Mod[]): boolean => m.some((x) => c.mods.includes(x)) || c.mods.includes("Hyper");
+  const mac = os === "mac";
+  return [has(mac ? "Ctrl" : "Mod") && "Control", has("Alt") && "Alt", has("Shift") && "Shift", has(mac ? "Mod" : "Super") && "Super", code].filter(Boolean).join("+");
+}
+
 /** The `KeyboardEvent.code` of the key a chord ends in (`eventKey` read the other way), or null for none we know. */
 function codeOfKey(key: string): string | null {
   if (/^[A-Z]$/.test(key)) return `Key${key}`;
@@ -214,9 +225,12 @@ export const DEFAULT_KEYS: Readonly<Record<string, string>> = {
   "cuesheet.go": "Mod+Shift+G",
 };
 
+/** Opens the menu bar window. On a desktop this key works from every app (state/menubarKey.ts), so it is one few apps use. */
+export const MENUBAR_COMMAND = "openMenubar";
 /**
  * Keys that differ by platform, and run through the shared dispatch (a "run", not a hand-written handler): "Make a stack", "Back
- * to the last app" and the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have no free Ctrl+digit, so Alt+N.
+ * to the last app", the menu bar window and the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have
+ * no free Ctrl+digit, so Alt+N.
  */
 export const WORKSPACE_JUMPS = 9;
 export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
@@ -230,6 +244,7 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     makeStack: mac ? "Ctrl+Mod+N" : "Mod+Shift+S",
     // Control on every platform: ⌘` is the Mac's own, for its windows.
     [LAST_APP]: "Ctrl+`",
+    [MENUBAR_COMMAND]: mac ? "Ctrl+Mod+M" : "Mod+Alt+J",
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
 }
@@ -514,7 +529,7 @@ export function groupOf(name: string): string {
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and Lasso";
-  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|toggleTheme$|lockMini$)/.test(name)) return "The bar and Mini";
+  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|toggleTheme$|lockMini$)/.test(name)) return "The bar and Mini";
   return "More";
 }
 
