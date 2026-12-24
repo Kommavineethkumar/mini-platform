@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { originWords, readArrival, undated } from "../src/arrive";
 import type { Task } from "../src/core";
 import { taskFocus, taskShare } from "../src/sendTo";
+import { readPrivateBack } from "../src/privateWork";
 
 const TODAY = "2026-03-11"; // a Wednesday
 const task: Task = {
@@ -78,6 +79,21 @@ describe("text another app sent to Board", () => {
     expect([a?.title, a?.notes, a?.from.title]).toEqual(["AB C", "<img src=x onerror=alert(1)> call\nmore", "AB C"]);
     expect(a?.key).toMatch(/^[a-z0-9]+\.[a-z0-9]+$/);
     expect(read({ text: "one" })?.key).not.toBe(read({ text: "two" })?.key);
+  });
+});
+
+describe("a task another app wrote out for Board", () => {
+  const draft = (data: unknown) => readArrival({ intent: "task.draft", data, from: "dev.mini.editor" }, TODAY);
+  const back = { view: "main", params: { path: "src/queue.ts", line: 2, hash: "1qloafc" } };
+  it("keeps the title and the notes apart, says what it is about, and leads back to the line", () => {
+    expect(draft({ title: " drop the\noldest by friday ", notes: "src/queue.ts, line 2", where: "queue.ts, line 2", back })).toMatchObject({
+      title: "drop the oldest by friday", notes: "src/queue.ts, line 2", due: null, list: null, from: { app: "dev.mini.editor", title: "queue.ts, line 2", back },
+    });
+    expect(readPrivateBack("dev.mini.editor", back)).toEqual(back);
+    expect(readPrivateBack("dev.mini.editor", { ...back, params: { ...back.params, hash: "<b>" } })).toBeNull();
+  });
+  it("is nothing without a title", () => {
+    for (const bad of [null, {}, { title: " " }, { title: 3, notes: "x" }]) expect(draft(bad)).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@
 // keeps it. View params come back with a restored layout: a hand-off that was finished here is not offered a second time.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { originOf, readArrival } from "./arrive";
+import { DRAFT_INTENT, originOf, readArrival } from "./arrive";
 import type { Arrival, Origin } from "./arrive";
 import { dayString } from "./core";
 import { ORIGINS } from "./origins";
@@ -48,7 +48,7 @@ export function useArrivals(): Arrivals {
       const arrival = readArrival(d, dayString(new Date()));
       if (!arrival) {
         if (d.intent === "share.url") mini.ui.toast("That is not a web page, so there is nothing to add as a task.");
-        else if (d.intent === "share.text") mini.ui.toast("There were no words in it, so there is nothing to add as a task.");
+        else if (d.intent === "share.text" || d.intent === DRAFT_INTENT) mini.ui.toast("There were no words in it, so there is nothing to add as a task.");
         return;
       }
       if (d.data === opened) void finishedHere(arrival.key).then((was) => { if (!was) take(arrival); });

@@ -8,6 +8,8 @@ import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconB
 import { answerSelection, SEND_TO, selectedMarkdown, sendTo } from "@mini/sdk/sendTo";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { fileRequest, fileToTask } from "./sendTo";
+import { type LineTask, lineAgain, lineTask } from "./lineTask";
+import { markIn } from "@mini/kit/src/lineHash";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -225,7 +227,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
 
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
-type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
+type Pos = { line?: number; column?: number; top?: number; /** How the line read (sameLine.ts): it is looked for when the file changed since. */ hash?: string; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
 /** What the file's place shows: a mode, or in place of Edit the grid of a .csv or .tsv (Labs, grid/link.ts) the outline of a JSON file (Labs, ./outline) or the lines of a log (Labs, ./logs). */
 type Shown = Mode | "table" | "outline" | "log";
@@ -664,7 +666,9 @@ export function App() {
       v.dispatch({ effects: core.EditorView.scrollIntoView(top.from, { y: "start", yMargin: top.number === 1 ? 24 : 0 }) });
       cbs.current.onSelection(v);
       if (at?.line) {
-        const line = at.line, column = at.column;
+        const now = at.hash ? lineAgain(v.state.doc, at.line, at.hash) : undefined;
+        if (now?.found === false) mini.ui.toast("That line has changed since. This is where it was.");
+        const line = now?.line ?? at.line, column = at.column;
         const jump = () => {
           if (activeRef.current !== path) return;
           const ln = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines));
@@ -1511,7 +1515,7 @@ export function App() {
     const back = seamTarget(params, fileRefs.current);
     if (back === "gone") { mini.ui.toast("The Editor no longer knows which file that came from. Open it from the files."); return; }
     if (back) { void openFile(back.path, { line: back.line, column: back.column }).catch(() => {}); return; }
-    const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
+    const p = params as { path?: unknown; line?: unknown; column?: unknown; hash?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
     if ((p as { changes?: unknown } | null | undefined)?.changes === true) { commits.show(); return; }
     if (p?.review !== undefined) {
@@ -1524,7 +1528,7 @@ export function App() {
     if (typeof p?.path !== "string" || !p.path) return;
     // Kin: a hand-off that names the row it came from (stamped with its sender by Mini) is remembered for the file it opened.
     const source = kinSourceOf(params), seq = contextSeq.current;
-    void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) })
+    void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column), hash: markIn(p.hash) })
       .then((path) => { if (source && live(seq) && openedFrom.current.note(path, source) && pinsRef.current.has(path)) void act.current.refreshPlaces(); })
       .catch(() => {});
   };
@@ -2051,7 +2055,7 @@ export function App() {
     const editing = v && showEditor, ext = extname(t.name), main = v?.state.selection.main, doc = () => stateOf(t.path)?.doc.toString() ?? "";
     const s = editing && main && !main.empty ? selectionOf(v.state, t.path, ext) : null;
     if (picked !== undefined && !s && !isMarkdownPath(t.path)) return null;
-    return { t, req: fileRequest({ path: t.path, name: t.name, ext, draft: t.draft }, picked !== undefined && !s ? selectedMarkdown(doc(), picked) : doc(), s, editing && main ? v.state.doc.lineAt(main.head).number : undefined) };
+    return { t, req: fileRequest({ path: t.path, name: t.name, ext, draft: t.draft }, picked !== undefined && !s ? selectedMarkdown(doc(), picked) : doc(), s, editing && main ? v.state.doc.lineAt(main.head).number : undefined, editing && main ? spotOf(t.path, v.state.doc, s ? main.from : main.head).hash : undefined) };
   };
   /** The words selected in the file or its Preview, for "Send to…" on the shell's card beside them. Words selected anywhere else here are not the file's. */
   const selectedRequest = () => {
@@ -2069,6 +2073,18 @@ export function App() {
     const { t, req } = now;
     if (!req) { mini.ui.toast("There is no text in this file to send."); return; }
     await sendTo(mini, req, () => { if (activeRef.current === t.path) view.current?.focus(); });
+  };
+
+  /** The task the cursor's line makes: its TODO, or what the last command said is wrong with it (lineTask.ts). */
+  const taskHere = (): LineTask | null => {
+    const v = view.current, t = tabsRef.current.find((x) => x.path === activeRef.current);
+    if (!v || !showEditor || t?.kind !== "text" || t.draft) return null;
+    const line = v.state.doc.lineAt(v.state.selection.main.head).number;
+    return lineTask({ path: t.path, name: t.name, ext: extname(t.name) }, v.state.doc, line, runErrors.errors.find((e) => e.file === t.path && e.line === line && !e.warning)?.words);
+  };
+  const makeTask = (task: LineTask) => {
+    setMoreMenu(null);
+    void Promise.resolve(mini.intents.send(task.send)).catch(() => mini.ui.toastError("The Editor could not hand this line over. Try again."));
   };
 
   /** "Add to a task…": Board asks which task. Mini itself says when no app takes it, so only a send that broke is said here. */
@@ -2525,6 +2541,7 @@ export function App() {
   const shown: Shown = plain === "edit" && grid.shows(gridTab) ? "table" : plain === "edit" && outline.shows(tab) ? "outline" : plain === "edit" && logs.shows(tab) ? "log" : plain;
   if (shown === "table" || shown === "outline" || shown === "log") modeRef.current = shown;
   const showEditor = isText && shown === "edit";
+  const taskRow = moreMenu && showEditor ? taskHere() : null;
   const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
   const pageCommands = usePageCommands(tab, isMd, neighbours);
   const { desk: comments, open: commentsOpen, openShared } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
@@ -3047,6 +3064,7 @@ export function App() {
           <Rare n={2} rows={(showEditor ? 1 : 2) + (neighbours.files ? 1 : 0) + (neighbours.terminal ? 1 : 0)}>{tab && !tab.draft && <PathRows path={tab.path} to={neighbours} run={(fn) => () => { setMoreMenu(null); fn(); }}
             withLine={showEditor ? () => (view.current && activeRef.current === tab.path ? pathWithLine(tab.path, view.current.state) : undefined) : undefined} />}</Rare>
           <Rare n={6}>{isText && <MenuItem icon="send" sub={showEditor && picked && picked.to > picked.from ? "Only the text you selected" : undefined} onClick={() => void sendFile()}>{SEND_TO}</MenuItem>}</Rare>
+          {taskRow && <MenuItem icon="check" sub={`Line ${cursor.current.line}`} onClick={() => makeTask(taskRow)}>{taskRow.label}</MenuItem>}
           <Rare n={14}>{tab && !tab.draft && !tab.unavailable && <MenuItem icon={TASK_LINK_ICON} onClick={() => fileOnTask(tab.path, tab.name)}>{TASK_LINK_LABEL}</MenuItem>}</Rare>
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
             <MenuSep />

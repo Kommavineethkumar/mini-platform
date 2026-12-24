@@ -12,7 +12,7 @@ export interface LinkAnswer extends WentTo { handle: string }
 export const LINK_IDS_MAX = 6, LINK_ID_MAX = 200;
 const HANDLE = /^[a-z0-9-]{8,64}$/i;
 /** View params that say where in the item to look, not which item it is: they change while the item stays the same. */
-const NOT_THE_ITEM = new Set(["day", "date", "line", "column", "page", "quote", "scroll", "tab", "panel", "mode"]);
+const NOT_THE_ITEM = new Set(["day", "date", "line", "column", "hash", "page", "quote", "scroll", "tab", "panel", "mode"]);
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** The ids a way back names its item with: its plain text and number params, sorted, without the ones that only say where to look. */

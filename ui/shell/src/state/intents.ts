@@ -110,7 +110,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "task.link" ? "keeps links on tasks" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" || intent === "open.table" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "find.text" ? "finds text in your files" : intent === "task.link" ? "keeps links on tasks" : intent === "task.draft" ? "makes tasks" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -121,7 +121,7 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "task.link", "task.draft"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
  * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names, a text to find and a link for a task, when that one app opens a view for it.

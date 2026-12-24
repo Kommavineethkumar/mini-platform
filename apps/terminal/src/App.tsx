@@ -37,6 +37,7 @@ import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, t
 import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { aroundSelection, outputRequest } from "./sendTo";
+import { errorTask, markAt, openAtOf } from "./errorTask";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { EditorFolderRow } from "./editorFolder";
 import { findSend, findable } from "./findInFiles";
@@ -1489,7 +1490,15 @@ export function App() {
       if (!live.current.has(id) && !sessionsRef.current.some((session) => session.id === id)) return;
       if (historyFeed.finished(id, e.command)) saveHistory();
     });
+    /** A task made of an error leads back here, and from here to that line in the Editor. */
+    const openAt = (params: unknown): boolean => {
+      const to = openAtOf(params);
+      if (to) void mini.intents.send(to).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
+      return !!to;
+    };
+    openAt(mini.view.params);
     const offParams = mini.on("params", (params) => {
+      if (openAt(params)) return;
       requestedSession = sessionParam(params);
       if (!requestedSession) return;
       // Living seams: "Go to where it came from" names a session that may have been closed since; say so rather than wait.
@@ -2151,6 +2160,11 @@ export function App() {
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
           places={menu.places && { label: menu.places.label, sub: menu.places.sub, open: () => sendOff((menu.places as SelectedPlaces).send) }}
+          makeTask={menu.places?.error && (() => {
+            const at = menu.places?.error, s = activeLive(), text = selectionRef.current, around = s && aroundSelection(s.term);
+            setMenu(null);
+            if (at) void markAt(at, (path) => mini.fs.read(path)).then((hash) => sendOff(errorTask(at, text, hash, around)));
+          })}
           findFiles={toFind && !menu.places ? () => sendOff(findSend(toFind)) : undefined}
           tell={tellNow ? { words: TELL_WORDS[tellNow.kind], askNew: () => { setMenu(null); last.askNew(); } } : undefined}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
@@ -2238,6 +2252,8 @@ function TerminalMenu(p: {
   copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
   /** The selection names lines in files: open them in the Editor. */
   places?: { label: string; sub?: string; open: () => void } | null;
+  /** The selection says what is wrong at one line of a file: a task about it, with the way back to that line. */
+  makeTask?: (() => void) | undefined;
   /** The selection is a word or a short line: look for it in the workspace's files, in the Editor. */
   findFiles?: () => void;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
@@ -2271,6 +2287,7 @@ function TerminalMenu(p: {
     <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
       {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
       {p.selected && p.places && <MenuItem icon="code" onClick={p.places.open} sub={p.places.sub}>{p.places.label}</MenuItem>}
+      {p.selected && p.makeTask && <MenuItem icon="check" onClick={p.makeTask}>Make a task of this error…</MenuItem>}
       {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
       {!p.selected && p.runAgain && <>
         <MenuItem icon="refresh" onClick={p.runAgain} shortcut={sk("runAgain")}>Run the last command again</MenuItem>

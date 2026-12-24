@@ -1,24 +1,15 @@
 // Finding a line again in a file that changed: a short hash of how the line read, never its words. Pure.
 import type { Text } from "@codemirror/state";
+import { lineHash } from "@mini/kit/src/lineHash";
 import { maySecret } from "./gitchanges/secrets";
+
+export { lineHash };
 
 /** 1-based. `hash`: how the line read (`lineHash`), when that is known. */
 export interface Spot { line: number; column: number; top?: number; hash?: string }
 
 /** How many lines up and down the same line is looked for. */
 export const NEAR_LINES = 400;
-/** Of a line only this much counts, so one very long line does not slow typing. */
-const HASHED = 400;
-
-/** A short hash (FNV-1a) of a line without the space around it, or undefined for one too short to tell from others. */
-export function lineHash(text: string): string | undefined {
-  const s = text.slice(0, HASHED).trim();
-  if (s.length < 3) return undefined;
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return (h >>> 0).toString(36);
-}
-
 /** The place of `head` in `doc`; without a hash for a file that may hold passwords or keys. */
 export function spotOf(path: string, doc: Text, head: number, top?: number): Spot {
   const l = doc.lineAt(Math.min(head, doc.length)), hash = maySecret(path) ? undefined : lineHash(l.text);

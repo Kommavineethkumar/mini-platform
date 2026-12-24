@@ -49,9 +49,9 @@ export async function actionPath(input: unknown, stat: Stat): Promise<string> {
   return relPath(inside ?? input);
 }
 
-/** The data of `open.file {path, mime?, page?: {line, column?}}` as the Editor's own view params. */
-export function fileToOpen(data: unknown): { path?: unknown; line?: unknown; column?: unknown } {
+/** The data of `open.file {path, mime?, page?: {line, column?, hash?}}` as the Editor's own view params. */
+export function fileToOpen(data: unknown): { path?: unknown; line?: unknown; column?: unknown; hash?: unknown } {
   const d = data as { path?: unknown; page?: unknown } | null | undefined;
-  const page = d?.page as { line?: unknown; column?: unknown } | null | undefined;
-  return { path: d?.path, ...(page && typeof page === "object" ? { line: page.line, column: page.column } : {}) };
+  const page = d?.page as { line?: unknown; column?: unknown; hash?: unknown } | null | undefined;
+  return { path: d?.path, ...(page && typeof page === "object" ? { line: page.line, column: page.column, ...(page.hash !== undefined ? { hash: page.hash } : {}) } : {}) };
 }

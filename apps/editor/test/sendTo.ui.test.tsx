@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { fileRequest } from "../src/sendTo";
 
+/** How the line read, as a mark: it finds the line again when it moved (src/lineTask.ts). */
+const HASH = expect.stringMatching(/^[0-9a-z]+$/);
+
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const send = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
@@ -69,12 +72,12 @@ it("sends the file with what was typed, then only the selection, from the More m
   expect(row()?.previousElementSibling?.textContent).toBe("Open a terminal here");
   await click(row());
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: {
-    text: "```ts\n// new\nexport const one = 1;\nexport const two = 2;\n```", title: "util.ts", back: { view: "main", params: { path: "util.ts", line: 1 } } } });
+    text: "```ts\n// new\nexport const one = 1;\nexport const two = 2;\n```", title: "util.ts", back: { view: "main", params: { path: "util.ts", line: 1, hash: HASH } } } });
   await act(async () => { const l = v.state.doc.line(3); v.dispatch({ selection: { anchor: l.from, head: l.to } }); });
   await more();
   expect(row()?.textContent).toContain("Only the text you selected");
   await click(row());
-  expect(send.mock.calls[1]?.[0].data).toEqual({ text: "```ts\nexport const two = 2;\n```", title: "util.ts, line 3", back: { view: "main", params: { path: "util.ts", line: 3 } } });
+  expect(send.mock.calls[1]?.[0].data).toEqual({ text: "```ts\nexport const two = 2;\n```", title: "util.ts, line 3", back: { view: "main", params: { path: "util.ts", line: 3, hash: HASH } } });
   expect(mocks.write).not.toHaveBeenCalled();
 });
 
@@ -99,7 +102,7 @@ it("gives the shell's card the lines selected in the code, and words picked in P
   await act(async () => { const l = v.state.doc.line(2); v.dispatch({ selection: { anchor: l.from, head: l.to } }); });
   const select = (el: Node) => { const r = document.createRange(); r.selectNodeContents(el); document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(r); };
   select(v.contentDOM.querySelectorAll(".cm-line")[1] as Node);
-  expect(await words()).toEqual({ text: "```ts\nexport const two = 2;\n```", title: "util.ts, line 2", back: { view: "main", params: { path: "util.ts", line: 2 } } });
+  expect(await words()).toEqual({ text: "```ts\nexport const two = 2;\n```", title: "util.ts, line 2", back: { view: "main", params: { path: "util.ts", line: 2, hash: HASH } } });
   select(root.querySelector(".phead") as Node); // not the file's words
   expect(await words()).toBeNull();
   await click(root.querySelector<HTMLElement>('.trow[title="plan.md"]'));

@@ -113,6 +113,17 @@ function readPage(d: Record<string, unknown>, data: Record<string, unknown>): Ar
   };
 }
 
+/** One task written out by the app it is from (`task.draft`): a line of code with its TODO, or the error on it. `where` says what it is about. */
+export const DRAFT_INTENT = "task.draft";
+function readDraft(d: Record<string, unknown>, data: Record<string, unknown>): Arrival | null {
+  const title = titled(oneLine(data.title, READ_MAX)), notes = clean(data.notes, READ_MAX).trim();
+  if (!hasWords(title)) return null;
+  return {
+    key: digest(JSON.stringify([d.from, data.title, notes])), from: originOf(d.from, data.where, data.back),
+    title, notes: cutTo(notes, LIST_NOTES_MAX), cut: notes.length > LIST_NOTES_MAX, due: null, list: null, listFirst: false,
+  };
+}
+
 /** A title within the board's limit, cut between words. */
 const titled = (words: string): string => (words.length > LIST_TITLE_MAX ? `${cutTo(words, LIST_TITLE_MAX - 1).replace(/\s+\S*$/, "")}…` : words);
 
@@ -121,6 +132,7 @@ export function readArrival(delivery: unknown, today: string): Arrival | null {
   const d = rec(delivery), data = rec(d?.data);
   if (!d || !data) return null;
   if (d.intent === "share.url") return readPage(d, data);
+  if (d.intent === DRAFT_INTENT) return readDraft(d, data);
   if (d.intent !== "share.text") return null;
   const text = clean(data.text, READ_MAX).trim();
   if (!hasWords(text)) return null;

@@ -61,7 +61,9 @@ const KNOWN: Record<string, Known> = {
   // apps/editor/src/App.tsx openParams
   "dev.mini.editor": { name: "Editor", icon: "code", thing: pathOnly, read: (p) => {
     const path = insidePath(p.path);
-    return path && only(p, ["path", "line"]) && (p.line === undefined || count(p.line, 10_000_000)) ? { path, ...(p.line !== undefined ? { line: p.line } : {}) } : null;
+    // `hash`: how the line read, which finds it again when it moved (apps/editor/src/lineTask.ts).
+    return path && only(p, ["path", "line", "hash"]) && (p.line === undefined || count(p.line, 10_000_000)) && (p.hash === undefined || matches(p.hash, /^[0-9a-z]{1,7}$/))
+      ? { path, ...(p.line !== undefined ? { line: p.line } : {}), ...(p.hash !== undefined ? { hash: p.hash } : {}) } : null;
   } },
   // apps/reader/src/policy.ts openTarget, requirePdfPath
   "dev.mini.reader": { name: "Reader", icon: "book", thing: pathOnly, read: (p) => {

@@ -35,6 +35,13 @@ const withoutIntent = (params: Record<string, unknown>): Record<string, unknown>
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
+/** A task's way back to the line an error named (`openAt`): Terminal hands it to the Editor, once. */
+const TERMINAL = "dev.mini.terminal";
+const withoutPlace = (appId: string, params: Record<string, unknown>): Record<string, unknown> | undefined => {
+  if (appId !== TERMINAL || !("openAt" in params)) return params;
+  const { openAt: _openAt, ...rest } = params;
+  return Object.keys(rest).length ? rest : undefined;
+};
 const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === REMOTE && REMOTE_ONCE.has(params.intent)));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -42,6 +49,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 /** A view's params once its frame has them. The same object when there was no hand-off in it. */
 export function withoutHandoff(appId: string, params: unknown): unknown {
   if (isRecord(params) && usedOnce(appId, params)) return withoutIntent(params);
+  if (isRecord(params) && appId === TERMINAL) return withoutPlace(appId, params);
   if (appId !== AGENT || !isRecord(params) || !Object.keys(params).some((k) => ONCE.has(k))) return params;
   const rest = Object.fromEntries(Object.entries(params).filter(([k]) => !ONCE.has(k)));
   return Object.keys(rest).length ? rest : undefined;
@@ -53,6 +61,7 @@ export function restingParams(appId: string, params: unknown): unknown {
   // A pane showing an app of another workspace (D103) keeps that app's params inside its own.
   if (appId === "core") return typeof params.app === "string" && isRecord(params.params) ? { ...params, params: restingParams(params.app, params.params) } : params;
   if (usedOnce(appId, params)) return withoutIntent(params);
+  if (appId === TERMINAL) return withoutPlace(appId, params);
   if (appId !== AGENT || !(params.send === true || params.source === "palette")) return params;
   const { send: _send, source, ...rest } = params;
   // The Agent sends whatever the search bar hands it, so that name is not kept either.
