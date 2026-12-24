@@ -1,3 +1,4 @@
+import { PICTURE_SENT, pictureRequest, smallPicture } from "@mini/sdk/picture";
 import { SEND_TO, sendFileText, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
@@ -20,7 +21,8 @@ import { isTableFile, TableView, useTablesLab } from "./tables/TableView";
 import { Through } from "./Through";
 import { TrashSheet } from "./TrashSheet";
 import { followFolder } from "./followFolder";
-import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
+import { joinPath, normalizePath, pathSafety, requireLeafName, WORKSPACE } from "./policy";
+import { PictureProblem, readPicture } from "./previews/bytes";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { dryRowMark } from "./barPreview";
 import { useBarFill } from "./barFill";
@@ -1811,7 +1813,19 @@ export function App() {
     mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
   /** "Send to…": the open file's words (prose as written, code as a block) to an app the person picks. Not while it is being
    *  edited here, and not for a file with no text to show: a picture or a PDF is opened or copied, not read out. */
+  const sendsPicture = !edit && preview?.kind === "image" && !!selection && !pathSafety(selection).blocked;
   const sendable = !edit && !!rawText(preview)?.trim();
+  /** The open picture: a small copy, without where a photo was taken, and the way back to the file here. The file stays where it is. */
+  const sendPicture = async (file: string) => {
+    const name = basename(file), focused = document.activeElement, workspace = mini.context?.workspace;
+    const size = preview?.kind === "image" ? preview.size : undefined;
+    let req = null;
+    try { const copy = await smallPicture((await readPicture(file, size, workspace)).blob, PICTURE_SENT); req = copy && pictureRequest(copy, { title: name, back: { view: "main", params: { path: file } } }); }
+    catch (e) { mini.ui.toastError(e instanceof PictureProblem ? e.message : `${name} could not be read.`); return; }
+    if (workspace !== mini.context?.workspace) return;
+    if (!req) { mini.ui.toastError(`${name} could not be opened as a picture.`); return; }
+    await sendTo(mini, req, () => { if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true }); });
+  };
   const sendFile = async (file: string) => {
     const name = basename(file), focused = document.activeElement;
     const req = sendTextRequest({ text: sendFileText(rawText(preview) ?? "", /[^.]\.([^.]+)$/.exec(name)?.[1] ?? ""), title: name, back: { view: "main", params: { path: file } } });
@@ -2191,6 +2205,7 @@ export function App() {
       ...editorRow(file, preview, () => preview.kind === "html" && !edit ? undefined : changed.line() ?? lineInView(previewBody.current), unsaved),
       terminalRow(file, "file"),
       ...askRow(file, () => edit ? currentDraft.current : rawText(preview), unsaved),
+      ...(sendsPicture ? [{ key: "send-file", label: SEND_TO, icon: "send" as const, onSelect: () => void sendPicture(file) }] : []),
       ...(sendable ? [{ key: "send-file", label: SEND_TO, icon: "send" as const, onSelect: () => void sendFile(file) }] : []),
     ];
     const copyTo: MoreRow = { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", file) };
