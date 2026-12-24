@@ -19,7 +19,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Search history](#search-history) | Searches pages visited (private tabs are never recorded). | Reads |
 | [List bookmarks](#list-bookmarks) | Lists bookmarks and their folders, all of them or only the newest, those added since a time, those in one folder or those with given addresses. | Reads |
 | [See the team's pages](#see-the-teams-pages) | Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, and the notes the team keeps on whole sites. | Reads |
-| [Say what a page watch would look for](#say-what-a-page-watch-would-look-for) | Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. | Reads |
+| [Say what Mini would look for on a page](#say-what-mini-would-look-for-on-a-page) | Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. | Reads |
 | [List watched pages](#list-watched-pages) | The pages Mini checks for the person, what each looks for, how the last check went and when the next one is. | Reads |
 | [List watched pages to choose from](#list-watched-pages-to-choose-from) | The pages that are watched now, by name and address, for the person to choose one in Recipes. | Reads |
 | [List the checks of a watched page](#list-the-checks-of-a-watched-page) | The last checks of one watched page, newest first: what each found and which lines were new or gone. | Reads |
@@ -44,10 +44,10 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Press a key](#press-a-key) | Presses a key or chord, on the element with this ref or on whatever has focus: Enter, Escape, ArrowDown, Control+a. | Sends |
 | [Choose an option](#choose-an-option) | Chooses options in the dropdown or list with this ref, by their text or value. | Sends |
 | [See a page as anyone would](#see-a-page-as-anyone-would) | Looks at one page signed in nowhere, before it is watched for a team. | Sends |
-| [Try a page watch](#try-a-page-watch) | Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. | Sends |
+| [Try watching a page](#try-watching-a-page) | Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. | Sends |
 | [Watch a page](#watch-a-page) | Monitors a web page: checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. | Sends |
-| [Change a page watch](#change-a-page-watch) | Changes what a watch looks for, how often, or its page. | Sends |
-| [Pause a page watch](#pause-a-page-watch) | Stops checking a page until it is asked to go on (paused: false). | Sends |
+| [Change how a page is watched](#change-how-a-page-is-watched) | Changes what a watch looks for, how often, or its page. | Sends |
+| [Pause a watched page](#pause-a-watched-page) | Stops checking a page until it is asked to go on (paused: false). | Sends |
 | [Check a watched page now](#check-a-watched-page-now) | Looks at a watched page now, whatever its schedule. | Sends |
 | [Read the prices on a page](#read-the-prices-on-a-page) | Looks at a public page once and answers every price on it that is paid again and again, with its plan and how often it is paid. | Sends |
 | [Close tabs the agent picked](#close-tabs-the-agent-picked) | Closes the person's open tabs by id, after they approve it. | Deletes |
@@ -522,7 +522,7 @@ It takes nothing.
 | `count` | number |  |
 | `untrusted` | object |  |
 
-## Say what a page watch would look for
+## Say what Mini would look for on a page
 
 `browser.watch.plan.v1`
 
@@ -1291,7 +1291,7 @@ const out = await ctx.invoke("browser.team.watch.look.v1", { url: "https://examp
 | `says` | string |  |
 | `already` | boolean |  |
 
-## Try a page watch
+## Try watching a page
 
 `browser.watch.try.v1`
 
@@ -1372,7 +1372,7 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | `check` | object | at, result (match, true, no, unsure, first, again, failed), added and gone (lines of the page), quote and problem. The lines and the quote are the page's own words, untrusted. |
 | `alreadyTrue` | boolean |  |
 
-## Change a page watch
+## Change how a page is watched
 
 `browser.watch.edit.v1`
 
@@ -1413,7 +1413,7 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 | --- | --- | --- |
 | `watch` | object | The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted. |
 
-## Pause a page watch
+## Pause a watched page
 
 `browser.watch.pause.v1`
 
