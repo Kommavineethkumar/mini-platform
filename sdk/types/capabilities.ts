@@ -92,6 +92,7 @@ const CAPABILITY_USE: Record<(typeof CAPABILITY_IDS)[number], string> = {
   "skills.write": "save skills",
   "shell.launcher": "change the launcher",
   "web.pdf": "save PDFs from the web",
+  "net.listen": "answer other programs on this computer",
 };
 
 /** The host's refusal of an access the person declined or took back: what it is in plain words, and where to allow it. */

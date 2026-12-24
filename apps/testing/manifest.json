@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.testing",
   "name": "Tests",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Send a request to a web API, read the answer, and turn what you see into checks that pass or fail. Then run the whole set again with one press.",
   "icon": "icon.svg",
@@ -130,6 +130,9 @@
       "type": "boolean",
       "title": "Labs: Pretend server",
       "description": "Let a collection stand in for the real server, at an address only this computer can reach, while Tests is open. Your own program gets the answers you kept, and you can make it slow, failing or down on purpose and see every call that comes in. Only you can start it, never an agent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAgentRuns",
       "type": "boolean",
       "title": "Labs: Let the Agent run your tests",

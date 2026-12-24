@@ -72,8 +72,6 @@ run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed i
 
     node tools/e2e/testing-more.e2e.mjs --binary <path/mini>   # the Labs additions, with two servers that differ
     node tools/e2e/testing-pretend.e2e.mjs --binary <path/mini>  # the pretend server, called over plain HTTP
-
-All but the first two need the built shell and a few variables, listed at the top of each file.
     node tools/e2e/testing-agent.e2e.mjs --binary <path/mini>  # the Agent runs a collection, with a scripted model
 
-`testing-keys`, `testing-pages` and `testing-agent` need the built shell and a few variables, listed at the top of each file.
+`testing-keys`, `testing-pages`, `testing-pretend` and `testing-agent` need the built shell and a few variables, listed at the top of each file.

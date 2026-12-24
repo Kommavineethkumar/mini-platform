@@ -9,7 +9,7 @@ import worker from "../src/worker";
 describe("manifest", () => {
   it("is valid, and is what the code says it is", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    expect(manifest).toMatchObject({ id: APP_ID, name: "Tests", version: "1.3.0", category: "developer" });
+    expect(manifest).toMatchObject({ id: APP_ID, name: "Tests", version: "1.4.0", category: "developer" });
   });
   it("asks for the network, a vault, the Browser's page checks, a schedule, a notice, a port of this computer and storage, and nothing else", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["net.fetch", "vault", "actions.invoke", "shell.views", "schedule", "notify", "net.listen", "storage.kv"]);
