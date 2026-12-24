@@ -16,11 +16,13 @@ export interface Marks {
   of: (message: string) => readonly Mark[];
   /** Puts one's own mark on a message, or takes it off. Absent where there is none to put. */
   press?: (m: { id: string; seq: number }, emoji: string) => void;
+  /** Whether the portal lets people correct or take back what they wrote here. */
+  canChange: boolean;
 }
 
 export function useMarks({ account, org, conversation, me, items, ready }: { account: string; org: string; conversation: string; me: string; items: readonly ChatMessage[]; ready: boolean }): Marks {
   const [rows, setRows] = useState<ReadonlyMap<string, Marked>>(new Map());
-  const [can, setCan] = useState(false);
+  const [can, setCan] = useState({ react: false, change: false });
   const held = useRef(rows);
   const put = (next: ReadonlyMap<string, Marked>) => { held.current = next; setRows(next); };
   // One visit of one conversation: what was asked during another is dropped.
@@ -37,7 +39,7 @@ export function useMarks({ account, org, conversation, me, items, ready }: { acc
       const began = clock.current, limit = Math.min(SPAN, to - from);
       const got = await api.messageMarks(account, org, conversation, from, limit).catch(() => null);
       if (!got || here !== visit.current) return;
-      setCan(got.canReact);
+      setCan({ react: got.canReact, change: got.canChange });
       put(patched(held.current, from, from + limit, got.reactions, (id) => presses.current.has(id) || (touched.current.get(id) ?? 0) > began));
     }
   }, [account, org, conversation]);
@@ -45,7 +47,7 @@ export function useMarks({ account, org, conversation, me, items, ready }: { acc
   useEffect(() => {
     visit.current++;
     presses.current = new Map(); touched.current = new Map(); covered.current = 0;
-    put(new Map()); setCan(false);
+    put(new Map()); setCan({ react: false, change: false });
     return () => { visit.current++; };
   }, [account, org, conversation]);
 
@@ -65,7 +67,7 @@ export function useMarks({ account, org, conversation, me, items, ready }: { acc
     const again = () => { if (covered.current) void read(span.current.oldest - 1, span.current.newest); };
     const offs = [
       mini.on?.("portal.event", (e) => {
-        if (e?.action !== "message.reacted" || e.account !== account || bare(String(e.orgId ?? "")) !== org || e.targetId !== conversation) return;
+        if ((e?.action !== "message.reacted" && e?.action !== "message.changed") || e.account !== account || bare(String(e.orgId ?? "")) !== org || e.targetId !== conversation) return;
         const seq = (e.detail as { seq?: unknown } | undefined)?.seq;
         if (typeof seq === "number" && covered.current && seq >= span.current.oldest) void read(seq - 1, seq);
       }),
@@ -94,5 +96,5 @@ export function useMarks({ account, org, conversation, me, items, ready }: { acc
   };
 
   const of = useCallback((id: string) => rows.get(id)?.marks ?? NONE, [rows]);
-  return { of, ...(can ? { press } : {}) };
+  return { of, canChange: can.change, ...(can.react ? { press } : {}) };
 }
