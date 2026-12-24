@@ -97,15 +97,26 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     const b2 = await openCards(ben.mini);
     await has("Ben", [...many.slice(1), "from Asha", "tres"]); await has("Vic", [...many.slice(1), "from Asha", "tres"]);
 
+    // Ben takes a card out by mistake and is gone. Asha sees who it was, and it is back for everyone, Ben's reviews of it too.
+    const was = await vic.mini.collab.room<{ was: { by: string }[]; gone?: true }>(`was-${id}`, { presenceMs: 0 });
+    await act("Ben", "flashcards.cards.delete.v1", { deck: "Spanish", cards: [w0] });
+    await has("Asha", [...many.slice(1), "tres"]); await has("Vic", [...many.slice(1), "tres"]);
+    await until("what was taken out", () => was.entries().some((e) => e.value.gone && e.value.was[0]?.by === "Ben"));
+    await a2.press("Spanish"); await a2.press("More"); await a2.menu("Cards taken out");
+    await until("the card and who took it out", () => document.querySelector("[role=dialog]")?.textContent?.includes("Ben took it out today."));
+    await a2.confirm("Put back: from Asha");
+    await has("Ben", [...many.slice(1), "from Asha", "tres"]); await has("Vic", [...many.slice(1), "from Asha", "tres"]);
+    await a2.press("All decks");
+
     // What is in the rooms: the words of this deck, and nothing of the other one or of anyone's reviews.
-    expect(JSON.stringify([...room.entries(), ...list.entries()].map((e) => e.value))).not.toMatch(/secret|Private|plan|paused|reps/);
+    expect(JSON.stringify([...room.entries(), ...list.entries(), ...was.entries()].map((e) => e.value))).not.toMatch(/secret|Private|plan|paused|reps/);
 
     // Asha stops sharing: the rooms are empty, and everyone keeps the cards.
     await a2.press("Spanish"); await a2.press("More"); await a2.menu("Stop sharing"); await a2.confirm("Stop sharing");
-    await until("empty rooms", () => room.entries().length === 0 && list.entries().length === 0 && ways.entries().length === 0);
+    await until("empty rooms", () => room.entries().length === 0 && list.entries().length === 0 && ways.entries().length === 0 && was.entries().length === 0);
     await b2.says("Spanish is no longer shared with"); await vic.says("Spanish is no longer shared with");
     for (const who of ["Asha", "Ben", "Vic"]) expect(await cards(who), who).toHaveLength(261);
-    room.close(); list.close(); ways.close();
+    room.close(); list.close(); ways.close(); was.close();
     for (const p of [a2, b2, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 90_000);

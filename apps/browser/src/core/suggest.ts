@@ -18,6 +18,8 @@ export interface Suggestion {
   tabId?: string;
   /** On a "site" row: picking it keeps the field open and searches this site (core/siteSearch.ts). */
   site?: SiteScope;
+  /** On a "team" row: it is the page of the very "go/name" that was typed, so Enter opens it (core/teamLinks.ts). */
+  link?: true;
 }
 
 export interface SuggestInput {

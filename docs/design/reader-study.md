@@ -55,7 +55,8 @@ with a team or send it on to Builder or Creative.
   with Undo. A copy, with the first file still there, starts with none.
   Nothing goes to a server or another person until you send it yourself: onto a board, into a note, or to the Agent.
 - **Private to you and Notes.** `kept.items` gives excerpts to the Notes app acting for you, and to nobody else: no agent run,
-  no other app, and nothing while Study is off.
+  no other app, and nothing while Study is off. A search there looks in all of an excerpt and in your words on it, and an
+  excerpt goes into a note whole.
 - **Positions are page fractions.** An excerpt keeps its lines as fractions of the page, plus the rotation they were
   taken at, so it lands in the same place at any zoom, in any pane size and after the page is turned.
 - **Calm by default.** The Excerpt button shows only while words are selected on a page. On the board, only selected

@@ -41,8 +41,8 @@ export interface DoorState {
   /** The team's guidelines are open. */
   guiding: boolean;
   closeGuide: () => void;
-  /** The shared chat to show, when a link named one. `n` counts the asks, so the same link works twice. */
-  asked: { id: string; n: number } | undefined;
+  /** The shared chat to show, when a link named one. `n` counts the asks, so the same link works twice; `at` is the workspace it came in. */
+  asked: { id: string; n: number; at?: string } | undefined;
   /** What this device notes about its shares changed. */
   noted: () => void;
   notes: number;
@@ -73,6 +73,27 @@ export function useShares(c: Controller, door: DoorState, chatId: string | undef
   }, [found, of, chatId]);
 }
 
+/**
+ * Another chat came on screen, so the page that stood there goes. Not when Mini brought that chat back itself, at the start or in
+ * another workspace, after a link asked for a shared one: the link is what the person pressed, and their chat waits behind it.
+ */
+export function useChatShown(c: Controller, door: DoorState, chatId: string | undefined, showChat: () => void): void {
+  const first = useRef(true), done = useRef(0);
+  useEffect(() => {
+    const back = c.broughtBack, { asked } = door;
+    c.broughtBack = undefined;
+    const start = first.current;
+    first.current = false;
+    // Nothing stood there before the page was drawn, and a link may already have been heard.
+    if (start) return;
+    if (back && back.id === chatId && asked && asked.n > done.current && asked.at === c.mini.context?.workspace) {
+      if (chatId) done.current = asked.n;
+      return;
+    }
+    showChat();
+  }, [chatId]);
+}
+
 export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
   const scope = useTeam(c.mini);
   const [sharing, setSharing] = useState<{ chat: string; of: string }>();
@@ -83,7 +104,7 @@ export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
   const show = useRef(showPage);
   show.current = showPage;
   // Mini opens the Agent for a shared chat: a teammate's link, a hand-over, a mention.
-  const see = useMemo(() => (id: string) => { setAsked((now) => ({ id, n: (now?.n ?? 0) + 1 })); show.current(); }, []);
+  const see = useMemo(() => (id: string) => { setAsked((now) => ({ id, n: (now?.n ?? 0) + 1, at: c.mini.context?.workspace })); show.current(); }, [c]);
   useEffect(() => c.mini.shared?.onOpen?.(see), [c]);
   const key = scope?.key;
   const [asks, setAsks] = useState<{ of: string; all: Door["asks"] }>();

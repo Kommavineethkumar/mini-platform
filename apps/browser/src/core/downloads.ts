@@ -89,7 +89,8 @@ export function retainDownloads(rows: Download[], report?: Download): Download[]
   return rows.filter(row => row.state === "started" || row === report || remaining-- > 0);
 }
 
-export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !!d.path && /\.pdf$/i.test(d.name);
+/** A PDF of a private tab stays out of Reader, which keeps a copy in the workspace and remembers it. */
+export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !d.private && !!d.path && /\.pdf$/i.test(d.name);
 
 /**
  * Try again for a failed row: the same address is sent to the page that started it, and only while that page is still the

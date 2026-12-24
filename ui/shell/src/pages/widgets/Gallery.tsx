@@ -2,8 +2,8 @@
 // A card shows the widget's `preview` (static sample data, never fetched) and the places it can go. Adding a widget of an app that
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
 import type { ComponentChildren } from "preact";
-import { useId, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, sampleNow, type WgData } from "@mini/kit";
+import { useMemo, useRef, useState } from "preact/hooks";
+import { Button, Empty, Icon, MenuItem, Pill, Popover, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -20,6 +20,7 @@ import { shellToast } from "../common/shell";
 import { AppIcon } from "../common/ui";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
 import { installSource, type RichEntry } from "../library/logic";
+import { askedOf } from "../library/installSteps";
 
 /** Whether Schedule's River lab is on, which turns its Up next widget into the next two islands. Off when Schedule is not here. */
 async function riverOn(): Promise<boolean> {
@@ -85,11 +86,8 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
   const inSidebar = sidebarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const does = inPlaceLine(w.preview);
   const pre = prerequisite(w);
-  // Why a place is unavailable is said in a visible line under the buttons, and each disabled button points at its line, so the
-  // reason never hides in a hover title. "Already there" is said by the "In your sidebar" mark and by each place's own Remove button.
-  const uid = useId();
-  const offered = targets.filter((t) => !(t.target === "sidebar" && inSidebar));
-  const whyId = (t: TargetChoice) => (!t.enabled && t.why && !(t.target === "topbar" && inTopbar) ? `${uid}-why-${t.target}` : undefined);
+  // "Already there" is said by the "In your sidebar" mark and by each place's own Remove button, not as one more place.
+  const offered = targets.filter((t) => !(t.target === "sidebar" && inSidebar) && !(t.target === "topbar" && inTopbar));
   // The size picker is one radio group: one tab stop (the checked size), arrow keys and Home / End move the choice.
   const sizes = ORDER.filter((s) => w.sizes.includes(s));
   const sizesRef = useRef<HTMLSpanElement>(null);
@@ -131,17 +129,36 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
       </div>
       <div class="wg-foot">
         {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}</div>}
-        {offered.map((t) => { const id = whyId(t); return id && <div key={t.target} id={id} class="wg-note">{t.why}</div>; })}
         <div class="wg-actions">
-          {offered.map((t) => (
-            <Button key={t.target} size="sm" kind={t.target === "dashboard" && t.enabled && !quiet ? "primary" : ""} disabled={!t.enabled || busy} describedBy={whyId(t)}
-              onClick={() => onAdd(w, t.target, size)}>{t.label}</Button>
-          ))}
+          <AddTo title={w.title} places={offered} busy={busy} quiet={quiet} onPick={(t) => onAdd(w, t, size)} />
           {inSidebar && <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(inSidebar.id)}>Remove from sidebar</Button>}
           {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
         </div>
       </div>
     </article>
+  );
+}
+
+/**
+ * One Add button. With one place to go it names that place and adds at once; with more it opens the places, and one that is full
+ * says so there.
+ */
+function AddTo({ title, places, busy, quiet, onPick }: { title: string; places: readonly TargetChoice[]; busy: boolean; quiet?: boolean; onPick: (t: Target) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number }>();
+  const [only] = places;
+  if (!only) return null;
+  const kind = quiet ? "" : "primary";
+  if (places.length === 1 && only.enabled) return <Button size="sm" kind={kind} disabled={busy} onClick={() => onPick(only.target)}>{only.label}</Button>;
+  return (
+    <>
+      <Button size="sm" kind={kind} icon="plus" label={`Add ${title}`} haspopup="menu" expanded={!!at} disabled={busy}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }); }}>Add</Button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={240} label={`Where to add ${title}`} onClose={() => setAt(undefined)}>
+          {places.map((t) => <MenuItem key={t.target} disabled={!t.enabled} sub={t.enabled ? undefined : t.why} onClick={() => { setAt(undefined); onPick(t.target); }}>{t.label}</MenuItem>)}
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -167,7 +184,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, leve
     const pre = prerequisite(w);
     if (pre.kind === "install" && w.catalog) {
       const e = w.catalog as RichEntry;
-      setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category }, then: () => place(w, t, size) });
+      setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category, version: e.version, asks: askedOf(e) }, then: () => place(w, t, size) });
     } else if (pre.kind === "enable") {
       try { await api.enable(w.appId, true); } catch (e) { toast(explain(e), undefined, "error"); return; }
       await place(w, t, size);
