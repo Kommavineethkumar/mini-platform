@@ -131,15 +131,18 @@ a.btn { text-decoration: none; }
   .island .isl-act { display: none; }
 }
 /* With no sidebar and no title beside it, it is centred between the buttons, not in the window: at the window's middle it lay over the
-   bell on a phone, and on a tablet the row of buttons left it room for its last word only ("Review"). */
+   bell on a phone, and on a tablet the row of buttons left it room for its last word only ("Review"). With the Browser's bar on the
+   left it stays in the middle: from the edge it lay over Back, Reload and the address. */
 @media (max-width: 900px) {
-  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
-  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
 }
 .island-wrap { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: var(--r-pill); transition: box-shadow var(--dur-fast) var(--ease); }
 /* The shell's own pill keeps to the free middle of the band (--tb-room-w, frame/TopBand.tsx): in a narrow window a long
    title is cut short instead of the pill covering the sidebar button and the bell. Never below a readable 120 px. */
 .island-wrap[data-presenter="builtin"] { max-width: max(120px, var(--tb-room-w, 100vw)); }
+/* Beside the Browser's address it says less, so that the address says more than its first letters. */
+.topband:has(.bb-left) .island { max-width: min(320px, 40vw); }
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
 .island-wrap .island { box-shadow: none; background: transparent; color: var(--ink2); }
