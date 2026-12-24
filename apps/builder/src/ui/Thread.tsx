@@ -118,6 +118,11 @@ export interface ThreadProps {
   question?: ThreadQuestion;
   /** The last ask came to nothing. It stays in the chat, with why and a way on, until something else is sent. */
   unsent?: ThreadUnsent;
+  /**
+   * App first (docs/design/builder-no-code.md): the chat is only its box, under the app. It opens upwards while the person writes
+   * and while there is something to read or answer; every version is in the chat itself. Absent: the chat as a column.
+   */
+  docked?: boolean;
 }
 
 /** An ask that changed nothing: what was asked, and why in plain words. */
@@ -382,6 +387,24 @@ function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse:
   );
 }
 
+/** App first: the version on screen in one line, over the box: what Builder said, which version it is, and what can be seen of it. */
+function DockedTurn({ turn, version, newest, onShowChanges, where, onClose }: {
+  turn: Turn; version: number; newest: boolean; onShowChanges?: (turn: Turn) => void; where?: ThreadWhere; onClose?: () => void;
+}) {
+  return (
+    <article class="bd-dock-turn" aria-label={`Version ${version}, on screen`}>
+      <span class="bd-turn-mark ok" aria-hidden="true"><Icon name="check" size={14} /></span>
+      <p class="bd-turn-say">{turn.say || (turn.status === "stopped" ? "Stopped." : splitPointed(turn.ask).said)}</p>
+      <span class="bd-dock-meta">
+        <span class="num">Version {version}{newest ? "" : ". Later ones are kept"}</span>
+        {where && <button type="button" class="bd-turn-act" onClick={where.onShow}>Show me</button>}
+        {onShowChanges && turn.parent !== turn.sha && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
+      </span>
+      {onClose && <IconButton icon="down" size={14} label="Back to the app" onClick={onClose} />}
+    </article>
+  );
+}
+
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
 /** The newest thing the person asked for, in their words (not where they pointed), to bring back into the box; undefined before the first ask. */
 export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined {
@@ -403,7 +426,7 @@ export function handIn(text: string, ask: string): string {
   return kept ? `${kept}\n${ask}` : ask;
 }
 
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent, docked = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -533,12 +556,55 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         : null)),
     ];
   };
+  // App first: what keeps the box open. What Builder just answered stays until the person goes back to the app (the window's
+  // focus moves into its frame) or presses Close.
+  const [inside, setInside] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  const seen = useRef(turns.length);
+  useEffect(() => {
+    if (turns.length > seen.current) setFresh(true);
+    seen.current = turns.length;
+  }, [turns.length]);
+  useEffect(() => {
+    if (!docked) return;
+    const away = () => { if (document.activeElement instanceof HTMLIFrameElement) { setFresh(false); setInside(false); } };
+    window.addEventListener("blur", away);
+    return () => window.removeEventListener("blur", away);
+  }, [docked]);
+  const failedNow = last !== undefined && head === lastIndex && last.status === "failed" && !running;
+  const held = running !== undefined || planQuestion !== undefined || unsent !== undefined || failedNow || pinned.length > 0 || text.trim() !== ""
+    || ask?.answering !== undefined || ask?.problem !== undefined || (lineUp?.waiting.length ?? 0) > 0;
+  const open = !docked || held || inside || fresh;
+  const close = () => {
+    setFresh(false);
+    setInside(false);
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && chat.current?.contains(at)) at.blur();
+  };
+  const latest = ask?.asked.filter((a) => a.after >= turns.length) ?? [];
+  const dockLog = !docked ? null : (
+    <>
+      {failedNow ? turnAt(lastIndex) : last && !running && !planQuestion && !unsent && (
+        <DockedTurn turn={turns[head] ?? last} version={(turns[head] ? head : lastIndex) + 1} newest={head === lastIndex} onShowChanges={onShowChanges}
+          {...(where && turns[head]?.sha === where.sha ? { where } : {})} onClose={held ? undefined : close} />
+      )}
+      {!failedNow && latest.slice(-1).map((a) => <AskedView key={a.q} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />)}
+    </>
+  );
   return (
-    <section ref={chat} class="bd-thread" aria-label="Chat">
+    // A press beside the words must not take the focus out of the docked box, which would close it under the pointer.
+    <section ref={chat} class={docked ? "bd-thread bd-docked" : "bd-thread"} aria-label="Chat" {...(docked ? { "data-open": open ? "true" : "false" } : {})}
+      onFocusCapture={() => setInside(true)}
+      onBlurCapture={(e) => { if (!(e.relatedTarget instanceof Node && chat.current?.contains(e.relatedTarget))) setInside(false); }}
+      onMouseDown={docked ? (e) => { if (e.target instanceof Element && !e.target.closest("textarea,input,.bd-turn-say,.bd-asked-say")) e.preventDefault(); } : undefined}
+      onKeyDown={docked ? (e) => { if (e.key === "Escape" && !e.defaultPrevented && !held) { e.preventDefault(); close(); } } : undefined}>
+      <div class="bd-thread-card">
       {top}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
-        {folded > 0 && <EarlierTurns key={turns[0]?.id} turns={turns.slice(0, folded)} view={turnAt} />}
-        {turns.slice(folded).map((_, k) => turnAt(folded + k))}
+        {docked ? dockLog : <>
+          {folded > 0 && <EarlierTurns key={turns[0]?.id} turns={turns.slice(0, folded)} view={turnAt} />}
+          {turns.slice(folded).map((_, k) => turnAt(folded + k))}
+        </>}
         {ask?.answering && (
           // The answer is written word by word: silent here, and read once when it takes its place in the chat.
           <article class="bd-turn bd-asked" aria-busy="true" aria-live="off" aria-label={`You asked: ${ask.answering.q}`}>
@@ -681,6 +747,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             ? <IconButton icon="stop" label="Stop" onClick={stop} />
             : <IconButton icon="send" label="Send" onClick={send} disabled={!text.trim()} />}
         </div>
+      </div>
       </div>
     </section>
   );
