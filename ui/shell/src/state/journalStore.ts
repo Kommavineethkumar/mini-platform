@@ -150,7 +150,6 @@ effect(() => {
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const entryOf = (id: string): JournalEntry | undefined => journal.peek().entries.find((e) => e.id === id);
-const what = (e: JournalEntry) => e.roomName || e.sentence;
 
 /**
  * Reopen: put that moment back. A room comes back through Rooms (its arrangement, panes and tabs as the room keeps them);

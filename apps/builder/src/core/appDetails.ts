@@ -60,9 +60,12 @@ export function reachOf(app: AppDraft): Reach[] {
     .sort((a, b) => Number(b.asks) - Number(a.asks));
 }
 
-/** The names of the views in the page on screen: each view is a `<section data-tab="...">` (core/app/prompt.ts). */
+/**
+ * The names of the views in the page on screen: each view is a `<section data-tab="...">` (core/app/prompt.ts). A name the page's
+ * code fills in (`${view}`) is no name to show, so such an app has the screens its plan names.
+ */
 const tabsIn = (html: string): string[] =>
-  [...new Set([...html.matchAll(/<section\b[^>]*\bdata-tab="([^"<>]{1,40})"/gi)].map((m) => (m[1] ?? "").trim()).filter(Boolean))];
+  [...new Set([...html.matchAll(/<section\b[^>]*\bdata-tab="([^"<>${}]{1,40})"/gi)].map((m) => (m[1] ?? "").trim()).filter(Boolean))];
 
 const nameKey = (s: string) => fieldWords(s.replace(/-/g, " "));
 
