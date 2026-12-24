@@ -65,6 +65,10 @@ export interface Desk {
   shareDish?: (dish: { id: string; name: string }) => void;
   deleteDish: (dish: { id: string; name: string }) => Promise<void>;
   editDish: (id: string) => void;
+  /** Opens the window that reads recipes from a file. */
+  bringIn: () => void;
+  /** Opens the window that saves recipes as a file: all, or this one. */
+  takeOut: (dish?: { id: string; name: string }) => void;
   cook: (id: string, servings?: number) => void;
   /** Puts a text into Notes as a new note. Not there while Notes is not installed or is off. `done`: what is said then. */
   toNote?: (text: string, done: string) => void;

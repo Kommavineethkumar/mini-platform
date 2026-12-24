@@ -297,6 +297,9 @@ export type LabId =
   | "severaltasks"
   | "dueahead"
   | "inboxbrief"
+  | "walkcheckin"
+  | "herealready"
+  | "comesround"
   | "messagesbrief"
   | "findnote"
   | "relatednotes"
@@ -380,7 +383,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage";
+  | "collectpage" | "earliertimes";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1755,6 +1758,28 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsInboxBrief" },
   },
   {
+    id: "walkcheckin",
+    name: "Stand-up to check-in",
+    sentence: "The summary at the end of Walk the board also opens a small check-in form filled in from the walk: what is done, next and blocked, with who has it. You edit it, choose how it is going, and post it to the project's check-ins; nothing is sent before you press Post.",
+    where: "Board: More, Walk the board, at the end under Summary",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWalkCheckin" },
+    alsoNeeds: "walkboard",
+  },
+  {
+    id: "herealready",
+    name: "Is it here already?",
+    sentence: "While you type a new task's title, up to three tasks on this board whose titles mean nearly the same show under the box, to open with one press or to ignore.",
+    where: "On a board you can change: New task, or Add task under a column",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsHereAlready" },
+  },
+  {
+    id: "comesround",
+    name: "Tasks that come round",
+    sentence: "Set a task to come round every week, two weeks, month or few days; when its day has come, one line at the top of the board offers a new copy to add, skip or stop.",
+    where: "On a board you can change: open a task, More, then Comes round…",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsComesRound" },
+  },
+  {
     id: "messagesbrief",
     name: "Portal messages as briefs",
     sentence: "Portal's Messages read the way Board's Inbox does: whose turn it is, what is still asked, and an answer beside its question. Put one aside until later, and undo what you just sent.",
@@ -1938,6 +1963,13 @@ export const LABS: readonly Lab[] = [
     sentence: "From half an hour before a meeting, its card in Up next says who is coming, what there is to talk about and what last time left. With \"Have things ready for a meeting\" on, what you put on it opens from there too.",
     where: "Schedule, in Up next",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsGetReady" },
+  },
+  {
+    id: "earliertimes",
+    name: "Earlier times of a meeting",
+    sentence: "A repeating meeting keeps its thread: what was decided on earlier dates, what was to happen next and what nobody got to. One press talks about something again this time.",
+    where: "Schedule, in a repeating event: \"Earlier\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsEarlier" },
   },
   {
     id: "todos",
