@@ -267,7 +267,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const days = groupByDay(visible, now);
   const dayOf = new Map(days.length > 1 ? days.map(g => [g.rows[0]?.id, g.day] as const) : []);
   return (
-    <Popup label="Downloads" x={x} y={y} width={360} onClose={close}>
+    // Its rows say where the keyboard goes when one leaves: on the next row, never on that row's own Remove.
+    <Popup label="Downloads" x={x} y={y} width={360} onClose={close} ownPlace>
       <div class="dl-head">
         <h2 ref={heading} tabIndex={-1}
           onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</h2>

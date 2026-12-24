@@ -7,6 +7,8 @@ import { boardOf } from "./duplicate";
 import type { BoardEntry, PlacesKv } from "./place";
 
 export const boardsKey = (workspace: string): string => `mini.canvas.boards.v1:${encodeURIComponent(workspace)}`;
+/** How the room of a team board starts (teamBoards.ts), and its row's id with it. */
+export const TEAM_PREFIX = "canvas.team.";
 export const MAX_BOARDS = 100;
 export const TITLE_MAX = 80;
 /** How long a deleted board can be taken back. */
@@ -23,7 +25,8 @@ export interface Boards { v: 1; boards: OwnBoard[]; gone: OwnBoard[] }
 export const NONE: Boards = { v: 1, boards: [], gone: [] };
 
 export const isOwnBoard = (id: unknown): id is string => boardOf({ board: id }) === id && typeof id === "string";
-export const cleanTitle = (t: string): string => t.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+/** One line of at most TITLE_MAX; a cut leaves no half of an emoji and no space at the end, so cleaning twice changes nothing. */
+export const cleanTitle = (t: string): string => t.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).replace(/[\uD800-\uDBFF]$/, "").trim();
 
 function readList(v: unknown): OwnBoard[] {
   const out: OwnBoard[] = [];
@@ -40,7 +43,7 @@ export function readBoards(raw: unknown): Boards {
 }
 
 /** "Board 2", "Board 3": the first number no board has. The shared board is the first one. */
-export function nextTitle(b: Boards): string {
+export function nextTitle(b: Boards | { boards: readonly { title: string }[] }): string {
   for (let n = 2; ; n++) { const t = `Board ${n}`; if (!b.boards.some((x) => x.title === t)) return t; }
 }
 /** Whether a title is one `nextTitle` gave, not one the person wrote. */
@@ -83,15 +86,21 @@ export async function updateBoards(kv: PlacesKv, workspace: string, change: (b: 
 
 /** The board of the workspace or project: always there, and first. */
 export interface SharedBoard { key: string; title: string; subtitle: string }
+/** The team's other boards (teamBoards.ts), as this person may use them. */
+export interface TeamRows { boards: readonly { id: string; title: string }[]; canWrite: boolean }
+/** Under a row: whose board it is. */
+export const WHOSE = { me: "Board on this device", team: "Team board" } as const;
 type Row = Omit<BoardEntry, "lastActiveAt"> & { lastActiveAt?: number; order: number; state: { active?: boolean }; ownerInstance: string };
 
 export const boardActions = (): { id: string; label: string; destructive?: boolean }[] => [{ id: "rename", label: "Rename…" }, { id: "delete", label: "Delete board", destructive: true }];
+/** A team board is taken off everyone's list, and can be put back: nothing is deleted. */
+export const teamBoardActions = (): { id: string; label: string; destructive?: boolean }[] => [{ id: "rename", label: "Rename…" }, { id: "remove", label: "Remove for everyone", destructive: true }];
 
 /**
- * Every row Canvas shows: the shared board, the other pinned ones, then the person's own. `open` is the row of the board on screen in
+ * Every row Canvas shows: the shared board, the team's others, the other pinned ones, then the person's own. `open` is the row of the board on screen in
  * this view (`me`). A row another view has open keeps saying so.
  */
-export function boardRows(o: { have: readonly SidebarEntry[]; shared: SharedBoard | null; pins: readonly BoardEntry[]; boards: readonly OwnBoard[]; open: string | null; me: string }): Row[] {
+export function boardRows(o: { have: readonly SidebarEntry[]; shared: SharedBoard | null; team?: TeamRows | null; pins: readonly BoardEntry[]; boards: readonly OwnBoard[]; open: string | null; me: string }): Row[] {
   const was = new Map(o.have.map((e) => [e.id, e]));
   const own = (id: string): Pick<Row, "state" | "ownerInstance"> => {
     if (o.open === id) return { state: { active: true }, ownerInstance: o.me };
@@ -101,8 +110,10 @@ export function boardRows(o: { have: readonly SidebarEntry[]; shared: SharedBoar
   const pinned = o.shared && o.pins.find((p) => p.id === o.shared?.key);
   const first = pinned ?? (o.shared ? { id: o.shared.key, kind: "item" as const, title: o.shared.title, subtitle: o.shared.subtitle, actions: [] } : null);
   const list = [
-    ...(first ? [first] : []), ...o.pins.filter((p) => p !== pinned),
-    ...o.boards.map((b) => ({ id: b.id, kind: "item" as const, title: b.title, subtitle: "Board on this device", lastActiveAt: b.at, actions: boardActions() })),
+    ...(first ? [first] : []),
+    ...(o.team?.boards ?? []).map((b) => ({ id: b.id, kind: "item" as const, title: b.title, subtitle: WHOSE.team, actions: o.team?.canWrite ? teamBoardActions() : [] })),
+    ...o.pins.filter((p) => p !== pinned),
+    ...o.boards.map((b) => ({ id: b.id, kind: "item" as const, title: b.title, subtitle: WHOSE.me, lastActiveAt: b.at, actions: boardActions() })),
   ];
   return list.map((r, i) => ({ ...r, order: i, ...own(r.id) }));
 }
@@ -111,11 +122,11 @@ const same = (a: SidebarEntry | undefined, b: Row): boolean => !!a
   && (["title", "subtitle", "lastActiveAt", "order", "ownerInstance"] as const).every((k) => (a[k] ?? "") === (b[k] ?? ""))
   && !!a.state?.active === !!b.state.active && JSON.stringify((a.actions ?? []).map((x) => x.id)) === JSON.stringify(b.actions.map((x) => x.id));
 
-/** What to send so that `have` becomes `rows`. While the pins are not read yet (`pinsKnown` false) a pinned row is left alone. */
-export function boardChanges(have: readonly SidebarEntry[], rows: readonly Row[], pinsKnown: boolean): { upsert: Row[]; remove: string[] } {
+/** What to send so that `have` becomes `rows`. While the pins are not read yet (`pinsKnown` false) a pinned row is left alone, and so is a team board's while the team's list is not (`teamKnown`). */
+export function boardChanges(have: readonly SidebarEntry[], rows: readonly Row[], pinsKnown: boolean, teamKnown = true): { upsert: Row[]; remove: string[] } {
   const was = new Map(have.map((e) => [e.id, e])), now = new Set(rows.map((r) => r.id));
   const pin = (e: SidebarEntry): boolean => !!e.actions?.some((a) => a.id === "unpin");
-  return { upsert: rows.filter((r) => !same(was.get(r.id), r)), remove: have.filter((e) => !now.has(e.id) && (pinsKnown || !pin(e))).map((e) => e.id) };
+  return { upsert: rows.filter((r) => !same(was.get(r.id), r)), remove: have.filter((e) => !now.has(e.id) && (pinsKnown || !pin(e)) && (teamKnown || !e.id.startsWith(TEAM_PREFIX))).map((e) => e.id) };
 }
 
 /** A fresh title for a board that came from a copy, when nothing named it. */
