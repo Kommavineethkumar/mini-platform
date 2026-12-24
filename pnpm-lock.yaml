@@ -1455,6 +1455,31 @@ importers:
         specifier: 3.2.7
         version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
 
+  apps/watchread:
+    dependencies:
+      '@mini/kit':
+        specifier: workspace:*
+        version: link:../../ui/kit
+      '@mini/sdk':
+        specifier: workspace:*
+        version: link:../../sdk/js
+      '@mini/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vite:
+        specifier: 7.3.7
+        version: 7.3.7(@types/node@26.6.6)
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
   apps/workouts:
     dependencies:
       '@mini/kit':

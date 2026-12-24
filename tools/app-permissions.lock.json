@@ -339,6 +339,12 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.invoices": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.island": {
     "version": "1.4.0",
     "permissions": {}
@@ -761,6 +767,18 @@
       "notify": {},
       "shell.views": {},
       "speech": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.watchread": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.workouts": {
+    "version": "0.1.0",
+    "permissions": {
       "storage.kv": {}
     }
   }
