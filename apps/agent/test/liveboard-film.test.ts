@@ -1,5 +1,5 @@
 // The board explained (`board_explain`): what the model may send, what it is told, and that Canvas always gets something to play.
-import { validFilm } from "@mini/boardkit";
+import { CLOSEUPS, validFilm } from "@mini/boardkit";
 import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
 import { boardPrompt } from "../src/core/liveboard/board";
@@ -35,6 +35,13 @@ describe("explaining the board", () => {
     expect(explain(s, { scenes: [{ show: "reader", say: "Eight readers share the work.", closeup: { is: "lanes", count: 8 } }] }, o)).toEqual({ content: "1 scene on the board.", isError: false });
     expect(film(s).map((x) => x.show?.[0])).toEqual([undefined, "db", "reader"]);
     expect(film(s)[2]).toMatchObject({ say: "Eight readers share the work.", closeup: { is: "lanes", count: 8 } });
+    expect(validFilm(film(s))).toBeNull();
+  });
+  it("offers every kind of close-up in the tool, and passes each on to Canvas", () => {
+    expect(JSON.stringify(boardSpecs({ respond: true }))).toContain(JSON.stringify(Object.keys(CLOSEUPS)));
+    const s = drawn(), scenes = Object.values(CLOSEUPS).map((c) => ({ say: "Look.", closeup: JSON.parse(c.example) }));
+    expect(explain(s, { scenes }, o)).toEqual({ content: `${scenes.length} scenes on the board.`, isError: false });
+    expect(film(s).map((x) => x.closeup?.is)).toEqual(Object.keys(CLOSEUPS));
     expect(validFilm(film(s))).toBeNull();
   });
   it("follows a card the model changes later", () => {

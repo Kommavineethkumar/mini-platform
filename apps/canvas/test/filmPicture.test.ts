@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { CLOSEUPS } from "@mini/boardkit";
 import { describe, expect, it } from "vitest";
 import { approxCardMeasure } from "../src/cards";
 import { drawMermaid, pictures } from "../src/filmPicture";
@@ -26,6 +27,14 @@ describe("a scene's drawing", () => {
     const [p] = pictures({ closeup: { is: "lanes", count: 30_000_000 } }, { palette, dark: false, measure: approxCardMeasure, still: true });
     expect(p.words).toBe("24 at once.");
     expect(pictures({ closeup: { is: "no" } as never }, { palette, dark: false, measure: approxCardMeasure, still: true })).toEqual([]);
+  });
+  it.each(Object.entries(CLOSEUPS))("draws a %s in the light and the dark theme, with words for a screen reader", (_is, c) => {
+    for (const dark of [false, true]) {
+      const [p] = pictures({ closeup: JSON.parse(c.example) }, { palette, dark, measure: approxCardMeasure, still: true });
+      expect(p.key).toBe("closeup");
+      expect(p.words.length).toBeGreaterThan(10);
+      expect(new DOMParser().parseFromString(read(p.src), "image/svg+xml").querySelector("parsererror")).toBeNull();
+    }
   });
   it("is an image that can run nothing, whatever the text says", () => {
     const evil = "<script>alert(1)</script>";

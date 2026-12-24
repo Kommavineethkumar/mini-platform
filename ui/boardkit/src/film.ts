@@ -1,10 +1,12 @@
 // The film: the board explained, one short scene after another. An agent writes the words and names what to show; Mini moves the view,
 // draws the close-ups, sets the pace, and lays the same scenes out as an article. A scene holds no position, time or drawing.
 //
-// It has to work with small open models too, so three things hold here. The shape is flat, and one field is enough. Small slips are put
+// It has to fit any work, not one trade: a bug, a contract, a trip, a study. It has to work with small open models too, so three things
+// hold here. The shape is flat, and one field is enough. Small slips are put
 // right instead of sent back. And there is always a film: what an agent has not written is made from the cards themselves (`compose`).
 import { isId, isObj } from "./check";
-import { CLOSEUPS, type Closeup, readCloseup } from "./closeup";
+import { CLOSEUPS, type Closeup, closeupKind, readCloseup } from "./closeup";
+import { CODE_LINES } from "./closeupDraw";
 import type { BoardDoc, CardBase } from "./types";
 import { CHECK_WORDS } from "./words";
 
@@ -51,8 +53,21 @@ const url = (v: unknown): string | undefined => { const u = words(v); return /^h
 /** Other names that models give these fields. */
 const SAME: Readonly<Record<string, keyof Scene>> = {
   text: "say", caption: "say", narration: "say", note: "say", description: "say", script: "say", name: "title", heading: "title", easy: "simple", simpler: "simple", deeper: "more", detail: "more", details: "more",
-  card: "show", cards: "show", focus: "show", alternatives: "weighed", considered: "weighed", options: "weighed", query: "code", command: "code", mermaid: "diagram", flowchart: "diagram", close_up: "closeup", closeUp: "closeup", drawing: "closeup",
+  card: "show", cards: "show", focus: "show", alternatives: "weighed", considered: "weighed", options: "weighed", query: "code", command: "code", mermaid: "diagram", flowchart: "diagram", close_up: "closeup", closeUp: "closeup", drawing: "closeup", visual: "closeup",
 };
+/** The kinds of close-up that a model may give as a field of the scene itself: {"say": "...", "timeline": [...]}. */
+const AS_FIELD = [...Object.keys(CLOSEUPS), "timeline", "comparison", "table", "chart"];
+/** A close-up out of a scene: under its own name, as text, in a list, or as a field of the scene. */
+function closeupIn(x: Obj): unknown {
+  let c = x.closeup;
+  if (typeof c === "string" && /^\s*[[{]/.test(c)) try { c = JSON.parse(c); } catch { /* said below, in words */ }
+  if (Array.isArray(c)) c = c[0];
+  if (c != null) return c;
+  const k = AS_FIELD.find((f) => x[f] != null && typeof x[f] !== "boolean"), v = k ? x[k] : undefined, is = k ? closeupKind(k) : undefined;
+  if (!is) return undefined;
+  // What is in it is either the whole close-up, or only its items.
+  return is === "quote" && typeof v === "string" ? { is, text: v } : isObj(v) && ["items", "text", "rows", "count", "total", "take", "left", "before", "whole"].some((f) => f in v) ? { ...v, is } : { is, items: v };
+}
 /** Mermaid as it should be, out of what a model wrote: without a fence, and with a first line. */
 function mermaid(v: unknown): string {
   if (typeof v !== "string") return "";
@@ -101,8 +116,10 @@ export function readScenes(raw: unknown, board?: Board): Read {
       if (link && (!name || name === link)) name = link.replace(/^https:\/\/(www\.)?/, "").split("/")[0];
       if (name) scene.source = { name: shorten(name, FILM_MAX.source), ...(link ? { url: link } : {}) };
     }
-    if (typeof x.code === "string" && x.code.trim()) scene.code = x.code.replace(/^\s*```\w*\n?|\n?```\s*$/g, "").trimEnd().slice(0, FILM_MAX.code);
-    if (x.closeup != null) { const c = readCloseup(x.closeup); if (typeof c === "string") wrong.push(`${where}: ${c}`); else scene.closeup = c; }
+    if (typeof x.code === "string" && x.code.trim()) scene.code = x.code.replace(/^\s*```\w*\n?|\n?```\s*$/g, "").trimEnd();
+    if (scene.code && (scene.code.length > FILM_MAX.code || scene.code.split("\n").length > CODE_LINES)) { scene.code = scene.code.split("\n").slice(0, CODE_LINES).join("\n").slice(0, FILM_MAX.code); fixed.add(`${where}: code was cut to ${CODE_LINES} lines and ${FILM_MAX.code} characters`); }
+    const drawn = closeupIn(x);
+    if (drawn != null) { const c = readCloseup(drawn, (what) => fixed.add(`${where}: ${what}`)); if (typeof c === "string") wrong.push(`${where}: ${c}`); else scene.closeup = c; }
     if (x.diagram != null) {
       const m = mermaid(x.diagram);
       if (!m) wrong.push(`${where}: diagram must be Mermaid text that starts with "flowchart LR" or "mindmap".`);
@@ -111,7 +128,7 @@ export function readScenes(raw: unknown, board?: Board): Read {
     }
     out.push(scene);
   });
-  if (!list.length) wrong.push('Send scenes as a list, like [{"show": "reader", "say": "Eight readers share the work."}].');
+  if (!list.length) wrong.push(`Send scenes as a list, like [{"show": "${[...ids][1] ?? "goal"}", "say": "One or two plain sentences."}].`);
   if (out.length > FILM_MAX.scenes) { fixed.add(`only the first ${FILM_MAX.scenes} scenes were kept`); out.length = FILM_MAX.scenes; }
   return { scenes: out, named: given, fixed: [...fixed], wrong };
 }
@@ -140,7 +157,8 @@ const sentence = (t: string | undefined): string => { const s = words(t); return
 /** What a card says of itself, as someone would say it. */
 const cardSays = (c: CardBase & { state?: string }, isCheck: boolean): string => {
   const state = isCheck && c.state && Object.hasOwn(CHECK_WORDS, c.state) ? CHECK_WORDS[c.state as keyof typeof CHECK_WORDS] : "";
-  return shorten([sentence(c.value ? `${c.title}: ${c.value}` : c.title), sentence(c.note), state ? sentence(state) : ""].filter(Boolean).join(" "), FILM_MAX.say);
+  const facts = Object.entries(c.facts ?? {}).map(([k, v]) => `${k}: ${v}`).join(", ");
+  return shorten([sentence(c.value ? `${c.title}: ${c.value}` : c.title), sentence(c.note), sentence(facts), state ? sentence(state) : ""].filter(Boolean).join(" "), FILM_MAX.say);
 };
 /** The parts in the order things move, as the links have it; parts that nothing leads to come first. */
 function inOrder(b: Board): string[] {
@@ -153,26 +171,46 @@ function inOrder(b: Board): string[] {
   return out;
 }
 
-/** A film from the cards alone, for a board whose agent wrote none. */
-export function filmOf(b: Board): Scene[] {
+/** Options stand side by side when they are described with the same facts. Those are easier to weigh in one table than one by one. */
+function sideBySide(b: Board): Scene | undefined {
+  const names = (c: CardBase): string[] => Object.keys(c.facts ?? {}), like = b.picture.parts.find((p) => names(p).length > 1 && b.picture.parts.some((o) => o !== p && names(o).join() === names(p).join()));
+  const parts = like ? b.picture.parts.filter((p) => names(p).join() === names(like).join()) : [];
+  const closeup = like && readCloseup({ is: "table", columns: ["", ...names(like)], rows: parts.map((p) => [p.title, ...Object.values(p.facts ?? {})]) });
+  return closeup && typeof closeup !== "string" ? { id: "auto-side", title: "Side by side", show: parts.slice(0, FILM_MAX.show).map((p) => p.id), say: "The same facts for each, side by side.", closeup } : undefined;
+}
+/**
+ * A film holds only so many scenes. The last ones are the checks, which say whether the work is right, so what gives way is the part
+ * with the least to say, or that stands in a table, and a check only after those. The goal, the direction and what an agent wrote (`keep`) stay.
+ */
+function fitScenes(b: Board, scenes: readonly Scene[], keep: readonly Scene[] = []): Scene[] {
+  const out = [...scenes], checks = new Set((b.checks?.items ?? []).map((c) => c.id)), told = new Set(out.find((s) => s.id === "auto-side")?.show);
+  const stays = new Set<Scene>([...keep, ...out.filter((s) => s.id === "auto-goal" || s.id === "auto-decision")]), worth = (s: Scene): number => (stays.has(s) ? Number.POSITIVE_INFINITY : s.say.length + (checks.has(s.show?.[0] ?? "") || s.closeup ? 1000 : told.has(s.show?.[0] ?? "") ? -1000 : 0));
+  while (out.length > FILM_MAX.scenes) { const all = out.map(worth); out.splice(all.lastIndexOf(Math.min(...all)), 1); }
+  return fitFilm(out);
+}
+function fromCards(b: Board): Scene[] {
   const parts = new Map(b.picture.parts.map((p) => [p.id, p])), scenes: Scene[] = [{ id: "auto-goal", title: "The goal", say: sentence(b.goal) }];
   if (b.decision) scenes.push({ id: "auto-decision", title: "The direction", show: ["decision"], say: cardSays({ ...b.decision, id: "decision" }, false) });
   const from = (c: CardBase, isCheck = false): Scene => ({ id: `auto-${c.id}`.slice(0, 40), title: shorten(c.title, FILM_MAX.title), show: [c.id], say: cardSays(c, isCheck), ...(c.source ? { source: { name: c.source } } : {}) });
   for (const id of inOrder(b)) { const p = parts.get(id); if (p) scenes.push(from(p)); }
+  const side = sideBySide(b);
+  if (side) scenes.push(side);
   for (const c of b.checks?.items ?? []) scenes.push(from(c, true));
-  return fitFilm(scenes.slice(0, FILM_MAX.scenes));
+  return scenes;
 }
+
+/** A film from the cards alone, for a board whose agent wrote none. */
+export const filmOf = (b: Board): Scene[] => fitScenes(b, fromCards(b));
 
 /**
  * The film to show: what the agent wrote, with the cards it has said nothing about filled in from the cards themselves, each at its
  * place in the order of the work. An agent that wrote five scenes or more chose what to leave out, so nothing is added to those.
  */
 export function compose(b: Board, written: readonly Scene[]): Scene[] {
-  const auto = filmOf(b);
-  if (!written.length) return auto;
+  if (!written.length) return filmOf(b);
   if (written.length >= 5) return fitFilm(written.slice(0, FILM_MAX.scenes));
-  const covered = new Set(written.flatMap((s) => s.show ?? [])), rank = new Map(auto.map((s, i) => [s.show?.[0] ?? "", i]));
-  const at = (s: Scene): number => (s.show?.length ? Math.min(...s.show.map((id) => rank.get(id) ?? auto.length)) : -1);
+  const auto = fromCards(b), covered = new Set(written.flatMap((s) => s.show ?? [])), rank = new Map(auto.map((s, i) => [s.show?.length === 1 ? s.show[0] : s.id, i]));
+  const at = (s: Scene): number => (auto.includes(s) ? auto.indexOf(s) : s.show?.length ? Math.min(...s.show.map((id) => rank.get(id) ?? auto.length)) : -1);
   const out: Scene[] = [...written];
   const opens = written.some((s) => !s.show?.length || s.show.includes("goal"));
   for (const s of auto) {
@@ -180,7 +218,7 @@ export function compose(b: Board, written: readonly Scene[]): Scene[] {
     const mine = at(s), i = out.findIndex((x) => at(x) > mine);
     if (i < 0) out.push(s); else out.splice(i, 0, s);
   }
-  return fitFilm(out.slice(0, FILM_MAX.scenes));
+  return fitScenes(b, out, written);
 }
 
 /** A film for a board that has steps and no picture yet: each step in turn, with what was found in it. */
@@ -202,6 +240,8 @@ export function fitFilm(film: readonly Scene[]): Scene[] {
 /** Is this a film a board can play? For what comes out of a shared room, where anyone may have written it. Null when it is. */
 export function validFilm(v: unknown): string | null {
   if (!Array.isArray(v) || v.length > FILM_MAX.scenes) return "the film is not a list of scenes";
+  // Before anything in it is read: what is read is then never long.
+  if (bytes(v) > FILM_MAX.size) return "the film is too long";
   const ids = new Set<unknown>(), text = (t: unknown, most: number): boolean => t === undefined || (typeof t === "string" && t.length <= most);
   for (const s of v) {
     if (!isObj(s) || !isId(s.id) || ids.has(s.id) || typeof s.say !== "string" || !s.say) return "a scene has no id or no words";
@@ -211,7 +251,7 @@ export function validFilm(v: unknown): string | null {
     if (s.source !== undefined && !(isObj(s.source) && typeof s.source.name === "string" && text(s.source.name, FILM_MAX.source) && (s.source.url === undefined || url(s.source.url) !== undefined))) return `scene ${s.id} has a source that is not one`;
     if (s.closeup !== undefined && typeof readCloseup(s.closeup) === "string") return `scene ${s.id} has a close-up that cannot be drawn`;
   }
-  return bytes(v) > FILM_MAX.size ? "the film is too long" : null;
+  return null;
 }
 
 /** What an agent reads before it writes a film. Short, because a small model reads it too. */
@@ -220,7 +260,7 @@ export const filmGuide = (): string => `# Explaining the board
 The person can watch the board like a short film, or read it as an article, while you work. You write the words. Mini moves the view, draws, and sets the pace.
 
 Send a list of scenes. Only "say" is needed:
-[{"show": "reader", "say": "Eight readers share the work. More would be faster, but the shop would slow down."}]
+[{"show": "menu", "say": "Lunch is a buffet. A served meal is nicer, but it would use up the whole budget."}]
 
 - say: one or two plain sentences, as you would tell a friend. Say why, not only what. At most ${FILM_MAX.say} characters.
 - show: the id of the card it is about, or a few ids: any part, check or thought, or "goal" or "decision". Leave it out to show the whole board.
@@ -229,13 +269,13 @@ Send a list of scenes. Only "say" is needed:
 - simple: the same in everyday words, for someone new to the subject.
 - more: one level deeper, for someone who wants to know how it works underneath.
 - weighed: what else you considered, and why you didn't choose it.
-- source: {"name": "ClickHouse docs", "url": "https://..."}. Only a page you opened in this task.
-- code: the real query, command or sum, up to 6 lines.
-- closeup: Mini draws one of these from your numbers. Use real numbers from the work.
+- source: where it comes from: {"name": "Lease draft, page 4"}, with "url" for a page. Only what you opened in this task.
+- code: the real command, formula or error, up to 6 lines.
+- closeup: a drawing. You send the words and numbers, all real and from the work, and Mini draws them. "pick" marks the one the scene is about. Pick by what the scene has to show:
 ${Object.entries(CLOSEUPS).map(([k, c]) => `  - ${k}: ${c.for}. ${c.example}`).join("\n")}
-- diagram: Mermaid text, for an order of steps or a decision that no close-up fits: "flowchart LR\\n a[Order] --> b[Queue]".
+- diagram: Mermaid text, for a path that splits or a decision: "flowchart LR\\n a[Draft] --> b{Approved?}\\n b -->|yes| c[Send]".
 
-Write 4 to 8 scenes, in the order that makes the work easy to follow: the problem, each choice and why, the check. Use closeup, code or diagram in the scenes where seeing helps, one in a scene. Cards you say nothing about are explained from their own words.`;
+Write 4 to 8 scenes, in the order that makes the work easy to follow: what was wrong or wanted, what you found, each choice and why, what is checked and what is still open. This holds for any work: code, a document, a plan, a study. Use closeup, code or diagram in the scenes where seeing helps, one in a scene. Not every scene needs one. Cards you say nothing about are explained from their own words.`;
 
 /** For a tool's schema. Flat on purpose. */
 export const sceneSchema = (): Obj => {
@@ -245,8 +285,8 @@ export const sceneSchema = (): Obj => {
     properties: {
       id: text("Leave out for a new scene. Send an id again to change that scene."), title: text("Two to five words."), say: text("One or two plain sentences: what this is, and why."),
       show: { type: "array", items: { type: "string" }, description: "Ids of the cards it is about." }, simple: text("The same in everyday words."), more: text("One level deeper."), weighed: text("What else you considered, and why not."),
-      source: { type: "object", properties: { name: { type: "string" }, url: { type: "string" } } }, code: text("The real query, command or formula."),
-      closeup: { type: "object", description: `Drawn by Mini. "is" is one of: ${Object.keys(CLOSEUPS).join(", ")}.`, properties: { is: { type: "string", enum: Object.keys(CLOSEUPS) } }, required: ["is"] },
+      source: { type: "object", description: "Where it comes from: a page, a file, a person.", properties: { name: { type: "string" }, url: { type: "string" } } }, code: text("The real command, formula or error."),
+      closeup: { type: "object", description: `Drawn by Mini from your words and numbers. The guide has the fields of each kind.`, properties: { is: { type: "string", enum: Object.keys(CLOSEUPS) } }, required: ["is"] },
       diagram: text("Mermaid text that starts with flowchart LR or mindmap."),
     },
     required: ["say"],

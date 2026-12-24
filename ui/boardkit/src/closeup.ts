@@ -1,191 +1,224 @@
-// A close-up: one idea of the work, drawn low down. How rows lie on a disk, how many readers share a job, what a batch saves, what a
-// sample would miss, numbers side by side. An agent names the kind and gives real values; this reads them, forgives small slips, works
-// out what can be worked out, and draws. An agent never sends a drawing, so a small model can fill one in as well as a large one.
-import { amount, num } from "./amounts";
-import { crate, esc } from "./art";
-import type { Measure } from "./card";
-import { C, PAPER } from "./palette";
-import { rightToLeft, wrap } from "./wrap";
+// A close-up: one idea of the work, shown low down. The order things happen in, two sides next to each other, the words of a source,
+// what a whole is made of, numbers side by side. An agent names the kind and gives real words and values; this reads them, forgives
+// small slips, holds them to a size and works out what can be worked out. The drawing is in closeupDraw.ts. An agent never sends a
+// drawing, so a small model can fill one in as well as a large one. The kinds are about shapes of thought, not about one trade: a
+// kind that only fits one sort of work has no place here.
+import { amount } from "./amounts";
 
+export interface Moment { name: string; /** A time, a date, or a short word that stands before it. */ when?: string; note?: string }
 export type Closeup =
-  | { is: "table"; columns: string[]; rows: string[][]; use?: string[]; by?: "rows" | "columns" }
+  | { is: "steps"; items: Moment[]; /** The one it is about, from 1. */ pick?: number }
+  | { is: "compare"; items: [side: string, points: string[]][]; pick?: string }
+  | { is: "quote"; text: string; mark?: string[]; from?: string }
+  | { is: "parts"; whole?: string; items: [name: string, amount: number][] | [name: string, holds: string[]][]; unit?: string; pick?: string }
+  | { is: "bars"; items: [name: string, amount: number][]; unit?: string; pick?: string; /** A line that none, or all, should pass. */ limit?: { name: string; at: number } }
+  | { is: "table"; columns: string[]; rows: string[][]; use?: string[]; /** The row it is about, from 1. */ pick?: number; /** How records are kept together, where that is the point. */ by?: "rows" | "columns" }
   | { is: "lanes"; count: number; label?: string; safe?: number; into?: string }
   | { is: "batches"; total: number; size: number; unit?: string }
-  | { is: "sample"; take: number; oneIn: number; unit?: string }
-  | { is: "bars"; items: [name: string, amount: number][]; unit?: string; pick?: string; /** A line that none, or all, should pass. */ limit?: { name: string; at: number } };
+  | { is: "sample"; take: number; oneIn: number; unit?: string };
 export type CloseupKind = Closeup["is"];
 
-/** What the guide says of each kind: when to use it, and an example an agent can copy. */
+/** What the guide says of each kind: when to use it, and an example an agent can copy. Each example is from another sort of work. */
 export const CLOSEUPS: Readonly<Record<CloseupKind, { for: string; example: string }>> = {
-  table: { for: "records and their fields: what is read, and what is left alone. by is rows when a record is kept together, columns when a field is", example: '{"is": "table", "by": "columns", "columns": ["order", "date", "total"], "rows": [["1041", "Nov 3", "$48"], ["1042", "Nov 3", "$15"]], "use": ["date", "total"]}' },
-  lanes: { for: "work shared by several at once, up to 24, and how many are safe", example: '{"is": "lanes", "count": 8, "safe": 10, "label": "Readers", "into": "Loader"}' },
-  batches: { for: "many small things carried in groups; Mini works out the number of trips", example: '{"is": "batches", "total": 2300000, "size": 50000, "unit": "rows"}' },
-  sample: { for: "checking a few of many; Mini works out how often the check would notice a mistake", example: '{"is": "sample", "take": 3000, "oneIn": 1000, "unit": "orders"}' },
-  bars: { for: "two to six numbers side by side, with a limit if there is one. unit may be a sign like $", example: '{"is": "bars", "items": {"Buffet": 6840, "Plated": 9360}, "unit": "$", "limit": {"name": "Budget", "at": 9000}, "pick": "Buffet"}' },
+  steps: { for: "things in order: how it happens, a plan, a path. Put a time or date in front where there is one", example: '{"is": "steps", "items": {"May 3": "Posters go up", "May 20": "Sign-up closes", "Jun 5": "The fair"}, "pick": "May 20"}' },
+  compare: { for: "two or three sides in words: before and after, or options", example: '{"is": "compare", "items": {"Now": ["Seven screens", "Asks for a phone number"], "New": ["Three screens", "Email only"]}, "pick": "New"}' },
+  quote: { for: "the exact words of a document, page or message, with the words that matter in mark", example: '{"is": "quote", "text": "Either party may end this lease with 90 days\' notice.", "mark": ["90 days"], "from": "Lease, clause 12"}' },
+  parts: { for: "what a whole is made of. Amounts, and Mini works out the shares; or a list of what each part holds", example: '{"is": "parts", "whole": "Budget", "items": {"Hall": 3200, "Food": 1900, "Printing": 400}, "unit": "$"}' },
+  bars: { for: "two to six numbers side by side, with a limit if there is one", example: '{"is": "bars", "items": {"Large photos": 480, "Small photos": 38}, "unit": "MB", "limit": {"name": "Room on the phone", "at": 256}}' },
+  table: { for: "a few rows with the same facts. use names the columns that matter, pick the row", example: '{"is": "table", "columns": ["Place", "Price", "Train"], "rows": [["Farm stay", "$4,100", "2 h 45"], ["City hotel", "$6,900", "50 min"]], "pick": "Farm stay"}' },
+  lanes: { for: "work that several do at once, up to 24. safe is how many is still fine", example: '{"is": "lanes", "count": 3, "safe": 4, "label": "writers", "into": "One report"}' },
+  batches: { for: "many small things handled in groups; Mini works out how many groups", example: '{"is": "batches", "total": 9200, "size": 500, "unit": "letters"}' },
+  sample: { for: "checking a few of many; Mini works out how often that would notice a mistake", example: '{"is": "sample", "take": 200, "oneIn": 50, "unit": "answers"}' },
 };
 export const CLOSEUP_KINDS = Object.keys(CLOSEUPS) as CloseupKind[];
+/** The most of each thing in one drawing, and the longest texts, in characters. */
+export const CLOSEUP_MAX = { steps: 8, sides: 3, points: 5, parts: 8, holds: 5, bars: 6, rows: 8, columns: 8, marks: 4, quote: 320, text: 90, name: 40, short: 22, unit: 44, lanes: 24, number: 1e15 } as const;
+const M = CLOSEUP_MAX;
+/** What is left of a total when its parts do not fill it. */
+export const REST = "The rest";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-const clip = (v: unknown, most: number): string => (typeof v === "string" || typeof v === "number" ? String(v).replace(/\s+/g, " ").trim() : "").slice(0, most);
-/** A number, however it was written: 50000, "50,000", "50k rows", "2.3 million". */
-export function count(v: unknown): number {
-  if (typeof v === "number") return v;
-  const n = amount(v), big = /\d\s*(k|thousand|m|million|b|billion)\b/i.exec(String(v ?? ""))?.[1]?.[0]?.toLowerCase();
-  return big === "k" || big === "t" ? n * 1e3 : big === "m" ? n * 1e6 : big === "b" ? n * 1e9 : n;
+/** One line of text, cut with a dot at its end when it is too long. */
+function clip(v: unknown, most: number): string {
+  const t = (typeof v === "string" ? v.slice(0, 4000) : typeof v === "number" && Number.isFinite(v) ? String(v) : "").replace(/\s+/g, " ").trim();
+  return t.length <= most ? t : `${t.slice(0, most - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
 }
-const ALSO: Readonly<Record<string, CloseupKind>> = { rows: "table", columns: "table", records: "table", workers: "lanes", threads: "lanes", parallel: "lanes", batch: "batches", crates: "batches", chart: "bars", bar: "bars", compare: "bars", numbers: "bars", check: "sample" };
+/** A number, however it was written: 50000, "50,000", "50k rows", "2.3 million", "-$8". "800 m" is a distance and not millions. */
+export function count(v: unknown): number {
+  const hold = (n: number): number => Math.max(-M.number, Math.min(M.number, n));
+  if (typeof v === "number") return hold(v);
+  if (typeof v !== "string") return Number.NaN;
+  const t = v.slice(0, 200), big = /\d\s*(thousand|million|billion|[kKMB])\b/.exec(t)?.[1] ?? /(?:\p{Sc}\s*[\d.,]*\d[mb]\b|\d[mb](?=\s+\p{L}))/u.exec(t)?.[0].slice(-1);
+  const n = Math.abs(amount(t)) * ({ t: 1e3, k: 1e3, m: 1e6, b: 1e9 }[big?.[0].toLowerCase() ?? ""] ?? 1);
+  return hold(/^\s*[-\u2212\u2013]\s*\p{Sc}?\s*[\d.]/u.test(t) ? -n : n);
+}
+/** The unit that a list of amounts was written with, when it is the same for all: "$" in "$3,200", "MB" in "480 MB". */
+function unitIn(values: unknown[]): string {
+  const units = values.map((v) => (typeof v !== "string" ? "" : /^\s*[-\u2212\u2013+]?\s*(\p{Sc})/u.exec(v)?.[1] ?? /\d\s*(?:thousand|million|billion|[kKMB]\b)?\s*(%|\p{L}[^\d]{0,15})$/u.exec(v)?.[1]?.trim() ?? ""));
+  return units.length && units.every((u) => u === units[0]) ? units[0] : "";
+}
 
-/** The close-up in what an agent sent, or a sentence it can act on. */
-export function readCloseup(v: unknown): Closeup | string {
+const NAME = ["name", "label", "title", "side", "option", "step", "part"], VALUE = ["value", "amount", "count", "number", "points", "holds", "has", "items", "parts", "children", "list", "text", "note", "description"];
+const first = (o: Obj, keys: readonly string[]): unknown => { for (const k of keys) if (o[k] != null && o[k] !== "") return o[k]; return undefined; };
+/** The entries of a list that came as text: one on a line, or parted by a semicolon, an arrow or a comma. */
+function entries(t: string): string[] {
+  const text = t.slice(0, 4000);
+  for (const by of [/\n+/, /\s*;\s*/, /\s*(?:->|→|⇒|=>)\s*/, /,\s+/]) { const out = text.split(by).map((s) => s.replace(/^\s*(?:[-*•]\s+|(?:step\s*)?\d+\s*[.):]\s+)/i, "").trim()).filter(Boolean); if (out.length > 1) return out; }
+  return text.trim() ? [text.trim()] : [];
+}
+/** A list of names with something each, however it was written: an object, pairs, objects in a list, or lines like "Food: $1,900". */
+function pairs(v: unknown, most: number): [unknown, unknown][] {
+  if (isObj(v)) return Object.entries(v).slice(0, most);
+  return (typeof v === "string" ? entries(v) : Array.isArray(v) ? v.slice(0, most) : []).map((x): [unknown, unknown] => {
+    if (Array.isArray(x)) return [x[0], x.length > 2 ? x.slice(1) : x[1]];
+    if (isObj(x)) { const name = first(x, NAME), keys = Object.keys(x); return name === undefined && keys.length === 1 ? [keys[0], x[keys[0]]] : [name, first(x, VALUE)]; }
+    const m = typeof x === "string" ? /^(.{1,60}?):\s+(.+)$/s.exec(x) : null;
+    return m ? [m[1], m[2]] : [x, undefined];
+  });
+}
+/** Short lines out of a list, some text, or an object of facts. */
+function points(v: unknown, most: number): string[] {
+  const list = isObj(v) ? Object.entries(v).slice(0, 40).map(([k, x]) => `${k}: ${isObj(x) || Array.isArray(x) ? points(x, most).join(", ") : clip(x, most)}`) : typeof v === "string" ? v.slice(0, 4000).split(/\n+|\s*;\s+/) : Array.isArray(v) ? v.slice(0, 40).map((x) => (isObj(x) ? clip(first(x, NAME), most) || points(x, most).join(", ") : Array.isArray(x) ? x.map((y) => clip(y, most)).filter(Boolean).join(": ") : x)) : [v];
+  return list.map((x) => clip(typeof x === "string" ? x.replace(/^\s*[-*•]\s+/, "") : x, most)).filter(Boolean);
+}
+/** Which of these was meant, by name, by a part of its name, or by its number from 1. -1: none. */
+function which(names: readonly string[], v: unknown): number {
+  if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= names.length) return v - 1;
+  const say = clip(isObj(v) ? first(v, NAME) : Array.isArray(v) ? v[0] : v, M.text).toLowerCase(), low = names.map((n) => n.toLowerCase());
+  if (!say) return -1;
+  const same = low.indexOf(say), inside = same < 0 ? low.flatMap((n, i) => (n && (n.includes(say) || say.includes(n)) ? [i] : [])) : [], n = Number(/^(?:step |row |no\.? |#)?(\d{1,2})$/.exec(say)?.[1] ?? 0);
+  return same >= 0 ? same : n >= 1 && n <= names.length ? n - 1 : inside.length === 1 ? inside[0] : -1;
+}
+/** A step as it was written: only words, "08:11 The site went down", ["May 3", "Posters go up"], or an object. */
+function moment(x: unknown): Moment {
+  if (Array.isArray(x)) return x.length > 1 ? { when: clip(x[0], M.text), name: clip(x[1], M.text), note: clip(x[2], M.text) } : moment(x[0]);
+  if (isObj(x)) {
+    const when = first(x, ["when", "time", "date", "at", "day"]), name = first(x, NAME) ?? first(x, ["text", "what", "event", "say"]), note = first(x, ["note", "detail", "details", "description", "text", "what"]), keys = Object.keys(x);
+    if (name === undefined && keys.length === 1) return { when: clip(keys[0], M.text), name: clip(x[keys[0]], M.text) };
+    return { when: clip(when, M.text), name: clip(name, M.text), note: note === name ? "" : clip(note, M.text) };
+  }
+  const t = clip(x, 200), m = /^(\d{1,2}[:.]\d\d(?:\s?[ap]\.?m\.?)?)\s*[-–—:]?\s+(.+)$/i.exec(t) ?? /^(?=[^:]*\d)([^:]{1,18}(?::\d\d)?):\s+(.+)$/.exec(t);
+  return m ? { when: m[1], name: clip(m[2], M.text) } : { name: clip(t, M.text) };
+}
+
+/** Other names that models give the kinds. */
+const ALSO: Readonly<Record<string, CloseupKind>> = {
+  step: "steps", timeline: "steps", path: "steps", process: "steps", sequence: "steps", order: "steps", plan: "steps", schedule: "steps", stages: "steps", phases: "steps", milestones: "steps", journey: "steps", history: "steps", flow: "steps",
+  comparison: "compare", versus: "compare", vs: "compare", before_after: "compare", "before/after": "compare", beforeafter: "compare", sides: "compare", options: "compare", pros_cons: "compare", diff: "compare",
+  passage: "quote", excerpt: "quote", clause: "quote", citation: "quote", text: "quote", message: "quote", highlight: "quote",
+  part: "parts", whole: "parts", breakdown: "parts", split: "parts", tree: "parts", outline: "parts", pie: "parts", donut: "parts", share: "parts", shares: "parts", structure: "parts", composition: "parts",
+  rows: "table", columns: "table", records: "table", grid: "table", matrix: "table", workers: "lanes", threads: "lanes", parallel: "lanes", batch: "batches", crates: "batches", groups: "batches",
+  chart: "bars", bar: "bars", bar_chart: "bars", numbers: "bars", check: "sample", sampling: "sample",
+};
+/** The kind that a word stands for. */
+export const closeupKind = (word: string): CloseupKind | undefined => (Object.hasOwn(CLOSEUPS, word) ? (word as CloseupKind) : Object.hasOwn(ALSO, word) ? ALSO[word] : undefined);
+/** The kind that the fields give away, when none is named. */
+const kindOf = (v: Obj): CloseupKind | undefined => (v.columns && v.rows ? "table" : v.mark || v.quote ? "quote" : (v.before && v.after) || (v.left && v.right) ? "compare" : v.whole ? "parts" : v.oneIn ? "sample" : v.total && v.size ? "batches" : undefined);
+
+/** The close-up in what an agent sent, or a sentence it can act on. `left` hears what found no room or could not be read. */
+export function readCloseup(v: unknown, left: (what: string) => void = () => {}): Closeup | string {
   if (!isObj(v)) return `closeup must be an object, like ${CLOSEUPS.bars.example}.`;
-  const said = String(v.is ?? v.type ?? v.kind ?? "").trim().toLowerCase();
-  const is = (Object.hasOwn(CLOSEUPS, said) ? said : Object.hasOwn(ALSO, said) ? ALSO[said] : "") as CloseupKind | "";
+  const said = clip(v.is ?? v.type ?? v.kind, 40).toLowerCase(), is = said ? closeupKind(said) : kindOf(v);
   const wants = (kind: CloseupKind, what: string): string => `closeup ${kind} needs ${what}, like ${CLOSEUPS[kind].example}.`;
+  const room = <T>(list: T[], most: number, what: string): T[] => { if (list.length > most) left(`only the first ${most} ${what} were kept`); return list.slice(0, most); };
+  const unit = (values: unknown[], most: number): { unit?: string } => { const u = clip(v.unit, most) || clip(unitIn(values), most); return u ? { unit: u } : {}; };
+  /** The names with their amounts. What holds no number is left out, and told. */
+  const amounts = (list: [unknown, unknown][]): [string, number][] => list.map(([k, n]): [string, number] => [clip(k, M.name), count(n)]).filter(([k, n]) => { if (k && Number.isNaN(n)) left(`"${k}" has no number, so it was left out`); return k && Number.isFinite(n); });
+
+  if (is === "steps") {
+    const sent = v.items ?? v.steps ?? v.list ?? v.events ?? v.moments, keyed = isObj(sent) ? Object.entries(sent).slice(0, 40).map(([k, x]): unknown => (isObj(x) ? { name: k, ...x } : x == null || x === "" ? k : [k, Array.isArray(x) ? points(x, M.text).join(", ") : x])) : typeof sent === "string" ? entries(sent) : Array.isArray(sent) ? sent.slice(0, 40) : [];
+    let items = keyed.map(moment).map((m): Moment => (m.name ? m : { name: m.when ?? "", note: m.note })).filter((m) => m.name);
+    // What stands before it is short. Longer words are its name, and the rest is a note.
+    if (items.some((m) => (m.when?.length ?? 0) > M.short)) items = items.map((m) => (m.when ? { name: m.when, note: [m.name, m.note].filter(Boolean).join(". ") } : m));
+    if (items.length < 2) return wants("steps", "items, two at least");
+    items = room(items, M.steps, "steps").map((m) => ({ ...(m.when ? { when: m.when } : {}), name: m.name, ...(m.note ? { note: clip(m.note, M.text) } : {}) }));
+    const by = v.pick ?? v.now ?? v.current ?? v.mark ?? v.highlight, name = which(items.map((m) => m.name), by), pick = name >= 0 ? name : which(items.map((m) => m.when ?? ""), by);
+    return { is, items, ...(pick >= 0 ? { pick: pick + 1 } : {}) };
+  }
+  if (is === "compare") {
+    if (Array.isArray(v.columns) && Array.isArray(v.rows)) return readCloseup({ ...v, is: "table" }, left);
+    let sides = pairs(v.items ?? v.sides ?? v.options, 40);
+    for (const [a, b] of [["before", "after"], ["left", "right"], ["old", "new"], ["a", "b"], ["pros", "cons"]]) if (!sides.length && v[a] != null && v[b] != null) sides = [a, b].map((k) => { const x = v[k], own = isObj(x) ? clip(first(x, NAME), M.name) : ""; return [own || k[0].toUpperCase() + k.slice(1), own ? first(x as Obj, VALUE) : x]; });
+    if (sides.length > 1 && sides.every(([, x]) => typeof x === "number")) return readCloseup({ ...v, is: "bars", items: sides }, left);
+    const items = room(sides, M.sides, "sides").map(([k, x]): [string, string[]] => [clip(k, M.name), room(points(x, M.text), M.points, `points of "${clip(k, M.name)}"`)]).filter(([k, x]) => k && x.length);
+    if (items.length < 2) return wants("compare", "items, two sides with a few words each");
+    const pick = which(items.map(([k]) => k), v.pick ?? v.better ?? v.chosen);
+    return { is, items, ...(pick >= 0 ? { pick: items[pick][0] } : {}) };
+  }
+  if (is === "quote") {
+    const sent = v.text ?? v.quote ?? v.passage ?? v.content ?? v.body, marked: string[] = [];
+    let text = (Array.isArray(sent) ? sent.slice(0, 40).filter((x) => typeof x === "string").join(" ") : typeof sent === "string" ? sent : "").slice(0, 8000).replace(/\s+/g, " ").trim();
+    text = text.replace(/(\*\*|==)([^*=]{1,120})\1/g, (_, _by, t: string) => { marked.push(t); return t; }).replace(/^["“](.*)["”]$/, "$1");
+    if (!text) return wants("quote", "text, the exact words");
+    const asked = [...marked, ...(Array.isArray(v.mark) ? v.mark : [v.mark ?? v.highlight ?? v.marks]).flat().slice(0, 20).map((m) => clip(m, 160))].filter(Boolean), at = marks(text, asked);
+    if (text.length > M.quote) {
+      // The part with the words that matter is the part to keep.
+      const from = at.length && at[0][1] > M.quote - 20 ? Math.max(0, text.lastIndexOf(" ", at[0][0] - 40)) : 0;
+      text = clip(`${from ? "…" : ""}${text.slice(from).trim()}`, M.quote);
+      left(`the quote was cut to ${M.quote} characters`);
+    }
+    const mark = room([...new Set(asked.filter((m) => marks(text, [m]).length))], M.marks, "marks"), from = clip(v.from ?? v.source ?? v.by ?? v.who, 60);
+    if (mark.length < new Set(asked).size && asked.length <= M.marks) left("a mark that is not in the quote was left out");
+    return { is, text, ...(mark.length ? { mark } : {}), ...(from ? { from } : {}) };
+  }
+  if (is === "parts") {
+    const sent = pairs(v.items ?? v.parts ?? v.children ?? v.shares, 40).filter(([k]) => clip(k, M.name)), whole = clip(v.whole ?? v.title ?? v.name ?? (typeof v.of === "string" && !(count(v.of) > 0) ? v.of : ""), M.name), head = whole ? { whole } : {};
+    const isAmount = (x: unknown): boolean => typeof x === "number" || (typeof x === "string" && x.length < 24 && /^\s*(?:about |~|≈)?\p{Sc}?\s*\d/u.test(x));
+    const pickOf = (names: string[]): { pick?: string } => { const i = which(names, v.pick); return i >= 0 ? { pick: names[i] } : {}; };
+    if (sent.length && sent.every(([, x]) => isAmount(x))) {
+      const all = amounts(sent).filter(([, n]) => n > 0), sum = (l: [string, number][]): number => l.reduce((s, [, n]) => s + n, 0), total = count(v.total ?? v.of);
+      if (total > sum(all) * 1.0001) all.push([REST, total - sum(all)]);
+      const items = all.length > M.parts ? [...all.slice(0, M.parts - 1), [`${all.length - M.parts + 1} others`, sum(all.slice(M.parts - 1))] as [string, number]] : all;
+      if (items.length < 2) return wants("parts", "items, two at least, or a total");
+      return { is, ...head, items, ...unit(sent.map(([, x]) => x), 16), ...pickOf(items.map(([k]) => k)) };
+    }
+    const items = room(sent, M.parts, "parts").map(([k, x]): [string, string[]] => [clip(k, M.name), room(points(x, M.name), M.holds, `things in "${clip(k, M.name)}"`)]);
+    if (items.length < 2) return wants("parts", "items, two at least");
+    return { is, ...head, items, ...pickOf(items.map(([k]) => k)) };
+  }
+  if (is === "bars") {
+    const raw = pairs(v.items ?? v.bars ?? v.values ?? v.data, 40), items = room(amounts(raw), M.bars, "bars"), pick = which(items.map(([k]) => k), v.pick);
+    if (items.length < 2) return wants("bars", "items, two names with a number each at least");
+    const at = isObj(v.limit) ? count(v.limit.at ?? v.limit.value) : count(v.limit), name = (isObj(v.limit) && clip(v.limit.name ?? v.limit.label, M.name)) || "Limit";
+    return { is, items, ...unit(raw.map(([, x]) => x), M.unit), ...(pick >= 0 ? { pick: items[pick][0] } : {}), ...(at > 0 && Number.isFinite(at) ? { limit: { name, at } } : {}) };
+  }
   if (is === "table") {
-    const rows = (Array.isArray(v.rows) ? v.rows : []).slice(0, 6), first = rows[0];
-    const columns = (Array.isArray(v.columns) ? v.columns : isObj(first) ? Object.keys(first) : []).slice(0, 8).map((c) => clip(isObj(c) ? c.name ?? c.title : c, 16)).filter(Boolean);
-    if (columns.length < 2) return wants("table", "columns, two at least");
-    const cells = rows.map((r) => columns.map((c, i) => clip(Array.isArray(r) ? r[i] : isObj(r) ? r[c] : "", 16)));
-    const low = new Map(columns.map((c) => [c.toLowerCase(), c]));
-    const use = [...new Set((Array.isArray(v.use) ? v.use : v.use == null ? [] : [v.use]).flatMap((u) => low.get(clip(u, 16).toLowerCase()) ?? []))];
-    return { is, columns, rows: cells, ...(use.length ? { use } : {}), by: /^col/i.test(String(v.by ?? (said === "columns" ? said : ""))) ? "columns" : "rows" };
+    const sent = room(Array.isArray(v.rows) ? v.rows.slice(0, 40) : isObj(v.rows) ? Object.entries(v.rows).slice(0, 40).map(([k, x]) => [k, ...(Array.isArray(x) ? x : isObj(x) ? Object.values(x) : [x])]) : [], M.rows, "rows"), top = sent[0];
+    const heads = (Array.isArray(v.columns) ? v.columns : isObj(top) ? Object.keys(top) : []).slice(0, 40).map((c) => (isObj(c) ? c.name ?? c.title : c));
+    // A row that starts with its name, under a heading that was left out.
+    if (Array.isArray(top) && heads.length && top.length === heads.length + 1) heads.unshift("");
+    const kept = room(heads, M.columns, "columns"), columns = kept.map((c) => clip(c, M.name));
+    if (columns.filter(Boolean).length < (columns.length > 2 ? 2 : 1) || columns.length < 2) return wants("table", "columns, two at least");
+    const rows = sent.map((r) => kept.map((c, i) => clip(Array.isArray(r) ? r[i] : isObj(r) && typeof c === "string" ? r[c] : "", M.text))).filter((r) => r.some(Boolean));
+    const use = [...new Set((Array.isArray(v.use) ? v.use : v.use == null ? [] : [v.use]).slice(0, 20).flatMap((u) => { const i = which(columns, u); return i >= 0 ? [columns[i]] : []; }))], pick = which(rows.map((r) => r[0]), v.pick), by = /^(col|row)/i.exec(String(v.by ?? (said === "columns" || said === "rows" ? said : "")))?.[1].toLowerCase();
+    return { is, columns, rows, ...(use.length ? { use } : {}), ...(pick >= 0 ? { pick: pick + 1 } : {}), ...(by ? { by: by === "col" ? "columns" : "rows" } : {}) };
   }
   if (is === "lanes") {
-    const n = count(v.count), safe = count(v.safe ?? v.max ?? v.limit);
+    const n = count(v.count ?? v.lanes ?? v.number), safe = count(v.safe ?? v.max ?? v.limit), label = clip(v.label ?? v.name, M.short), into = clip(v.into ?? v.to, M.short);
     if (!(n >= 1)) return wants("lanes", "count, a number from 1");
-    return { is, count: Math.min(24, Math.round(n)), ...(safe >= 1 ? { safe: Math.round(safe) } : {}), ...(clip(v.label, 20) ? { label: clip(v.label, 20) } : {}), ...(clip(v.into, 20) ? { into: clip(v.into, 20) } : {}) };
+    return { is, count: Math.min(M.lanes, Math.round(n)), ...(safe >= 1 ? { safe: Math.round(safe) } : {}), ...(label ? { label } : {}), ...(into ? { into } : {}) };
   }
   if (is === "batches") {
-    const total = count(v.total), size = count(v.size);
+    const total = count(v.total ?? v.count), size = count(v.size ?? v.each ?? v.per);
     if (!(total >= 1) || !(size >= 1)) return wants("batches", "total and size, two numbers");
-    return { is, total: Math.round(total), size: Math.round(Math.min(size, total)), ...(clip(v.unit, 16) ? { unit: clip(v.unit, 16) } : {}) };
+    return { is, total: Math.round(total), size: Math.round(Math.min(size, total)), ...unit([], M.short) };
   }
   if (is === "sample") {
     const take = count(v.take ?? v.size), oneIn = count(v.oneIn ?? v.one_in ?? v.in);
     if (!(take >= 1) || !(oneIn >= 2)) return wants("sample", "take and oneIn, two numbers");
-    return { is, take: Math.round(take), oneIn: Math.round(oneIn), ...(clip(v.unit, 16) ? { unit: clip(v.unit, 16) } : {}) };
+    return { is, take: Math.round(take), oneIn: Math.round(oneIn), ...unit([], M.short) };
   }
-  if (is === "bars") {
-    const raw: [unknown, unknown][] = isObj(v.items) ? Object.entries(v.items) : (Array.isArray(v.items) ? v.items : []).map((x): [unknown, unknown] => (Array.isArray(x) ? [x[0], x[1]] : isObj(x) ? [x.name ?? x.label ?? x.title, x.value ?? x.amount ?? x.count] : [undefined, undefined]));
-    const items = raw.map(([k, n]): [string, number] => [clip(k, 22), count(n)]).filter(([k, n]) => k && n >= 0 && Number.isFinite(n)).slice(0, 6), pick = clip(v.pick, 22);
-    if (items.length < 2) return wants("bars", "items, two names with a number each at least");
-    const line = isObj(v.limit) ? { name: clip(v.limit.name ?? v.limit.label, 22) || "Limit", at: count(v.limit.at ?? v.limit.value) } : { name: "Limit", at: count(v.limit) };
-    return { is, items, ...(clip(v.unit, 44) ? { unit: clip(v.unit, 44) } : {}), ...(items.some(([k]) => k === pick) ? { pick } : {}), ...(line.at > 0 && Number.isFinite(line.at) ? { limit: line } : {}) };
-  }
-  return `closeup has the kind "${said.slice(0, 30)}". Use one of: ${CLOSEUP_KINDS.join(", ")}.`;
+  return said ? `closeup has the kind "${said.slice(0, 30)}". Use one of: ${CLOSEUP_KINDS.join(", ")}.` : `closeup needs "is": one of ${CLOSEUP_KINDS.join(", ")}.`;
 }
 
-export interface CloseupLook {
-  font: string;
-  dark?: boolean;
-  /** Nothing moves: for a reader who asked for that, and for a page that is read. */
-  still?: boolean;
-  lang?: string;
+/** Where these words stand in a text, first to last and never one over another. Case and the shape of a quote mark do not count. */
+export function marks(text: string, words: readonly string[]): [from: number, to: number][] {
+  // Letter for letter, so that a place in one is the same place in the other.
+  const flat = (t: string): string => Array.from(t, (c) => { const l = /[‘’]/.test(c) ? "'" : /[“”]/.test(c) ? '"' : c.toLowerCase(); return l.length === c.length ? l : c; }).join("");
+  const low = flat(text), found = words.flatMap((w): [number, number][] => { const f = flat(w), i = f ? low.indexOf(f) : -1; return i < 0 ? [] : [[i, i + f.length]]; }).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  return found.filter(([from], i) => !found.slice(0, i).some(([, to]) => to > from));
 }
-export interface Drawing { svg: string; w: number; h: number; /** The same in words, for a screen reader. */ words: string }
-
-const W = 640, PAD = 24;
-/** Lists read best with everything on one line, so a word that is too long is cut with a dot at its end. */
-const fitted = (t: string, w: number, size: number, weight: number, measure: Measure): string => {
-  if (measure(t, size, weight) <= w) return t;
-  let s = [...t];
-  while (s.length > 1 && measure(`${s.join("")}…`, size, weight) > w) s = s.slice(0, -1);
-  return `${s.join("").trimEnd()}…`;
-};
 /** How often a check of `take` would notice a mistake that sits in one of `oneIn`, in percent. */
 export const noticed = (take: number, oneIn: number): number => (1 - (1 - 1 / Math.max(2, oneIn)) ** Math.max(0, take)) * 100;
 export const trips = (total: number, size: number): number => Math.ceil(total / Math.max(1, size));
-
-export function drawCloseup(c: Closeup, look: CloseupLook, measure: Measure): Drawing {
-  const p = PAPER[look.dark ? "dark" : "light"], ink = look.dark ? "#0b0c0f" : C.ink, cell = look.dark ? "#34363f" : "#f1f2f6", out: string[] = [];
-  const say = (n: number): string => { try { return n.toLocaleString(look.lang ?? "en-US", { maximumFractionDigits: 1 }); } catch { return String(n); } };
-  const text = (x: number, y: number, t: string, size: number, weight = 400, fill: string = p.text, end = ""): void => {
-    out.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${size}" font-weight="${weight}" fill="${fill}"${end ? ` text-anchor="${end}"` : ""}${rightToLeft(t) ? ' direction="rtl"' : ""}>${esc(t)}</text>`);
-  };
-  /** What comes in one after the other. `i` is its turn. */
-  const turn = (i: number, body: string): string => (look.still ? body : `<g class="in" style="animation-delay:${Math.round(i)}ms">${body}</g>`);
-  const box = (x: number, y: number, w: number, h: number, r: number, fill: string, more = ""): string => `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(0, w).toFixed(1)}" height="${h.toFixed(1)}" rx="${r}" fill="${fill}"${more}/>`;
-  let h = 0, words = "";
-
-  if (c.is === "table") {
-    const n = c.columns.length, gap = 6, cw = (W - 2 * PAD - gap * (n - 1)) / n, rh = 32, top = PAD + 26, by = c.by === "columns";
-    const used = (name: string): boolean => !c.use?.length || c.use.includes(name);
-    c.columns.forEach((name, i) => { text(PAD + i * (cw + gap) + 8, PAD + 12, fitted(name, cw - 12, 15, 700, measure), 15, 700, used(name) ? p.text : p.quiet); });
-    const one = (r: number, i: number): string => {
-      const on = !!c.use?.length && used(c.columns[i]), x = PAD + i * (cw + gap), y = top + r * (rh + (by ? 0 : gap));
-      const before = out.length;
-      text(x + 8, y + 21, fitted(c.rows[r][i], cw - 14, 15, on ? 700 : 400, measure), 15, on ? 700 : 400, on ? "#0b2b18" : p.quiet);
-      const words = out.splice(before).join("");
-      return `${by ? "" : box(x - (i ? gap / 2 + 0.5 : 0), y, cw + (i ? gap / 2 + 0.5 : 0) + (i < n - 1 ? gap / 2 + 0.5 : 0), rh, 7, on ? "#8be0b4" : cell)}${words}`;
-    };
-    const rows = c.rows.length || 1;
-    // Kept together by record: a row is one block. Kept together by field: a column is.
-    if (by) c.columns.forEach((name, i) => { const on = !!c.use?.length && used(name); out.push(turn(i * 90, `${box(PAD + i * (cw + gap), top, cw, rows * rh + 4, 10, on ? "#8be0b4" : cell)}${c.rows.map((_, r) => one(r, i)).join("")}`)); });
-    else c.rows.forEach((_, r) => { out.push(turn(r * 110, c.columns.map((_name, i) => one(r, i)).join(""))); });
-    h = top + rows * (rh + (by ? 0 : gap)) + (by ? 4 : -gap) + PAD;
-    words = `${by ? "Each column is kept together" : "Each row is kept together"}: ${c.columns.join(", ")}.${c.use?.length ? ` Used here: ${c.use.join(", ")}.` : ""}`;
-  } else if (c.is === "lanes") {
-    const tall = Math.min(34, 260 / c.count), top = PAD + 30, mid = top + (tall * c.count) / 2, end = W - PAD - 118, over = (i: number): boolean => c.safe !== undefined && i >= c.safe, bad = c.safe !== undefined && c.count > c.safe;
-    text(PAD, PAD + 13, `${say(c.count)} ${c.label ?? "at once"}`, 19, 700);
-    if (c.safe !== undefined) text(W - PAD, PAD + 13, bad ? `${say(c.count - c.safe)} more than is safe` : `Up to ${say(c.safe)} is safe`, 15, 600, bad ? (look.dark ? "#ffbfb2" : "#a32210") : p.quiet, "end");
-    for (let i = 0; i < c.count; i++) {
-      const y = top + i * tall + tall / 2, fill = over(i) ? C.tom : C.sun, line = over(i) ? C.tom : C.blue, w = Math.min(12, tall * 0.42), d = `M${PAD + 96} ${y.toFixed(1)}C${PAD + 240} ${y.toFixed(1)} ${end - 160} ${(mid + (y - mid) * 0.3).toFixed(1)} ${end} ${(mid + (y - mid) * 0.12).toFixed(1)}`;
-      out.push(turn(i * 60, `${box(PAD, y - tall * 0.42, 92, tall * 0.84, Math.min(8, tall * 0.3), fill)}${tall > 15 ? `<text x="${PAD + 46}" y="${(y + Math.min(5, tall * 0.2)).toFixed(1)}" text-anchor="middle" font-size="${Math.min(14, tall * 0.58).toFixed(1)}" font-weight="700" fill="${C.ink}">${i + 1}</text>` : ""}<path d="${d}" fill="none" stroke="${line}" stroke-width="${w.toFixed(1)}" stroke-linecap="round"/><path class="go" d="${d}" fill="none" stroke="${C.white}" stroke-opacity=".75" stroke-width="${(w * 0.34).toFixed(1)}" stroke-linecap="round" stroke-dasharray="2 20"/>`));
-    }
-    out.push(box(end, mid - 30, 118, 60, 14, ink));
-    text(end + 59, mid + 6, fitted(c.into ?? "Together", 102, 16, 700, measure), 16, 700, C.lit, "middle");
-    h = top + Math.max(tall * c.count, 64) + PAD;
-    words = `${say(c.count)} ${c.label ?? "at once"}${c.into ? ` into ${c.into}` : ""}${c.safe !== undefined ? `, ${bad ? `${say(c.count - c.safe)} more than is safe` : `${say(c.safe)} would be safe`}` : ""}.`;
-  } else if (c.is === "batches") {
-    const n = trips(c.total, c.size), unit = c.unit ?? "", shown = Math.min(n, 240), many = n > 60, s = many ? 9 : 22, step = many ? 14.5 : 29, per = Math.floor((W - 2 * PAD) / step), top = PAD + 84;
-    out.push(crate(PAD, PAD, 60));
-    text(PAD + 76, PAD + 26, `${say(c.size)} ${unit}`.trim(), 22, 700);
-    text(PAD + 76, PAD + 50, "in each trip", 15, 400, p.quiet);
-    text(W - PAD, PAD + 26, `${say(n)} ${n === 1 ? "trip" : "trips"}`, 22, 700, p.text, "end");
-    text(W - PAD, PAD + 50, `for ${say(c.total)}${unit ? ` ${unit}` : ""}`, 15, 400, p.quiet, "end");
-    for (let i = 0; i < shown; i++) { const x = PAD + (i % per) * step, y = top + Math.floor(i / per) * step; out.push(turn(Math.min(1400, i * (many ? 5 : 22)), many ? box(x, y, s, s, 2, C.tom) : crate(x, y, s))); }
-    h = top + Math.ceil(shown / per) * step + PAD - 6;
-    if (n > shown) { text(PAD, h + 4, `${say(shown)} of them fit here.`, 14, 400, p.quiet); h += 22; }
-    words = `${say(c.total)} ${unit} in groups of ${say(c.size)} is ${say(n)} ${n === 1 ? "trip" : "trips"}.`;
-  } else if (c.is === "sample") {
-    const hit = noticed(c.take, c.oneIn), k = hit > 99.5 ? 100 : Math.min(99, Math.round(hit)), unit = c.unit ? ` ${c.unit}` : "", step = (W - 2 * PAD) / 20, top = PAD + 62;
-    text(PAD, PAD + 16, `Checking ${say(c.take)}${unit}`, 22, 700);
-    text(PAD, PAD + 42, k === 100 ? `notices a mistake in 1 of ${say(c.oneIn)} almost every time` : `notices a mistake in 1 of ${say(c.oneIn)} about ${k} times in 100`, 16, 400, p.quiet);
-    for (let i = 0; i < 100; i++) out.push(turn(i * 9, `<circle cx="${(PAD + (i % 20) * step + step / 2).toFixed(1)}" cy="${top + Math.floor(i / 20) * 26 + 12}" r="8.5" fill="${i < k ? C.leaf : C.tom}"/>`));
-    h = top + 5 * 26 + PAD;
-    words = `A check of ${say(c.take)}${unit} would notice a mistake in 1 of ${say(c.oneIn)} about ${k} times in 100.`;
-  } else {
-    const most = Math.max(...c.items.map(([, n]) => n), c.limit?.at ?? 0, 1e-9), rh = 58, long = (c.unit?.length ?? 0) > 14, wide = W - 2 * PAD;
-    const amountOf = (n: number): string => (!c.unit || long ? say(n) : /^\p{Sc}$/u.test(c.unit) ? `${c.unit}${say(n)}` : `${say(n)} ${c.unit}`);
-    let y = PAD;
-    if (long) { text(PAD, y + 12, fitted(`In ${c.unit}`, wide, 15, 400, measure), 15, 400, p.quiet); y += 30; }
-    const top = y, x = c.limit ? PAD + wide * (c.limit.at / most) : 0;
-    c.items.forEach(([name, n], i) => {
-      const over = c.limit !== undefined && n > c.limit.at;
-      text(PAD, y + 14, fitted(name, 340, 16, 600, measure), 16, 600);
-      text(W - PAD, y + 14, amountOf(n), 16, 700, p.text, "end");
-      out.push(turn(i * 140, box(PAD, y + 22, Math.max(6, wide * num(n / most, 0, 0, 1)), 20, 6, over ? C.tom : c.pick === name ? C.leaf : C.blue)));
-      y += rh;
-    });
-    if (c.limit) {
-      const label = `${c.limit.name}: ${amountOf(c.limit.at)}`, end = x > W / 2;
-      for (let i = 0; i < c.items.length; i++) out.push(`<path d="M${x.toFixed(1)} ${top + i * rh + 20}v24" stroke="${p.text}" stroke-width="3" stroke-linecap="round"/>`);
-      text(x, y + 10, label, 15, 600, p.text, end ? "end" : "");
-      y += 26;
-    }
-    h = y - 14 + PAD;
-    words = `${c.items.map(([k, n]) => `${k}: ${amountOf(n)}`).join(". ")}.${c.limit ? ` ${c.limit.name}: ${amountOf(c.limit.at)}.` : ""}`;
-  }
-  h = Math.round(h);
-  const move = look.still ? "" : "<style>.in{animation:i .5s cubic-bezier(.22,1,.36,1) both}@keyframes i{from{opacity:0;transform:translateY(10px)}}.go{animation:g 1s linear infinite}@keyframes g{to{stroke-dashoffset:-22}}@media(prefers-reduced-motion:reduce){.in,.go{animation:none}}</style>";
-  return { w: W, h, words, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" font-family="${esc(look.font)}">${move}${box(1, 1, W - 2, h - 2, 20, p.paper, ` stroke="${p.edge}" stroke-width="2"`)}${out.join("")}</svg>` };
-}
-
-/** A few lines of the real thing: a query, a command, a formula. */
-export function drawCode(code: string, look: CloseupLook, measure: Measure): Drawing {
-  const lines = code.replace(/\t/g, "  ").split("\n").slice(0, 6).flatMap((l) => (measure(l, 16, 400) * 1.15 <= W - 2 * PAD ? [l] : wrap(l, (W - 2 * PAD) / 1.15, (s) => measure(s, 16, 400)))).slice(0, 8);
-  const h = 26 + lines.length * 24;
-  return { w: W, h, words: code, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}">${box0(h, look.dark)}${lines.map((l, i) => `<text x="20" y="${30 + i * 24}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" fill="#cfe0ff" xml:space="preserve">${esc(l)}</text>`).join("")}</svg>` };
-}
-const box0 = (h: number, dark = false): string => `<rect x="1" y="1" width="${W - 2}" height="${h - 2}" rx="14" fill="${dark ? "#0b0c0f" : C.ink}" stroke="${dark ? "#34363f" : C.ink}" stroke-width="2"/>`;

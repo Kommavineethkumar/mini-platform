@@ -12,12 +12,24 @@ Asked for by the owner in December 2026: the Agent works on the left, the Canvas
 6. **What is typed goes to the Agent that has the work** only on the chat's own board. A shared board has other people on it, so there it is card changes, as before.
 7. **On any other board the person's own model answers** (`labsBoardTalk`). It can move, reword and add, never delete, in one undo step.
 
+## Close-ups for any work
+
+A kind is a shape of thought and not a trade: `steps` (things in order, with a time in front where there is one), `compare` (two or three sides in words), `quote` (exact words, with the ones that matter marked), `parts` (a whole and its shares, or what each part holds), `bars` and `table`. `lanes`, `batches` and `sample` came from moving a database, and are kept for work done side by side, in groups, and checked in part. `pick` marks the one a scene is about, in every kind that has more than one.
+
+There is no kind for a single big number: `say` tells it, and a number that needs a picture needs something beside it (`bars`) or around it (`parts` with a `total`). A timeline is `steps`, and is not to scale. A path that splits is `diagram`.
+
+A new kind earns its place when a film in `test/films.ts` cannot say something without it. It needs its reader, its sizes in `CLOSEUP_MAX`, its drawing and its words, an example for the guide from another sort of work than the rest, and nothing in the Agent or in Canvas: both read the list from the kit.
+
+A film made from the cards keeps every check when there are more cards than scenes, and sets options with the same facts side by side in a table.
+
 ## Where it is
 
 | Part | File |
 | --- | --- |
 | Scenes: reading, filling in, guide | `ui/boardkit/src/film.ts` |
-| Close-ups and code | `ui/boardkit/src/closeup.ts` |
+| Close-ups: kinds, reading, sizes | `ui/boardkit/src/closeup.ts` |
+| Close-ups and code: the drawing | `ui/boardkit/src/closeupDraw.ts` |
+| Films of seven kinds of work, as tests | `ui/boardkit/test/films.ts` |
 | `board_explain` | `apps/agent/src/core/liveboard/film.ts`, `tools.ts`, `board.ts` |
 | How it plays | `apps/canvas/src/film.ts` (rules), `useFilm.tsx` (view, clock, box), `filmPicture.ts` (drawings) |
 | Bubble, box, bar, article | `apps/canvas/src/BoardDock.tsx`, `FilmArticle.tsx`, `boardDock.css` |

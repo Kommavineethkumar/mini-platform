@@ -63,7 +63,7 @@ describe("what models really send", () => {
     const r = one({ say: "Good words.", show: "nothing-like-it", closeup: { is: "hologram" }, diagram: "a picture of it" });
     expect(r.scenes).toEqual([{ id: "s1", say: "Good words." }]);
     expect(r.wrong.join(" ")).toContain(ids[0]);
-    expect(r.wrong.join(" ")).toContain("table, lanes");
+    expect(r.wrong.join(" ")).toContain("steps, compare");
     expect(r.wrong).toHaveLength(3);
   });
   it("never keeps a link that is not a plain https page", () => {
@@ -72,7 +72,7 @@ describe("what models really send", () => {
   it("answers anything at all without throwing, and what it keeps can be played", () => {
     let seed = 7;
     const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
-    const bits: (() => unknown)[] = [() => null, () => rnd(1e9), () => "", () => "x".repeat(rnd(900)), () => [rnd(9), null], () => ({}), () => ({ is: Object.keys(CLOSEUPS)[rnd(5)], count: rnd(99), rows: [[1], null, {}], columns: ["a", 2, null], items: { a: "3", b: -1, c: 1e20 }, total: "9e99", size: 0, take: 1 }), () => "flowchart LR\n a-->b", () => true, () => ids[rnd(ids.length)]];
+    const bits: (() => unknown)[] = [() => null, () => rnd(1e9), () => "", () => "x".repeat(rnd(900)), () => [rnd(9), null], () => ({}), () => ({ is: Object.keys(CLOSEUPS)[rnd(Object.keys(CLOSEUPS).length)], text: "a **b** c", pick: rnd(4), count: rnd(99), rows: [[1], null, {}], columns: ["a", 2, null], items: { a: "3", b: -1, c: 1e20 }, total: "9e99", size: 0, take: 1 }), () => "flowchart LR\n a-->b", () => true, () => ids[rnd(ids.length)]];
     const keys = ["id", "say", "text", "title", "show", "simple", "more", "weighed", "source", "code", "closeup", "diagram", "extra"];
     for (let i = 0; i < 3000; i++) {
       const scenes = Array.from({ length: rnd(16) }, () => Object.fromEntries(keys.filter(() => rnd(2)).map((k) => [k, bits[rnd(bits.length)]()])));
@@ -100,7 +100,7 @@ describe("close-ups", () => {
     expect(trips(2_300_000, 50_000)).toBe(46);
     expect(Math.round(noticed(3000, 1000))).toBe(95);
     expect(Math.round(noticed(100, 1000))).toBe(10);
-    expect(drawCloseup({ is: "lanes", count: 12, safe: 10 }, { font: "x" }, measure).words).toContain("2 more than is safe");
+    expect(drawCloseup({ is: "lanes", count: 12, safe: 10 }, { font: "x" }, measure).words).toContain("2 too many");
   });
   it("writes every text as text", () => {
     const evil = '<img src=x onerror="a">';
