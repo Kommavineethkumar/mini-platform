@@ -1,0 +1,109 @@
+/* What a table, a question and its answer look like (Grid, Sentence, AnswerView, AskBox, ColumnMenu). Kit tokens only, so light, dark, a person's
+   accent, text size and a finger are all followed. Lines are few and faint: the figures are the loudest thing on the page. */
+
+/* ---------------------------------------------------------------- the grid */
+.tb-grid { --tb-pad: var(--sp-25); position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; color: var(--ink); font-size: var(--fs-body); }
+/* A row is as tall as the density asks, and never shorter than its text needs. */
+.tb-probe { position: absolute; visibility: hidden; width: 0; height: max(var(--row), calc(var(--fs-body) * 2.1)); }
+.tb-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; isolation: isolate; outline: none; cursor: default; user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
+.tb-in { position: relative; min-width: 100%; }
+.tb-head { position: sticky; top: 0; z-index: 4; /* style-ok: order inside the grid's own layer (isolated) */ display: flex; height: var(--tb-head); min-width: 100%; background: var(--ground-solid); box-shadow: inset 0 -1px 0 0 var(--hair2); }
+.tb-row { position: absolute; left: 0; display: flex; min-width: 100%; box-sizing: border-box; box-shadow: inset 0 -1px 0 0 var(--hair-0); contain: layout style; }
+.tb-gap { flex: none; }
+
+.tb-num, .tb-corner { position: sticky; left: 0; z-index: 3; /* style-ok: order inside the grid's own layer (isolated) */ flex: none; box-sizing: border-box; width: var(--tb-gut); display: flex; align-items: center; justify-content: flex-end; padding-right: var(--sp-25); background: var(--ground-solid); color: var(--faint); font-size: var(--fs-meta); box-shadow: inset 0 -1px 0 0 var(--hair-0); }
+.tb-corner { box-shadow: inset 0 -1px 0 0 var(--hair2); }
+
+/* One element to a cell, its text set level by the line's height: a cell with a box inside it scrolls half as well. */
+.tb-cell { position: relative; flex: none; min-width: 0; box-sizing: border-box; height: var(--tb-row); line-height: calc(var(--tb-row) - 1px); padding: 0 var(--tb-pad); overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.tb-cell.n { text-align: end; }
+.tb-cell mark { border-radius: var(--r-2xs); background: color-mix(in srgb, var(--warn) 30%, transparent); color: inherit; }
+.tb-cell.pin { position: sticky; left: var(--tb-gut); z-index: 2; /* style-ok: order inside the grid's own layer (isolated) */ background: var(--ground-solid); box-shadow: inset 0 -1px 0 0 var(--hair-0); }
+/* Once it has something to stand in front of, the first column has an edge. */
+.tb-scroll.slid .tb-cell.pin { box-shadow: inset 0 -1px 0 0 var(--hair-0), 1px 0 0 0 var(--hair), 5px 0 6px -4px var(--hair2); }
+
+/* Hover, chosen cells and the rows behind an answer are washes over whatever ground a cell has, so the pinned ones match the rest. */
+.tb-row { --tb-wash: transparent; }
+.tb-row:hover { --tb-wash: var(--hover); }
+.tb-row.lit { --tb-wash: color-mix(in srgb, var(--accent) 9%, transparent); }
+.tb-row.lit:hover { --tb-wash: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tb-row { background: var(--tb-wash); }
+.tb-row :is(.tb-num, .tb-cell.pin) { background: linear-gradient(var(--tb-wash), var(--tb-wash)), var(--ground-solid); }
+.tb-lit { position: absolute; left: var(--sp-05); top: var(--sp-1); bottom: var(--sp-1); width: 3px; border-radius: var(--r-2xs); background: var(--accent); }
+.tb-row.lit .tb-num { color: var(--ink2); }
+.tb-row .tb-cell.sel { background: var(--sel); }
+.tb-row .tb-cell.pin.sel { background: linear-gradient(var(--sel), var(--sel)), var(--ground-solid); }
+.tb-cell.on::before { content: ""; position: absolute; inset: 0 0 1px 0; border: var(--bw) solid var(--hair3); border-radius: var(--r-2xs); pointer-events: none; }
+.tb-scroll:focus .tb-cell.on::before, .tb-scroll:focus-within .tb-row .tb-cell.on::before { border: var(--bw-strong) solid var(--focus-ring); }
+
+/* A cell worked out by a formula: a small folded corner, the way a page is marked. */
+.tb-cell.fx::after { content: ""; position: absolute; top: 0; left: 0; border-top: 6px solid var(--hair3); border-right: 6px solid transparent; }
+.tb-cell.n.fx::after { left: auto; right: 0; border-right: 0; border-left: 6px solid transparent; }
+
+/* Headings */
+.tb-head .tb-cell { display: flex; height: var(--tb-head); padding: 0; overflow: visible; line-height: var(--lh); font-weight: var(--fw-semibold); color: var(--ink2); }
+.tb-head .tb-cell.pin { box-shadow: inset 0 -1px 0 0 var(--hair2); }
+.tb-scroll.slid .tb-head .tb-cell.pin { box-shadow: inset 0 -1px 0 0 var(--hair2), 1px 0 0 0 var(--hair), 5px 0 6px -4px var(--hair2); }
+.tb-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.tb-head .tb-cell.sorted, .tb-head .tb-cell.in { color: var(--ink); }
+.tb-head button { border: 0; background: transparent; color: inherit; font: inherit; cursor: default; }
+.tb-sort { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--tb-pad); text-align: start; }
+.tb-sort svg { flex: none; color: var(--accent-text); }
+.tb-head .n .tb-sort { justify-content: flex-end; }
+.tb-head .n .tb-sort svg { order: -1; }
+.tb-sort:hover { background: var(--hover); }
+.tb-sort:active { background: var(--press); }
+/* The menu button stands on the heading's own ground, over the end of a long name only while it is wanted. */
+.tb-menu { position: absolute; right: var(--sp-1); top: 50%; transform: translateY(-50%); width: 22px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); opacity: 0; }
+.tb-head .n .tb-menu { right: auto; left: var(--sp-1); }
+.tb-head button.tb-menu { color: var(--muted); }
+.tb-head button.tb-menu:hover { background: var(--fill2); color: var(--ink); }
+.tb-head .tb-cell:hover .tb-menu, .tb-scroll:focus .tb-head .tb-cell.on .tb-menu, .tb-menu:focus-visible { opacity: 1; }
+.tb-grip { position: absolute; top: 0; bottom: 0; right: -5px; width: 10px; z-index: 1; /* style-ok: order inside the grid's own layer (isolated) */ cursor: col-resize; touch-action: none; }
+.tb-grip::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 4px; width: 2px; border-radius: var(--r-2xs); background: var(--hair2); opacity: 0; }
+.tb-head:hover .tb-grip::after { opacity: 1; }
+.tb-head .tb-grip:hover::after, .tb-head .tb-grip:active::after { top: 0; bottom: 0; background: var(--accent); }
+
+/* Typing in a cell */
+.tb-field { position: absolute; z-index: 2; /* style-ok: order inside the grid's own layer (isolated) */ width: 80px; height: var(--tb-row); margin: 0; box-sizing: border-box; padding: calc((var(--tb-row) - var(--fs-body) * var(--lh)) / 2) var(--tb-pad); border: 0; border-radius: var(--r-2xs); resize: none; overflow: auto; outline: none; opacity: 0; pointer-events: none; background: var(--field); color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); font-variant-numeric: inherit; user-select: text; -webkit-user-select: text; }
+.tb-field.n { text-align: end; }
+.tb-field.open { opacity: 1; pointer-events: auto; cursor: text; box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring), var(--pop-shadow); }
+.tb-tip { position: absolute; z-index: 3; /* style-ok: order inside the grid's own layer (isolated) */ width: max-content; max-width: 256px; margin-top: calc(var(--tb-row) + var(--sp-15)); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--mat-thin); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); white-space: normal; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.tb-tip.up { margin-top: 0; transform: translateY(calc(-100% - var(--sp-15))); animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+
+.tb-add { position: absolute; left: 0; min-width: 100%; height: calc(var(--tb-row) + 2px); display: flex; }
+.tb-add button { position: sticky; left: 0; display: flex; align-items: center; height: 100%; padding: 0 var(--sp-3) 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; border-radius: var(--r-sm); }
+.tb-add button:hover { color: var(--ink); background: var(--hover); }
+.tb-add button:focus-visible { outline-offset: -2px; color: var(--ink); }
+.tb-plus { width: var(--tb-gut); box-sizing: border-box; padding-right: var(--sp-2); margin-right: var(--tb-pad); display: flex; justify-content: flex-end; }
+.tb-none { position: sticky; left: 0; margin: 0; padding: var(--sp-5) var(--sp-4); color: var(--muted); }
+.tb-row.found::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: color-mix(in srgb, var(--accent) 18%, transparent); opacity: 0; animation: tb-found var(--dur-loop) var(--ease); }
+@keyframes tb-found { from { opacity: 1 } to { opacity: 0 } }
+
+/* The line at the foot: all of the cell you are on */
+.tb-foot { flex: none; border-top: var(--bw) solid var(--hair); font-size: var(--fs-sm); }
+.tb-foot-in { display: flex; align-items: center; gap: var(--sp-3); min-height: max(28px, var(--hit-sm)); padding: 0 var(--sp-3); }
+.tb-foot-dim { color: var(--muted); }
+.tb-foot-name { flex: none; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-foot-tx { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
+.tb-foot-fx { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-foot-sum { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tb-foot-more { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; }
+.tb-foot-fx + .tb-foot-more { margin-left: 0; }
+.tb-foot-more:hover { background: var(--hover); color: var(--ink); }
+.tb-foot-all { max-height: min(30vh, 220px); overflow: auto; padding: var(--sp-05) var(--sp-3) var(--sp-3); font-size: var(--fs-body); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 78ch; user-select: text; -webkit-user-select: text; }
+.tb-foot-all:focus-visible { outline-offset: -2px; }
+
+@media (hover: none) { .tb-menu { opacity: 1; } .tb-head:hover .tb-grip::after { opacity: 1; } }
+:root[data-pointer="coarse"] .tb-menu { width: 32px; height: 32px; opacity: 1; right: 0; }
+:root[data-pointer="coarse"] .tb-grip { width: 20px; right: -10px; }
+:root[data-pointer="coarse"] .tb-grip::after { left: 9px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"], [data-motion="off"]) :is(.tb-menu, .tb-grip::after) { transition: opacity var(--dur-fast) var(--ease); }
+}
+@media (forced-colors: active) {
+  .tb-cell.on::before { border-color: Highlight; }
+  .tb-row .tb-cell.sel { outline: 1px dashed Highlight; outline-offset: -1px; }
+  .tb-lit, .tb-grip:hover::after { background: Highlight; }
+  .tb-head { border-bottom: var(--bw) solid CanvasText; }
+}
