@@ -146,6 +146,17 @@ describe("choosing", () => {
     await type("Who told you", "Ana"); expect(rows("To watch or read")).toEqual(["Heat"]); await press("Films"); expect(rows("To watch or read")).toEqual(["Heat", "Dune"]);
     await type("How long it takes", "short"); expect(text()).toContain("Nothing here fits"); await press("Show everything"); expect(rows("To watch or read")).toHaveLength(8);
   });
+  it("offers to add what a search did not find, already typed, and shows the whole list with it", async () => {
+    await seed(LIST); await mount();
+    await press("Books"); await type("Search your titles", "Past Lives film"); expect(text()).toContain("Nothing here fits");
+    await press("Add “Past Lives film”"); expect(field(BOX).value).toBe("Past Lives film"); expect(field("Title").value).toBe("Past Lives");
+    await press("Add title", top() ?? undefined);
+    expect(field("Search your titles").value).toBe(""); expect(rows("To watch or read")).toHaveLength(9); expect(line("Past Lives")).toBe("Film");
+    // One that is here, behind the kind that was chosen, is not offered as new.
+    await press("Books"); await type("Search your titles", "Heat"); expect(text()).toContain("Nothing here fits"); expect(buttons().some((b) => nameOf(b).startsWith("Add “"))).toBe(false); await press("Show everything");
+    // Chosen by kind and length alone there is nothing to add.
+    await type("How long it takes", "short"); await press("Books"); expect(text()).toContain("Nothing here fits"); expect(buttons().some((b) => nameOf(b).startsWith("Add “"))).toBe(false);
+  });
   it("picks one of those that are shown, then others, none twice until all were seen", async () => {
     await seed(LIST); await mount(); await press("Films"); await press("Pick one for me"); expect(document.activeElement?.textContent).toBe("Another");
     const picked = () => root.querySelector(".wr-picked .wr-state")?.textContent ?? "", seen = [picked()];

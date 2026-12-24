@@ -3,35 +3,12 @@
 // and its colours come from kit tokens, so light and dark both work.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { type CssRule as Rule, parseCssRules as rules } from "../testCss";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const STYLES = read("../styles.css");
 const VOICE = read("./voice/voice.css");
 const ISLAND_CONTROLS = read("./islandControls.css");
-
-interface Rule { selector: string; decls: Map<string, string>; forced: boolean; nested: boolean }
-/** Every style rule, inner rules of an at-rule included (`nested`; `forced` when it sits in a forced-colors block). */
-function rules(css: string): Rule[] {
-  const out: Rule[] = [];
-  const walk = (from: number, to: number, forced: boolean, nested: boolean) => {
-    for (let i = from; i < to;) {
-      const open = css.indexOf("{", i);
-      if (open < 0 || open >= to) return;
-      let depth = 0, close = open;
-      for (; close < to; close++) { if (css[close] === "{") depth++; else if (css[close] === "}" && --depth === 0) break; }
-      const prelude = css.slice(i, open).trim().replace(/\s+/g, " ");
-      if (prelude.startsWith("@")) { if (!prelude.startsWith("@keyframes")) walk(open + 1, close, forced || /forced-colors/.test(prelude), true); }
-      else {
-        const decls = new Map<string, string>();
-        for (const d of css.slice(open + 1, close).split(";")) { const c = d.indexOf(":"); if (c > 0) decls.set(d.slice(0, c).trim(), d.slice(c + 1).trim()); }
-        out.push({ selector: prelude, decls, forced, nested });
-      }
-      i = close + 1;
-    }
-  };
-  walk(0, css.length, false, false);
-  return out;
-}
 const STYLE_RULES = rules(STYLES);
 function decl(selector: string, prop: string): string | undefined {
   const found = STYLE_RULES.filter((r) => !r.nested && r.selector === selector);
