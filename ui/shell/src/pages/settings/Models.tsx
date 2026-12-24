@@ -11,11 +11,11 @@ import { hasModel } from "../onboarding/logic";
 import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, protocolOf, type RuntimePreset } from "./harnessLogic";
-import { Choice, ChoiceGroup, MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
@@ -193,11 +193,21 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
   );
 }
 
+/** Removing an assistant asks first and says what goes: Mini's own record of it, never the program or its sign-in. */
+function RemoveAssistantDialog({ name, busy, error, onClose, onConfirm }: { name: string; busy: boolean; error?: string; onClose: () => void; onConfirm: () => void }) {
+  return (
+    <ConfirmDialog title={`Remove ${name}?`} sub="Mini forgets its models and usage. A chat it is running now stops." confirm="Remove" danger busy={busy} error={error} onClose={onClose} onConfirm={onConfirm}>
+      <div style={{ fontSize: "var(--fs-body)" }}>The assistant itself and its sign-in stay on this computer. You can add it again later.</div>
+    </ConfirmDialog>
+  );
+}
+
 /** Coding agents found on this computer (signed-in ones are on by default) and providers read live from env keys. */
 export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & { onChanged?: () => void }) {
   const detected = useLoad(api.detected, []);
   useWatch(() => modelsTick.value, () => { void detected.reload(); });
   const action = useAction();
+  const [removing, setRemoving] = useState<{ id: string; name: string }>();
   const apply = (view: DetectedView | undefined) => { if (view) { detected.set(view); onChanged?.(); } };
   const after = async (ok: unknown) => { if (ok !== undefined) { await detected.reload(); onChanged?.(); } };
   const signIn = async (a: DetectedAgent) => {
@@ -228,9 +238,11 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
               <Pill kind={chip.kind} dot>{chip.label}</Pill>
               {can.signIn && <Button size="sm" disabled={action.busy} onClick={() => void signIn(a)}>Sign in</Button>}
               {can.restore && <Button size="sm" disabled={action.busy} onClick={async () => apply(await action.run(() => api.restoreDetected(a.id)))}>Restore</Button>}
-              {can.remove && reg && <Button size="sm" kind="ghost" disabled={action.busy} onClick={async () => after(await action.run(() => api.removeAcp(reg.id)))}>Remove</Button>}
               {can.toggle && reg && <Toggle label={`Use ${a.name} in Agent`} on={reg.allowTurns} disabled={action.busy}
                 onChange={async (on) => after(await action.run(() => api.setAcpTurns(reg.id, on)))} />}
+              {can.remove && reg && <RowMenu label={`More for ${a.name}`} disabled={action.busy} items={[
+                { text: "Remove", icon: "trash", danger: true, run: () => { action.setError(undefined); setRemoving({ id: reg.id, name: a.name }); } },
+              ]} />}
             </>} />;
         })}
         {view.envProviders.filter((p) => !p.coveredByOwn).map((p) => (
@@ -239,7 +251,14 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
             control={<Pill kind={p.reason ? "danger" : "ok"} dot>{p.reason ? "Unreachable" : "From environment"}</Pill>} />
         ))}
       </>}
-    <ErrorNote error={action.error} />
+    <ErrorNote error={removing ? undefined : action.error} />
+    {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={action.error} onClose={() => setRemoving(undefined)} onConfirm={async () => {
+      const ok = await action.run(() => api.removeAcp(removing.id));
+      if (ok === undefined) return;
+      setRemoving(undefined);
+      toast(`${removing.name} removed. Restore brings it back.`);
+      await after(ok);
+    }} />}
   </SettingGroup>;
 }
 
@@ -263,6 +282,9 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
   const [profilePath, setProfilePath] = useState("");
   const [checking, setChecking] = useState<string>();
   const [enabling, setEnabling] = useState<AcpRegistration>();
+  const [removing, setRemoving] = useState<AcpRegistration>();
+  // The assistant whose sign-in was opened from here: what it needs next is to be read again.
+  const [signingIn, setSigningIn] = useState<string>();
   const [showRegistry, setShowRegistry] = useState(false);
   // Quota goes out of date while this page is open, so one stale reading at a time is read again unasked. Each read
   // starts the provider's CLI: it only happens while the page can be seen, and `needsQuotaRefresh` spaces the attempts.
@@ -316,6 +338,22 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       await registrations.reload();
     }
   };
+  const steps: Record<AssistantStep, { text: string; icon: string; run: (row: AcpRegistration) => Promise<void> | void }> = {
+    refresh: { text: "Refresh", icon: "refresh", run: async (row) => {
+      setChecking(row.id);
+      if (await action.run(() => api.checkAcp(row.id))) { setSigningIn(undefined); await registrations.reload(); }
+      setChecking(undefined);
+    } },
+    signIn: { text: "Sign in", icon: "key", run: async (row) => {
+      const result = await action.run(() => api.signInAcp(row.id));
+      if (!result) return;
+      setSigningIn(row.id);
+      openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
+      toast(result.instruction ?? "After signing in, refresh the provider in Settings.");
+    } },
+    enable: { text: "Enable in Agent", icon: "check", run: (row) => { action.setError(undefined); setEnabling(row); } },
+    disable: { text: "Disable in Agent", icon: "pause", run: (row) => setTurns(row, false) },
+  };
   const add = async () => {
     const row = await action.run(() => api.registerAcp({ name: name.trim(), command: command.trim(), args, profile: profileKey && profilePath.trim() ? [profileKey, profilePath.trim()] : undefined }));
     if (!row) return;
@@ -342,30 +380,16 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       return result;
     }} />}
     {registrations.loading && !registrations.data && <Loading rows={1} />}
-    {registrations.data?.map((row) => <div key={row.id} data-flip-key={row.id}>
-      <Setting id={row.id} title={row.name}
-        sub={checking === row.id ? "Refreshing…" : row.status
-          ? `${row.status.models.length} models · refreshed ${new Date(row.status.checkedAt).toLocaleString()}`
-          : "Fetch the account’s model catalog to get started."}
+    {registrations.data?.map((row) => {
+      const [first, ...rest] = assistantSteps(row, signingIn === row.id);
+      return <div key={row.id} data-flip-key={row.id}>
+      <Setting id={row.id} title={row.name} sub={checking === row.id ? "Refreshing…" : assistantSub(row)}
         control={<>
-          <Button size="sm" disabled={action.busy} onClick={async () => {
-            setChecking(row.id);
-            if (await action.run(() => api.checkAcp(row.id))) await registrations.reload();
-            setChecking(undefined);
-          }}>Refresh</Button>
-          {row.canSignIn && <Button size="sm" disabled={action.busy} onClick={async () => {
-            const result = await action.run(() => api.signInAcp(row.id));
-            if (!result) return;
-            openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
-            toast(result.instruction ?? "After signing in, refresh the provider in Settings.");
-          }}>Sign in</Button>}
-          <Button size="sm" disabled={action.busy || (!row.allowTurns && !row.status?.models.length)} onClick={() => {
-            if (row.allowTurns) void setTurns(row, false);
-            else { action.setError(undefined); setEnabling(row); }
-          }}>{row.allowTurns ? "Disable in Agent" : "Enable in Agent"}</Button>
-          <Button size="sm" kind="ghost" disabled={action.busy} onClick={async () => {
-            if (await action.run(() => api.removeAcp(row.id)) !== undefined) await registrations.reload();
-          }}>Remove</Button>
+          {first && <Button size="sm" disabled={action.busy} onClick={() => void steps[first].run(row)}>{steps[first].text}</Button>}
+          <RowMenu label={`More for ${row.name}`} disabled={action.busy} items={[
+            ...rest.map((s) => ({ text: steps[s].text, icon: steps[s].icon, run: () => void steps[s].run(row) })),
+            { text: "Remove", icon: "trash", danger: true, run: () => { action.setError(undefined); setRemoving(row); } },
+          ]} />
         </>} />
       <QuotaMeters row={row} refreshing={checking === row.id || auto === row.id} />
       {row.status && <details style={{ margin: "0 0 var(--sp-3)" }}>
@@ -384,8 +408,15 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
           </li>)}</ul>
         </>}
       </details>}
-    </div>)}
-    <ErrorNote error={registrations.error ?? (!adding && !enabling ? action.error : undefined)} />
+      </div>;
+    })}
+    <ErrorNote error={registrations.error ?? (!adding && !enabling && !removing ? action.error : undefined)} />
+    {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={action.error} onClose={() => setRemoving(undefined)} onConfirm={async () => {
+      if (await action.run(() => api.removeAcp(removing.id)) === undefined) return;
+      setRemoving(undefined);
+      toast(`${removing.name} removed.`);
+      await registrations.reload();
+    }} />}
     {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={action.error} confirm="Enable"
       onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
     {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} footer={<>
