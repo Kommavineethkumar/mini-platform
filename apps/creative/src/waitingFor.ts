@@ -17,7 +17,7 @@
 import type { MiniCollab } from "@mini/sdk";
 import { openIn, questionsOf } from "./answers";
 import { lastSeen } from "./catchUp";
-import { cameTo, keepCameTo, resultOf, type CameTo } from "./cameTo";
+import { cameTo, keepCameTo, type CameTo } from "./cameTo";
 import { onDevice } from "./kept";
 import type { Landing } from "./landing";
 import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";

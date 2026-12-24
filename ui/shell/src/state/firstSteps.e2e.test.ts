@@ -79,6 +79,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one writes the steps, the other finds t
     await undoSteps(scope, kept);
     now = await readSteps(scope);
     expect(now.list?.steps).toEqual(steps);
+    // The whole list taken away comes back too.
+    await undoSteps(scope, await keepSteps(scope, [], now.list));
+    now = await readSteps(scope);
+    expect(now.list?.steps).toEqual(steps);
 
     // Ben finds his tick on another computer too, and puts the list away.
     await be(ben);

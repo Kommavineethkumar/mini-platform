@@ -611,6 +611,9 @@ describe("a cost that comes every month", () => {
     for (const m of [asha, ben]) await until(async () => (await months(m)).length === 2);
     expect((await asha.full(flat)).entries).toHaveLength(3);
   });
+  it("has its days in the Schedule of everyone in the group", async () => {
+    for (const m of [asha, ben]) expect((await m.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates.map((d) => [d.day, d.title, d.open.params])).toEqual([["2190-03-31", "Net, Flat", { group: flat }]]);
+  });
   it("goes on coming when the group is no longer shared", async () => {
     await asha.groups.stop(flat);
     expect(await months(asha)).toEqual([["2026-10-31", "2026-11-30"]]);
