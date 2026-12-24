@@ -103,7 +103,11 @@ export interface MessageMenuProps {
   onRegenerate?: () => void;
 }
 
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string };
+/** `at` is where a right-click opened it; from the button it hangs under the button. */
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; at?: { x: number; y: number } };
+
+/** What keeps its own right-click menu in a message: a link, a field, or a picture. */
+const OWN_MENU = "a[href], input, textarea, img, [contenteditable='true']";
 
 let latestMenuCopy = 0;
 
@@ -132,6 +136,24 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
   const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => () => { currentOpen.current = null; }, []);
+  // A right-click on the message opens the same menu where the pointer is; on selected words, a link or a picture it does not.
+  const button = useRef<HTMLSpanElement>(null);
+  const pointed = useRef<(e: MouseEvent) => void>();
+  pointed.current = (e) => {
+    const anchor = button.current?.querySelector("button");
+    if (!anchor || e.defaultPrevented || (e.target as Element | null)?.closest?.(OWN_MENU)) return;
+    const picked = selectionIn(anchor.closest("[data-item]"));
+    if (picked) return;
+    e.preventDefault();
+    setOpen({ anchor, kind: "menu", at: { x: e.clientX, y: e.clientY } });
+  };
+  useEffect(() => {
+    const item = button.current?.closest<HTMLElement>("[data-item]");
+    if (!item) return;
+    const show = (e: MouseEvent) => pointed.current?.(e);
+    item.addEventListener("contextmenu", show);
+    return () => item.removeEventListener("contextmenu", show);
+  }, []);
   const copyView = useMemo(() => ({}), [c, itemId, what, text]);
   const visibleCopyView = useRef<object>();
   useLayoutEffect(() => {
@@ -149,6 +171,11 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
     if (!el || !open) return;
     const a = open.anchor.getBoundingClientRect();
     const box = el.getBoundingClientRect();
+    if (open.at && open.kind === "menu") {
+      el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, open.at.x))}px`;
+      el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, open.at.y))}px`;
+      return;
+    }
     el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, a.right - box.width))}px`;
     el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, a.bottom))}px`;
   }, [open]);
@@ -187,12 +214,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
   const label = `More actions for this ${what}`;
   return (
     <>
-      <IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...(notes ? { picked: selectionIn(a.closest("[data-item]")) } : {}) }); }} />
+      <span ref={button} class="ag-msg-more"><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...(notes ? { picked: selectionIn(a.closest("[data-item]")) } : {}) }); }} /></span>
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
           {open.kind === "menu" ? (
             <>
-              {text && what === "message" && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
+              {text && (what === "message" || !!open.at) && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
               {text.trim() && what === "answer" && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => void copy(true)}>
                   <span class="l"><Icon name="copy" size={13} />Copy as plain text</span>
@@ -201,7 +228,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
               )}
               {text.trim() && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { close(); c.set({ prefill: { text: quoteText(text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
-                  <span class="l"><Icon name="left" size={13} />Quote in reply</span>
+                  <span class="l"><Icon name="chat" size={13} />Quote in reply</span>
                 </button>
               )}
               {notes && text.trim() && (
