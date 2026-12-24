@@ -3,6 +3,7 @@ import { createContext } from "preact";
 import { useContext, useEffect, useState } from "preact/hooks";
 import type { CollabPeerLike } from "@mini/kit";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { followBox } from "./boxHere";
 import type { Person } from "./model";
 
 /** The session header counts people, like LivePeople. Reopening can leave two heartbeats for one person
@@ -65,8 +66,9 @@ export function useRoom<T>(name: string | null, validate: Validate): { room: Roo
       }
     };
     void open();
+    const offBox = followBox(name, () => held.room);
     const off = c.onScope((s) => { if (!held.room || held.room.status === "closed" || s.key !== held.room.scope.key) void open(); });
-    return () => { held.gen++; off(); held.room?.close(); held.room = null; };
+    return () => { held.gen++; off(); offBox(); held.room?.close(); held.room = null; };
   }, [name, validate, pinned]);
 
   return { room, error };
