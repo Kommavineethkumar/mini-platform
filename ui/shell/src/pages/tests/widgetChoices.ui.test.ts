@@ -130,14 +130,14 @@ describe("choosing what a sidebar widget shows", () => {
     await settle();
     await pick("project", "Website");
     expect(inputs()).toEqual([undefined, { project: "web" }]);
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Another one there already shows this.");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("You have one that shows this already.");
   });
 
   it("says that a choice is gone, and Choose opens the sheet, which says so too", async () => {
     chosen = () => ({ gone: "project" });
     sidebarWidgets.value = [{ id: "a", app: ID, widget: "open", input: { project: "old" } }];
     await sidebar();
-    expect(root.textContent).toContain("The board you chose is not here now. Showing: This board.");
+    expect(root.textContent).toContain("That board is not here. Showing: This board.");
     await click(named("Choose")[0]);
     expect(row("project")?.textContent).toContain("Not here now");
     await pick("project", "This board");

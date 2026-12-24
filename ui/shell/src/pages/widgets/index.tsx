@@ -101,8 +101,10 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
               // The theme and Remove rest until the row is hovered or focused (frame/quiet.css); they stay in the tab order.
               <div class="wg-side-i" key={w.id} data-flip-key={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="">
                 {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
-                <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? app?.name ?? w.app}</span></div>
-                {canChoose(w) && <span data-rest="hover"><Button size="sm" kind="ghost" onClick={() => openChoices("sidebar", w.id)} label={`Choose what ${title} shows`}>Choose what it shows…</Button></span>}
+                <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? app?.name ?? w.app}</span>
+                  {/* Under the names, beside the picture, so the row is no higher for it. */}
+                  {canChoose(w) && <span data-rest="hover" class="wg-side-ch"><Button size="sm" kind="ghost" onClick={() => openChoices("sidebar", w.id)} label={`Choose what ${title} shows`}>Choose what it shows…</Button></span>}
+                </div>
                 <span data-rest="hover">
                   <Segmented<WidgetStyleMode> label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
                     items={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />

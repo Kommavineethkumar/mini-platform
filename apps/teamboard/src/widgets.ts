@@ -57,7 +57,7 @@ const chosenWords = (data: BoardData, c: Chosen): Pick<TaskWidget, "chosen"> => 
 /** The labels of a board's open tasks, most used first, and how many tasks have each. The one chosen stays, also when nothing has it. */
 export function labelChoices(data: BoardData, chosen?: string): { value: string; label: string; hint: string }[] {
   const found = new Map<string, { label: string; n: number }>();
-  for (const t of data.tasks) for (const l of isDone(t, data) ? [] : t.labels) { const k = l.trim().toLowerCase(), at = found.get(k); if (at) at.n++; else if (k) found.set(k, { label: l.trim(), n: 1 }); }
+  for (const t of data.tasks) for (const l of isDone(t, data) || (data.board.personal && isUntouchedStarter(t)) ? [] : t.labels) { const k = l.trim().toLowerCase(), at = found.get(k); if (at) at.n++; else if (k) found.set(k, { label: l.trim(), n: 1 }); }
   if (chosen && !found.has(chosen.trim().toLowerCase())) found.set(chosen.trim().toLowerCase(), { label: chosen.trim(), n: 0 });
   return [...found.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, 100).map(({ label, n }) => ({ value: label, label, hint: `${n} open` }));
 }

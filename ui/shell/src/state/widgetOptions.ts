@@ -45,7 +45,7 @@ export function goneLine(w: Ref): StatusLine | null {
   const o = gone ? optionsOf(w).find((x) => x.id === gone) : undefined;
   if (!o) return null;
   const shows = o.choices?.find((c) => c.value === (o.default ?? o.choices?.[0]?.value))?.label;
-  return { tone: "info", text: `The ${lower(o.label)} you chose is not here now.${shows ? ` Showing: ${shows}.` : ""}`, ...(canChoose(w) ? { action: "choose" as const, actionLabel: "Choose" } : {}) };
+  return { tone: "info", text: `That ${lower(o.label)} is not here.${shows ? ` Showing: ${shows}.` : ""}`, ...(canChoose(w) ? { action: "choose" as const, actionLabel: "Choose" } : {}) };
 }
 
 /** Where a widget on screen is placed, to open its sheet from its own card. */
@@ -60,7 +60,7 @@ export async function askChoices(app: string, o: WidgetOption, input: Ref["input
   return r.status === "pending" ? [] : readWidgetChoices(r.output);
 }
 
-export const SAME_THERE = "Another one there already shows this.";
+export const SAME_THERE = "You have one that shows this already.";
 let lastSaid: number | undefined;
 /** Change one choice of a placed widget at once, with Undo. Answers why not, in words. */
 export function choose(place: ChoicePlace, id: string, option: string, value: string | number | boolean): string | undefined {

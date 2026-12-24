@@ -94,7 +94,7 @@ export const widgetOptionDefault = (o: WidgetOption): string | number | boolean 
 
 /** What an option is set to in a widget's `input`; a value of the wrong kind or out of range counts as nothing chosen. */
 export function widgetOptionValue(o: WidgetOption, input: Record<string, unknown> | undefined): string | number | boolean {
-  const v = input && Object.prototype.hasOwnProperty.call(input, o.id) ? input[o.id] : undefined;
+  const v = input?.[o.id];
   const good = o.kind === "switch" ? typeof v === "boolean" : o.kind === "number" ? isNum(v) && v >= (o.min ?? -Infinity) && v <= (o.max ?? Infinity) : typeof v === "string";
   return good ? v as string | number | boolean : widgetOptionDefault(o);
 }
