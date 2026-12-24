@@ -61,6 +61,15 @@ export function pageFrom(raw: unknown): { url: string; title: string } | undefin
   return { url: p.url, title: typeof p.title === "string" ? cleanWords(p.title).slice(0, 80) : "" };
 }
 
+/**
+ * Was the page handed over just now? A view that comes back (a reload, the next start of Mini) comes back with what it was opened
+ * with, and the sheet should not open again for a press made long ago.
+ */
+export function justAsked(raw: unknown, now: number): boolean {
+  const at = (raw as { at?: unknown } | null | undefined)?.at;
+  return typeof at !== "number" || Math.abs(now - at) < 2 * 60_000;
+}
+
 /** The page's site, for the line under its title. */
 export function siteName(url: string): string {
   try { return new URL(url).host.replace(/^www\./, ""); } catch { return url.slice(0, 60); }

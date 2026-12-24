@@ -90,7 +90,7 @@ it("off, nothing is new: the menus, the footer, the page and a drop are as they 
   await app();
   expect(document.querySelector('input[type="file"]')).toBeNull();
   await press("More");
-  expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).toEqual(["Continue a chat on a schedule…"]);
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).toEqual(["Watch a web page…", "Continue a chat on a schedule…"]);
   expect((await drag("dragover", [fileOf()])).defaultPrevented).toBe(false);
   expect((await drag("drop", [fileOf()])).defaultPrevented).toBe(false);
   expect(sheet()).toBeNull();

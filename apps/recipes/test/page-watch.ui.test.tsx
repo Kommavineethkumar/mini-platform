@@ -47,6 +47,7 @@ const type = async (name: string, value: string) => { const i = document.querySe
 describe("setting one up", () => {
   it("comes from the Browser with the page filled in, looks at once, and says what it found", async () => {
     const saved: Routine[] = [];
+    vi.spyOn(api, "routines").mockResolvedValue([]);
     vi.spyOn(api, "saveRoutine").mockImplementation(async (r) => { saved.push(r); return {} as never; });
     vi.spyOn(api, "runNow").mockResolvedValue({ started: true, record: { status: "ok", summary: "“In stock” is not on the page now. Mini tells you when it is." } as never });
     await open({ tab: "routines", watch: { url: URL_, title: "Blue kettle" } });
@@ -77,6 +78,24 @@ describe("setting one up", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("You watch 20 pages already.");
     expect((button("Start watching") as HTMLButtonElement).disabled).toBe(true);
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("does not open again by itself in a view that comes back with an old press", async () => {
+    await open({ tab: "routines", watch: { url: URL_, title: "Kettle", at: Date.now() - 600_000 } });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+  it("nor to choose a word for a page that is watched again", async () => {
+    await open({ tab: "routines", routineId: "rt_1", watchWords: true }, [row()]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("never makes a second watch of a page another view added meanwhile", async () => {
+    const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({} as never);
+    vi.spyOn(api, "routines").mockResolvedValue([row({ id: "rt_9" })]);
+    vi.spyOn(api, "runNow").mockResolvedValue({ started: true });
+    await open({ watch: { url: URL_, title: "Kettle" } });
+    await press("Start watching");
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "rt_9", watch: { title: "Kettle", look: "any" } }));
   });
 
   it("the same page again is the watch there is", async () => {

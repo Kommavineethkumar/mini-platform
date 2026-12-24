@@ -14,3 +14,8 @@
 .rc-watch-done { display: flex; gap: var(--sp-3); align-items: flex-start; }
 .rc-watch-done .t { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; margin-bottom: var(--sp-1); }
 .rc-watch-done:focus { outline: none; }
+/* Narrow: every action is in More, so the row keeps its words and that one button on a line. */
+.rc.compact .rc-watched .rc-row { flex-wrap: nowrap; }
+.rc.compact .rc-watched .rc-row .rc-row-open { flex: 1 1 0; }
+.rc.compact .rc-watched .rc-row-acts { display: none; }
+.rc.compact .rc-watch-noisy { margin-left: var(--sp-35); }

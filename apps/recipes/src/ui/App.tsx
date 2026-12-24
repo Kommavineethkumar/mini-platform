@@ -25,7 +25,7 @@ import { focusFell } from "./focus";
 import { nextRunOf, skipping } from "../skip";
 import { SkipRuns } from "./SkipRuns";
 import { isNewRecipe, lastRunLine } from "./fresh";
-import { pageFrom, watchOf, WATCH_RECIPE } from "../pageWatch";
+import { justAsked, pageFrom, watchOf, WATCH_RECIPE } from "../pageWatch";
 import { WatchedPages } from "./WatchedPages";
 import { WatchSheet } from "./WatchSheet";
 
@@ -132,9 +132,9 @@ export function App() {
       const watching = c?.name === "view.params" ? watchPanel(a) : undefined;
       if (watching) {
         if (held.current) { openAnother(a); return; }
-        void refresh.current();
         setTab("routines");
-        setPanel(watching);
+        // The list first: a view that was out of sight may not know yet that this page is watched already.
+        void refresh.current().catch(() => undefined).then(() => { if (!held.current) setPanel(watching); });
         return;
       }
       if (c?.name === "view.params" && held.current && (a.edit === "new" || (a.recipeId && (a.inputs || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
@@ -245,7 +245,12 @@ export function App() {
   }, [d.recipes]);
 
   // A watched page is a routine that reads as a page: it has a list of its own above the others.
-  const [watched, others] = useMemo(() => [(d.routines ?? []).filter((r) => watchOf(r)), d.routines && d.routines.filter((r) => !watchOf(r))] as const, [d.routines]);
+  const [watched, others] = useMemo(() => [(d.routines ?? []).filter((r) => watchOf(r)), d.routines?.filter((r) => !watchOf(r)) ?? null] as const, [d.routines]);
+  // A message's "Choose" is over once that page is being watched again: a view that comes back with it shows the list.
+  const listed = d.routines !== null;
+  useEffect(() => {
+    if (listed) setPanel((now) => (now.kind === "watch" && now.words && watched.some((r) => r.id === now.routineId && r.enabled) ? { kind: "none" } : now));
+  }, [listed]);
   const onDeleted = (gone: DeletedRoutine) => { deleted.current = gone; mini.ui.toast(watchOf(gone.routine) ? `Stopped watching “${gone.routine.label}”` : `Deleted “${gone.routine.label}”`, UNDO); };
 
   const find = (id: string) => d.recipes?.find((r) => r.id === id);
@@ -404,7 +409,7 @@ export function App() {
 
 /** The panel for a page to watch that another view named, or undefined. */
 function watchPanel(p: Params): Panel | undefined {
-  const page = pageFrom(p.watch);
+  const page = justAsked(p.watch, Date.now()) ? pageFrom(p.watch) : undefined;
   if (page) return { kind: "watch", page };
   return p.watchWords === true && typeof p.routineId === "string" ? { kind: "watch", routineId: p.routineId, words: true } : undefined;
 }

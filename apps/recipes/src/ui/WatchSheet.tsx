@@ -4,8 +4,8 @@
 import { Button, Field, Icon, Radio, Segmented, Sheet, Spinner, TimeField } from "@mini/kit";
 import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { deviceTzOffset, formatWhen, nextRuns } from "../core";
-import { cleanWords, MAX_WATCHED, OFTEN, oftenOf, type Often, type PageWatch, pageFrom, siteName, type WatchLook } from "../pageWatch";
+import { type Routine, deviceTzOffset, formatWhen, nextRuns } from "../core";
+import { cleanWords, MAX_WATCHED, OFTEN, oftenOf, type Often, type PageWatch, pageFrom, siteName, type WatchLook, watchOf } from "../pageWatch";
 import { type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
 import { focusFell } from "./focus";
@@ -74,9 +74,16 @@ export function WatchSheet({ routine: opening, page, watched: count, words: askW
     if (often === "day" && !/^\d{2}:\d{2}$/.test(at)) { setError("Choose a time of day."); return; }
     const title = p.title && p.url === given?.url ? p.title : siteName(p.url);
     const watch: PageWatch = { title, look, ...(look === "any" ? {} : { words: phrase }) };
-    const r = watchRoutine({ url: p.url, watch, often, at }, saved.current);
     setPhase("looking");
+    let r: Routine;
     try {
+      if (!saved.current) {
+        // As the list is now, not as it was when the sheet opened: no second watch of one page, and no more than the bound.
+        const there = (await api.routines()).filter((x) => watchOf(x));
+        saved.current = there.find((x) => x.inputs.url === p.url);
+        if (!saved.current && there.length >= MAX_WATCHED) throw new Error(`You watch ${MAX_WATCHED} pages already. Stop one before you add another.`);
+      }
+      r = watchRoutine({ url: p.url, watch, often, at }, saved.current);
       await saveWatch(r, saved.current);
       saved.current = { ...r, history: saved.current?.history ?? [] };
       void onSaved();

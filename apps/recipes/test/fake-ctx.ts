@@ -40,7 +40,7 @@ export function fakeCtx(o: FakeOpts = {}) {
           case "compareExchange": {
             const same = args.expected.present ? JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value) : !store.has(args.key);
             if (same) store.set(args.key, clone(args.replacement.value));
-            return { swapped: same } as any;
+            return { swapped: same } as never;
           }
         }
         // As the host (crates/mini-caps/src/kv.rs): key order, `limit` defaults to 500 and is clamped to 1–2000; `getMany`
