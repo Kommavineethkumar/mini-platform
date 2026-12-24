@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>__TITLE__</title>
+<g>
+<rect x="4" y="8" width="56" height="44" rx="12" fill="#0065B0"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="app-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="14" x2="38" y2="58">
+    <stop offset="0" stop-color="#BADBFF"/>
+    <stop offset="1" stop-color="#51A9FF"/>
+  </linearGradient>
+</defs>
+<rect x="4" y="16" width="56" height="44" rx="12" fill="url(#app-body-2)"/>
+</g>
+<g>
+<rect x="16" y="29" width="32" height="5" rx="2.5" fill="#FFFFFF"/>
+<rect x="16" y="41" width="20" height="5" rx="2.5" fill="#FFFFFF"/>
+</g>
+</svg>

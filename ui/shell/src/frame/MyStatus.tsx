@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Chip, ChipGroup, ErrorNote, Field, Select } from "@mini/kit";
 import { announce } from "../state/announce";
+import { openAway } from "../state/coverStore";
 import { showOpen } from "../state/peopleHere";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { portalTarget } from "../state/sharedLayouts";
@@ -20,7 +21,7 @@ const UNTIL: { value: Until; label: string }[] = [
 /** Where the choice starts when a status is changed: at the kind of end it has. */
 const untilOf = (s: End | undefined, now: number): Until => (!s ? "hour" : s.until === undefined ? "clear" : !s.day ? "hour" : s.day === dayAfter(now, 1) ? "tomorrow" : "day");
 
-export function MyStatus() {
+export function MyStatus({ onClose }: { onClose: () => void }) {
   const box = useRef<HTMLElement>(null);
   const open = statusForm.value, mine = myStatus.value;
   const [busy, setBusy] = useState(false);
@@ -54,7 +55,7 @@ export function MyStatus() {
           <div class="inbox-actions">
             {mine ? (
               <>
-                <Button size="sm" kind="ghost" label="Change your status" onClick={() => { beforeGo.value = null; statusForm.value = true; }}>Change</Button>
+                <Button size="sm" kind="ghost" label="Change your status" onClick={() => { if (mine.cover) { onClose(); openAway(); } else { beforeGo.value = null; statusForm.value = true; } }}>Change</Button>
                 <Button size="sm" kind="ghost" label="Clear your status" busy={busy} disabled={busy} onClick={() => void clear()}>Clear</Button>
               </>
             ) : <Button size="sm" kind="ghost" onClick={() => { statusForm.value = true; }}>Say how you are</Button>}

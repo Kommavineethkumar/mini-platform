@@ -1,10 +1,10 @@
 // The shell's side of "How things are with you", as pure functions (docs/design/collaboration-framework.md, "Status"): the ready ones
 // and the words for one. What an entry may say and whose it is, is read with `@mini/types/teamStatus`, as an agent's tools read it.
 // `teamStatus.ts` feeds these.
-import { dayAfter, dayOf, dayStart, type End } from "@mini/types/teamStatus";
+import { dayAfter, dayOf, dayStart, type Cover, type End } from "@mini/types/teamStatus";
 import { dateWords } from "./dateWords";
 
-export { FAR_MS, STATUS_MAX, cleanStatus, dayAfter, dayOf, dayStart, endOn, isOver, parseStatus, statusEntryId, statusValue, type End, type TeamStatus } from "@mini/types/teamStatus";
+export { FAR_MS, STATUS_MAX, cleanStatus, dayAfter, dayOf, dayStart, endOn, isOver, parseStatus, statusEntryId, statusValue, type Cover, type End, type TeamStatus } from "@mini/types/teamStatus";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 /** It says they are away: it ends as a day begins. An hour in a meeting is not being away, and "until I clear it" may be anything. */
@@ -53,10 +53,11 @@ export function untilWords(s: { text: string } & End, now: number): string {
   return s.until - now < DAY / 2 || dayOf(s.until) === dayOf(now) ? `until ${clock(s.until)}` : `until ${dayWords(s.until, now)}`;
 }
 
-/** "In a meeting, until 15:00", and through what it was said when an agent did. */
-export const statusWords = (s: { text: string; via?: string } & End, now: number): string => [s.text, untilWords(s, now), s.via ? `via ${s.via}` : ""].filter(Boolean).join(", ");
+type Words = { text: string; via?: string; cover?: Pick<Cover, "name"> } & End;
+/** "In a meeting, until 15:00", through what it was said when an agent did, and who covers: "Away, until Monday. Ben covers". */
+export const statusWords = (s: Words, now: number): string => { const said = [s.text, untilWords(s, now), s.via ? `via ${s.via}` : ""].filter(Boolean).join(", "); return s.cover ? `${said}. ${s.cover.name} covers` : said; };
 /** Beside a choice that is about a teammate: "Leo says: Back on Monday". Their words, marked as theirs. */
-export const statusSays = (name: string, s: { text: string; via?: string } & End, now: number): string => `${name} says: ${statusWords(s, now)}`;
+export const statusSays = (name: string, s: Words, now: number): string => `${name} says: ${statusWords(s, now)}`;
 
 /** Who hears a status, as a sentence. `others`: the names of the other workspaces it goes to. */
 export function whoSees(place: string, others: readonly string[], org: string | undefined): string {

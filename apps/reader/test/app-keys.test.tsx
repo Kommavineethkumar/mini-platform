@@ -1280,7 +1280,7 @@ it.each(["same page", "next page", "different PDF"])("keeps the reopened menu af
   try {
     await act(() => more().click());
     await act(() => { copyItem()!.click(); });
-    expect(write).toHaveBeenCalledExactlyOnceWith("[Long, p. 1]");
+    expect(write).toHaveBeenCalledExactlyOnceWith("Long. (n.d.).");
     if (destination !== "same page") await act(() => {
       if (destination === "different PDF") {
         session().state = { ...session().state, title: "Replacement PDF", generation: session().state.generation + 1 };
@@ -1291,8 +1291,8 @@ it.each(["same page", "next page", "different PDF"])("keeps the reopened menu af
     expect(copyItem()).toBeDefined();
     await act(async () => { refuse(new Error("Clipboard not available")); await pending.catch(() => {}); });
     expect(copyItem()).toBeDefined();
-    if (destination === "same page") expect(host.textContent).toContain("[Long, p. 1]");
-    else expect(host.textContent).not.toContain("[Long, p. 1]");
+    if (destination === "same page") expect(host.textContent).toContain("Long. (n.d.).");
+    else expect(host.textContent).not.toContain("Long. (n.d.).");
     expect(h.toasts).toEqual([]);
   } finally {
     refuse(new Error("Fixture cleanup"));
