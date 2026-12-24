@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.30.0",
+    "version": "1.31.0",
     "sha256": "4cfeb33046451648986e40ba31cdcc7984906a54e956a18d295c61f7d85bdf8c",
     "size": 2461849,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.30.0",
+      "version": "1.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24745,14 +24745,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "sha256": "4b14a5d73613dd053c84da2c67cc02df9ea46fee298accfad4e0ab521f27eb5e",
     "size": 1332117,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25236,6 +25236,11 @@
           ]
         },
         {
+          "intent": "show.changes",
+          "title": "Show changes",
+          "view": "main"
+        },
+        {
           "intent": "share.text",
           "title": "Edit as a draft",
           "view": "main"
@@ -25253,7 +25258,7 @@
         {
           "id": "project",
           "title": "Project",
-          "description": "Your workspace folder and the files changed in it lately, so you can pick up where you left off.",
+          "description": "Your workspace folder, the line you edited last and the files changed lately, so you can pick up where you left off.",
           "action": "editor.widget.project.v1",
           "sizes": [
             "s",
@@ -25278,8 +25283,8 @@
             "items": [
               {
                 "id": "src/App.tsx",
-                "title": "App.tsx",
-                "subtitle": "src",
+                "title": "App.tsx, line 128",
+                "subtitle": "Your last edit · src",
                 "icon": "code",
                 "time": 1763640000000,
                 "private": true,
@@ -25287,7 +25292,8 @@
                   "app": "dev.mini.editor",
                   "view": "main",
                   "params": {
-                    "path": "src/App.tsx"
+                    "path": "src/App.tsx",
+                    "line": 128
                   }
                 }
               },
@@ -25518,7 +25524,14 @@
           "key": "labsGitChanges",
           "type": "boolean",
           "title": "Labs: Changes since your last commit",
-          "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. It only reads git. Off by default; also in Settings › Labs.",
+          "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change, or review them one after another, tick what looks fine and write notes for the Agent. Marks in the margin and Diff compare with that commit, and one button takes the changes to the Agent to review before you commit. Earlier versions in More compares the open file with an older commit and can put that text back into the editor. It only reads git. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRunErrors",
+          "type": "boolean",
+          "title": "Labs: Errors from your last run, in the code",
+          "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -25540,6 +25553,13 @@
           "type": "boolean",
           "title": "Labs: Replace in every file",
           "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCodeLeftOff",
+          "type": "boolean",
+          "title": "Labs: Where you left off in the code",
+          "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -25586,6 +25606,13 @@
           "ui": {
             "slot": "context-menu"
           }
+        }
+      ],
+      "consumes": [
+        {
+          "id": "coding.lastrun",
+          "range": "^1.0.0",
+          "optional": true
         }
       ],
       "roles": [
@@ -25690,14 +25717,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "sha256": "9d2cda95596099a903d11f0451856a3e9fe7a46db5ca5c08da78c53379abfae4",
     "size": 464131,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25741,7 +25768,50 @@
             }
           },
           "output": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "What the folder is called. The workspace folder is called Workspace."
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "file or dir"
+                    },
+                    "size": {
+                      "type": "number"
+                    },
+                    "mtime": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "When it last changed, ms time"
+                    },
+                    "hidden": {
+                      "type": "boolean"
+                    },
+                    "blocked": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -25846,6 +25916,172 @@
           "handler": "worker"
         },
         {
+          "id": "files.write.many.v1",
+          "title": "Write several files",
+          "description": "Writes text files into one folder of the workspace, up to 2,500 at once, and makes the folder when it is missing. Never replaces anything: a file that is there already with the same text is left as it is, and a name taken by anything else gets a number. One undo moves all the new files to Trash.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string",
+                "description": "The folder, inside the workspace"
+              },
+              "files": {
+                "type": "array",
+                "maxItems": 2500,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "The file's name, without a folder"
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "content"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "folder",
+              "files"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file when it is the only one, else the folder"
+              },
+              "folder": {
+                "type": "string"
+              },
+              "written": {
+                "type": "number"
+              },
+              "bytes": {
+                "type": "number"
+              },
+              "same": {
+                "type": "number",
+                "description": "How many were there already with the same text"
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "skippedCount": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string",
+                "description": "A short summary in plain words, ready to save as a note."
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Files' own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.write.many.undo.v1",
+          "title": "Undo writing several files",
+          "description": "Moves the files one files.write.many.v1 wrote to Trash as one item, each only while it still holds what was written, then takes away the folders that call made if they are empty. Says what stayed. Files keeps the newest 10 for 30 days.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string"
+              },
+              "putAway": {
+                "type": "number"
+              },
+              "left": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "leftCount": {
+                "type": "number"
+              },
+              "foldersRemoved": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string",
+                "description": "A short summary in plain words, ready to save as a note."
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Files' own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "files.create.v1",
           "title": "Create a workspace file",
           "description": "Creates a new text file inside the workspace. Fails if the name already exists or the folder is missing.",
@@ -25932,6 +26168,16 @@
             "properties": {
               "path": {
                 "type": "string"
+              },
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$",
+                "description": "Only a file whose text still has this revision, as files.read.v1 gives it"
+              },
+              "expectedState": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$",
+                "description": "Only an item nothing changed in since, as the undo of a copy names it"
               }
             },
             "required": [
@@ -26006,6 +26252,11 @@
               "to": {
                 "type": "string",
                 "description": "The folder to copy into. Leave out to duplicate in place."
+              },
+              "addToName": {
+                "type": "string",
+                "maxLength": 80,
+                "description": "Words added to the copy's name: with 2026-12-24, Plan.md is copied as Plan 2026-12-24.md."
               }
             },
             "required": [
@@ -27002,8 +27253,16 @@
           "reason": "Browse, read and edit files inside the active workspace"
         },
         {
+          "id": "host.git",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "r",
+          "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git"
+        },
+        {
           "id": "storage.kv",
-          "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints and where a tidy moved files from on this device"
+          "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from and which files Files wrote together, on this device"
         },
         {
           "id": "actions.invoke",
@@ -27081,6 +27340,13 @@
           "type": "boolean",
           "title": "Labs: The whole folder tree",
           "description": "Adds “Show as a tree” to the More menu in Files. Folders then open in place with their own arrow, or with the right and left arrow keys, so you can see several at once, and the folders of the open file open for you. Kept for each workspace. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsGitMarks",
+          "type": "boolean",
+          "title": "Labs: What changed since your last commit",
+          "description": "For a folder kept in git, the list says which files are new or changed since your last commit and how many a folder holds. “Changed” shows them all together, a file opens at what changed, and its history is in its More menu. It only reads git. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -50185,6 +50451,250 @@
     }
   },
   {
+    "packageId": "dev.mini.tables",
+    "version": "0.3.0",
+    "sha256": "7af5e2f13b1fe89037007120750a288135ab873b4eb7edef5f68a1f86b1d0647",
+    "size": 286994,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.tables",
+      "name": "Tables",
+      "version": "0.3.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change a cell and save back to the same file.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Tables",
+          "slots": [
+            "pane",
+            "full-page"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "actions": [
+        {
+          "id": "tables.open.v1",
+          "title": "Open a table",
+          "description": "Shows a CSV or Excel file of the workspace to the person in Tables. It only opens the view: nothing that is in the file is answered.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative path of a .csv, .tsv or .xlsx file. Leave it out to show the person the files they can choose from."
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Opens {path} in Tables; a table that is open now stays open behind it, with its changes"
+          },
+          "handler": "ui"
+        },
+        {
+          "id": "tables.choose.v1",
+          "title": "Choose a table to open",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "tables.find.v1",
+          "title": "Find in the table",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "tables.ask.v1",
+          "title": "Ask about the table",
+          "description": "Puts the person in the field where they can ask something of the table that is open. Nothing is asked for them, and nothing of the table is answered.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "tables.launcher.open.v1",
+          "title": "Table files in the launcher",
+          "description": "The table files opened lately and the ones found in the workspace, as a screen of Mini's launcher, for the person only.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "tables.forget.v1",
+          "title": "Remove a table from the recent list",
+          "description": "Takes a file off the list of tables opened lately. The file itself is never touched.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Takes {path} off the list of tables opened lately; the file itself is never touched"
+          },
+          "handler": "worker"
+        }
+      ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "open",
+            "title": "Open a table",
+            "subtitle": "Look through a CSV or Excel file, or ask it something",
+            "icon": "grid",
+            "keywords": [
+              "spreadsheet",
+              "excel",
+              "csv",
+              "xlsx",
+              "sheet",
+              "workbook",
+              "budget",
+              "total",
+              "add up",
+              "average",
+              "filter",
+              "ask"
+            ],
+            "mode": "screen",
+            "action": "tables.launcher.open.v1"
+          }
+        ]
+      },
+      "topbar": {
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open a table",
+            "icon": "folder",
+            "action": "tables.choose.v1"
+          },
+          {
+            "id": "ask",
+            "title": "Ask about the table",
+            "icon": "chat",
+            "action": "tables.ask.v1"
+          },
+          {
+            "id": "find",
+            "title": "Find in the table",
+            "icon": "search",
+            "action": "tables.find.v1"
+          }
+        ]
+      },
+      "intents": [
+        {
+          "intent": "open.file",
+          "title": "Open in Tables",
+          "view": "main",
+          "types": [
+            "text/csv",
+            "text/tab-separated-values",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          ],
+          "extensions": [
+            "csv",
+            "tsv",
+            "xlsx"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "askModel",
+          "type": "boolean",
+          "title": "Use my model when a question is not clear",
+          "description": "Tables reads your questions on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
+          "default": true
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "host.fs",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "rw",
+          "reason": "Open the CSV and Excel files in your workspace, and save the ones you change and the answers you keep"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Remember the tables you opened, where you were in them, and changes you have not saved yet, on this device"
+        },
+        {
+          "id": "model",
+          "reason": "Work out what you mean when a question about a table is not clear. Your model gets the question, the column names and a few of their values, never your rows. You can switch this off in Tables' settings"
+        },
+        {
+          "id": "shell.sidebar",
+          "create": "Open a table",
+          "reason": "Show the tables you have open in Mini's sidebar",
+          "privacy": "private"
+        }
+      ]
+    }
+  },
+  {
     "packageId": "dev.mini.teamboard",
     "version": "1.11.0",
     "sha256": "8bf1e9c074b83373210f44b53e2a84efbee1ecda30fd7425a580f6e1df4255e2",
@@ -51609,14 +52119,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "sha256": "2bc8fe708143cc4e1fa1b529f25b2ae4742fbc17ab7402f8be3e8c61e6169ba5",
     "size": 820742,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51994,6 +52504,33 @@
           "preview": {
             "kind": "text",
             "template": "Opens the Agent with the last command and its output; you send it"
+          }
+        },
+        {
+          "id": "terminal.scripts.v1",
+          "title": "Run a project's script",
+          "description": "Opens the list of what the project of the terminal session in front can run (package.json scripts, make targets and the like), so the person can pick one. Opening it runs nothing. Only the person can do this, and only with the experiment “Run a project's scripts” on; an agent uses terminal.run.v1.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "ui",
+          "preview": {
+            "kind": "text",
+            "template": "Opens the list of this project's scripts; nothing runs until you pick one"
           }
         },
         {
@@ -52517,6 +53054,16 @@
                 }
               ]
             },
+            "actions": [
+              {
+                "id": "show",
+                "label": "Show",
+                "action": "terminal.show.v1",
+                "input": {
+                  "sessionId": "{sessionId}"
+                }
+              }
+            ],
             "triggers": [
               {
                 "id": "waiting",
@@ -52549,6 +53096,16 @@
                 }
               ]
             },
+            "actions": [
+              {
+                "id": "show",
+                "label": "Show",
+                "action": "terminal.show.v1",
+                "input": {
+                  "sessionId": "{sessionId}"
+                }
+              }
+            ],
             "triggers": [
               {
                 "id": "failed",
@@ -52581,6 +53138,16 @@
                 }
               ]
             },
+            "actions": [
+              {
+                "id": "show",
+                "label": "Show",
+                "action": "terminal.show.v1",
+                "input": {
+                  "sessionId": "{sessionId}"
+                }
+              }
+            ],
             "triggers": [
               {
                 "id": "done",
@@ -52792,6 +53359,14 @@
           "reason": "Send a selection or an error to the Agent."
         },
         {
+          "id": "host.fs",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "r",
+          "reason": "List the scripts your project can run, such as those in its package.json, when you open Run a script"
+        },
+        {
           "id": "model",
           "reason": "Labs, off unless you turn it on: Say what you want done (your words, with your operating system, shell and folder name, go to the model you chose in Settings › Models, which writes a command for you to read), and What went wrong (the failed command and the end of what it printed, with values that look like secrets taken out, go to the same model, which explains it). Only when you press, and nothing runs until you press Enter"
         },
@@ -52844,7 +53419,7 @@
           "key": "persistHistory",
           "type": "boolean",
           "title": "Remember command history",
-          "description": "Keep the commands you type across restarts, in Terminal's own storage on this computer. Lines that look like passwords, tokens or keys are never kept. Off: history is forgotten when Terminal closes.",
+          "description": "Keep the commands you type across restarts, in Terminal's own storage on this computer. A tab whose session ended can then say what ran there last. Lines that look like passwords, tokens or keys are never kept. Off: history is forgotten when Terminal closes.",
           "default": false
         },
         {
@@ -53008,6 +53583,13 @@
           "default": false
         },
         {
+          "key": "labsScripts",
+          "type": "boolean",
+          "title": "Labs: Run a project's scripts",
+          "description": "More, then Run a script, lists what your project can run: the scripts in package.json, make targets, just recipes, cargo commands and others, for the folder you are in and the workspace folder. Every row shows the exact command. Pick one and it runs in this session when it waits at an empty prompt, else in a new tab in that folder, or put it at the prompt to edit it first. Terminal reads those files only when you open the list, only inside your workspace folder, and changes nothing. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsSayIt",
           "type": "boolean",
           "title": "Labs: Say what you want done",
@@ -53041,6 +53623,12 @@
           "title": "Notify when an agent finishes",
           "description": "Shows an alert when a coding agent finishes or stops with an error and you are looking elsewhere. Quick replies in the tab in front stay quiet.",
           "default": true
+        }
+      ],
+      "provides": [
+        {
+          "id": "coding.lastrun",
+          "version": "1.0.0"
         }
       ],
       "roles": [
@@ -56065,19 +56653,19 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.4.0",
+    "version": "2.5.0",
     "sha256": "0e0c6a61b001e670acf2b3e9ecfd4913cd3ef4b88ae2c47c253413b3e47ced92",
     "size": 289387,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself.",
+      "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. Team debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -56397,15 +56985,15 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. The words you tell Voice it gets wrong are kept until you remove them. No recording is kept."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. The words you tell Voice it gets wrong are kept until you remove them. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
         },
         {
           "id": "actions.invoke",
-          "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists a project's people and adds the tasks of a debrief you chose to share."
+          "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and their people, and adds a debrief to the Board project you share it with."
         },
         {
           "id": "device.microphone",
-          "reason": "Hear you while a voice session is listening. Mini shows \"Mic in use\" whenever it does."
+          "reason": "Hear you while a voice session is listening or you record a debrief. Mini shows \"Mic in use\" whenever it does."
         },
         {
           "id": "notify",

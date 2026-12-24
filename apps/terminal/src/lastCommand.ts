@@ -47,4 +47,9 @@ export class LastCommand {
     const b = this.term.buffer.normal, s = this.log.span(e, b.baseY + b.cursorY);
     return s && { lines: readLines(b, s, READ_ROWS), cut: s.cut || s.to - s.from >= READ_ROWS };
   }
+  /** The newest rows of the terminal, line by line, whatever printed them: a watch mode clears its screen, and with it the marks. */
+  tail(rows: number): string[] {
+    const b = this.term.buffer.normal, to = b.baseY + b.cursorY;
+    return readLines(b, { from: Math.max(0, to - rows + 1), to, cut: false, endCol: Number.POSITIVE_INFINITY }, rows);
+  }
 }

@@ -109,6 +109,7 @@ import {
 import { boardKitsOn, type KitShelf } from "../core/kitShelf";
 import type { KitTeam } from "../core/kitTeam";
 import type { TeamApp, TeamComment, TeamPage } from "../core/teamApps";
+import { beforePublish } from "../core/teamAnswers";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -1427,7 +1428,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     await openApp(fresh.projectId);
   };
   const teamOpen = teamDialog !== null && teamDialog === draft.projectId && working && !teamKey;
-  useEffect(() => { if (teamOpen && teamUi.card) teamUi.read(teamUi.card.key); }, [teamOpen, teamUi.card?.key, teamUi.comments.length]);
+  useEffect(() => { if (teamOpen && teamUi.card) teamUi.read(teamUi.card.key); }, [teamOpen, teamUi.card?.key, teamUi.comments.length, teamUi.answers.at(-1)?.at]);
   const teamShelfMod = useLazy(loadTeamShelf, atStart && Boolean(team?.list().length));
   const teamViewMod = useLazy(loadTeamView, teamKey !== null);
   const teamDialogMod = useLazy(loadTeamDialog, teamOpen);
@@ -1909,7 +1910,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
-          {...(teamShelfMod && team ? { team: <teamShelfMod.TeamShelf team={team.name} apps={team.list()} said={(key) => ({ all: team.comments(key).length, fresh: teamUi.fresh(key) })} onOpen={(a) => { if (a.mine) void openTeamOwn((id) => team.keyOf(id) === a.key).then((here) => { if (!here) setTeamKey(a.key); }); else setTeamKey(a.key); }} /> } : {})}
+          {...(teamShelfMod && team ? { team: <teamShelfMod.TeamShelf team={team.name} apps={team.list()} said={(key) => ({ all: team.comments(key).length, fresh: teamUi.fresh(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={(a) => { if (a.mine) void openTeamOwn((id) => team.keyOf(id) === a.key).then((here) => { if (!here) setTeamKey(a.key); }); else setTeamKey(a.key); }} /> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
         <TrailArrive arrival={!arrival || arrival.from === "agent" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
@@ -1933,6 +1934,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   if (working) {
     const versionNow = (draft.app?.head ?? -1) + 1;
     const live = liveLine(draft);
+    // What the team thinks of the version on screen, for the person about to publish it.
+    const teamWord = beforePublish(teamUi.answers, draft.app?.turns[draft.app.head]?.sha ?? "");
     const askInBox = (ask: string) => { setSide("chat"); fillBox(ask); };
     const versions = draft.app?.turns.length ?? 0;
     const askFor = (words: string) => { fillBox(words); };
@@ -1949,7 +1952,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
-          publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
+          publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
             install={host.install} installed={host.installed} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
             onOut={(version, to) => { void keepOut(draft.id, version, to); }} onName={() => { void naming.open(); }}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
@@ -1982,8 +1985,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : changeNote && changeNote === draft.projectId ? (
           <Banner tone="info" role="status" title="An agent wrote this change for you. Read it in the box, then send it."
             action={<Button size="sm" onClick={() => setChangeNote(null)}>Dismiss</Button>} />
-        ) : teamUi.card && !teamOpen && teamUi.fresh(teamUi.card.key) > 0 ? (
-          <Banner tone="info" role="status" title={teamUi.fresh(teamUi.card.key) === 1 ? "There is a new comment on this app from your team." : `There are ${teamUi.fresh(teamUi.card.key)} new comments on this app from your team.`}
+        ) : teamUi.news && !teamOpen ? (
+          <Banner tone="info" role="status" title={teamUi.news}
             action={<Button size="sm" onClick={() => openMore("team")}>Read</Button>} />
         ) : null}
         {narrow && (
@@ -2106,7 +2109,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         {teamOpen && teamDialogMod && team && (
           <teamDialogMod.TeamDialog key={teamDialog} name={activeTitle} team={team.name} number={versionNow} {...(teamUi.card ? { shown: teamUi.card } : {})}
-            behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} comments={teamUi.comments} canWrite={team.canWrite()} busy={Boolean(running)}
+            behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} comments={teamUi.comments} answers={teamUi.answers} canWrite={team.canWrite()} busy={Boolean(running)}
             onShow={showToTeam} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
             onChange={(c: TeamComment) => { setTeamDialog(null); askInBox(c.part ? `On “${c.part.label}”: ${c.text}` : c.text); }}
             onDone={(c, done) => team.setDone(c.id, done)} onClose={() => setTeamDialog(null)} />

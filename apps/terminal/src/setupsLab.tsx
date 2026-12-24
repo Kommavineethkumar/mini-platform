@@ -47,7 +47,7 @@ export const PROMPT_WAIT_MS = 10_000;
 const PROMPT_LOOK_MS = 100;
 
 /** A shell that says it is at its prompt: the marks of shell integration, or the paste mode shells turn on only there. */
-const atPrompt = (s: LiveSession): boolean => {
+export const atPrompt = (s: LiveSession): boolean => {
   const now = s.callTypeNow(false);
   return now.accepting && !now.fullscreen && !now.running && !now.secret && (s.marks.promptLine !== null || s.term.modes.bracketedPasteMode);
 };
