@@ -821,6 +821,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .card.on { outline: 1px solid CanvasText; outline-offset: -3px; }
   /* The Reconnecting pill floats over the board on a shadow the system drops: it keeps an edge. */
   .creative-app .creative-reconnect { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .creative-app .card-filter.on { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 @media (prefers-contrast: more) {
   .creative-app .kind-chip, .creative-app .lane .count, .creative-app .top-mark, .creative-app .new-mark, .creative-app .section-count { box-shadow: inset 0 0 0 1px currentColor; }

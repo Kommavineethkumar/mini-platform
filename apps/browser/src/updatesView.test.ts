@@ -26,7 +26,7 @@ vi.mock("./mini", () => ({
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     app: { id: "dev.mini.browser" }, context: { workspace: "w1" }, handle: vi.fn(), request: vi.fn(async () => ({})), cap,
-    on: (event: string, fn: (v: any) => void) => { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event)!.add(fn); return () => listeners.get(event)!.delete(fn); },
+    on: (event: string, fn: (v: any) => void) => { const all = listeners.get(event) ?? new Set(); listeners.set(event, all.add(fn)); return () => all.delete(fn); },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, structuredClone(v)); }, delete: async () => {}, list: async () => [] },
     ui: { toast, toastError: vi.fn(), openView: vi.fn(), focus: vi.fn() },
   },

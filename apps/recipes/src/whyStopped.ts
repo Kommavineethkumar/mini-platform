@@ -162,7 +162,7 @@ function causeOf(recipe: Pick<Recipe, "steps" | "inputs">, f: StopFacts): { fail
     return { fail: { cause: "column", ...at, app, ...(from && !f.given?.includes(from.name) ? { input: from.name, value: f.values[from.name] ?? "" } : {}) }, what: `The column ${typeof name === "string" ? cut(name, 60) : "it uses"} is not on the board${f.routine ? " any more" : ""}` };
   }
   const locked = reason === "read_only" || READ_ONLY.test(f.message);
-  if (f.code !== "not_found" && !locked) return null;
+  if (f.code !== "not_found" && reason !== "in_trash" && !locked) return null;
   const thing = thingOf(recipe, f);
   if (!thing) return null;
   const fixes = f.given?.includes(thing.input) ? {} : { input: thing.input, value: f.values[thing.input] ?? "" };

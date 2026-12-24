@@ -35,3 +35,4 @@
 .map-views li { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; }
 .map-views .name { flex: 1; }
 @container (max-width: 720px) { .map-side { display: none; } }
+@media (forced-colors: active) { .map-frame { border: 1px solid ButtonBorder; } .map-frame[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
