@@ -314,6 +314,7 @@ export function VisualStudio({
             <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
               Code
             </ToolbarButton>
+            <span class="canvas-zoom">
             <ToolbarButton
               kind="plain"
               label="Zoom out"
@@ -331,6 +332,7 @@ export function VisualStudio({
             >
               +
             </ToolbarButton>
+            </span>
             <ToolbarButton
               kind="primary"
               onClick={() => {
