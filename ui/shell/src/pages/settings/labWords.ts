@@ -15,6 +15,7 @@ export function labWords(text: string, p: PlatformKind = platformKind()): string
     .replace("Control-Tab (Ctrl+Tab off a Mac)", apple ? "Control-Tab" : "Ctrl+Tab")
     .replace("⌃⌥⇧⌘ held", apple ? "⌃⌥⇧⌘ held" : `Ctrl+Alt+Shift+${p === "windows" ? "Win" : "Super"} held`)
     .replace(/([⌃⌥⇧⌘]+)([A-Z↑↓])/g, (_m, mods: string, key: string) => chord(mods, key))
+    .replace(/⌘ click \(Ctrl click\)/g, apple ? "⌘ click" : "Ctrl click")
     .replace(/Option \(Alt\)/g, apple ? "Option" : "Alt");
   if (!apple) out = out.replace(/\b([Hh]old(?:ing)?) Option\b/g, "$1 Alt").replace(/\bthis Mac\b/g, "this computer").replace(/\b([Oo])n the Mac\b/g, "$1n this computer");
   return out;
