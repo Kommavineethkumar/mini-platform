@@ -96,6 +96,8 @@ export interface ToolbarInput {
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
   followSite?: boolean;
+  /** The tab shows a PDF and Reader is here (openPdf.ts). */
+  openPdf?: boolean;
   /** Labs, Mark up a page (markup/): this tab's page may be pictured whole and marked up. */
   markPage?: boolean;
   /** Labs, Make a how-to guide (guide/): what is done on this tab's page may be turned into steps with pictures. */
@@ -151,6 +153,7 @@ const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "book" };
 const MENU_SITE_NOTE: ToolbarMenuEntry = { id: "menu:siteNote", label: "Note about this site…", icon: "edit" };
+const MENU_TEAM_LINK: ToolbarMenuEntry = { id: "menu:teamLink", label: "Short link for this page…", icon: "link" };
 const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "users" };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
@@ -176,7 +179,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:notePage", label: "Save page to Notes", icon: "file" },
   { id: "page:recipe", label: "Run a recipe on this page…", icon: "play" },
   // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).
-  { id: KEPT_ABOUT_ITEM, label: "Notes about this page", icon: "note" },
+  { id: KEPT_ABOUT_ITEM, label: "Where you used this page", icon: "note" },
   { id: "page:askSelection", label: "Ask the agent about the selection", icon: "agent" },
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "file" },
   // The page's own "Send to…" is in this menu too, so this one names what it sends.
@@ -184,6 +187,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
+const MENU_OPEN_PDF: ToolbarMenuEntry = { id: "menu:openPdf", label: "Open in Reader", icon: "reader" };
 const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follow this site", icon: "plus" };
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
@@ -278,6 +282,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
+  if (i.web && i.openPdf) m.push(MENU_OPEN_PDF);
   if (i.web && i.translate) m.push(MENU_TRANSLATE);
   if (i.web && i.darkPage !== undefined) m.push({ id: "menu:darkPage", label: "Dark page", icon: "moon", ...(i.darkPage ? { check: true } : {}) });
   // A blank tab or a built-in page has no address to copy, and nothing another browser could open.
@@ -286,7 +291,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   m.push(MENU_FIND_TABS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
-    if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_SITE_NOTE);
+    if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_TEAM_LINK, MENU_SITE_NOTE);
     if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
     m.push(i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }

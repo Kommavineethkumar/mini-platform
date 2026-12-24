@@ -1,0 +1,205 @@
+// @vitest-environment happy-dom
+// Going away and covering, in the shell against a small stand-in for the Portal: what the dialog says to the workspace, what the one
+// who covers finds and writes down, and the way back. state/cover.e2e.test.ts does the same against the real Portal.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { backId, backValue } from "../state/cover";
+import { awaySheet, openAway, resetCoverForTests, wireCover } from "../state/coverStore";
+import { __resetPeopleHereForTests } from "../state/peopleHere";
+import { apps, contexts, layout, status, toasts } from "../state/store";
+import { myStatus, resetStatusForTests, sayStatus, wireStatus } from "../state/teamStatus";
+import { dayAfter, statusEntryId, statusValue } from "../state/teamStatusLogic";
+import { must } from "../testSupport";
+import { AwayDialog } from "./AwayDialog";
+import { CoverCard } from "./CoverCard";
+import { StatusHint } from "./StatusHint";
+
+const BOARD = "dev.mini.teamboard";
+type Entry = { value: unknown; seq: number; by: string; at: number };
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, unknown>>, writes: [] as string[], asked: [] as string[], tasks: [] as object[], seq: 0, refuse: "", noPeople: false }));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
+    await Promise.resolve();
+    const at = /\/collab\/workspace\/([^/]+)\/([a-z-]+)/.exec(path);
+    if (!at) return {};
+    const key = `${decodeURIComponent(at[1])}/${at[2]}`;
+    portal.rooms[key] ??= {};
+    const room = portal.rooms[key] as Record<string, Entry>;
+    if (method === "GET") return structuredClone({ head: portal.seq, entries: room });
+    if (portal.refuse === at[2]) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
+    portal.writes.push(key);
+    const applied: object[] = [], rejected: object[] = [];
+    (body?.ops ?? []).forEach((op, i) => {
+      if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict", seq: room[op.id]?.seq ?? 0 }); return; }
+      portal.seq++;
+      if (op.op === "set") room[op.id] = { value: structuredClone(op.value), seq: portal.seq, by: "u_me", at: Date.now() }; else delete room[op.id];
+      applied.push({ i, seq: portal.seq });
+    });
+    return { applied, rejected };
+  };
+  const members = [["u_me", "Asha", "member"], ["u_ben", "Ben", "member"], ["u_vic", "Vic", "viewer"]].map(([userId, name, role]) => ({ userId, name, role }));
+  const api = async (_a: string, _m: string, path: string) => {
+    await Promise.resolve(); portal.asked.push(path);
+    if (path.endsWith("/members")) { if (portal.noPeople) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never); return { members }; }
+    return path.startsWith("orgs/org/tasks") ? structuredClone({ tasks: portal.tasks }) : {};
+  };
+  return { ...m, req, api: { ...m.api, portal: api, coreSettings: async () => ({}), saveCoreSettings: async () => ({}) } };
+});
+
+let root: HTMLElement;
+let stop: () => void = () => {};
+const flush = (ms = 5) => act(async () => { await new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 30; i++) await Promise.resolve(); });
+const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
+const words = (b: Element) => b.getAttribute("aria-label") ?? b.textContent?.trim();
+const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => words(b) === name || b.textContent === name);
+const click = async (name: string) => { await act(async () => { must(button(name), name).click(); }); await flush(); };
+const field = (label: string) => must([...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))?.parentElement?.querySelector<HTMLInputElement>("input, textarea, select"), label);
+const fill = async (label: string, v: string, ms = 5) => { const el = field(label); await act(async () => { el.value = v; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); }); await flush(ms); };
+const room = (name: string, ws = "ws") => (portal.rooms[`acc/${ws}/${name}`] ?? {}) as Record<string, Entry>;
+const put = (name: string, id: string, value: unknown, by: string) => { const key = `acc/ws/${name}`; portal.rooms[key] ??= {}; portal.rooms[key][id] = { value, seq: ++portal.seq, by, at: Date.now() }; };
+const day = dayAfter(Date.now(), 4), start = new Date(`${day}T00:00`).getTime();
+const benAway = (over: object = {}) => put("status", statusEntryId("u_ben"), statusValue({ text: "Away", at: 5, until: start, day, cover: { id: "u_me", name: "Asha", note: "Ana may call.\nSay yes." }, ...over }), "u_ben");
+const task = (id: string, title: string, due: string, project: object | null = null) => ({ id, title, due, done: false, scope: { workspace: { id: "ws", name: "Design" }, project } });
+const show = async (quiet = false) => { await act(async () => { wireStatus(); stop = wireCover(); render(h("div", {}, h(CoverCard, { quiet }), h(AwayDialog, {})), root); }); await flush(); await flush(); };
+const cards = () => [...document.querySelectorAll(".cover h2")].map((x) => x.textContent);
+const mine = (ws = "ws") => room("status", ws)[statusEntryId("u_me")]?.value as Record<string, unknown> | undefined;
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  localStorage.clear(); resetStatusForTests(); resetCoverForTests(); __resetPeopleHereForTests();
+  Object.assign(portal, { rooms: {}, writes: [], asked: [], tasks: [], seq: 0, refuse: "", noPeople: false });
+  status.value = "online" as never; toasts.value = []; layout.value = { mode: 1, items: [] } as never;
+  apps.value = [{ id: BOARD, enabled: true, scope: { kind: "local" }, manifest: { id: BOARD, name: "Board", views: [{ id: "main", title: "Main", slots: ["pane"] }] } }] as never;
+  contexts.value = {
+    active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [{ id: "local:me", name: "Mine" }],
+    accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Asha" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: ["ws", "ws2"].map((id) => ({ id: `acc/${id}`, name: id === "ws" ? "Design" : "Sales", role: "member", projects: [] })) }] }],
+  } as never;
+});
+afterEach(async () => { stop(); await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); resetStatusForTests(); resetCoverForTests(); });
+
+describe("going away", () => {
+  it("says until when, who covers and what they should know, and the other workspaces only the first of these", async () => {
+    portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1)), task("t2", "Much later", dayAfter(Date.now(), 40))];
+    await show(); await act(async () => { openAway(); }); await flush(230);
+    expect([...field("Who covers for you").querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Nobody", "Ben"]);
+    await fill("Back on", day, 230);
+    expect(must(dialog()).textContent).toContain("1 task of yours is due before you are backPay the venue".replace("back", "back."));
+    await fill("Who covers for you", "u_ben");
+    await fill("What should Ben know?", "Ana may call");
+    expect(must(dialog()).textContent).toMatch(/Teammates read: “Asha says: Away, until .+\. Ben covers”/);
+    await click("Ask Ben to cover");
+    expect(awaySheet.value).toBeNull();
+    expect(mine()).toMatchObject({ text: "Away", day, cover: { id: "u_ben", name: "Ben", note: "Ana may call" } });
+    expect(mine("ws2")).toMatchObject({ text: "Away", day });
+    expect(mine("ws2")).not.toHaveProperty("cover");
+    expect(toasts.value.map((x) => x.text)).toEqual(["Ben covers for you, and finds it on Home"]);
+    expect(cards()).toEqual(["Ben covers for you"]);
+  });
+
+  it("wants a day after today, keeps what was typed when it does not get through, and works with nobody to cover", async () => {
+    await show(); await act(async () => { openAway(); }); await flush();
+    await fill("Back on", dayAfter(Date.now(), 0));
+    await click("Say you are away");
+    expect(must(dialog()?.querySelector("[role=alert]")).textContent).toContain("Pick the day you are back");
+    await fill("Back on", day);
+    portal.refuse = "status";
+    await click("Say you are away");
+    expect(must(dialog()?.querySelector("[role=alert]")).textContent).toContain("Not saved. Mini cannot reach your team right now.");
+    portal.refuse = "";
+    await click("Say you are away");
+    expect(mine()).toMatchObject({ text: "Away", day });
+    expect(cards()).toEqual([]);
+  });
+
+  it("says so when the people cannot be read, and reads them again", async () => {
+    portal.noPeople = true;
+    await show(); await act(async () => { openAway(); }); await flush();
+    expect(must(dialog()).textContent).toContain("Mini could not read who is here");
+    portal.noPeople = false;
+    await click("Try again");
+    expect(field("Who covers for you").querySelectorAll("option")).toHaveLength(2);
+  });
+
+  it("opens again with what was said, keeps the cover while only the words change, and ends with one press", async () => {
+    await show(); await act(async () => { await sayStatus("Away", { until: start, day }, { id: "u_ben", name: "Ben", note: "Ana may call" }); }); await flush();
+    await act(async () => { await sayStatus("On holiday", { until: start, day }); }); await flush();
+    expect(myStatus.value).toMatchObject({ text: "On holiday", cover: { id: "u_ben" } });
+    await click("Change…");
+    expect([field("Back on").value, field("In a few words").value, field("Who covers for you").value, field("What should Ben know?").value]).toEqual([day, "On holiday", "u_ben", "Ana may call"]);
+    await click("Cancel");
+    await click("I am back");
+    expect(mine()).toBeUndefined();
+    expect([cards(), toasts.value.at(-1)?.text]).toEqual([[], "Your team sees that you are back"]);
+    // Another end is another absence.
+    await act(async () => { await sayStatus("Away", { until: start, day }, { id: "u_ben", name: "Ben" }); await sayStatus("Lunch", {}); });
+    expect(myStatus.value).not.toHaveProperty("cover");
+  });
+});
+
+describe("covering", () => {
+  it("is told once, sees what cannot wait, and writes down what the other should know", async () => {
+    benAway();
+    portal.tasks = [1, 2, 3, 4].map((n) => task(`t${n}`, `Task ${n}`, dayAfter(Date.now(), n - 1), n === 1 ? { id: "p", name: "Launch" } : null));
+    await show();
+    expect(portal.asked).toContain("orgs/org/tasks?assignee=user%3Au_ben");
+    const card = must(document.querySelector(".cover"));
+    expect(cards()[0]).toMatch(/^You cover for Ben until /);
+    expect(card.textContent).toContain("4 tasks are due before then");
+    expect(card.textContent).toContain("Ana may call.\nSay yes.");
+    expect(card.querySelectorAll("li")).toHaveLength(3);
+    expect(must(card.querySelector("li")).textContent).toContain("Launch");
+    await click("Show all 4");
+    expect(card.querySelectorAll("li")).toHaveLength(4);
+    expect(toasts.value.map((x) => x.text)).toEqual([cards()[0]]);
+
+    await click("Note something for Ben…");
+    expect(document.activeElement).toBe(field("What should Ben know"));
+    expect(must(button("Keep it for Ben")).disabled).toBe(true);
+    await fill("What should Ben know", "Ana called.");
+    portal.refuse = "starters";
+    await click("Keep it for Ben");
+    expect(must(card.querySelector("[role=alert]")).textContent).toContain("Mini cannot reach your team");
+    portal.refuse = "";
+    await click("Keep it for Ben");
+    expect(room("starters")[backId("u_ben", "u_me")]?.value).toEqual({ v: 1, byName: "Asha", words: "Ana called." });
+    expect(must(card.querySelector("div.cover-words")).textContent).toBe("For Ben when they are backAna called.");
+    // More comes up, and the note grows.
+    await click("Add to your note…");
+    expect(field("What should Ben know").value).toBe("Ana called.");
+    await fill("What should Ben know", "Ana called.\nPaid the venue.");
+    await click("Keep it for Ben");
+    expect(room("starters")[backId("u_ben", "u_me")]?.value).toMatchObject({ words: "Ana called.\nPaid the venue." });
+
+    // The same absence is no news a second time.
+    stop(); await act(async () => { render(null, root); }); resetStatusForTests(); resetCoverForTests(); toasts.value = [];
+    await show();
+    expect([cards().length, toasts.value]).toEqual([1, []]);
+  });
+
+  it("is nothing for whoever does not cover, and names nobody while Mini is locked or presenting", async () => {
+    benAway({ cover: { id: "u_vic", name: "Vic" } });
+    await show();
+    expect([cards(), toasts.value]).toEqual([[], []]);
+    const el = document.createElement("div");
+    await act(async () => { render(h(StatusHint, { scope: { account: "acc", workspaceId: "ws" } as never, people: [{ id: "u_ben", name: "Ben" }] }), el); });
+    expect(el.textContent).toMatch(/^Ben says: Away, until .+\. Vic covers$/);
+    benAway(); resetStatusForTests(); stop();
+    await show(true);
+    expect(root.textContent).toBe("");
+  });
+});
+
+describe("back again", () => {
+  it("reads what the one who covered wrote, and it goes when they have it", async () => {
+    put("starters", backId("u_me", "u_ben"), backValue("Ana called.\nAll is well.", "Ben"), "u_ben");
+    put("starters", backId("u_me", "u_vic"), backValue("I am not Vic", "Vic"), "u_ben");
+    await show();
+    expect(cards()).toEqual(["Ben covered for you"]);
+    expect(must(document.querySelector(".cover-words")).textContent).toBe("Ana called.\nAll is well.");
+    await click("Got it: what Ben wrote");
+    expect(cards()).toEqual([]);
+    expect(Object.keys(room("starters"))).toEqual([backId("u_me", "u_vic")]);
+  });
+});

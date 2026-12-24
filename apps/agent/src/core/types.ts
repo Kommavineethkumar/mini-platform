@@ -2243,6 +2243,15 @@ export interface AgentPlatform {
     /** May this chat ask that project. `allow` only once the person pressed Allow on the card in this run. */
     pair?(o: { chat: string; project: string; workspace?: string; allow?: true }, signal?: AbortSignal): Promise<import("@mini/types/projectNames").PairAnswer | null>;
   };
+  /**
+   * The chats the person's team shared, as they can read them where the window is now. `offered` says whether there is a team.
+   * Headless platforms omit it: a shared room belongs to an open window.
+   */
+  teamChats?: {
+    offered(): boolean;
+    /** `from` is the run that asks: its chat, and the place it runs in, which must be where the window is. */
+    look(ask: import("./team/look").LookAsk, from: { chat: string; scope: { workspace?: string | undefined; project?: string | undefined }; signal?: AbortSignal }): Promise<import("./team/look").Look>;
+  };
 }
 
 // ---------------------------------------------------------------- Labs: Compare sources (core/compare.ts)

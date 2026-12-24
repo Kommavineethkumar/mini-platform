@@ -23,6 +23,8 @@ import { TeamDialog } from "./TeamDialog";
 import { TeamHead, TeamList } from "./TeamList";
 import { TeamPage } from "./TeamPage";
 import { needsMe, type Row, subKey, type Told } from "./teamSubs";
+import { asksMe, type WishRow } from "./wishes";
+import { WishPage } from "./WishPage";
 import { bills, explain, useBills, useWide } from "./useBills";
 import { useSpending } from "./useSpending";
 import { type Back, useTeamSubs } from "./useTeamSubs";
@@ -34,7 +36,7 @@ const TITLE = "Bills";
 const TOAST_MS = 8000;
 
 type Tab = "list" | "months" | "costs" | "team";
-type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "import" } | { kind: "remind" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row };
+type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "import" } | { kind: "remind" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "wish"; row: WishRow; start?: boolean };
 /** `of`: the bill it is about. `holds`: that bill keeps its place in the list while the message shows. */
 type Message = StackToast & { of?: string; holds?: boolean };
 
@@ -62,12 +64,13 @@ export function App() {
   const today = list?.today ?? localDay(Date.now());
   const subs = useTeamSubs(workspace, today, () => failed(new Error("A change you made as the connection dropped could not be saved. The list shows what the team has.")));
   const { team, me } = subs, onTeam = !!team && tab === "team", openSub = onTeam && openSubKey ? subs.rowOf(openSubKey) : undefined;
-  const forMe = subs.rows.filter((r) => needsMe(r, me)).length;
+  const wishAt = (key: string) => subs.wishes.find((w) => w.key === key), openWish = onTeam && openSubKey ? wishAt(openSubKey) : undefined, shownSub = openSub ? { key: openSub.key, title: openSub.sub.name } : openWish && { key: openWish.key, title: openWish.wish.name };
+  const forMe = subs.rows.filter((r) => needsMe(r, me)).length + subs.wishes.filter((w) => asksMe(w, me)).length;
 
   useEffect(() => mini.on("params", (p) => { const id = billIn(p), key = sharedOf(p); if (id) { setTab((t) => (t === "team" ? "list" : t)); setOpenId(id); } if (key) setSent(key); }), []);
   useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setTab("list"); setSubOpen(null); }), []);
   // The subscription on show is one the whole team can open, so Mini gives it a discussion and "Hand to a teammate". A person's own bill never is.
-  useEffect(() => { mini.shared?.show(openSub ? { key: openSub.key, title: openSub.sub.name } : null); }, [openSub?.key, openSub?.sub.name]);
+  useEffect(() => { mini.shared?.show(shownSub ?? null); }, [shownSub?.key, shownSub?.title]);
   useEffect(() => mini.shared?.onOpen(setSent), []);
   useEffect(() => {
     if (!sent || !list || (team && subs.state === "opening")) return;
@@ -75,7 +78,7 @@ export function App() {
     if (!team) { failed(new Error("That subscription is on a team's list. Switch to that workspace, then open it again.")); return; }
     setTab("team");
     if (subs.state !== "ready") return; // the tab says why
-    if (subs.rowOf(sent)) setSubOpen(sent); else failed(new Error("That subscription is no longer on the team's list."));
+    if (subs.rowOf(sent) || wishAt(sent)) setSubOpen(sent); else failed(new Error("That subscription is no longer on the team's list."));
   }, [sent, list, team, subs.state]);
   // Counts only: the title may show on a shared screen.
   useEffect(() => {
@@ -227,14 +230,31 @@ export function App() {
     onKeep: (r: Row) => quick(() => subs.keep(r), `${team} keeps ${r.sub.name}`, r.where === "decide" ? "Bills asks again before it renews after that." : undefined),
     onPlan: (r: Row) => quick(() => subs.planCancel(r), `To be cancelled: ${r.sub.name}`, nobody),
     onCancelled: (r: Row) => quick(() => subs.cancelled(r), `Moved to Cancelled: ${r.sub.name}`, "The company is not told."),
+    onWould: (w: WishRow) => void attempt(() => subs.use(w, true)),
   };
   const onSubPage = {
     onResume: (r: Row) => quick(() => subs.resume(r), `In use again: ${r.sub.name}`),
     onLookAfter: (r: Row) => quick(() => subs.lookAfter(r), `You look after ${r.sub.name}`),
     onEdit: (r: Row) => setDialog({ kind: "retell", row: r }),
     onStop: (r: Row) => quick(async () => { const back = await subs.stop(r); setSubOpen(null); return back; }, `Off ${team}'s list: ${r.sub.name}`),
-    onUse: (r: Row, uses: boolean | undefined) => void attempt(() => subs.use(r, uses)),
+    onUse: (r: { key: string }, uses: boolean | undefined) => void attempt(() => subs.use(r, uses)),
   };
+  const onWish = {
+    onStart: (row: WishRow) => setDialog({ kind: "wish", row, start: true }), onRewish: (row: WishRow) => setDialog({ kind: "wish", row }),
+    onRefuse: (w: WishRow) => quick(() => subs.refuse(w), `Not now: ${w.wish.name}`, `${w.wish.by.name} sees that you said so.`),
+    onAgain: (w: WishRow) => quick(() => subs.wishAgain(w), `Asked again: ${w.wish.name}`),
+    onWithdraw: (w: WishRow) => quick(async () => { const back = await subs.withdraw(w); setSubOpen(null); return back; }, `Off ${team}'s list: ${w.wish.name}`),
+  };
+  async function askFor(t: Told) {
+    const { key, back } = await subs.wish(t);
+    setDialog(null);
+    told(`Asked for: ${t.name.trim()}`, back, { sub: `Everyone in ${team} sees it, and can say whether they would use it.`, show: () => openTeams(key) });
+  }
+  async function saveWish(t: Told, row: WishRow, start?: boolean) {
+    const back = await (start ? subs.start(row, t) : subs.rewish(row, t));
+    setDialog(null);
+    told(start ? `${team} pays for ${t.name.trim()} now` : `Saved: ${t.name.trim()}`, back, start ? { sub: "You look after it until someone else does." } : undefined);
+  }
   async function shareSub(t: Told, bill?: BillOut) {
     const { key, back } = await subs.share(t, bill?.id);
     setDialog(null);
@@ -258,11 +278,12 @@ export function App() {
   const way: Tab = onTeam ? "team" : running && tab !== "team" ? tab : "list";
   useShown(main, !list ? "" : all.length || onTeam ? "bills" : "none");
   useShown(panel, !list ? "" : way);
-  useBeside(main, beside, wide ? (open?.id ?? openSub?.key ?? "") : "");
+  useBeside(main, beside, wide ? (open?.id ?? shownSub?.key ?? "") : "");
   const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })} />;
   const own = openSub && all.find((b) => subKey(b.id) === openSub.key);
   const subPage = openSub && <TeamPage key={openSub.key} row={openSub} today={today} subs={subs} {...onSub} {...onSubPage} {...(own ? { onOwn: () => { setTab("list"); setOpenId(own.id); } } : {})} />;
-  const shown = page || subPage, shownName = open?.name ?? openSub?.sub.name ?? "";
+  const wishPage = openWish && <WishPage key={openWish.key} row={openWish} today={today} subs={subs} {...onWish} onUse={onSubPage.onUse} />;
+  const shown = page || subPage || wishPage, shownName = open?.name ?? shownSub?.title ?? "";
   const teamTab = { value: "team" as const, label: <span class="bi-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> };
   const tabs = (team || running) && <Tabs label="Ways to look at your bills" value={way} onChange={setTab} items={[...(running ? [{ value: "list" as const, label: "Coming up" }, { value: "months" as const, label: "By month" }, { value: "costs" as const, label: "Costs" }] : [{ value: "list" as const, label: "My bills" }]), ...(team ? [teamTab] : [])]} />;
 
@@ -330,7 +351,8 @@ export function App() {
       {dialog?.kind === "currency" && list && <CurrencyDialog code={list.currency.code} hasBills={all.length > 0} onSave={saveCurrency} onClose={() => setDialog(null)} />}
       {dialog?.kind === "import" && <ImportBills onDone={async (message, undo) => { await reload(); say(message, undo ? { undo } : {}); }} onFail={failed} onClose={() => setDialog(null)} />}
       {dialog?.kind === "remind" && <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (r) => { await setReminder(r); setDialog(null); say(r.on ? `Reminder on, at ${clock(r.at)}` : "Reminder off"); }} />}
-      {dialog?.kind === "tell" && list && team && <TeamDialog team={team} bill={dialog.bill} currency={list.currency.code} today={today} onSave={(t) => shareSub(t, dialog.bill)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "tell" && list && team && <TeamDialog team={team} bill={dialog.bill} currency={list.currency.code} today={today} onSave={(t, asks) => (asks ? askFor(t) : shareSub(t, dialog.bill))} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "wish" && list && team && <TeamDialog team={team} wish={dialog.row.wish} start={dialog.start} currency={list.currency.code} today={today} onSave={(t) => saveWish(t, dialog.row, dialog.start)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "retell" && list && team && <TeamDialog team={team} row={dialog.row} currency={list.currency.code} today={today} onSave={(t) => changeSub(t, dialog.row)} onClose={() => setDialog(null)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>

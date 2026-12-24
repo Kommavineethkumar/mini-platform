@@ -3,7 +3,7 @@
 // is fresh, the row explains why and offers the Dashboard, never old numbers.
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
+import { GlanceBody, HiddenBody, Icon, RedactedBody, useCountdown, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
 import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/types";
 import { mini } from "../mini";
 import { settings } from "../state";
@@ -40,7 +40,7 @@ type Item = { title?: string; redacted?: boolean };
 /** One widget at the level the audience allows: `mini.redactWidget` decides, this only draws what it returns. */
 function Body({ w }: { w: StartWidgetCard }) {
   void audience.value; // subscribe: `mini.redactWidget` reads the current audience
-  const r: RedactedWidget = mini.redactWidget(w.data, w.privacy, "dashboard");
+  const r: RedactedWidget = mini.redactWidget(useCountdown(w.data), w.privacy, "dashboard"); // the time left is right at every level
   if (r.level === "hidden") return <HiddenBody text={hiddenText(r.limitedBy)} />;
   if (r.level === "glance") return r.glance?.text ? <GlanceBody text={r.glance.text} icon={r.glance.icon} tint={r.glance.tint} /> : <HiddenBody text={hiddenText(r.limitedBy)} />;
   const d = (r.data ?? {}) as Record<string, unknown>;

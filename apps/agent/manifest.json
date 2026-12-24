@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.45.0",
+  "version": "1.46.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -12,7 +12,8 @@
   "category": "agent",
   "entry": {
     "ui": "ui/index.html",
-    "worker": "worker.js"
+    "worker": "worker.js",
+    "widgetWorker": "widget-worker.js"
   },
   "skills": "skills/",
   "views": [
@@ -3828,7 +3829,7 @@
     {
       "id": "agent.kept.about.v1",
       "title": "What the Agent keeps about this",
-      "description": "For Notes (kept.items v1): the memory notes about one of the Agent's chats (used in it, learned in it) or a web page (learned on its site). Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
+      "description": "For Notes (kept.items 1.2): the memory notes about one of the Agent's chats (used in it, learned in it) or a web page (learned on its site) and, when source names a page or PDF, the chats with an answer that rests on it. Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
       "input": {
         "type": "object",
         "required": [
@@ -3867,6 +3868,11 @@
               }
             }
           },
+          "source": {
+            "type": "string",
+            "maxLength": 2100,
+            "description": "The page or PDF as a sourceKey: page:<address> or document:<path>."
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -3879,6 +3885,9 @@
         "properties": {
           "sections": {
             "type": "array"
+          },
+          "partial": {
+            "type": "boolean"
           }
         }
       },
@@ -5006,7 +5015,7 @@
   "provides": [
     {
       "id": "kept.items",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "features": [
         "list",
         "about",

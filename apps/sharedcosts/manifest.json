@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.10.0",
+ "version": "0.11.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -6102,6 +6102,13 @@
    },
    "sideEffect": "none",
    "handler": "worker"
+  }
+ ],
+ "intents": [
+  {
+   "intent": "share.text",
+   "title": "Add a shared cost",
+   "view": "main"
   }
  ],
  "roles": [
