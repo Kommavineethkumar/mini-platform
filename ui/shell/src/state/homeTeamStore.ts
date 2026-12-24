@@ -7,6 +7,7 @@ import { inboxHeard, inboxMutes, inboxSnoozed, inboxTeam } from "./inbox";
 import { TEAMBOARD_APP, bare, group, isDiscussion, targetOf, type InboxItem } from "./inboxLogic";
 import { activeTeamScope, indexOf, noteWords, readSeq } from "./itemDiscussions";
 import { unreadIn } from "./itemDiscussionsLogic";
+import { yours } from "./itemYours";
 import { CORE } from "./layout";
 import { peopleHere } from "./peopleHere";
 import { ownLayoutRev, team } from "./sharedLayouts";
@@ -95,6 +96,7 @@ export function teamNews(look: Look | null, covered: (t: Thing) => boolean, now:
     me, look, covered, now, people: peopleHere.value, gone: gone.value,
     entries: scope.capabilities.canWrite ? [...(indexOf(scope)?.entries.values() ?? [])].filter((e) => e.app !== CORE && !muted.has(bare(e.conversation))) : [],
     unread: (e) => unreadIn(e, readSeq(scope, e.conversation), me),
+    yours: (e) => yours(scope, e.id, e),
     notes: notesHere(now),
     layout: layout && layout.rev !== ownLayoutRev.value ? layout : null,
     ago: (at) => ago(at, now), appName: (id) => (id === CORE ? "Library" : appName(id)),
