@@ -426,6 +426,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .reader-table :is(th, td) { padding: .5em .9em .5em 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } /* style-ok: grows with the article size */
 .reader-table tbody tr:last-child td { border-bottom: 0; }
 .reader-table th { color: var(--reader-soft); font-weight: var(--fw-semibold); }
+.reader-table:has(+ .reader-table-acts) { margin-bottom: .25em; } /* style-ok: grows with the article size */
+.reader-table-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0 0 1.05em; } /* style-ok: grows with the article size */
 .reader :where(ul, ol) { margin: 0 0 1.05em; padding-left: 1.4em; line-height: 1.65; }
 /* Gathered highlights (Labs): marks in the article, the colour bar over a selection, and the rail beside the article. */
 .reader.gathered { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; container-type: inline-size; }
