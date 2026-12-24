@@ -1,0 +1,7 @@
+/* "Where help is needed" on a project's Home (NeedHelp.tsx). Its rows are those of "Work you gave out". */
+.pt-help-mark { position: absolute; width: 1px; height: 1px; pointer-events: none; }
+.pt-help-note { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); }
+.pt-help-foot { gap: var(--sp-1) var(--sp-3); }
+.pt-help-words { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+.pt-help-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
+.pt-help-acts > span { outline: none; }

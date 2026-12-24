@@ -190,15 +190,17 @@ export function finishedRound(comments: readonly HandoverComment[], holder: stri
 // ends with the task's status, which is how Board knows that it still holds.
 
 const HOW = /^@\{(?:user:)?([^{}:\s]+)\} How is this going\?$/;
-const TELL = /^@\{(?:user:)?([^{}:\s]+)\} (?:@\{[^{}\s]+\} )*(On track|Slower than planned|I'm stuck)(?:\.|: (.+))$/;
+/** Without a name in front, the holder said it by themselves and nobody in particular is told. */
+const TELL = /^(?:@\{(?:user:)?([^{}:\s]+)\} (?:@\{[^{}\s]+\} )*)?(On track|Slower than planned|I'm stuck)(?:\.|: (.+))$/;
 const STATUS = "Status: ", DUE = "New due date: ";
 const KINDS = { "On track": "track", "Slower than planned": "slow", "I'm stuck": "stuck" } as const;
 export type ProgressKind = (typeof KINDS)[keyof typeof KINDS];
 /** `words` as they stand after a name: "On track", "Stuck: waiting for the printer", "Moved to Friday 8 January, was Monday 4". */
-export interface Progress { kind: ProgressKind; /** Who is told. */ to: string; words: string }
+export interface Progress { kind: ProgressKind; /** Who is told, "" when it names nobody. */ to: string; words: string }
 
 /** One line in which an @ tells nobody: a word joiner, which nobody sees, keeps it from being a mention. */
-const statusLine = (place: string | null | undefined) => `${STATUS}${line(place ?? "").replace(/@/g, "@\u2060") || "not known"}`;
+const placeWords = (place: string | null | undefined) => line(place ?? "").replace(/@/g, "@\u2060") || "not known";
+const statusLine = (place: string | null | undefined) => STATUS + placeWords(place);
 const tellBody = (asker: string, say: keyof typeof KINDS, words: string, more: string[], place: string | null | undefined) =>
   [`${mention(asker)} ${say}${line(words) ? `: ${line(words)}` : "."}`, ...more, statusLine(place)].join("\n");
 export const askHowBody = (holder: string) => `${mention(holder)} How is this going?`;
@@ -214,10 +216,10 @@ export const asksHow = (body: string): string | undefined => HOW.exec(body.trim(
 export function progressNote(c: HandoverComment): Progress | undefined {
   if (c.from) return undefined;
   const [first = "", ...more] = c.body.trim().split("\n"), m = TELL.exec(first), status = more.pop();
-  if (!m?.[1] || !status?.startsWith(STATUS) || more.some(l => !l.startsWith(DUE))) return undefined;
+  if (!m || !status?.startsWith(STATUS) || more.some(l => !l.startsWith(DUE))) return undefined;
   const say = m[2] as keyof typeof KINDS, said = m[3] ?? "", name = say === "I'm stuck" ? "Stuck" : say;
   const moved = /^moved to /.test(said), due = more[0]?.slice(DUE.length);
-  return { kind: KINDS[say], to: m[1], words: moved ? said.replace(/^m/, "M") : [said ? `${name}: ${said}` : name, due && `due ${due} now`].filter(Boolean).join(", ") };
+  return { kind: KINDS[say], to: m[1] ?? "", words: moved ? said.replace(/^m/, "M") : [said ? `${name}: ${said}` : name, due && `due ${due} now`].filter(Boolean).join(", ") };
 }
 
 // Days, in words. A task's date is a calendar day (`2027-01-08`); a comment's time is read on this person's own clock.
@@ -317,6 +319,54 @@ export function askedOf(comments: readonly HandoverComment[], me: string): { id:
 export function toldBy(comments: readonly HandoverComment[], me: string): (Progress & { at: number }) | undefined {
   const last = comments.filter(c => c.author.id === me && progressNote(c)).sort((a, b) => a.createdAt - b.createdAt).at(-1), note = last && progressNote(last);
   return note && { ...note, at: last.createdAt };
+}
+
+// ---------------------------------------------------------------- stuck, and who can help
+//
+// Whoever has a task says that they are stuck, and everybody who sees the task reads it. "I can help" is one comment under that
+// answer which names the holder, so they are told. Board and Portal's Project Home show both from here.
+
+const HELP = /^I can help\. @\{(?:user:)?([^{}:\s]+)\}$/;
+export const canHelpBody = (holder: string): string => `I can help. ${mention(holder)}`;
+/** Whom this text offers help. For a list that has the text but not who wrote it. */
+export const helpOffer = (body: string): string | undefined => HELP.exec(body.trim())?.[1];
+
+/** How long "I'm stuck" is shown: the day it was said always stands beside it. */
+export const STUCK_MS = 30 * DAY;
+export interface Helper { id: string; name: string; at: number; /** The comment that says so, for a reply. */ comment: string; /** The holder has answered it. */ answered?: true }
+export interface Stuck { /** The comment that says it. */ id: string; by: { id: string; name: string }; at: number; /** What is in the way, "" when they did not say. */ words: string; /** The status the task had then, as the comment has it. */ place: string; /** Each once, in the order they offered. */ helpers: Helper[] }
+
+/**
+ * What stands in the holder's way, when that is the newest thing they said about how it goes. Another answer, "Finished", "Ready
+ * for review" and any change of hands end it. An offer counts for the answer it was made to: a new "I'm stuck" may be about
+ * something else.
+ */
+export function stuckOf(comments: readonly HandoverComment[], holder: string): Stuck | undefined {
+  let stuck: Stuck | undefined;
+  for (const c of [...comments].sort((a, b) => a.createdAt - b.createdAt)) {
+    if (c.from) continue;
+    const mine = c.author.id === holder, said = mine ? progressNote(c) : undefined;
+    if (said) stuck = said.kind === "stuck"
+      ? { id: c.id, by: c.author, at: c.createdAt, words: said.words.replace(/^Stuck(?:: )?/, ""), place: c.body.trim().split("\n").at(-1)?.slice(STATUS.length).trim() ?? "", helpers: [] } : undefined;
+    else if (handoverOf(c) || BACK.test(c.body) || (mine && (finishedNote(c) !== undefined || readyNote(c) !== undefined))) stuck = undefined;
+    else if (mine) { const to = stuck?.helpers.find(h => h.comment === c.thread?.parentId); if (to) to.answered = true; }
+    else if (stuck && helpOffer(c.body) === holder && !stuck.helpers.some(h => h.id === c.author.id)) stuck.helpers.push({ id: c.author.id, name: c.author.name, at: c.createdAt, comment: c.id });
+  }
+  return stuck;
+}
+/**
+ * Does it still hold of an open task that its holder has now? Moving the card does not say that the way is free, it may have gone
+ * to "Blocked"; work that has gone on to a review since then does.
+ */
+export const stillStuck = (s: Pick<Stuck, "at" | "place">, task: { place: string | null | undefined; inReview: boolean }, now: number): boolean =>
+  now - s.at < STUCK_MS && (!task.inReview || s.place === placeWords(task.place));
+
+const several = (names: readonly string[]) => names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+/** "Cy is helping", "You and Cy are helping", and to the holder "Cy can help". "" when nobody offered. The words are the ones Check-ins has. */
+export function helpingWords(helpers: readonly { id: string; name: string }[], me: string, holder: string): string {
+  const others = helpers.filter(h => h.id !== me).map(h => h.name), all = [...(others.length < helpers.length ? ["You"] : []), ...others];
+  const names = several(all.length > 3 ? [...all.slice(0, 2), `${all.length - 2} others`] : all);
+  return !names ? "" : me === holder ? `${names} can help` : `${names} ${all.length === 1 && others.length ? "is" : "are"} helping`;
 }
 
 /** A comment as the Portal answers it, or null for one that is not whole. An account's id stands before a person's own inside Mini; it is cut off. */

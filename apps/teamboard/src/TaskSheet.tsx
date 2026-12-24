@@ -650,7 +650,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   const how = useHowGoing({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, handing: patch.assignee !== undefined, dating: patch.due !== undefined, onSaved,
     onRows: (rows, sent) => { for (const c of rows) addToList(c); if (sent) onCommented(task.id); },
-    onCheck: () => setCommentRefresh((n) => n + 1),
+    onCheck: () => setCommentRefresh((n) => n + 1), onReply: replyBelow,
   });
   handWords.current = () => hand.words() || how.words();
   useEffect(() => { if (comments) onHeard?.(task.id, comments); }, [comments]);
@@ -1155,6 +1155,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
               {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} disabled={!canEdit || saving} onInput={(e) => editDraft(() => setAgentName(e.currentTarget.value))} />}
               {/* One line for both, so asking, which waits for the comments to be read, takes a place that is there already. */}
               {(hand.button || how.beside) && <div class="person-acts">{hand.button}{how.beside}</div>}
+              {how.under}
             </div>
             {task.work && (
               <>

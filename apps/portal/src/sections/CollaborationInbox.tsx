@@ -1,5 +1,6 @@
 import type { ComponentChildren, ComponentType, RenderableProps } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { helpOffer } from "@mini/briefs/handover";
 import { mini } from "@mini/sdk";
 import {
   CollabAvatarStack,
@@ -224,7 +225,9 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
   const loaded = rows.data !== undefined;
   const noticeRow = (it: Extract<NeedItem, { type: "notice" }>) => {
     const item = it.notice;
-    const words = notificationWords(item);
+    // "I can help" names the holder in a comment: the row says it as what it is, and Reply answers it.
+    const helps = item.kind === "task" && helpOffer(item.body) === bare(s.me.user.id);
+    const words = helps ? { who: item.sender, action: "can help with" } : notificationWords(item);
     const pill = noticePill(item);
     const destination = mentionDestination(item, s.account, s.org.workspaces, workspaceNames);
     const destinationId = destination ? `${destinationPrefix}-${item.id}` : undefined;
@@ -245,7 +248,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         <div class="pt-need-body">
           <b>{words.who}</b> {words.action} {item.kind === "message" && !item.title?.trim() ? "a direct message" : <b>{title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
-          {(item.kind === "task" || item.kind === "message") && <p>{readable(item.kind === "message" ? asRead(item).body : item.body, namesOf(s))}</p>}
+          {((item.kind === "task" && !helps) || item.kind === "message") && <p>{readable(item.kind === "message" ? asRead(item).body : item.body, namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}
           {answer.lines}
           {it.due && <DueLine due={it.due} />}

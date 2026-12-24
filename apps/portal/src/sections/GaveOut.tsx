@@ -31,7 +31,7 @@ function keep(key: string, value: Kept) {
 export function forgetSaid() { kept.clear(); }
 
 /** The comments of these few tasks, read once for each state of a task and only while the list is on screen. */
-function useComments(account: string, meId: string, rows: readonly GaveRow[], on: boolean) {
+export function useComments(account: string, meId: string, rows: readonly { task: OrgTask; holder: { local: boolean } }[], on: boolean, readOne = taskComments) {
   const [, redraw] = useState(0);
   const wanted = useRef(new Map<string, string>());
   const live = useRef(true);
@@ -48,7 +48,7 @@ function useComments(account: string, meId: string, rows: readonly GaveRow[], on
       wanted.current.set(key, mark);
       // A read that fails is tried again when the task changes: the row says less until then, and nothing untrue. An answer
       // for an earlier state of the task is not shown over a later one.
-      taskComments(account, task.id).then((comments) => {
+      readOne(account, task.id).then((comments) => {
         if (wanted.current.get(key) !== mark) return;
         keep(key, { mark, comments });
         if (live.current) redraw((n) => n + 1);
