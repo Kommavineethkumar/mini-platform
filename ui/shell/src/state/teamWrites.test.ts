@@ -3,8 +3,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ContextsTree } from "@mini/types";
+import { appCollabMode, setAppCollabMode } from "./collabScope";
 import { contexts } from "./store";
-import { mayRun, runnable } from "./teamWrites";
+import { mayMake, mayRun, newLabel, runnable } from "./teamWrites";
 
 const APPS = join(__dirname, "../../../../apps");
 const manifests = readdirSync(APPS).flatMap((d) => { try { return [JSON.parse(readFileSync(join(APPS, d, "manifest.json"), "utf8")) as { actions?: { id: string; sideEffect?: string }[] }]; } catch { return []; } });
@@ -21,7 +22,7 @@ const at = (roles: Roles, project = false, own = false) => {
 const left = () => runnable(all).map((a) => a.id);
 const gone = () => all.map((a) => a.id).filter((id) => !mayRun({ id }));
 
-afterEach(() => { contexts.value = null; });
+afterEach(() => { contexts.value = null; appCollabMode.value = {}; });
 
 const TASK = "teamboard.task.create.v1", SEND = "platform.team.message.send.v1", STATUS = "platform.team.status.set.v1", CHECKIN = "checkin.post.v1", ASK = "platform.team.question.ask.v1";
 
@@ -51,6 +52,28 @@ describe("what a person may run here", () => {
     at({ ws: "member", prj: "viewer" }, true);
     for (const id of [TASK, CHECKIN, ASK]) expect(mayRun({ id })).toBe(false);
     expect(mayRun({ id: STATUS })).toBe(true);
+  });
+  it("begins a note or a task only where the person may write, and in a personal copy", () => {
+    const NOTES = "dev.mini.notes", BOARD = "dev.mini.teamboard";
+    for (const roles of [{ org: "guest" }, { ws: "viewer" }]) {
+      at(roles);
+      expect([NOTES, BOARD].map(mayMake)).toEqual([false, false]);
+      expect(mayRun({ id: "notes.new.v1" })).toBe(false);
+      // A canvas board is the person's own until they share it.
+      expect(mayMake("dev.mini.canvas")).toBe(true);
+      setAppCollabMode(NOTES, "personal");
+      expect([NOTES, BOARD].map(mayMake)).toEqual([true, false]);
+      expect(mayRun({ id: "notes.new.v1" })).toBe(true);
+      setAppCollabMode(NOTES, "team");
+    }
+    at({ ws: "member" });
+    expect([NOTES, BOARD].map(mayMake)).toEqual([true, true]);
+  });
+  it("gives an app's New a name only where it can be used", () => {
+    const board = { id: "dev.mini.teamboard", manifest: JSON.parse(readFileSync(join(APPS, "teamboard/manifest.json"), "utf8")) };
+    at({ ws: "member" }); expect(newLabel(board)).toBe("New task");
+    at({ ws: "viewer" }); expect(newLabel(board)).toBeNull();
+    expect(newLabel({ id: "dev.test.plain", manifest: {} })).toBeNull();
   });
   it("names only actions that there are", () => {
     at({ org: "guest", prj: "viewer" }, true);

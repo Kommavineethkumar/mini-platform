@@ -14,8 +14,15 @@ import { misfit, type Schema } from "./schema";
 const NOW = new Date(2026, 11, 24, 10, 0), TODAY = "2026-12-24";
 let host: ReturnType<typeof createTestHost>, restore: () => void;
 let muted = false;
+/** The reminder's entry in Mini's schedule. */
+let entry: { id: string; enabled: boolean; tzOffsetMinutes: number; spec: { at: string } } | null = null;
+const schedule = (op: string, a: { daily: string; tzOffsetMinutes: number }) => {
+  if (op === "list") return { schedules: entry ? [entry] : [] };
+  entry = op === "remove" ? null : { id: "morning", enabled: true, tzOffsetMinutes: a.tzOffsetMinutes, spec: { at: a.daily } };
+  return {};
+};
 const notify = () => { if (muted) throw new Error("not now"); return {}; };
-beforeEach(() => { muted = false; host = createTestHost({ manifest, now: NOW, kv: { money: { v: 1, currency: "EUR" } }, caps: { notify } }); restore = host.clock.install(); });
+beforeEach(() => { muted = false; entry = null; host = createTestHost({ manifest, now: NOW, kv: { money: { v: 1, currency: "EUR" } }, caps: { notify, schedule } }); restore = host.clock.install(); });
 afterEach(() => restore());
 
 /** Runs an action as the host does and holds its answer to the manifest. No answer may hold a picture. */
@@ -429,6 +436,31 @@ describe("the morning reminder", () => {
     await expect(remind()).rejects.toThrow("not now");
     muted = false;
     expect(await remind()).toMatchObject({ sent: true });
+  });
+  it("waits for its own time when a missed run is caught up in the small hours", async () => {
+    await add("Boots", { returnUntil: "2026-12-26" });
+    host.clock.set(new Date(2026, 11, 25, 2)); expect(await remind()).toEqual({ sent: false });
+    host.clock.set(new Date(2026, 11, 25, 9)); expect(await remind()).toEqual({ sent: true, text: "Something can be returned until tomorrow" });
+  });
+  it("keeps its time after the clocks change, also while the app is never opened, and goes when it is off", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      entry = { id: "morning", enabled: true, tzOffsetMinutes: -300, spec: { at: "09:00" } };
+      await add("Boots", { returnUntil: "2027-03-14" }); await add("Coat", { returnUntil: "2027-11-08" });
+      const seen: string[] = [];
+      for (const [y, m, d] of [[2027, 2, 13], [2027, 10, 6]] as const) {
+        host.clock.set(new Date(y, m, d, 8, 59));
+        for (let i = 0; i < 3; i++) {
+          // When the host rings next, by the fixed distance it was given.
+          const now = Date.now(), off = (entry?.tzOffsetMinutes ?? 0) * 60_000, first = Math.floor((now + off) / 86_400_000) * 86_400_000 + 9 * 3_600_000 - off;
+          host.clock.set(new Date(first > now ? first : first + 86_400_000));
+          if ((await remind()).sent) seen.push(`${new Date().getDate()} at ${new Date().getHours()}`);
+        }
+      }
+      expect(seen).toEqual(["13 at 9", "14 at 9", "6 at 9", "7 at 9"]);
+      await remind({ ...SELF, settings: { remind: false } }); expect(entry).toBeNull();
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
   describe("of the team's things", () => {
     const AT = "collab/v1/t/w:acc/org/ws/equipment", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
