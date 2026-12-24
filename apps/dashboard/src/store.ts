@@ -51,6 +51,8 @@ export class Store {
   readonly canUndo = computed(() => !this.fixed.value && this.history.value.undo.length > 0);
   /** The instance whose keyboard focus must survive a re-render. */
   focusId: string | null = null;
+  /** The tile to bring into view and mark for a moment once it is laid out: one just added, or changed back. */
+  showId: string | null = null;
   /** The organization's published Dashboard policy (D4). Absent outside an org. */
   readonly policy = signal<DashPolicy>(NO_POLICY);
   /** The person's own settings (manifest `settings`). */
@@ -417,6 +419,7 @@ export class Store {
     if (!r) return false;
     this.history.value = r.history;
     if (focus && r.step.tile) this.focusId = r.step.tile;
+    this.showId = r.step.tile ?? null;
     this.doc.value = r.doc;
     this.sync(); this.saveSoon();
     this.say(way === "undo" ? r.step.said : "Done again.", "check", way === "undo" ? "redo" : "undo");
@@ -430,8 +433,11 @@ export class Store {
   /** Say what the person just changed, with Undo beside it. On a dashboard they can't change, what `edit` said stands. */
   did(text: string): void { if (!this.fixed.value) this.say(text, "check", this.kept ? "undo" : undefined); }
 
+  /** While editing, an added tile is shown where it landed. Outside it, the row of suggestions it was added from stays in view. */
+  private show(id: string | undefined): void { if (id && this.editing.value && !this.fixed.value) this.showId = id; }
   add(inst: Omit<Instance, "id">, custom?: CustomWidget): string {
     const id = uid();
+    this.show(id);
     this.edit((d) => addInstance(custom ? upsertCustom(d, custom) : d, { ...inst, id }), { said: `${inst.title ?? custom?.title ?? this.titleOf({ ...inst, id })} taken off again.` });
     return id;
   }
@@ -472,6 +478,7 @@ export class Store {
     const r = placeFromCatalog(d, { ...o, size });
     if (!r.placed) { const reason = r.reason === "full" ? `Your dashboard holds at most ${MAX_ITEMS} widgets.` : "That widget can't be added."; this.say(reason, "warn"); return { ok: false, reason }; }
     this.focusId = r.id;
+    this.show(r.id);
     this.keep(d, { said: `${decl.title} taken off again.` });
     this.doc.value = r.doc; this.sync(); this.saveSoon();
     this.did(`${decl.title} added to your dashboard, position ${r.index + 1} of ${r.doc.items.length}.`);
@@ -512,6 +519,7 @@ export class Store {
     const d = this.doc.value; if (!d) return;
     if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
     const r = addCommandCenter(d, this.decls.value);
+    if (r.doc !== d) this.show(r.doc.items.find((i) => !d.items.includes(i))?.id);
     if (r.doc !== d) this.edit(() => r.doc, { said: `${r.added.join(" and ")} taken off again.` });
     const absent = r.missing.length ? ` ${r.missing.join(", ")} was left out: Agent is not installed.` : "";
     if (r.added.length) this.did(`Added ${r.added.join(" and ")}.${absent}`);

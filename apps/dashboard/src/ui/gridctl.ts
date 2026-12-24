@@ -1,11 +1,14 @@
 // The grid's controller. Cards are absolutely positioned and moved with `transform`, so reordering and resizing animate on the
 // compositor instead of re-flowing a CSS grid. Drag and keyboard changes preview live, then commit to the store once.
+import { reducedMotion } from "@mini/kit";
 import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, pack, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
 
 export const GAP = 14;
 export const ROW_H = 150;
+/** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
+export const SHOWN_MS = 1600;
 const PHANTOM = "\u0000drop";
 
 /** Where a widget of `size` lands when its centre is under the point (px, py), relative to the grid's top-left corner. */
@@ -78,7 +81,26 @@ export class GridCtl {
     // Outside edit mode a tile has no tabindex (a click on its blank space must not focus it and then ring the whole
     // tile at the next key press), so make it focusable just for this programmatic move.
     if (fid) { const el = this.els.get(fid); if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1; el?.focus({ preventScroll: true }); this.store.focusId = null; }
+    const show = this.store.showId;
+    if (show) { this.store.showId = null; this.reveal(show); }
   }
+
+  /**
+   * Bring a tile into view and mark it for a moment, so the person sees which one it is. It scrolls to where the tile is going,
+   * not to where it is on its way there. False when the tile is not on the grid (kept for another part of the day).
+   */
+  reveal(id: string): boolean {
+    const r = this.rects.get(id), el = this.els.get(id), s = this.scroller, box = this.box;
+    if (!r || !el || !s || !box) return false;
+    const top = box.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop + r.y - GAP;
+    const h = r.h + 2 * GAP, view = s.clientHeight;
+    if (top < s.scrollTop || top + h > s.scrollTop + view) s.scrollTo?.({ top: Math.max(0, h > view ? top : top - (view - h) / 2), behavior: reducedMotion() ? "auto" : "smooth" });
+    el.removeAttribute("data-shown"); void el.offsetWidth; el.setAttribute("data-shown", "");
+    window.clearTimeout(this.shown.get(id));
+    this.shown.set(id, window.setTimeout(() => { el.removeAttribute("data-shown"); this.shown.delete(id); }, SHOWN_MS));
+    return true;
+  }
+  private shown = new Map<string, number>();
 
   private sizeOf(i: Instance): Size { return this.sizes.get(i.id) ?? i.size; }
 

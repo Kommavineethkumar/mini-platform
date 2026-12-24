@@ -58,6 +58,11 @@ body { overflow: hidden; background: var(--ground); }
 .w[data-size="l"], .w[data-size="xl"] { border-radius: 24px; }
 .w.bare > .wg { background-color: transparent; background-image: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; }
 .w.bare > .wg::after { display: none; }
+/* A tile that was just added, put back or looked up in the catalog: ringed for a moment (gridctl.ts, reveal). */
+.w[data-shown]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; outline: 2px solid var(--accent); pointer-events: none; animation: dash-shown var(--dur-loop) var(--ease) both; }
+:root[data-motion="reduced"] .w[data-shown]::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .w[data-shown]::after { animation: none; } }
+@keyframes dash-shown { 0%, 70% { opacity: 1 } 100% { opacity: 0 } }
 .w:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .w.pv { position: relative; animation: none; transition: none; pointer-events: auto; }
 .wh-r { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dash-hover) ease; }
@@ -167,7 +172,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .c-in { width: 100%; min-width: 0; min-height: 24px; padding: var(--sp-1) var(--sp-05); border: 0; outline: none; background: transparent; font: inherit; font-size: var(--fs-title); line-height: 1.4; color: var(--ink); }
 .c-in::placeholder { color: var(--faint); }
 .c-bar { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
-.c-spacer { flex: 1; }
+.c-spacer { flex: 1; } .c-send { margin-inline-start: auto; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .c-send { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--c-btn-r, 7px); background: var(--ink-fill); color: var(--on-ink); display: inline-flex; align-items: center; justify-content: center; flex: none; transition: opacity var(--dash-hover) ease, background-color var(--dash-hover) ease; }
 .c-send:hover:not(:disabled) { opacity: 0.9; }
@@ -364,6 +369,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-name { font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat-app { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 .cat-d { margin: 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cat-here { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
 .cat-row { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .cat-sizes { display: inline-flex; gap: 1px; padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-pill)); background: var(--c-seg-c, var(--fill2)); }
 .cat-sizes button { min-width: 28px; height: 22px; border: 0; border-radius: var(--c-thumb-r, var(--r-pill)); background: transparent; color: var(--muted); font-size: var(--fs-meta); font-weight: 650; }
