@@ -8,7 +8,7 @@ import { mini } from "@mini/sdk";
 import { Avatar, Button, Icon } from "@mini/kit";
 import { takeBody, type Handover } from "@mini/briefs/handover";
 import type { Ctx, MyTask } from "./core";
-import { groupsFor, inTurn, MOST, sayOne, tasksWord, type Step } from "./handMany";
+import { groupsFor, inTurn, MOST, sayOne, tasksWord, type Step } from "./handSeveral";
 import { useMayWrite, useSaid } from "./handReads";
 import { standing } from "./handing";
 import type { BoardApi } from "./portal";

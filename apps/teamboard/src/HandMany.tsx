@@ -1,5 +1,5 @@
 // "Hand over my work" in My tasks: several of my open tasks given to teammates in one go, for time off or a new role. First
-// what goes to whom, with who will be told; then the same dialog says what happened to each task. The work is handMany.ts's.
+// what goes to whom, with who will be told; then the same dialog says what happened to each task. The work is handSeveral.ts's.
 //
 // The list is the one there was when the dialog opened. Each task is read again right before it goes, so nothing a teammate did
 // meanwhile is undone, and a task that could not go says why.
@@ -9,8 +9,8 @@ import { Button, Checkbox, Dialog, Icon, LinkButton, Listbox, Skeleton, Spinner,
 import { byName, namesById } from "./boardPeople";
 import { dueInfo } from "./core";
 import type { Ctx, MyTask } from "./core";
-import { countOf, endWords, firstChoices, giveAll, inTurn, LINE, MOST, NO_CHOICE, noteAgain, noteFor, passOne, SOON_DAYS, takers, tasksWord, toldOf, toldWords, workOf } from "./handMany";
-import type { Choice, Choices, Pass, Step, Steps, Work, WorkRow } from "./handMany";
+import { countOf, endWords, firstChoices, giveAll, inTurn, LINE, MOST, NO_CHOICE, noteAgain, noteFor, passOne, SOON_DAYS, takers, tasksWord, toldOf, toldWords, workOf } from "./handSeveral";
+import type { Choice, Choices, Pass, Step, Steps, Work, WorkRow } from "./handSeveral";
 import { readBoards } from "./handReads";
 import type { BoardApi } from "./portal";
 import "./handOver.css";
@@ -127,9 +127,9 @@ export function HandMany({ api, ctx, meId, tasks, today, onChanged, onClose }: {
     if (!busy.current) onClose();
   };
 
-  const footer = asking === "discard" ? <><span class="grow muted" role="alert">Discard what you chose?</span><Button onClick={() => ask("")}>Keep choosing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
-    : asking === "stop" ? <><span class="grow muted" role="alert">{count.left ? `${tasksWord(count.left)} not handed over yet. Stop here?` : "Stop here?"}</span><Button onClick={() => ask("")}>Keep going</Button><Button kind="danger" onClick={() => { gate.current.stop = true; ask(""); }}>Stop</Button></>
-    : asking === "unsent" ? <><span class="grow muted" role="alert">{count.unsent === 1 ? "One note was not sent." : `${count.unsent} notes were not sent.`} Close all the same?</span><Button onClick={() => ask("")}>Go back</Button><Button kind="danger" onClick={onClose}>Close</Button></>
+  const footer = asking === "discard" ? <><span class="hm-told" role="alert">Discard what you chose?</span><Button onClick={() => ask("")}>Keep choosing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
+    : asking === "stop" ? <><span class="hm-told" role="alert">{count.left ? `${tasksWord(count.left)} not handed over yet. Stop here?` : "Stop here?"}</span><Button onClick={() => ask("")}>Keep going</Button><Button kind="danger" onClick={() => { gate.current.stop = true; ask(""); }}>Stop</Button></>
+    : asking === "unsent" ? <><span class="hm-told" role="alert">{count.unsent === 1 ? "One note was not sent." : `${count.unsent} notes were not sent.`} Close all the same?</span><Button onClick={() => ask("")}>Go back</Button><Button kind="danger" onClick={onClose}>Close</Button></>
     : running ? <Button onClick={leave}>Stop</Button>
     : jobs ? <>{count.retry > 0 && <Button onClick={() => void run(rest())}>Try {tasksWord(count.retry)} again</Button>}<Button kind="primary" onClick={leave}>Done</Button></>
     : <>
@@ -145,17 +145,17 @@ export function HandMany({ api, ctx, meId, tasks, today, onChanged, onClose }: {
         <div ref={head} tabIndex={-1} class="hm-head" role="status">{running ? `Handing over ${Math.min(jobs.length, jobs.length - count.left + 1)} of ${jobs.length}` : endWords(count)}</div>
         <ul class="hm-rows" aria-label="Tasks">{jobs.map((j) => <Went key={j.pass.id} job={j} step={steps[j.pass.id] ?? { at: "waiting" }} name={nameOf(j.pass.to)} busy={running} onNote={() => void sendNote(j)} />)}</ul>
       </div>
-      : !work ? <div class="hm-form" aria-busy="true" aria-label="Looking up who can take your tasks">{[80, 60, 70].map((w) => <Skeleton key={w} width={`${w}%`} height={14} />)}</div>
+      : !work ? <div class="hm-form" role="status" aria-busy="true" aria-label="Looking up who can take your tasks">{[80, 60, 70].map((w) => <Skeleton key={w} width={`${w}%`} height={14} />)}</div>
       : <div class="hm-form">
         {people.length > 0 && <>
           <Listbox label="Give all to" placeholder="Choose a person" value={all} options={options(people)} onChange={(to) => { setAll(to); setChoices(giveAll(rows, choices, to)); }}
             hint={missed ? `${nameOf(all)} is not on the board of ${tasksWord(missed)}. Choose somebody else for ${missed === 1 ? "it" : "them"}.` : undefined} />
           <TextArea label="What everyone should know (optional)" rows={2} maxLength={LINE} placeholder="I am away until 5 January" value={know} onInput={setKnow}
-            hint="It is part of each note. Everyone on a task's board can read its note." />
+            hint="Part of each note. Everyone on a task's board can read it." />
         </>}
         {canTick > 0 && <div class="hm-head"><b>{told.ticked} of {tasksWord(rows.length)} ticked</b>
           <LinkButton tone="muted" onClick={() => tickAll(told.ticked < canTick)}>{told.ticked < canTick ? "Tick all" : "Untick all"}</LinkButton>
-          <span class="ho-note">To begin with, these are ticked: under way, or due in the next {SOON_DAYS} days.</span></div>}
+          <span class="ho-note">Ticked for you: under way, or due in the next {SOON_DAYS} days.</span></div>}
         <ul class="hm-rows" aria-label="My open tasks">{rows.map((r) => <Offer key={r.task.id} row={r} choice={choices[r.task.id]} today={today} options={options(r.people)} onChange={(c) => change(r.task.id, c)} />)}</ul>
         {!rows.length && !work.unread && <p class="ho-note">There is nothing here that you can hand over. You can look at the boards your tasks are on, but not change them.</p>}
         {rows.length > 0 && work.lookOnly > 0 && <p class="ho-note">{tasksWord(work.lookOnly)} left out: you can look at the board but not change it.</p>}
@@ -187,7 +187,7 @@ function Went({ job, step, name, busy, onNote }: { job: Job; step: Step; name: s
       <span class="hm-title">{job.row.task.title}</span>
       <div class="hm-state" data-at={step.at}>
         {step.at === "done" ? <Icon name="check" size={13} /> : step.at === "working" ? <Spinner label="" /> : step.at === "waiting" ? null : <Icon name="warn" size={13} />}
-        <span>{step.at === "waiting" ? `Waiting to go to ${name}` : step.at === "working" ? `Handing over to ${name}…` : step.at === "done" ? `Handed over to ${name}`
+        <span class="hm-why">{step.at === "waiting" ? `Waiting to go to ${name}` : step.at === "working" ? `Handing over to ${name}…` : step.at === "done" ? `Handed over to ${name}`
           : step.at === "kept" ? <><b>Not changed.</b> {step.why}</>
           : step.gone ? <><b>Your note was not sent.</b> Somebody else has this task now.</>
           : <><b>{name} has this task now, but your note was not sent.</b> {step.error}</>}</span>

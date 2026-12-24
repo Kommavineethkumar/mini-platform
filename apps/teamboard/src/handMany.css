@@ -7,15 +7,15 @@
 .hm-row { padding: var(--sp-25) 0; border-top: 1px solid var(--hair2); }
 .hm-row > label { overflow-wrap: anywhere; }
 .hm-row > label > span:last-child { min-width: 0; }
-.hm-row .due { background: none; padding: 0; }
+.hm .due:is(.overdue, .today) { background: none; padding: 0; }
 .hm-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
-/* Under the words of its checkbox: the box is 16 px and the gap after it --sp-2. */
-.hm-pick { margin: var(--sp-2) 0 0 calc(16px + var(--sp-2)); display: grid; grid-template-columns: minmax(130px, 1fr) minmax(0, 2fr); gap: var(--sp-2); justify-items: start; }
+/* Under the words of its checkbox, past the box (as wide as --sp-4) and the gap after it. */
+.hm-pick { margin: var(--sp-2) 0 0 calc(var(--sp-4) + var(--sp-2)); display: grid; grid-template-columns: minmax(130px, 1fr) minmax(0, 2fr); gap: var(--sp-2); justify-items: start; }
 .hm-pick > :not(.btn) { width: 100%; box-sizing: border-box; min-width: 0; }
 .hm-pick > .btn { grid-column: 1 / -1; }
 .hm-state { margin-top: var(--sp-05); display: flex; align-items: baseline; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
-.hm-state > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.hm-state > svg { flex: none; align-self: flex-start; margin-top: 2px; }
+.hm-why { min-width: 0; overflow-wrap: anywhere; }
+.hm-state > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); }
 .hm-state b { font-weight: var(--fw-semibold); color: var(--ink); }
 .hm-told { flex: 1 1 100%; margin: 0; font-size: var(--fs-sm); color: var(--ink); overflow-wrap: anywhere; }
 .hm-told:empty { display: none; }
@@ -23,8 +23,10 @@
 .hm-card { margin: var(--sp-1) var(--sp-1) var(--sp-2); }
 .hm-card .mine { padding-inline: var(--sp-1); }
 .hm-list { margin: 0; padding: 0; list-style: none; }
-.hm-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); padding: 0 var(--sp-2) var(--sp-15) calc(18px + var(--sp-2) + var(--sp-2)); color: var(--muted); font-size: var(--fs-sm); }
-.hm-ask { margin: 0 var(--sp-2) var(--sp-2) calc(18px + var(--sp-2) + var(--sp-2)); display: flex; flex-direction: column; gap: var(--sp-2); }
+/* Under the words of the row, past the picture of who has the task. */
+.hm-foot, .hm-ask { --hm-in: calc(18px + 2 * var(--sp-2)); }
+.hm-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); padding: 0 var(--sp-2) var(--sp-15) var(--hm-in); color: var(--muted); font-size: var(--fs-sm); }
+.hm-ask { margin: 0 var(--sp-2) var(--sp-2) var(--hm-in); display: flex; flex-direction: column; gap: var(--sp-2); }
 
 @media (max-width: 460px) {
   .hm-pick { grid-template-columns: minmax(0, 1fr); }

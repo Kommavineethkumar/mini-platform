@@ -5,7 +5,7 @@ import { mini } from "@mini/sdk";
 import { Button, ErrorNote, LinkButton } from "@mini/kit";
 import { askBackBody, takeBackBody } from "@mini/briefs/handover";
 import type { Comment, MyTask } from "./core";
-import { noteAgain, passOne, sayOne, type Pass, type PassApi, type Step } from "./handMany";
+import { noteAgain, passOne, sayOne, type Pass, type PassApi, type Step } from "./handSeveral";
 import { standing } from "./handing";
 
 export function HandedBack({ api, task, meId, holder, comments, canWrite, onSaid, onBack, onStuck }: {
@@ -71,13 +71,13 @@ export function HandedBack({ api, task, meId, holder, comments, canWrite, onSaid
       <span>{words}</span>
       {way && !open && <LinkButton tone="muted" underline="always" label={`${way === "ask" ? "Ask for it back" : "Take it back"}: ${task.title}`} onClick={() => { setError(null); setOpen(way); }}>{way === "ask" ? "Ask for it back" : "Take it back"}</LinkButton>}
     </div>
-    {open && <div class="hm-ask" role="group" aria-label={open === "ask" ? "Ask for it back" : "Take it back"}>
+    {open && <section class="hm-ask" aria-label={`${open === "ask" ? "Ask for it back" : "Take it back"}: ${task.title}`}>
       <p class="ho-words">{open === "ask" ? `${holder.name} will be told: “Can I have this back?” They keep the task until they give it back.` : `The task comes back to you, and ${holder.name} will be told.`}</p>
       <ErrorNote error={error} />
       <div class="ho-acts">
         <Button kind="primary" size="sm" disabled={sending} busy={sending} onClick={() => void go(open)}>{open === "ask" ? (sending ? "Asking…" : `Ask ${holder.name}`) : sending ? "Taking it back…" : "Take it back"}</Button>
         <Button size="sm" disabled={sending} onClick={() => { if (!busy.current) { setOpen(""); setError(null); back(); } }}>Cancel</Button>
       </div>
-    </div>}
+    </section>}
   </>;
 }

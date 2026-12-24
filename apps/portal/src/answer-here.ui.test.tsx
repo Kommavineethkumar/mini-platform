@@ -229,7 +229,7 @@ it("does not send into a conversation the person only reads, and keeps the words
 
 // ---------------------------------------------------------------- a task handed to me
 
-const given = (words = { stands: "Draft is written", next: "Check the prices" }) => {
+const given = (words: { stands?: string; next?: string; know?: string } = { stands: "Draft is written", next: "Check the prices", know: "I am away until 5 January" }) => {
   notices = [notice({ kind: "task_assigned", assignee: "user:ben" as never })];
   return say(ANA, handoverBody("ben", words));
 };
@@ -238,6 +238,7 @@ it("shows where a handed-over task stands, and “I have this” tells its giver
   const note = given();
   await mount();
   expect(text()).toContain("Where it standsDraft is written");
+  expect(text()).toContain("Good to knowI am away until 5 January");
   expect(text()).toContain("What is nextCheck the prices");
   expect(text()).toContain("“I have this” tells Ana Ruiz.");
   expect(names()).toEqual(["I have this", "Ask Ana Ruiz", "Open in Team Board"]);

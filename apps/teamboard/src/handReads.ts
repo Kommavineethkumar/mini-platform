@@ -3,7 +3,7 @@
 import { useEffect, useReducer, useRef } from "preact/hooks";
 import { apiFor } from "./api";
 import type { Comment, Ctx, MyTask } from "./core";
-import { factsOf, MOST_BOARDS, placeCtx, placeOf, type BoardFacts } from "./handMany";
+import { factsOf, MOST_BOARDS, placeCtx, placeOf, type BoardFacts } from "./handSeveral";
 import type { BoardApi } from "./portal";
 
 /** Runs `one` over `all`, at most `width` at a time, until `live` says to stop. */
