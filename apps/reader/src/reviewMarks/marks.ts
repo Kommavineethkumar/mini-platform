@@ -14,6 +14,8 @@ export interface NoteMark {
   /** The passage's words, or null for notes on the page as a whole. */
   quote: string | null;
   notes: { id: string; author: string }[];
+  /** Every comment here is resolved: it is drawn quietly, and only while those are shown. */
+  resolved?: boolean;
   /** Each of its notes has a task that is done (Labs, `labsReviewWork`; reviewwork/). */
   done?: boolean;
 }
@@ -57,6 +59,17 @@ function indexOf(all: readonly NoteMark[]): MarkIndex {
   return { all, page: (n) => byPage.get(n) ?? NO_PAGE, of: (id) => byNote.get(id) };
 }
 
+/** The same marks with their numbers, once some comments are resolved: a mark whose comments all are is quiet, or not on the page. */
+export function withResolved(index: MarkIndex, resolved: ReadonlySet<string>, shown: boolean): MarkIndex {
+  if (!resolved.size) return index;
+  const quiet = (m: NoteMark) => m.notes.every((n) => resolved.has(n.id));
+  const all = index.all.flatMap((m) => (!quiet(m) ? m : shown ? { ...m, resolved: true } : []));
+  const byPage = new Map<number, NoteMark[]>();
+  for (const m of all) byPage.set(m.page, [...byPage.get(m.page) ?? [], m]);
+  // The panel numbers its comments by all of them.
+  return { all, page: (n) => byPage.get(n) ?? NO_PAGE, of: index.of };
+}
+
 /** The marks with those whose notes are all `settled` marked done. */
 export function withDone(index: MarkIndex, settled: ReadonlySet<string> | undefined): MarkIndex {
   if (!settled?.size) return index;
@@ -69,7 +82,7 @@ export function markWords(mark: NoteMark): string {
   const who = names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} others` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
   const what = mark.notes.length === 1 ? "comment" : `${mark.notes.length} comments`;
   const quote = mark.quote && (mark.quote.length > 80 ? `${mark.quote.slice(0, 79).trimEnd()}…` : mark.quote);
-  return `Mark ${mark.n}${mark.done ? ", settled" : ""}, ${what} from ${who}${quote ? `: “${quote}”` : ` on page ${mark.page}`}`;
+  return `Mark ${mark.n}${mark.done ? ", settled" : ""}, ${what} from ${who}${quote ? `: “${quote}”` : ` on page ${mark.page}`}${mark.resolved ? ", resolved" : ""}`;
 }
 
 /** True when the drawn page's own text holds the passage exactly once: only then is it sure what to underline. */

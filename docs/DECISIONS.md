@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Whose skills the Agent follows (see [apps/agent.md](apps/agent.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D170 | Skills the person has not read | (Builder's call; the owner asked for reusable skills, and that what others write is not trusted unseen.) (1) What came with Mini is in use at once. A skill from another app, from the team, or found in the skills folder without being saved here waits until the person has read it and pressed Use this skill. (2) The yes is to the text: when it changes, it waits again. (3) Until then the Agent is not told its name, and no bot, helper or outside agent can read it. (4) A skill saved from a chat is written from the person's own messages only, with private details made into blanks. | A team that publishes a skill no longer reaches its members' agents by publishing: each person reads it once, and again after a change. A bot set to use an unread skill stops and says so. |
+
 ## 2026-12-24: Fewer and clearer permission questions (see [TRUST-SPEC.md](design/mini-vision/TRUST-SPEC.md) 5.4 to 5.7)
 
 | # | Topic | Decision | Consequence |

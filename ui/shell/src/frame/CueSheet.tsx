@@ -428,7 +428,7 @@ function FindCard({ c }: { c: Cue }) {
 function SourcePick({ c, value, onChange, label }: { c: Cue; value: CueObject | null | undefined; onChange: (o: CueObject | null) => void; label: string }) {
   const idx = value ? c.objects.findIndex((o) => sameObject(o, value)) : -1;
   return (
-    <select class="cs-pick" aria-label={label} value={String(idx)} onChange={(e) => { const k = Number((e.currentTarget as HTMLSelectElement).value); onChange(k >= 0 ? c.objects[k] ?? null : null); }}>
+    <select class="inp cs-pick" aria-label={label} value={String(idx)} onChange={(e) => { const k = Number((e.currentTarget as HTMLSelectElement).value); onChange(k >= 0 ? c.objects[k] ?? null : null); }}>
       <option value="-1">No source</option>
       {c.objects.map((o, k) => <option key={`${o.kind}:${o.ref}`} value={String(k)}>{o.label}</option>)}
       {value && idx < 0 && <option value="-2" disabled>{value.label}</option>}

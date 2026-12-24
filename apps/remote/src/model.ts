@@ -66,6 +66,16 @@ export function fmtCountdown(ms: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
 }
 
+/** What an entry's clock says now, as on the computer: what is left, how long it has run, or where a paused one stands. Null when it has none. */
+export function activityClock(a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">, now: number): string | null {
+  if (a.endsAt) return fmtCountdown(a.endsAt - now);
+  if (a.compact?.text) return a.kind === "timer" ? a.compact.text : null;
+  return countsUp(a) ? fmtCountdown(Math.floor(Math.max(0, now - a.startedAt!) / 1000) * 1000) : null;
+}
+const countsUp = (a: Pick<RemoteLiveActivity, "kind" | "startedAt">): boolean => !!a.startedAt && ["timer", "recording", "call"].includes(a.kind);
+/** Whether that clock moves by itself. */
+export const clockMoves = (a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">): boolean => !!a.endsAt || (countsUp(a) && !a.compact?.text);
+
 export const REMINDER_SET = "platform.reminder.set.v1";
 /** The lengths a phone offers for a timer, in minutes. */
 export const TIMER_MINUTES = [5, 10, 15, 25, 45, 60] as const;

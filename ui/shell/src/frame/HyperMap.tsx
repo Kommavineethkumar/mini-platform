@@ -58,10 +58,11 @@ export function HyperMap() {
   const labels = mapLabels(activeBindings.value, list, panes);
   const groups = new Map<string, { box: Box; labels: MapLabel[] }>();
   for (const l of labels) {
-    const k = keyOf(l.target);
+    // A part this window does not show (the sidebar put away) has its labels with the window's own.
+    const own = boxOf(l.target), k = own ? keyOf(l.target) : "window";
     const g = groups.get(k);
     if (g) { g.labels.push(l); continue; }
-    const box = boxOf(l.target) ?? boxOf({ kind: "window" });
+    const box = own ?? boxOf({ kind: "window" });
     if (box) groups.set(k, { box, labels: [l] });
   }
   const summary = labels.length ? `Hyper shortcuts: ${labels.map((l) => `${spokenChord(l.chord, shortcutOs)}, ${l.title}`).join("; ")}.` : "No Hyper shortcuts are set.";
