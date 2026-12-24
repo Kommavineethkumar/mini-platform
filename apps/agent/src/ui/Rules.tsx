@@ -112,6 +112,9 @@ function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel }: { rul
   // A name alone does not say which address is theirs, so Mini would ask about each one it does not know.
   const lacks = check?.people && (check.kind === "send" || check.kind === "book") ? withoutAddress(check.people) : [];
   const [address, setAddress] = useState<string>();
+  const atBox = useRef<HTMLDivElement>(null);
+  const asks = address !== undefined;
+  useEffect(() => { if (asks) atBox.current?.querySelector("input")?.focus(); }, [asks]);
   const at = (address ?? "").trim(), fits = isAddress(at);
   const addAddress = () => {
     if (!fits || !check || !lacks[0]) return;
@@ -133,8 +136,8 @@ function RuleForm({ rule, start, starters, apps, busy, onSave, onCancel }: { rul
       {typed && <div role="status" class="yr-reads"><Icon name={looser ? "warn" : check ? "shield" : "agent"} size={14} /><span>{looser ? LOOSER : check ? checkWords(check, clock) : reading.is === "words" && reading.unread ? unread() : READ_ONLY}</span></div>}
       {check && lacks.length > 0 && (address === undefined
         ? <div class="hk-row"><Button size="sm" kind="ghost" icon="user" disabled={busy} onClick={() => setAddress("")}>{`Add ${lacks[0]}'s address`}</Button></div>
-        : <div class="hk-row yr-at" onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); addAddress(); } }}>
-            <Field label={`${lacks[0]}'s email address or number`} value={address} autoFocus disabled={busy} placeholder="name@example.com" onInput={setAddress} />
+        : <div ref={atBox} class="hk-row yr-at" onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); addAddress(); } }}>
+            <Field label={`${lacks[0]}'s email address or number`} value={address} disabled={busy} placeholder="name@example.com" onInput={setAddress} />
             <Button size="sm" disabled={busy || !fits} onClick={addAddress}>Add</Button></div>)}
       {typed && !looser && (
         <details class="ag-fold" open={parts || undefined} onToggle={(e) => setParts(e.currentTarget.open)}>

@@ -43,6 +43,6 @@ for names, and for text that goes back to the tool it came from.
 
 ## What it does not catch
 
-* Words, not meaning: a private matter in quite other words, or in another language than English, is missed.
+* Words, not meaning: a private matter in quite other words is missed. It knows them in English and in nine more languages (German, Spanish, French, Italian, Portuguese, Hindi, Tamil, Japanese, Chinese), all looked for together, so a dentist read in German is one written in English. The lists are in `core/private-lists/`; a word that could mean something else in any of the ten stays out.
 * A search on the web, and an address the agent opens, are not looked at.
 * What an app gets from another app by itself, with no agent, is up to that app.

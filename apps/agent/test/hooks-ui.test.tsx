@@ -152,6 +152,7 @@ describe("the rules a person writes", () => {
     await press("Add Sam's address");
     const box = () => document.querySelector<HTMLInputElement>('input[placeholder="name@example.com"]')!;
     const type = async (v: string) => { await act(async () => { box().value = v; box().dispatchEvent(new Event("input", { bubbles: true })); }); };
+    expect(document.activeElement).toBe(box());
     await type("slee");
     expect(button("Add").disabled).toBe(true);
     await type("slee@example.com");
