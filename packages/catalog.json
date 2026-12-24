@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.100.0",
-    "sha256": "4b224477c78d656da02f6da27055899cd69efbbe72affdd9dc30e8845c3443f2",
-    "size": 3061774,
+    "sha256": "c43be2bbe2d1e15169a045f32f18f5545816d6c2f83e6064f452cd782a3f20e2",
+    "size": 3061890,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -61744,8 +61744,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.12.0",
-    "sha256": "a25d837e56b2d24cc0a22a88cee67ffb49bc8f34f3aea58130c13cd3c8b7631b",
-    "size": 276339,
+    "sha256": "b110ebf576fdc9e2c43ee43a569c967c527621c00f143c45da1340996e966533",
+    "size": 276335,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -72148,8 +72148,8 @@
   {
     "packageId": "dev.mini.platform",
     "version": "1.46.0",
-    "sha256": "e8ffee7d457b2afbe3fc601b9a6119ac30d23f64c1f93980bcfa5dad1aa26382",
-    "size": 138488,
+    "sha256": "ac1a58123fe36988c44041bfeb7e8467fa33a4dd0ca3b1fa02ebe11e6deb688d",
+    "size": 138499,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
@@ -89709,8 +89709,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.83.0",
-    "sha256": "a0cd157c57b0fd3312cfecce68ab786f4cb8023a4b5d3ca553bca7fef7268082",
-    "size": 643274,
+    "sha256": "29c60a25fca3bf66cd714a85dc6148dfcfe6bb46f860d5ff61074ccceb8b36f4",
+    "size": 643555,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -90157,6 +90157,10 @@
               "unopened": {
                 "type": "boolean",
                 "description": "true when the team's schedule was never opened on this computer, so what the team shares is not known: say that, not that nobody is away or busy"
+              },
+              "asOf": {
+                "type": "string",
+                "description": "local time, YYYY-MM-DDTHH:mm, when what the team shares was last brought up to date on this computer. Only there when that was a day ago or more: say from which day it is"
               },
               "own": {
                 "type": "boolean",
@@ -104818,8 +104822,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.52.0",
-    "sha256": "c7c19d423f362b86acafb71f1f16240445e15095540ce823e6cbda231e9b3aef",
-    "size": 827529,
+    "sha256": "42b4fc9f4613fa8dc38f1eb8a0eb477473a6a63e24141c79abd1e55880c27553",
+    "size": 827728,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -110621,8 +110625,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.29.0",
-    "sha256": "c9b9eeb66eb0e271d11aa0835db8299b07ba137f7316c8680d52590e814b12d5",
-    "size": 397548,
+    "sha256": "fb6b0132d9475401c8831bbbe1830f91b7332eea1f223919a8b6d0f96a8b46de",
+    "size": 397541,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
