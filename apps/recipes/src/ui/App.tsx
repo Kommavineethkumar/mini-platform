@@ -16,6 +16,7 @@ import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Gallery } from "./Gallery";
 import { SharedTab, TeamSheet, sharingNote } from "./Team";
+import { useSharedItem, useSharedOpen } from "./sharedItem";
 import { useTeam } from "./useTeam";
 import { StatusPill, useData } from "./parts";
 import { useRecipeFiles } from "./RecipeFile";
@@ -50,7 +51,7 @@ type Panel =
   /** "Run a recipe on this": what another app has on screen, waiting for a recipe. */
   | { kind: "pick"; thing: ForThing }
   /** A recipe the team shares. */
-  | { kind: "shared"; key: string }
+  | { kind: "shared"; key: string; /** To suggest the changes made to a copy of it. */ suggest?: boolean }
   /** "New routine": which recipe should run by itself. */
   | { kind: "choose" }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
@@ -91,6 +92,8 @@ export function App() {
   const held = useRef(false);
   const onHeld = (now: boolean) => { held.current = now; };
   const [asking, setAsking] = useState(false);
+  const discuss = useSharedItem(panel.kind === "shared" ? team?.items.find((t) => t.key === panel.key) : panel.kind === "detail" ? team?.own(panel.id) : undefined);
+  useSharedOpen({ team, ready: d.recipes !== null, held: () => held.current, onWait: () => { setPanel({ kind: "none" }); setTab("shared"); }, onOpen: (key) => setPanel({ kind: "shared", key }) });
   const newRecipe = () => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey() }); };
   const drafts = useDrafts({
     held: () => held.current,
@@ -166,6 +169,10 @@ export function App() {
     } catch (e) {
       mini.ui.toastError(`Could not put your earlier “${r.title}” back: ${explain(e)}`);
     }
+    await refresh.current();
+  };
+  const undoSaid = async (back: () => Promise<string>) => {
+    try { mini.ui.toast(await back()); } catch (e) { mini.ui.toastError(`Could not undo all of it: ${explain(e)}`); }
     await refresh.current();
   };
   const undoRef = useRef(undoLast);
@@ -383,7 +390,7 @@ export function App() {
       {pendingBot && <div class="rc-wait" role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
         <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} names={panel.names} routines={routinesByRecipe.get(panel.id)} actions={d.actions} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
-          team={team} onShared={(key) => setPanel({ kind: "shared", key })}
+          team={team} onShared={(key, suggest) => setPanel({ kind: "shared", key, suggest })}
           onEdit={() => editRecipe(panel.id)}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
@@ -397,7 +404,8 @@ export function App() {
           onMake={() => setPanel({ kind: "edit", key: newDraftKey(), draft: starterFor(panel.thing), thing: panel.thing })} />
       )}
       {panel.kind === "shared" && team && d.recipes && (
-        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} team={team} recipes={d.recipes} routines={d.routines ?? []} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })}
+        <TeamSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} suggest={panel.suggest} team={team} discuss={discuss} recipes={d.recipes} routines={d.routines ?? []} onClose={close} onOpen={(id) => setPanel({ kind: "detail", id })}
+          onHeld={onHeld} onChanged={d.refresh} onSay={(text, back) => { undo.current = back ? () => undoSaid(back) : null; mini.ui.toast(text, back && UNDO); void d.refresh(); }}
           onAdded={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }}
           onUpdated={(r, back) => {
             undo.current = back ? () => undoUpdate(r, back) : null;

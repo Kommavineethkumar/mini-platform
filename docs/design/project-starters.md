@@ -110,3 +110,43 @@ with three things, all optional: a first task, a time to say hello, and a few wo
   when the next hello is left. Nobody is told whether the new person has looked.
 
 The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what is read and written in `state/firstDayStore.ts`.
+
+## First steps
+
+The things everybody new has to do in a place, written once by the team: "Read the brief", "Say hello to Asha", "Ask for access to the
+test machine". The welcome says what matters today; this list is the same for everyone and stays longer.
+
+* **Writing it** (`frame/FirstStepsDialog.tsx`). Up to ten steps, one line each, in the order the team puts them. A step can open an item
+  of the team's: one from the team shelf, or one that is open here now. The dialog is in the command bar ("First steps for everyone
+  new…"), and Home offers it to whoever is told that somebody joined a place without a list. Anybody who may change the place may
+  change the list, and "Undo" puts it back. When a teammate changed it meanwhile, the dialog says so and keeps what was typed.
+* **On whose Home it is** (`frame/FirstStepsCard.tsx`). It comes with the welcome and stays after "Got it", until every step is done, it is
+  put away, or 30 days have gone. Whoever wrote it does not get it. Anybody else can put it on their own Home from the dialog.
+* **Ticks are shared, and the card says so.** What somebody ticked follows them to another computer, and the team sees in the dialog
+  how far each one is, as does whoever opens "Get Ben started…". Putting the list away is told to nobody. A viewer cannot write to the
+  place, so their ticks stay on their computer, and the card says that instead.
+* **What is kept.** In the place's `starters` room, one entry `first-steps` and one `steps-<them>` for each person who ticked something.
+  The Portal records who wrote an entry, and ticks under another person's id are ignored. A step keeps its id when its words change,
+  so its ticks stay. Ticks older than 180 days go when the list is next changed.
+
+The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`.
+
+## The story so far
+
+For somebody who joins halfway, or comes back: one page about what happened in a workspace or project and what is next
+(`frame/StoryDialog.tsx`). It opens from the welcome card, when the place is older than a day, and from the command bar for anybody in
+the place, viewers too ("Read the story so far…").
+
+* **What it says.** The latest project update from the Portal, with its health. How many tasks are finished and open. What is next: open
+  milestones, and the tasks and events of the coming three weeks, with what is late marked. Then week by week, the newest first:
+  milestones closed, tasks finished, notes written, events, earlier updates, and what was put on the team shelf. It ends with who
+  started the place and with which set. A year is told, four weeks at first.
+* **Where it comes from.** What the apps and the Portal already keep. Nothing is written, nothing is kept, and nobody is told who
+  looked. Each person sees only what they could open anyway. "Only me" events are not in the team's room, so they are not here.
+* **It says no more than is known.** A board keeps no list of when each task was finished, so a finished task stands in the week it was
+  last changed, and its line says "last changed". An event is one that was on the calendar, not one that people came to. A series is
+  one row in a week, with how often it was. What did not answer is named, so nobody takes a part for the whole.
+* **Every row opens its item** where it lives. One whose app is not here is only read, and so are milestones and updates.
+
+What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work
+in a project and another read it.

@@ -12,6 +12,8 @@
   box-shadow: var(--pill-shadow);
   transition: transform var(--dur-enter) var(--ease), opacity var(--dur-base) var(--ease);
 }
+/* The Comment pill (Labs) rests in the same corner: it stands above the dock instead of under its end. */
+.creative-app:has(.thumb-dock) .pin-dock { inset-block-end: calc(var(--safe-bottom) + var(--sp-10) + var(--sp-10)); }
 .creative-app .thumb-dock > .ib { flex: none; min-width: 44px; min-height: 44px; border-radius: var(--r-pill); }
 .creative-app .thumb-dock > .ib:disabled { opacity: var(--op-disabled); }
 .creative-app .thumb-dock > .ib svg:dir(rtl) { transform: scaleX(-1); }

@@ -26,7 +26,7 @@ writeFileSync(join(ws, "open.json"), '{\n  "from": "09:30",\n  "to": "16:00,\n  
 
 const openFile = async (path, o) => {
   const { page, frame } = await t.open(APP, { w: 1100, h: 620, params: { path }, ...o });
-  await frame.waitForSelector(`.tab[aria-selected="true"][title="${path}"]`);
+  await frame.waitForSelector(`.tab[data-on="true"][title="${path}"]`);
   await frame.waitForSelector(".cm-content", { state: "attached" });
   return { page, frame };
 };

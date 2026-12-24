@@ -12,6 +12,7 @@ import { EnvironmentCard } from "./EnvironmentCard";
 import { copyText } from "./copy";
 import { CodeCallOpen } from "./copyCall";
 import { addressFileLink, codeFileLink, textFileLinks } from "./FileRefLink";
+import { addressItemLink, textItemLinks } from "./ItemRefLink";
 import { looksLikeMath, mathNodes } from "./mathText";
 import { tableTsv } from "./tableText";
 import { CodeToTerminal } from "./toTerminal";
@@ -99,7 +100,8 @@ let inertNow = false;
 /** Inside a link's own words: no marks and no file links there, since a link holds no other control. */
 let inLink = false;
 // Files named with a line (`src/a.ts:12`) open in the Editor (FileRefLink.tsx), where nothing above has marked those words.
-const said = (text: string): ComponentChildren => (inLink ? text : wordsNow?.(text, "text") ?? (inertNow ? undefined : textFileLinks(text)) ?? text);
+const said = (text: string): ComponentChildren => (inLink ? text : wordsNow?.(text, "text") ?? (inertNow ? undefined : textItemLinks(text, files) ?? textFileLinks(text)) ?? text);
+const files = (text: string): ComponentChildren => textFileLinks(text) ?? text;
 const saidCode = (text: string): ComponentChildren => (inLink ? text : wordsNow?.(text, "code") ?? (inertNow ? undefined : codeFileLink(text)) ?? text);
 function unmarked<T>(read: () => T): T {
   const was = inLink;
@@ -139,7 +141,7 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
       // Bold or code inside the words is shown as such; an address in them stays plain, so no link sits in a link.
       const shown = /[`*~\\]/.test(label) && !/https?:|\]\(/i.test(label) ? unmarked(() => nest(label)) : label;
       const plain = typeof shown === "string" ? label : label.replace(/[`*~\\]/g, "");
-      out.push(!SAFE_URL.test(href) ? <Fragment key={k++}>{(!inLink && !inertNow && addressFileLink(href, shown)) || shown}</Fragment> : WEB_URL.test(href)
+      out.push(!SAFE_URL.test(href) ? <Fragment key={k++}>{(!inLink && !inertNow && (addressItemLink(href, shown) ?? addressFileLink(href, shown))) || shown}</Fragment> : WEB_URL.test(href)
         ? <AnswerLink key={k++} href={href} title={plain}>{shown}</AnswerLink>
         : <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{shown}</a>);
     } else if (m[5]) out.push(<AnswerLink key={k++} href={t}>{t}</AnswerLink>);
@@ -486,7 +488,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
           <div class="md-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
             <table class="md-table">
               <thead>
-                <tr>{table.head.map((c, j) => <th key={j} scope="col" style={align(j)}>{cellContent(c)}</th>)}</tr>
+                <tr>{table.head.map((c, j) => <th key={j} scope="col" class={c.length <= 24 ? "short" : undefined} style={align(j)}>{cellContent(c)}</th>)}</tr>
               </thead>
               <tbody>
                 {rows.map((r, n) => (

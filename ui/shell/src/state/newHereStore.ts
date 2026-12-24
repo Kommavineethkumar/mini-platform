@@ -40,7 +40,7 @@ function placesOf(tree: ContextsTree | null, account: string): string[] {
   ]));
 }
 
-interface Found { key: string; place: { description: string; lead: string | null }; members: Member[]; board: OnBoard; started: Started | null; hellos: Hello[]; /** Their events as Schedule has them now. */ meets: Meet[] }
+interface Found { key: string; place: { description: string; lead: string | null; /** Work was done here before today: there is a story to read. */ past: boolean }; members: Member[]; board: OnBoard; started: Started | null; hellos: Hello[]; /** Their events as Schedule has them now. */ meets: Meet[] }
 interface Meet { id: string; title: string; start: number; end: number; by: string }
 const found = signal<Found | null>(null);
 /** Things that were opened from the card, so the next one leads. */
@@ -66,6 +66,8 @@ let looking = "";
 /** When a place that is no news was last asked for a hello. */
 const askedHello = new Map<string, number>();
 const HELLO_AGAIN_MS = 10 * 60_000;
+/** A place younger than this has nothing to catch up on. */
+const PAST_MS = 864e5;
 /** Work out whether the person is new in the place in front, and read what to say. Asked when Home comes up there. `again`: something changed. */
 export async function lookIfNew(again = false): Promise<void> {
   const scope = activeTeamScope.peek(), me = scope?.self?.id, tree = contexts.peek();
@@ -90,7 +92,7 @@ export async function lookIfNew(again = false): Promise<void> {
     if (news) save(who, greeted(book()[who] ?? mine, scope.key, Date.now()));
     if (activeTeamScope.peek()?.key !== scope.key) return;
     if (found.peek()?.key !== scope.key) opened.value = new Set();
-    found.value = { key: scope.key, place: { description: typeof it.description === "string" ? it.description.trim() : "", lead: typeof it.leadUserId === "string" ? it.leadUserId : null }, members, board: parseBoard(board), started, hellos, meets };
+    found.value = { key: scope.key, place: { description: typeof it.description === "string" ? it.description.trim() : "", lead: typeof it.leadUserId === "string" ? it.leadUserId : null, past: typeof it.createdAt === "number" && Date.now() - it.createdAt > PAST_MS }, members, board: parseBoard(board), started, hellos, meets };
   } catch { /* asked again the next time Home comes up */ }
   finally { if (looking === scope.key) looking = ""; }
 }
@@ -101,7 +103,7 @@ export function helloCame(ev: MiniEvent): void {
   if (scope && ev.type === "portal.collab.ops" && isObj(ev.target) && ev.target.id === `${CORE}/starters` && eventIn(ev, scope)) void lookIfNew(true);
 }
 
-export interface NewHere { scope: CollabScope; description: string; started: Started | null; people: { shown: Face[]; more: number }; /** What teammates wrote to them. */ words: { key: string; by: string; words: string }[]; things: Thing[]; /** The one thing to do first, of those not opened yet. */ first: Thing | null; /** Somebody to join, when there is nothing to open. */ join: { id: string; name: string } | null }
+export interface NewHere { scope: CollabScope; description: string; past: boolean; started: Started | null; people: { shown: Face[]; more: number }; /** What teammates wrote to them. */ words: { key: string; by: string; words: string }[]; things: Thing[]; /** The one thing to do first, of those not opened yet. */ first: Thing | null; /** Somebody to join, when there is nothing to open. */ join: { id: string; name: string } | null }
 const day = (key: string): string => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }); };
 
 const clock = (ts: number): string => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -121,7 +123,7 @@ export const newHere = computed<NewHere | null>(() => {
   const meets = appById.value.get(STARTER_APPS.event.id)?.enabled !== true ? [] : f.meets.filter((m) => m.end > now).sort((a, b) => a.start - b.start).slice(0, 2)
     .map((m): Thing => ({ kind: "hello", key: `hello:${m.id}`, eventId: m.id, title: m.title, sub: `${whenMeet(m.start, now)}, set by ${m.by}` }));
   const things = [...work, ...meets], first = work.find((t) => !opened.value.has(t.key)) ?? null, shows = here.find((p) => p.id !== me && p.item);
-  return { scope, description: f.place.description, started: f.started, people: faces(f.members, me, f.place.lead, new Set(here.map((p) => p.id))), words: f.hellos.filter((h) => h.words).slice(0, 2).map((h) => ({ key: helloKey(h), by: h.by.name, words: h.words })), things, first, join: things.length || !shows ? null : { id: shows.id, name: shows.name } };
+  return { scope, description: f.place.description, past: f.place.past, started: f.started, people: faces(f.members, me, f.place.lead, new Set(here.map((p) => p.id))), words: f.hellos.filter((h) => h.words).slice(0, 2).map((h) => ({ key: helloKey(h), by: h.by.name, words: h.words })), things, first, join: things.length || !shows ? null : { id: shows.id, name: shows.name } };
 });
 
 /** Open one of the things. True when it opened. */

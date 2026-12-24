@@ -39,6 +39,8 @@ export interface Project {
   env?: ProjectEnv;
   /** The person said "Not now" when asked whether it needs one. */
   envAsked?: true;
+  /** The person's projects it may ask and that may ask it, by id: written on both. One that is gone counts for nothing. */
+  asks?: string[];
   openedAt: number;
   createdAt: number;
 }
@@ -278,6 +280,17 @@ export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<
     if (!n.env) delete n.env;
     return (Object.keys({ ...p, ...n }) as (keyof Project)[]).every((k) => p[k] === n[k]) ? p : n;
   });
+/** The two may ask each other: the person said so once (`on`), or took it back. */
+export function pairProjects(s: ProjectsState, a: string, b: string, on: boolean): ProjectsState {
+  if (a === b || !s.projects.some((p) => p.id === a) || !s.projects.some((p) => p.id === b)) return s;
+  const with_ = (p: Project, other: string): Project => {
+    const rest = (p.asks ?? []).filter((x) => x !== other), next = on ? [...rest, other].slice(-MAX_PROJECTS) : rest;
+    const { asks: _, ...bare } = p;
+    return next.length ? { ...bare, asks: next } : bare;
+  };
+  return put(put(s, a, (p) => with_(p, b)), b, (p) => with_(p, a));
+}
+export const paired = (a: Pick<Project, "id" | "asks">, b: Pick<Project, "id" | "asks">): boolean => !!a.asks?.includes(b.id) && !!b.asks?.includes(a.id);
 export function toggleApp(s: ProjectsState, id: string, appId: string): ProjectsState {
   return put(s, id, (p) => p.apps.includes(appId) ? { ...p, apps: p.apps.filter((a) => a !== appId) }
     : p.apps.length >= MAX_APPS ? p : { ...p, apps: [...p.apps, appId] });
@@ -393,12 +406,13 @@ function parseProject(v: unknown): Project | null {
   if (!id || !PROJECT_ID.test(id) || !name) return null;
   const seen = new Set<string>();
   const items = (Array.isArray(o.items) ? o.items : []).flatMap((x) => { const i = parseItem(x); if (!i || seen.has(itemKey(i))) return []; seen.add(itemKey(i)); return [i]; }).slice(0, MAX_ITEMS);
+  const asks = [...new Set((Array.isArray(o.asks) ? o.asks : []).filter((x): x is string => typeof x === "string" && PROJECT_ID.test(x) && x !== id))].slice(0, MAX_PROJECTS);
   const apps = [...new Set((Array.isArray(o.apps) ? o.apps : []).filter((a): a is string => !!str(a, 200)))].slice(0, MAX_APPS);
   const about = typeof o.about === "string" ? o.about.trim().slice(0, MAX_ABOUT) : "";
   const team = str(o.team, 200), env = readEnv(o.env);
   return {
     id, name, color: (PROJECT_COLORS as readonly unknown[]).includes(o.color) ? (o.color as string) : PROJECT_COLORS[0], ...(about ? { about } : {}), apps, items,
-    ...(team ? { team } : {}), ...(env ? { env } : {}), ...(o.envAsked === true ? { envAsked: true as const } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
+    ...(team ? { team } : {}), ...(env ? { env } : {}), ...(o.envAsked === true ? { envAsked: true as const } : {}), ...(asks.length ? { asks } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
   };
 }
 
