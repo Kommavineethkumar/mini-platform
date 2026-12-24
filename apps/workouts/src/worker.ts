@@ -3,6 +3,7 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
+import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { toCsv } from "./csv";
 import { dayOf, isDay, monthOf, onDay } from "./days";
 import { byName, COMMON, type Exercise, findExact, meantBy, NAME_MAX, nameKey, oneLine, STARTERS } from "./exercises";
@@ -49,6 +50,10 @@ export type Actions = {
   "workouts.setup.get.v1": { input: Record<string, never>; output: SetupOut };
   "workouts.setup.set.v1": { input: { weightUnit?: Units["weight"]; distanceUnit?: Units["distance"]; restSeconds?: number }; output: SetupOut };
   "workouts.export.v1": { input: Record<string, never>; output: { name: string; csv: string; rows: number; workouts: number } };
+  "workouts.copy.list.v1": { input: Record<string, never>; output: { copies: CopyOut[] } };
+  "workouts.copy.restore.v1": { input: { id: string }; output: { added: number; message: string } };
+  "workouts.copy.file.v1": { input: { id: string }; output: { name: string; text: string } };
+  "workouts.copy.delete.v1": { input: { id: string }; output: { message: string } };
   "workouts.launcher.start.v1": { input: Record<string, never>; output: LauncherAnswer };
   "workouts.widget.week.v1": { input: Record<string, never>; output: WidgetData };
 };
@@ -492,6 +497,11 @@ export default defineWorker<Actions>({
     await eachMonth(ctx, await listMonths(ctx), (_m, workouts) => { all.push(...workouts.map((w) => out(k, w))); });
     return { name: "workouts.csv", ...toCsv(all), workouts: all.length };
   },
+
+  async "workouts.copy.list.v1"(_input, ctx) { return { copies: await listCopies(ctx) }; },
+  async "workouts.copy.restore.v1"(input, ctx) { return bringBack(ctx, input?.id); },
+  async "workouts.copy.file.v1"(input, ctx) { return copyFile(ctx, input?.id); },
+  async "workouts.copy.delete.v1"(input, ctx) { return deleteCopy(ctx, input?.id); },
 
   async "workouts.launcher.start.v1"(_input, ctx) {
     const [k, r] = await Promise.all([read(ctx), recent(ctx, 100)]);
