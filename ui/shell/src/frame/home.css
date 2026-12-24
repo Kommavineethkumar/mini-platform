@@ -52,8 +52,8 @@
 .home-state::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--agent); }
 .home-row:is([data-state="needs"], [data-state="stopped"]) .home-state { color: var(--warn-ink); }
 .home-row:is([data-state="needs"], [data-state="stopped"]) .home-state::before { background: var(--warn); }
-.home-row[data-state="done"] .home-state { color: var(--ok-ink); }
-.home-row[data-state="done"] .home-state::before { background: var(--ok); }
+.home-row:is([data-state="done"], [data-state="here"]) .home-state { color: var(--ok-ink); }
+.home-row:is([data-state="done"], [data-state="here"]) .home-state::before { background: var(--ok); }
 .home-row[data-state="working"] .home-state::before { animation: home-breathe var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
 @keyframes home-breathe { from { opacity: 1; } to { opacity: 0.35; } }
 

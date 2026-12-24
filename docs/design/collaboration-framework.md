@@ -113,6 +113,7 @@ What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussion
 - **Unread** is what came after the person's own mark: kept on this computer, sent to the Portal, and learned from it once per workspace.
 - **Handing over** is a message in the discussion (`subject: "handover"`) that mentions the person, so the Portal's own notification tells them, and `with` in the index, so everyone sees "With Priya, from Sara". Done clears it and posts nothing. A resolved item opens again when it is handed over.
 - **In the inbox** a mention reads "Priya mentioned you in Launch plan" and opens the item with its discussion beside it. When the title leads to no item here, it opens in Portal's Messages.
+- **On the home page** "With your team" lists the discussions with messages the person has not read, and who is at a shared item now ([home.md](home.md)). It reads the index and "Who is here" as they are, and fetches nothing.
 
 ## Membership
 
