@@ -1,0 +1,153 @@
+// A pane from another workspace (D103), the store's side: which apps that workspace has, the frames to mount, and the calls
+// that open one and change what it shows. The model is otherWorkspaceModel.ts, the pane frame/OtherWorkspacePane.tsx.
+//
+// The app runs exactly as it does in its own workspace: its token is bound to that workspace's address and the host checks
+// every call against it. Nothing is carried across. The other workspace's apps are read, its layout is not touched, and the
+// workspace in front stays the one the sidebar, the palette and agents work in.
+import { computed, signal } from "@preact/signals";
+import type { Context, MiniEvent } from "@mini/types";
+import { api, type ShellApp } from "../api/client";
+import { sameContext, resolveContext } from "./contextSwitch";
+import { CORE, columns, type ViewItem } from "./layout";
+import { OTHER_PAGE, innerIdOf, innerItem, isOtherItem, otherPaneOf, parseOther, sameInner, type OtherView } from "./otherWorkspaceModel";
+import { activeContext, contexts, deliverParams, eventTaps, hooks, isRuntimeWindow, layout, maxPanes, openView, setLayout, titles } from "./store";
+import { orderedWorkspaces, type WorkspaceTarget } from "./workspaceStepModel";
+
+export type OtherApps = { state: "loading" } | { state: "ready"; apps: ShellApp[] } | { state: "failed" };
+const keyOf = (c: Context): string => `${c.account ?? ""}|${c.org ?? ""}|${c.workspace}|${c.project ?? ""}`;
+const inventories = signal<Readonly<Record<string, OtherApps>>>({});
+const asked = new Map<string, { context: Context; n: number }>();
+const put = (key: string, v: OtherApps) => { inventories.value = { ...inventories.peek(), [key]: v }; };
+
+/** The apps of a workspace that is not in front, as last read (`loadOtherApps` reads them). */
+export const otherApps = (context: Context): OtherApps => inventories.value[keyOf(context)] ?? { state: "loading" };
+
+/** Read a workspace's apps. The list on hand stays while it is read again; a later read wins over an earlier one. */
+export async function loadOtherApps(context: Context): Promise<void> {
+  wire();
+  const key = keyOf(context);
+  const n = (asked.get(key)?.n ?? 0) + 1;
+  asked.set(key, { context, n });
+  if (inventories.peek()[key]?.state !== "ready") put(key, { state: "loading" });
+  const q = new URLSearchParams({ workspace: context.workspace });
+  for (const k of ["account", "org", "project"] as const) { const v = context[k]; if (v) q.set(k, v); }
+  try {
+    const apps = await api.shellApps(q);
+    if (asked.get(key)?.n === n) put(key, { state: "ready", apps });
+  } catch {
+    if (asked.get(key)?.n === n && inventories.peek()[key]?.state !== "ready") put(key, { state: "failed" });
+  }
+}
+let wired = false;
+function wire() {
+  if (wired) return;
+  wired = true;
+  // An app installed, updated or turned off there: read again, for the workspaces a pane shows now.
+  eventTaps.add((ev: MiniEvent) => {
+    if (ev.type !== "apps.changed") return;
+    for (const o of shownOthers.peek()) if (asked.has(keyOf(o.context))) void loadOtherApps(o.context);
+  });
+}
+
+/** What the panes on this layout show of other workspaces, with each address completed from the person's own list. */
+const shownOthers = computed<{ item: ViewItem; other: OtherView; context: Context }[]>(() => layout.value.items.flatMap((item) => {
+  if (!isOtherItem(item)) return [];
+  const other = parseOther(item.params);
+  const context = other && resolveContext(contexts.value, other.context);
+  return other && context ? [{ item, other, context }] : [];
+}));
+
+export interface OtherFrame { item: ViewItem; app: ShellApp; context: Context }
+let last: ReadonlyMap<string, OtherFrame> = new Map();
+/**
+ * The frames these panes host, by frame id. A workspace that is no longer the person's, an app that is not there or is turned
+ * off: no frame. An unchanged frame keeps its object, so nothing that reads this draws again for a resize.
+ */
+export const otherFrames = computed<ReadonlyMap<string, OtherFrame>>(() => {
+  const out = new Map<string, OtherFrame>();
+  let same = true;
+  for (const { item, other, context } of shownOthers.value) {
+    const inv = otherApps(context);
+    const app = inv.state === "ready" ? inv.apps.find((a) => a.id === other.app && a.enabled) : undefined;
+    const inner = app && innerItem(item, other);
+    if (!app || !inner) continue;
+    const was = last.get(inner.id);
+    const keep = was && sameInner(was.item, inner) && was.app === app && sameContext(was.context, context);
+    out.set(inner.id, keep ? was : { item: inner, app, context });
+    if (!keep) same = false;
+  }
+  if (same && out.size === last.size) return last;
+  last = out;
+  return out;
+});
+
+/** The workspaces a pane can show beside this one: every one of the person's but the one in front. */
+export const otherWorkspaces = computed<WorkspaceTarget[]>(() =>
+  orderedWorkspaces(contexts.value).filter((w) => w.context.workspace !== activeContext.value?.workspace));
+/** The name of the workspace at `context`, or null when it is not one of the person's. */
+export function workspaceNameOf(context: Context | null | undefined): string | null {
+  const c = resolveContext(contexts.value, context);
+  return c ? orderedWorkspaces(contexts.value).find((w) => w.context.workspace === c.workspace)?.label ?? null : null;
+}
+/** There is another workspace, and room for a second pane. */
+export const canSplitWorkspaces = computed(() => !isRuntimeWindow && maxPanes.value > 1 && otherWorkspaces.value.length > 0);
+
+/**
+ * Show something of another workspace in a pane beside what is in front. With no app the pane lists that workspace's apps;
+ * with no context it asks which workspace. The pane that already shows that workspace is used again. For the workspace in
+ * front it is an ordinary open. Returns the pane's id.
+ */
+export function openOtherWorkspace(o: { context?: Context; app?: string; view?: string; params?: unknown } = {}): string | null {
+  const context = o.context && resolveContext(contexts.peek(), o.context);
+  if (o.context && !context) return null;
+  if (context && sameContext(context, activeContext.peek())) {
+    return o.app ? openView({ appId: o.app, viewId: o.view, params: o.params, placement: "beside" }) : null;
+  }
+  const there = context && layout.peek().items.find((i) => { const x = isOtherItem(i) && parseOther(i.params); return x && sameContext(resolveContext(contexts.peek(), x.context), context); });
+  if (there) return o.app ? showInOther(there.id, { app: o.app, view: o.view, params: o.params }) : openView({ appId: CORE, viewId: OTHER_PAGE, instance: there.id });
+  return openView({ appId: CORE, viewId: OTHER_PAGE, slot: "pane", placement: "beside", newInstance: true, params: context ? { ...o, context } : {} });
+}
+
+/** Change what a pane shows: another app of its workspace, or (with `context`) another workspace. */
+export function showInOther(paneId: string, next: Partial<OtherView>): string | null {
+  const l = layout.peek();
+  const item = l.items.find((i) => i.id === paneId && isOtherItem(i));
+  const context = next.context ?? (item && parseOther(item.params)?.context);
+  if (!item || !context) return null;
+  const params: OtherView = { context, ...(next.app ? { app: next.app, ...(next.view ? { view: next.view } : {}), ...(next.params !== undefined ? { params: next.params } : {}) } : {}) };
+  const before = parseOther(item.params);
+  setLayout({ ...l, items: l.items.map((i) => (i === item ? { ...i, params } : i)) });
+  // The view is open already: its page read its params once, so it is handed the new ones.
+  if (before?.app === params.app && before?.view === params.view && params.params !== undefined && sameContext(before?.context, context)) deliverParams(innerIdOf(item.id), params.params);
+  return item.id;
+}
+
+/**
+ * An app in such a pane opens something: in its own workspace, never by moving the window there. Its own app takes the new
+ * view in place; another app opens in a pane of its own while there is room, else in place. Returns the pane's id.
+ */
+export function openFromOther(frameId: string, req: { appId: string; viewId?: string; params?: unknown }): string | null {
+  const from = otherPaneOf(layout.peek(), frameId);
+  if (!from) return null;
+  const inv = otherApps(from.other.context);
+  const view = req.viewId ?? (inv.state === "ready" ? inv.apps.find((a) => a.id === req.appId)?.manifest.views[0]?.id : undefined);
+  const next: OtherView = { context: from.other.context, app: req.appId, ...(view ? { view } : {}), ...(req.params !== undefined ? { params: req.params } : {}) };
+  if (req.appId === from.other.app || columns(layout.peek()).length >= maxPanes.peek()) return showInOther(from.item.id, next);
+  return openView({ appId: CORE, viewId: OTHER_PAGE, slot: "pane", placement: "beside", newInstance: true, params: next });
+}
+
+/** Tell the store how such panes open things and what they are called. Called once, with the frames (`startFrameLifecycle`). */
+export function connectOtherWorkspace() {
+  hooks.openFromOther = openFromOther;
+  // Named wherever panes are listed: "Notes in Design team", then what the app calls the thing it shows.
+  hooks.otherTitle = (item) => {
+    const other = parseOther(item.params);
+    const where = workspaceNameOf(other?.context);
+    const inv = other && otherApps(other.context);
+    const app = inv?.state === "ready" ? inv.apps.find((a) => a.id === other?.app)?.manifest.name : undefined;
+    return { app: app && where ? `${app} in ${where}` : where ?? "Another workspace", title: titles.value[innerIdOf(item.id)]?.title ?? "", icon: "layers" };
+  };
+}
+
+/** Tests only. */
+export function resetOtherWorkspaceForTests() { inventories.value = {}; asked.clear(); last = new Map(); }

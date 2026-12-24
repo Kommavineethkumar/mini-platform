@@ -12,13 +12,18 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
+import { RECORD_PREFIX } from "./records";
 import { armedTries } from "./tries";
 import { isPreviewNote, UNCAUGHT_MESSAGE } from "./uses";
 import { MAX_TRY_STEPS, type TryStep } from "./planread";
 
 export const SMOKE_FIXTURE = "Smoke run";
-/** No `allow-modals`: the frame stubs the dialogs itself, and a hidden frame must never block Builder (plan-review item 9). */
-export const SMOKE_SANDBOX = "allow-scripts";
+/**
+ * No `allow-modals`: the frame stubs the dialogs itself, and a hidden frame must never block Builder (plan-review item 9).
+ * `allow-forms`, as the installed frame has: without it the browser drops a form's submit before the app hears it, so a working
+ * Save button looks broken here. Nothing is sent anywhere: the page's CSP keeps `form-action 'none'`.
+ */
+export const SMOKE_SANDBOX = "allow-scripts allow-forms";
 /**
  * How the smoke frame sits in Builder's page. It is laid out (a display:none frame has no layout, so every size would read 0) and
  * inside the viewport with `visibility` left alone, because Chromium throttles the timers of a cross-origin frame (an
@@ -36,6 +41,8 @@ export const SKIP_PRESS = /delete|remove|clear|reset/i;
 /** Smallest height, in px, of a button or field that is easy to press. */
 export const MIN_TARGET_PX = 28;
 export const SAMPLE_RECORDS = 3;
+/** Most characters of the page's text a failed worked example tells. */
+export const MAX_SAW_CHARS = 300;
 export const PASS_NAMES = { empty: "Empty", sample: "With sample data", fresh: "Started fresh" } as const;
 /**
  * The "Started fresh" seed: the app is told it already put in its sample content, so it opens on its real empty state
@@ -87,7 +94,7 @@ export interface TryReport {
   done: number;
   total: number;
   /** The first step that failed: `after` is true when a press or fill came before it (the start state was as planned). */
-  failed?: { step: string; after: boolean };
+  failed?: { step: string; after: boolean; last?: string; saw?: string };
 }
 /** What the app had saved on its first launch, before anything was pressed. */
 export interface LaunchReport {
@@ -155,6 +162,7 @@ export function smokeDoc(
     // Only the Empty run looks for a nearly empty first screen; an empty state is meant to be sparse.
     blank: Object.keys(seed).length === 0,
     minField: MIN_FIELD_PX,
+    maxSaw: MAX_SAW_CHARS,
     // The worked example runs only on the first launch, where the app has just saved its sample content.
     tries: Object.keys(seed).length === 0 ? tries.slice(0, MAX_TRY_STEPS) : [],
   };
@@ -230,16 +238,29 @@ export function readSmokePass(data: unknown): SmokePass | null {
 const count0 = (v: unknown, max = 1000) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0);
 function readTried(t: Record<string, unknown>): TryReport {
   const total = count0(t.total, MAX_TRY_STEPS);
-  const failed = isRecord(t.failed) && typeof t.failed.step === "string" ? { step: t.failed.step.slice(0, 120), after: t.failed.after === true } : undefined;
+  const failed = isRecord(t.failed) && typeof t.failed.step === "string" ? {
+    step: t.failed.step.slice(0, 120),
+    after: t.failed.after === true,
+    ...(typeof t.failed.last === "string" && t.failed.last ? { last: t.failed.last.slice(0, 120) } : {}),
+    ...(typeof t.failed.saw === "string" && t.failed.saw ? { saw: t.failed.saw.slice(0, MAX_SAW_CHARS) } : {}),
+  } : undefined;
   return { done: Math.min(count0(t.done, MAX_TRY_STEPS), total), total, ...(failed ? { failed } : {}) };
 }
 
-/** The "With sample data" seed: up to 3 records of each `app:` key (every key, if the app used no `app:` prefix). */
+/** The "With sample data" seed: up to 3 records of each `app:` key (every key, if the app used no `app:` prefix) and of each table. */
 export function sampleOf(saved: Record<string, string>): Record<string, string> {
   const keys = Object.keys(saved);
   const own = keys.filter((k) => k.startsWith("app:"));
   const out: Record<string, string> = {};
-  for (const key of own.length > 0 ? own : keys) {
+  // Records are kept one to a key (records.ts), so the first few of each table are keys, not items of a list.
+  const perTable = new Map<string, number>();
+  for (const key of keys.filter((k) => k.startsWith(RECORD_PREFIX))) {
+    const table = key.slice(0, key.indexOf(":", RECORD_PREFIX.length));
+    const n = perTable.get(table) ?? 0;
+    if (n < SAMPLE_RECORDS) out[key] = saved[key] ?? "";
+    perTable.set(table, n + 1);
+  }
+  for (const key of own.length > 0 ? own : keys.filter((k) => !k.startsWith(RECORD_PREFIX))) {
     const raw = saved[key] ?? "";
     let value: unknown;
     try {
@@ -342,14 +363,16 @@ function record(name: string, pass: SmokePass | "timeout", steps: FixtureStep[],
  */
 export function tryProblem(tried: TryReport): SmokeProblem | null {
   if (!tried.failed) return null;
-  const { step, after } = tried.failed;
+  const { step, after, last, saw } = tried.failed;
+  // What the page read at that moment, so whoever fixes it starts from what happened and not from a guess.
+  const seen = saw ? ` The page then read: "${saw}".` : "";
   return after
     ? {
         code: "try.failed",
         severity: "warn",
-        message: `The worked example went wrong: after the steps before it, ${step} did not hold. Trace the click handler, the calculation and the render, and fix the code, not the expected result.`,
+        message: `The worked example went wrong: after ${last ?? "the steps before it"}, ${step} did not hold.${seen} Trace the click handler, the calculation and the render, and fix the code, not the expected result.`,
       }
-    : { code: "try.missing", severity: "warn", message: `The worked example could not start: ${step} did not hold on the first screen.` };
+    : { code: "try.missing", severity: "warn", message: `The worked example could not go on: ${step} did not hold${last ? ` after ${last}` : " on the first screen"}.${seen}` };
 }
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -409,6 +432,8 @@ interface FrameConfig extends SmokeTiming {
   blank: boolean;
   /** Narrowest a filled text field may be, in px. */
   minField: number;
+  /** Most characters of the page's text told when a worked example fails. */
+  maxSaw: number;
   /** The brief's worked example: only in the Empty run (the first launch). */
   tries: readonly TryStep[];
 }
@@ -460,7 +485,11 @@ function smokeInFrame(
   const appLine = (line: number) => {
     for (const s of Array.from(doc.scripts)) {
       const m = /\},\{at:(\d+),from:(\d+)\}\)\s*$/.exec(s.textContent ?? "");
-      if (m) return line >= Number(m[1]) ? line - Number(m[1]) + Number(m[2]) : null;
+      if (!m) continue;
+      // A page with scheduled jobs has several of these: the one whose lines hold this one.
+      const at = Number(m[1]);
+      if (line >= at && line < at + (s.textContent ?? "").split("\n").length) return line - at + Number(m[2]);
+      if (line < at) return null;
     }
     return line > 0 ? line : null;
   };
@@ -478,6 +507,8 @@ function smokeInFrame(
     else win.addEventListener("load", () => resolve(), { once: true });
   });
   const shown = (el: Element) => {
+    // The panel Mini draws for scheduled jobs (jobs.ts) is not the app's own: the jobs are run on their own, below.
+    if (el.closest("[data-mini-jobs]")) return false;
     for (let n: Element | null = el; n; n = n.parentElement) {
       if ((n as HTMLElement).hidden || win.getComputedStyle(n).display === "none") return false;
     }
@@ -785,11 +816,18 @@ function smokeInFrame(
           .map(norm),
       norm(name),
     );
-  let tried: { done: number; total: number; failed?: { step: string; after: boolean } } | undefined;
+  // The words nearest to what the last step did: an open dialog, else the page. Kept as written, not lower-cased.
+  const saw = () => {
+    const el = (doc.querySelector("dialog[open]") ?? doc.body) as HTMLElement | null;
+    // biome-ignore lint/performance/useDomNodeTextContent: only text a person can see is worth telling
+    return String(el?.innerText ?? el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, cfg.maxSaw);
+  };
+  let tried: TryReport | undefined;
   const runTries = async () => {
     const total = cfg.tries.length;
     let acted = false;
     let done = 0;
+    let last = "";
     for (const step of cfg.tries) {
       let ok = false;
       let said = "";
@@ -804,7 +842,9 @@ function smokeInFrame(
         said = `filling "${step.name}"`;
         const el = field(step.name);
         if (el) {
-          el.value = step.value;
+          // A choice is named by the words a person sees; its value may be anything.
+          const choice = el.tagName === "SELECT" ? Array.from((el as unknown as HTMLSelectElement).options).find((o) => norm(o.text) === norm(step.value)) : undefined;
+          el.value = choice ? choice.value : step.value;
           el.dispatchEvent(new win.Event("input", { bubbles: true }));
           el.dispatchEvent(new win.Event("change", { bubbles: true }));
           ok = true;
@@ -819,11 +859,12 @@ function smokeInFrame(
       }
       if (!ok) {
         // A control that cannot be found is a missing target, not a wrong result.
-        tried = { done, total, failed: { step: said, after: acted && step.kind !== "press" && step.kind !== "fill" } };
+        tried = { done, total, failed: { step: said, after: acted && step.kind !== "press" && step.kind !== "fill", ...(last ? { last } : {}), saw: saw() } };
         return;
       }
       if (step.kind === "press" || step.kind === "fill") {
         acted = true;
+        last = said;
         await wait(cfg.stepMs);
         await mb.flush();
       }
@@ -867,6 +908,9 @@ function smokeInFrame(
       await observe();
     }
     await wait(cfg.stepMs);
+    await (win as { __mbRunTools?: () => Promise<void> }).__mbRunTools?.();
+    // The app's scheduled jobs (jobs.ts), each once, with what the app holds by now.
+    await (win as { __mbRunJobs?: () => Promise<void> }).__mbRunJobs?.();
     await mb.flush();
     warnings = warnings.concat(lint());
   };

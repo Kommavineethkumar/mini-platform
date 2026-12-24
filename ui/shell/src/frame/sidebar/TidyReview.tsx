@@ -34,7 +34,7 @@ export function TidyReview() {
           <div class="tidy-sh">
             <span class="nm">{name}</span>
             <span class="sb-meta">dropped</span>
-            <button type="button" class="rm-ghost tidy-keep" disabled={busy} aria-label={`Keep the stack ${name}`} onClick={() => editTidy((x) => toggleStack(x, st.id))}>Keep</button>
+            <button type="button" class="rm-ghost tidy-keep" disabled={busy} aria-label={`Keep the group ${name}`} onClick={() => editTidy((x) => toggleStack(x, st.id))}>Keep</button>
           </div>
         </li>
       );
@@ -43,13 +43,13 @@ export function TidyReview() {
       <li key={st.id} class="tidy-stack" style={{ "--c": st.color }}>
         <div class="tidy-sh">
           <input class="tidy-name" type="text" value={e.names[st.id] ?? st.name} maxLength={40} disabled={busy}
-            aria-label={`Name of the stack of ${st.tabs.length} tabs`} placeholder={st.name}
+            aria-label={`Name of this group of ${st.tabs.length} tabs`} placeholder={st.name}
             onInput={(ev) => { const v = (ev.currentTarget as HTMLInputElement).value; editTidy((x) => renameStack(x, st.id, v)); }} />
           <span class="sb-meta num" title={`${keptTabs} of ${st.tabs.length} tabs`}>{keptTabs}</span>
-          <button type="button" class="rm-ghost tidy-drop" disabled={busy} title="Drop this stack" aria-label={`Drop the stack ${name}`}
+          <button type="button" class="rm-ghost tidy-drop" disabled={busy} title="Drop this group" aria-label={`Drop the group ${name}`}
             onClick={() => editTidy((x) => toggleStack(x, st.id))}><Icon name="x" size={11} /></button>
         </div>
-        {existingLower.has(name.toLowerCase()) && <div class="tidy-why">Adds to your stack {name}</div>}
+        {existingLower.has(name.toLowerCase()) && <div class="tidy-why">Adds to your group {name}</div>}
         <ul class="tidy-tabs">
           {st.tabs.map((t) => (
             <li key={keyOf(t)}>
@@ -69,7 +69,7 @@ export function TidyReview() {
     <section class="tidy-review" ref={box} tabIndex={-1} aria-labelledby="tidy-review-h" aria-busy={busy || undefined} onKeyDown={onKey}>
       <div class="tidy-head">
         <Icon name="wand" size={13} />
-        <span id="tidy-review-h" class="grow">{p.stacks.length ? "Review stacks" : "Nothing to group"}</span>
+        <span id="tidy-review-h" class="grow">{p.stacks.length ? "Review groups" : "Nothing to group"}</span>
         <span class="sb-meta num">{p.stacks.length}</span>
       </div>
       <p class="tidy-line">
@@ -77,8 +77,8 @@ export function TidyReview() {
           ? "Grouped by site, then by words the titles share. Untick a tab to leave it loose."
           : "No two loose tabs share a site or words in their titles."}
       </p>
-      {p.stacks.length > 0 && <ul class="tidy-stacks" aria-label="Proposed stacks">{p.stacks.map(stack)}</ul>}
-      {p.stacks.length > 0 && <p class="tidy-line" aria-live="polite">{`${moving} ${moving === 1 ? "tab" : "tabs"} into ${kept.length} ${kept.length === 1 ? "stack" : "stacks"}; ${left} ${left === 1 ? "stays" : "stay"} loose.`}</p>}
+      {p.stacks.length > 0 && <ul class="tidy-stacks" aria-label="Proposed groups">{p.stacks.map(stack)}</ul>}
+      {p.stacks.length > 0 && <p class="tidy-line" aria-live="polite">{`${moving} ${moving === 1 ? "tab" : "tabs"} into ${kept.length} ${kept.length === 1 ? "group" : "groups"}; ${left} ${left === 1 ? "stays" : "stay"} loose.`}</p>}
       <div class="tidy-foot">
         {p.stacks.length > 0 && (
           <button type="button" class="tidy-go" disabled={busy || !kept.length} onClick={() => { void groupAll(); }}>

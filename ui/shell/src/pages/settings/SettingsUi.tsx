@@ -202,13 +202,13 @@ const words = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").t
  * row's title as its name, a control named something else ("Change", "Test") is described by the title, and the first
  * control is also described by the line of explanation. A name or description a control already has is left alone.
  */
-function useRowWords(titleId: string, subId: string) {
+function useRowWords(titleId: string, explainIds: readonly string[]) {
   const row = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = row.current;
     if (!el) return;
     const title = words(el.querySelector(`[id="${titleId}"]`)?.textContent);
-    const hasSub = !!el.querySelector(`[id="${subId}"]`);
+    const explained = explainIds.filter((id) => el.querySelector(`[id="${id}"]`)).join(" ");
     const controls = [...el.querySelectorAll<HTMLElement>(ROW_CONTROL)]
       .filter((c) => !c.closest(".tx") && !c.parentElement?.closest('[role="tablist"], [role="radiogroup"]') && c.closest(".set-row") === el);
     controls.forEach((c, i) => {
@@ -217,7 +217,7 @@ function useRowWords(titleId: string, subId: string) {
       if (c.hasAttribute("aria-describedby") && c.dataset.rowWords === undefined) return;
       const byTitle = c.getAttribute("aria-labelledby") === titleId;
       const name = words(c.getAttribute("aria-label") ?? (field ? c.labels?.[0]?.textContent : c.textContent));
-      const ids = [byTitle || !title || name.includes(title) ? "" : titleId, hasSub && i === 0 ? subId : ""].filter(Boolean).join(" ");
+      const ids = [byTitle || !title || name.includes(title) ? "" : titleId, i === 0 ? explained : ""].filter(Boolean).join(" ");
       if (ids) { c.setAttribute("aria-describedby", ids); c.dataset.rowWords = ""; }
       else if (c.dataset.rowWords !== undefined) { c.removeAttribute("aria-describedby"); delete c.dataset.rowWords; }
     });
@@ -227,17 +227,19 @@ function useRowWords(titleId: string, subId: string) {
 
 /**
  * One setting: a title, ONE line of explanation, the control. Anything longer (a caveat, how it works) goes in `help`, a tip
- * that opens from a "?" next to the title. `id` is what search jumps to (`focusSetting`).
+ * that opens from a "?" next to the title. `id` is what search jumps to (`focusSetting`). `what` is for a row whose name alone does
+ * not say what it is (a lab): the explanation in the text's own colour, with `sub` then left for its state.
  */
-export function Setting({ id, title, sub, help, control, lock }: { id?: string; title: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren; lock?: OrgLockInfo }) {
+export function Setting({ id, title, what, sub, help, control, lock }: { id?: string; title: ComponentChildren; what?: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren; lock?: OrgLockInfo }) {
   const label = typeof title === "string" ? title : "this setting";
   const uid = useId();
-  const titleId = `set-row-t-${uid}`, subId = `set-row-s-${uid}`;
-  const row = useRowWords(titleId, subId);
+  const titleId = `set-row-t-${uid}`, whatId = `set-row-w-${uid}`, subId = `set-row-s-${uid}`;
+  const row = useRowWords(titleId, [whatId, subId]);
   return (
     <div ref={row} class="set-row" data-setting={id} data-locked={lock ? "" : undefined}>
       <div class="tx">
         <div class="ti"><span id={titleId}>{title}</span>{help && <HelpTip label={label}>{help}</HelpTip>}</div>
+        {what && <div class="wh" id={whatId}>{what}</div>}
         {sub && <div class="su" id={subId}>{sub}</div>}
         {lock && <div class="su"><OrgLock {...lock} /></div>}
       </div>
@@ -330,11 +332,21 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
   return true;
 }
 
+/**
+ * Told to the document, with the row's id, when a jump looks for a row its section is not showing. A section that can hide rows
+ * behind a filter (Labs) listens and shows them all, so a link or a search pick still lands.
+ */
+export const SETTING_WANTED = "mini-setting-wanted";
+
 /** `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries` times. Returns the cancel. */
 export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false }: { tries?: number; every?: number; focus?: boolean } = {}): () => void {
   let n = 0;
   let t: ReturnType<typeof setTimeout> | undefined;
-  const look = () => { if (focusSetting(id, root, { focus }) || ++n >= tries) return; t = setTimeout(look, every); };
+  const look = () => {
+    if (focusSetting(id, root, { focus }) || ++n >= tries) return;
+    if (n === 1) document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: id }));
+    t = setTimeout(look, every);
+  };
   t = setTimeout(look, 0);
   return () => clearTimeout(t);
 }

@@ -49,7 +49,8 @@ pub fn start_closed(
             shared_bots: None,
         }))
         .expect("portal starts");
-    let base = portal.api_url();
+    // Where it listens, whatever public URL its settings hold.
+    let base = format!("http://{}/portal/v1", portal.addr());
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .proxy(None)

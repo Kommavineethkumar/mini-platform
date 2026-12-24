@@ -4,6 +4,7 @@
 // fills; the Themes chip lists theme packs with a preview in each pack's own colours and "Use this theme" through Appearance; a
 // widget's preview can be seen in Glass or Flat; and one "Don't suggest" button asks how far with a menu.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { CatalogGrid } from "../library";
@@ -71,6 +72,10 @@ describe("Installed: how often each app was opened (LIB-11)", () => {
     usageInfo.value = { ...must(usageInfo.value), enabled: false };
     mount(app("term"));
     expect(root.querySelector('[data-testid="installed-use"]')).toBeNull();
+  });
+  it("puts the words under the bar in a narrow pane, not one or two words to a line beside it", () => {
+    const css = readFileSync(`${process.cwd()}/src/pages/library/library.css`, "utf8");
+    expect(css).toMatch(/^\.lib-use \{[^}]*flex-wrap: wrap;/m);
   });
   it("never nudges to remove an app the organisation requires", () => {
     mount(app("quick", { required: true }));

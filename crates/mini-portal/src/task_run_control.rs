@@ -92,7 +92,7 @@ fn step_text(w: &TaskWork) -> &'static str {
 }
 
 /// The root of `t`'s work order, following parents the store still has.
-fn root_of(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<TaskRow> {
+fn root_of(tx: &mut Tx<'_>, t: &TaskRow) -> MiniResult<TaskRow> {
     let mut cur = t.clone();
     for _ in 0..MAX_CLIMB {
         let Some(p) = cur.parent_id.clone() else { break };
@@ -104,11 +104,11 @@ fn root_of(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<TaskRow> {
     Ok(cur)
 }
 
-fn pause_json(tx: &mut dyn Tx, names: &mut Names, p: Option<&DispatchPause>) -> MiniResult<Value> {
+fn pause_json(tx: &mut Tx<'_>, names: &mut Names, p: Option<&DispatchPause>) -> MiniResult<Value> {
     let Some(p) = p else {
         return Ok(json!({"paused": false, "revision": 0}));
     };
-    let who = |tx: &mut dyn Tx, names: &mut Names, id: &Option<String>| -> MiniResult<Value> {
+    let who = |tx: &mut Tx<'_>, names: &mut Names, id: &Option<String>| -> MiniResult<Value> {
         Ok(match id {
             Some(id) => {
                 let u = names.user(tx, id)?;
@@ -124,7 +124,7 @@ fn pause_json(tx: &mut dyn Tx, names: &mut Names, p: Option<&DispatchPause>) -> 
     }))
 }
 
-fn moved(tx: &mut dyn Tx, root: &str, why: &str) -> MiniError {
+fn moved(tx: &mut Tx<'_>, root: &str, why: &str) -> MiniError {
     let mut names = Names::default();
     let cur = tx.dispatch_pause(root).ok().flatten();
     let control = pause_json(tx, &mut names, cur.as_ref()).unwrap_or(Value::Null);
@@ -132,7 +132,7 @@ fn moved(tx: &mut dyn Tx, root: &str, why: &str) -> MiniError {
 }
 
 /// Refuses new dispatch under a paused work order: claiming queued work, taking a stale claim back, splitting off a subtask.
-pub fn dispatch_gate(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<()> {
+pub fn dispatch_gate(tx: &mut Tx<'_>, t: &TaskRow) -> MiniResult<()> {
     let root = root_of(tx, t)?;
     match tx.dispatch_pause(&root.id)? {
         Some(p) if p.paused => {
@@ -146,7 +146,7 @@ pub fn dispatch_gate(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<()> {
 }
 
 /// What the caller may do with the order rooted at `root`: why not, in plain words, or `None` when they may.
-fn why_not(tx: &mut dyn Tx, user: &User, root: &TaskRow) -> MiniResult<Option<&'static str>> {
+fn why_not(tx: &mut Tx<'_>, user: &User, root: &TaskRow) -> MiniResult<Option<&'static str>> {
     let sc = Scope::of_task(root);
     if !perm::can(tx, user, Perm::ReadTasks, &sc.target())? {
         return Ok(Some("This work order belongs to a team you cannot see. Only that team's managers, or an org admin, can pause it."));
@@ -160,7 +160,7 @@ fn why_not(tx: &mut dyn Tx, user: &User, root: &TaskRow) -> MiniResult<Option<&'
 struct Visibility(HashMap<String, bool>);
 
 impl Visibility {
-    fn can_read(&mut self, tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<bool> {
+    fn can_read(&mut self, tx: &mut Tx<'_>, user: &User, t: &TaskRow) -> MiniResult<bool> {
         let sc = Scope::of_task(t);
         if let Some(v) = self.0.get(&sc.key) {
             return Ok(*v);
@@ -180,7 +180,7 @@ fn counts_json(c: &HashMap<&'static str, i64>) -> Value {
 }
 
 /// The work orders of an org that have runs the caller can see (only `only` when given), most urgent first.
-fn orders(tx: &mut dyn Tx, user: &User, org_id: &str, only: Option<&str>) -> MiniResult<Vec<Value>> {
+fn orders(tx: &mut Tx<'_>, user: &User, org_id: &str, only: Option<&str>) -> MiniResult<Vec<Value>> {
     let now = now_ms();
     let all = tx.tasks_for_org(org_id, None)?;
     let by_id: HashMap<&str, &TaskRow> = all.iter().map(|t| (t.id.as_str(), t)).collect();
@@ -265,18 +265,18 @@ fn orders(tx: &mut dyn Tx, user: &User, org_id: &str, only: Option<&str>) -> Min
 }
 
 /// `GET /orgs/{org}/control-room`: the active work orders with runs the caller may read.
-pub fn room(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn room(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     Ok(json!({"orders": orders(tx, user, &org.id, None)?, "at": now_ms()}))
 }
 
 /// `GET /tasks/{id}/control`: the work order `id` belongs to, to review before pausing or resuming.
-pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     view(tx, user, id)
 }
 
-fn view(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     perm::require(tx, user, Perm::ReadTasks, &Scope::of_task(&t).target())?;
     let root = root_of(tx, &t)?;
@@ -306,7 +306,7 @@ pub struct ResumeIn {
 }
 
 /// Loads the order for a move and checks, now, that the caller may make it.
-fn for_move(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(TaskRow, Option<DispatchPause>)> {
+fn for_move(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<(TaskRow, Option<DispatchPause>)> {
     let t = find_task(tx, id)?;
     perm::require(tx, user, Perm::ReadTasks, &Scope::of_task(&t).target())?;
     let root = root_of(tx, &t)?;
@@ -318,7 +318,7 @@ fn for_move(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(TaskRow, Opti
 }
 
 /// Whether any task of the order has bot work, whoever may read it.
-fn tree_has_runs(tx: &mut dyn Tx, root: &TaskRow) -> MiniResult<bool> {
+fn tree_has_runs(tx: &mut Tx<'_>, root: &TaskRow) -> MiniResult<bool> {
     let all = tx.tasks_for_org(&root.org_id, None)?;
     let by_id: HashMap<&str, &TaskRow> = all.iter().map(|t| (t.id.as_str(), t)).collect();
     Ok(all.iter().filter(|t| t.work.is_some()).any(|t| {
@@ -333,13 +333,13 @@ fn tree_has_runs(tx: &mut dyn Tx, root: &TaskRow) -> MiniResult<bool> {
     }))
 }
 
-fn in_flight_detail(tx: &mut dyn Tx, user: &User, org_id: &str, root: &str) -> MiniResult<Value> {
+fn in_flight_detail(tx: &mut Tx<'_>, user: &User, org_id: &str, root: &str) -> MiniResult<Value> {
     let o = orders(tx, user, org_id, Some(root))?.pop().unwrap_or(Value::Null);
     Ok(o["counts"].clone())
 }
 
 /// `POST /tasks/{id}/control/pause {revision, reason}`: stop new dispatch for the order. Runs a device already holds go on.
-pub fn pause(tx: &mut dyn Tx, user: &User, id: &str, input: PauseIn) -> MiniResult<Value> {
+pub fn pause(tx: &mut Tx<'_>, user: &User, id: &str, input: PauseIn) -> MiniResult<Value> {
     let reason = input.reason.trim().to_string();
     if reason.chars().count() > MAX_REASON || reason.chars().any(|c| c.is_control() && c != '\n') {
         return Err(MiniError::invalid(format!("A reason is at most {MAX_REASON} characters of plain text.")));
@@ -377,7 +377,7 @@ pub fn pause(tx: &mut dyn Tx, user: &User, id: &str, input: PauseIn) -> MiniResu
 
 /// `POST /tasks/{id}/control/resume {revision, reviewed}`: dispatch again. The caller's permissions are checked now, not the
 /// pauser's, and every claim after it still checks its own.
-pub fn resume(tx: &mut dyn Tx, user: &User, id: &str, input: ResumeIn) -> MiniResult<Value> {
+pub fn resume(tx: &mut Tx<'_>, user: &User, id: &str, input: ResumeIn) -> MiniResult<Value> {
     let (root, cur) = for_move(tx, user, id)?;
     let rev = cur.as_ref().map_or(0, |p| p.revision);
     if input.revision != rev {

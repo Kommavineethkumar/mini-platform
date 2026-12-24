@@ -6,7 +6,7 @@ import type { SurfaceProps } from "../services";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { MenuButton } from "./MenuButton";
 import { useNav } from "./nav";
-import { ToolEditor } from "./ToolEditor";
+import { dropDraft, ToolEditor } from "./ToolEditor";
 import "./surfaces.css";
 
 function uniqueId(base: string, taken: string[]): string {
@@ -41,6 +41,7 @@ export function Tools(p: SurfaceProps) {
   const remove = (gone: Tool) => {
     setDeleting(false);
     setSelectedId(tools[tools.indexOf(gone) + 1]?.id ?? tools[tools.indexOf(gone) - 1]?.id);
+    dropDraft(session, gone.id);
     session.removeTool(gone.id);
     requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".sf-tool-title[aria-current='true']")?.focus());
   };

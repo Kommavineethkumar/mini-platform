@@ -101,7 +101,7 @@ export class ReaderSession {
   private closing: Promise<void> = Promise.resolve();
   private lastLoad: Promise<void> = Promise.resolve();
   private requestedPage: number | undefined;
-  private failedWorkspaceRead?: { generation: number; correctable: boolean };
+  private failedWorkspaceRead?: { generation: number; correctable: boolean; missing: boolean };
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
@@ -207,7 +207,7 @@ export class ReaderSession {
         if (this.folder.closed) { this.holdOpen(path); return this.state; }
       }
       const code = (e as { code?: unknown } | null)?.code;
-      this.failedWorkspaceRead = { generation, correctable: code === "not_found" || code === "timeout" };
+      this.failedWorkspaceRead = { generation, correctable: code === "not_found" || code === "timeout", missing: code === "not_found" };
       return this.fail(e);
     }
     return this.load();
@@ -216,6 +216,16 @@ export class ReaderSession {
   canRetryWorkspaceRead(generation: number): boolean {
     return this.state.status === "error" && this.state.generation === generation && this.failedWorkspaceRead?.generation === generation &&
       !!this.saveTo && sameWorkspace(this.saveTo.context, activeContext());
+  }
+
+  /** The PDF asked for is not in the folder any more, so there is nothing to come back to (useOpenPdfs.ts). */
+  fileMissing(): boolean {
+    return this.canRetryWorkspaceRead(this.state.generation) && this.failedWorkspaceRead?.missing === true;
+  }
+
+  /** The document is a file of the workspace the person is in now: not one from the computer, a review, or another workspace's. */
+  inThisWorkspace(): boolean {
+    return !!this.state.path && !!this.saveTo && sameWorkspace(this.saveTo.context, activeContext());
   }
 
   /** Offer to correct the typed path after a missing file or timeout, not a refusal or parser/password failure. */
@@ -256,8 +266,7 @@ export class ReaderSession {
    * and when the workspace changed while it was being read.
    */
   fileStamp(): FileStamp | null {
-    return this.state.status === "ready" && this.state.path && this.saveTo && sameWorkspace(this.saveTo.context, activeContext())
-      ? this.stamp : null;
+    return this.state.status === "ready" && this.inThisWorkspace() ? this.stamp : null;
   }
 
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */

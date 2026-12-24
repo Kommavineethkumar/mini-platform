@@ -65,7 +65,7 @@ describe("the offer", () => {
     const r = resurfaceOfEvents(events, [bulk, weather], T);
     expect(r?.about).toBe("Event a");
     expect(r?.rows.map((x) => [x.entry.id, x.why])).toEqual([["Weather", "linked in Event a"], ["Bulk", "linked in Event a"]]);
-    expect(r && resurfaceSentence(r)).toBe("2 tabs that sank to Later are related to Event a, which starts in 5 min.");
+    expect(r && resurfaceSentence(r)).toBe("2 tabs that moved to Later are related to Event a, which starts in 5 min.");
     expect(r?.focus).toBeNull();
     expect(r?.id.startsWith("dev.mini.schedule\u001fa\u001f")).toBe(true);
   });
