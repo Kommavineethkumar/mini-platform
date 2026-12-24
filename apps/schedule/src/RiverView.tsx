@@ -27,7 +27,7 @@ const LABEL_PX_ACROSS = 96;
 const DIRECTIONS: { value: RiverLayout; label: string }[] = [{ value: "vertical", label: "Down" }, { value: "horizontal", label: "Across" }];
 
 /** The width of the frame the app is drawn in, followed as it changes (a pane that is dragged narrower, a window resized). */
-function useFrameWidth(): number {
+export function useFrameWidth(): number {
   const read = () => (typeof window === "undefined" ? 1024 : window.innerWidth);
   const [width, setWidth] = useState(read);
   useEffect(() => {

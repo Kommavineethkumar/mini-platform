@@ -12,7 +12,7 @@ import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
-import { River } from "./RiverView";
+import { River, useFrameWidth } from "./RiverView";
 import { FindTime } from "./FindTimeView";
 import { HoldFocusLine } from "./HoldFocusLine";
 import { dayLoads, weekSaid } from "./dayLoad";
@@ -22,6 +22,10 @@ import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
 import { DayTogether } from "./DayTogether";
+import { FitLine, FitPanel, PANEL_NARROW, TaskBlockRow } from "./FitPanel";
+import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
+import { blockSaid } from "./taskBlocks";
+import { goesBy } from "./findTime";
 import { ShareFreeDialog } from "./ShareFreeDialog";
 import type { OnlyMeRead } from "./shareFree";
 import { ImportDialog } from "./ImportDialog";
@@ -37,7 +41,7 @@ import { APPS_PATH, joinInMini } from "./live";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
-  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays,
+  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, taskIdOf, upNext, validEvent, weekDays, withoutTask,
   type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
 import {
@@ -631,6 +635,24 @@ export function App() {
   // "Type an event" (Labs) matches a "with" to these. The person themselves hosts what they make, so they are not among them.
   const otherNames = useMemo(() => known.filter((p) => p.id !== selfId).map((p) => p.name), [known, selfId]);
 
+  // "Fit my tasks" (Labs, useFitTasks.ts): tasks of the Board go into the open time of the week, written where the River's planned blocks go.
+  const width = useFrameWidth();
+  const fitWeek = useMemo<Span>(() => { const w = weekDays(anchor, weekStart); return { start: w[0] ?? anchor, end: addDays(w[6] ?? anchor, 1) }; }, [anchor, weekStart]);
+  const fitWhere = room ? planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: room.scope.kind, roomReadOnly: rs.readOnly }) : null;
+  const fit = useFitTasks({
+    on: labs.fitTasks, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12,
+    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
+    ready: rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading"), canWrite: fitWhere !== null,
+    week: fitWeek, drawn: { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) },
+    roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
+    onShowDay: (day, ask) => { setAnchor(day); if (ask) setView("day"); },
+    onCannot: setNotice,
+  });
+  // Only where the week is drawn and a block can stay on this device.
+  const fitShown = labs.fitTasks && fitWhere !== null && (view === "week" || view === "day");
+  const fitNarrow = width <= PANEL_NARROW;
+  const closeFit = () => { fit.setOpen(false); requestAnimationFrame(() => (document.querySelector<HTMLElement>(".schedule-app .fit-line button") ?? moreWrap.current?.querySelector("button"))?.focus({ preventScroll: true })); };
+
   // "Join meeting" (joinAction.ts): cleared on every render and set again only once there is a room (below), so a render
   // without one, or after a change of scope, never leaves a closure over the old events for the action to use.
   const joiner = useRef<((id: string | undefined) => Promise<JoinAnswer>) | null>(null);
@@ -770,8 +792,12 @@ export function App() {
       reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly }, ...(timing ? { timing } : {}) });
   };
 
+  /** Which of the person's tasks a block is for never goes to a room that others read, whatever is written there. */
+  const forRoom = (target: Room, value: ScheduleEvent): ScheduleEvent => (target.scope.kind === "personal" ? value : withoutTask(value));
+
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
   const change = (id: string, to: ScheduleEvent) => {
+    if (isGhost(id)) { fit.move(ghostKey(id), to.start); return; }
     const gesture = ++gridGesture.current;
     setNotice(null); setInfo(null); setSpoken(""); setQueuedGridRoom(undefined);
     const occ = occurrences.find((o) => o.id === id);
@@ -782,7 +808,7 @@ export function App() {
     if (!reviewed) return;
     try { reviewedRoom(source, reviewed.seq); }
     catch (e) { setNotice(explain(e)); return; }
-    const series = shiftSeries(source.value, occ.value, to);
+    const series = forRoom(target, shiftSeries(source.value, occ.value, to));
     const problem = eventProblem(series);
     if (problem) { setNotice(problem); return; }
     const onlyTime = ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0;
@@ -803,10 +829,11 @@ export function App() {
     });
   };
 
-  const saveNew = async (request: NewEvent, value: ScheduleEvent, visibility: Visibility) => {
+  const saveNew = async (request: NewEvent, given: ScheduleEvent, visibility: Visibility) => {
     if (roomContext.current !== scheduleContext()) throw new Error("This workspace changed. Reopen the event in the current schedule.");
     const target = roomFor(visibility === "me" && chooseVisibility);
     if (!target) throw new Error("Your Only me events are not available right now.");
+    const value = forRoom(target, given);
     const first = createAttempts.current.get(request);
     if (first && first !== target) throw new Error("The event may already be saved for the original audience. Check it there before changing who can see it.");
     const awaitingSync = "The event is queued for syncing and has not been confirmed.";
@@ -833,10 +860,11 @@ export function App() {
   };
 
   /** Save over the reviewed event. Changing visibility copies first, but never removes a newer source. */
-  const saveEdit = async (s: Stored, seq: number, value: ScheduleEvent, visibility: Visibility,
+  const saveEdit = async (s: Stored, seq: number, given: ScheduleEvent, visibility: Visibility,
     check: TimingReview | undefined): Promise<QueuedEditCheck | undefined> => {
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
     const source = reviewedRoom(s, seq);
+    const value = forRoom(roomFor(toPrivate) ?? source, given);
     if (toPrivate === s.private) {
       const currentEdit = () => !!check && check.id === s.id && timingWatch.current?.edit === check &&
         timingWatch.current.room === source && roomFor(false) === source && timingScope() === check.scope &&
@@ -1141,7 +1169,7 @@ export function App() {
     const left = review.read.skipped.length + review.plan.same + review.plan.changed.length;
     setInfo(`Imported ${eventsSaid(done)}${review.private ? " as Only me events" : ""}.${left > 0 ? ` ${left} in the file ${left === 1 ? "was" : "were"} left out.` : ""}`);
   };
-  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day");
+  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1256,8 +1284,9 @@ export function App() {
             {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
           </>}
-          {(labs.shareFree || (labs.everyonesDay && view === "day")) && <>
+          {(labs.shareFree || (labs.everyonesDay && view === "day") || fitShown) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
+            {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
             {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
           </>}
@@ -1402,6 +1431,8 @@ export function App() {
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
               now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} />
           )}
+          {fitShown && !fit.open && eventsRead && <FitLine fit={fit} now={now} week={fitWeek} />}
+          <div class="grid-side">
           {togetherShown ? (
             <DayTogether day={firstDay} stored={stored} entries={occurrences} faint={(o) => !!q && !matches(o.value, q)} me={me} allMine={scope.kind === "personal"}
               read={rs.status !== "loading" && onlyMeRead !== "opening"} onlyMe={onlyMeRead} offline={rs.status === "offline"} now={now} hour12={hour12}
@@ -1420,7 +1451,10 @@ export function App() {
             loads={loadsNow()}
             readOnly={!canCreate}
             draftAudience={defaultVisibility}
-            onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
+            ghosts={fitShown ? fit.ghosts : undefined}
+            onLeaveOut={(id) => fit.leaveOut(ghostKey(id).replace(/#[12]$/, ""))}
+            taskSaid={labs.fitTasks ? (o) => (o.private || scope.kind === "personal" ? blockSaid(o.value, fit.tasks, now) : null) : undefined}
+            onOpen={(id) => { if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
             onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
             onChange={change}
@@ -1433,6 +1467,11 @@ export function App() {
                 : "The event’s time changed while you were dragging. Your change wasn’t applied.");
             }}
           />}
+          {fitShown && fit.open && (
+            <FitPanel fit={fit} now={now} hour12={hour12} narrow={fitNarrow} onClose={closeFit}
+              week={fitWeek} goesBy={`${goesBy({ onlyMe: privateRoom !== null, offline: rs.status === "offline", unknown: [] })} Weekdays, 8 AM to 6 PM.`} />
+          )}
+          </div>
         </>
       )}
 
@@ -1476,6 +1515,8 @@ export function App() {
           openLinks={openMeetingLinks}
           finder={finderFor(editing.id)}
           elsewhere={elsewhere}
+          about={labs.fitTasks && (editing.private || scope.kind === "personal") && taskIdOf(editing.value) !== null
+            ? <TaskBlockRow value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined}
           onClose={() => setOpen(null)}
         />
       )}

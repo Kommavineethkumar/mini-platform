@@ -26,7 +26,19 @@ export class FakeRoom {
     return row;
   });
   remove = vi.fn(async (id: string) => { this.rows = this.rows.filter((r) => r.id !== id); this.tell(); });
-  batch = vi.fn(async () => {});
+  /** As the room does it on this device: in order, each against the version it was read at, and told of as it lands. */
+  batch = vi.fn(async (ops: { op: string; id: string; value?: unknown; ifSeq?: number }[], o?: { onApplied?: (i: number, seq: number) => void }): Promise<void> => {
+    let refused = false;
+    for (const [i, op] of ops.entries()) {
+      if (op.ifSeq !== undefined && op.ifSeq !== (this.get(op.id)?.seq ?? 0)) { refused = true; continue; }
+      const seq = ++this.seq;
+      const rest = this.rows.filter((r) => r.id !== op.id);
+      this.rows = op.op === "del" ? rest : [...rest, { id: op.id, value: op.value, seq }];
+      o?.onApplied?.(i, seq);
+    }
+    this.tell();
+    if (refused) throw new Error("Someone else changed it.");
+  });
   subscribe = () => () => {};
   close = () => {};
 }
@@ -43,6 +55,10 @@ export const lab = {
   call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
   apps: [] as { id: string }[],
   openView: vi.fn(),
+  /** The actions the apps here offer, and what an intent answers. */
+  actions: [] as string[],
+  sendIntent: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, handler: null })),
+  viewParams: new Set<(p: Record<string, unknown>, h?: { resume: boolean }) => void>(),
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
@@ -50,7 +66,8 @@ export const lab = {
   privateError: undefined as Error | undefined,
   kv: new Map<string, unknown>(),
   kvFails: false,
-  cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
+  cap: vi.fn(async (cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
+    if (cap === "actions.invoke") return lab.actions.map((id) => ({ id }));
     if (lab.kvFails) throw new Error("storage is off");
     if (op === "set") { lab.kv.set(input.key, input.value); return {}; }
     return { value: lab.kv.get(input.key) };
@@ -70,7 +87,8 @@ export const sdkMock = (real: object) => ({
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
     },
-    onViewParams: () => () => {},
+    onViewParams: (cb: (p: Record<string, unknown>, h?: { resume: boolean }) => void) => { lab.viewParams.add(cb); return () => { lab.viewParams.delete(cb); }; },
+    intents: { send: (req: unknown) => lab.sendIntent(req) },
     collab: {
       room: async (name: string) => {
         if (name === "schedule") return lab.shared;
@@ -126,6 +144,9 @@ export function setUp(now: number, width = 1200) {
   lab.call.mockReset().mockResolvedValue({});
   lab.apps = [];
   lab.openView.mockReset();
+  lab.actions = [];
+  lab.sendIntent.mockReset().mockResolvedValue({ ok: true, handler: null });
+  lab.viewParams.clear();
   root = document.createElement("div");
   document.body.append(root);
 }

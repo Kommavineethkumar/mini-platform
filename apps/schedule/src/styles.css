@@ -496,3 +496,70 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The word stays in sight at the left edge while the columns scroll under it. */
 .schedule-app .together-word { position: sticky; left: var(--gutter); display: inline-block; padding: var(--sp-05) var(--sp-15); color: var(--ok-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .schedule-app .together-open li { outline: 1px dashed CanvasText; outline-offset: -1px; } }
+
+/* ---------------------------------------------------------------- fit my tasks (Labs: labsFitTasks), beside Week and Day */
+.schedule-app .grid-side { flex: 1; display: flex; min-height: 0; min-width: 0; }
+.schedule-app .grid-side > :first-child { min-width: 0; }
+/* A proposed block is dashed all round and says so in words: nothing of it is on the schedule yet. */
+.schedule-app .ev.proposed { z-index: 2; }
+.schedule-app .ev.proposed .ev-body { border: var(--bw-md) dashed var(--accent); background: linear-gradient(var(--sel), var(--sel)), var(--ground); color: var(--ink); }
+.schedule-app .ev .task-mark { display: inline-flex; }
+.schedule-app .ev .task-said { font-weight: var(--fw-semibold); }
+
+.schedule-app .fit-panel { flex: none; width: 340px; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); outline: none; }
+.schedule-app .fit-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-25) var(--sp-25) var(--sp-15) var(--sp-35); }
+.schedule-app .fit-head h2 { margin: 0; font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.schedule-app .fit-head p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.fit-body { display: flex; flex-direction: column; gap: var(--sp-35); }
+.schedule-app .fit-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-15) var(--sp-35) var(--sp-35); }
+.fit-body h3 { margin: 0 0 var(--sp-15); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.fit-body p { margin: 0; }
+.fit-body ul { margin: 0; padding: 0; list-style: none; }
+.fit-by { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.fit-list { display: flex; flex-direction: column; }
+.fit-task { padding: var(--sp-2) 0; border-top: 1px solid var(--hair); }
+.fit-task:first-child { border-top: 0; padding-top: 0; }
+.fit-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+.fit-row > .mini-check { flex: 1; min-width: 0; }
+.fit-row > .mini-check > span:last-child { min-width: 0; }
+.fit-row > :last-child { flex: none; }
+/* Two lines of a long title, then a cut; the whole of it is in its tooltip. */
+.fit-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.fit-sub { display: flex; flex-direction: column; gap: 1px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fit-late { color: var(--warn-ink); }
+.fit-aside { display: flex; align-items: baseline; gap: var(--sp-1); }
+.fit-aside svg, .fit-warn svg, .fit-short svg { flex: none; align-self: center; }
+.fit-times { display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-1) 0 0 calc(16px + var(--sp-2)); }
+.fit-time { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); padding: 0 0 0 var(--sp-2); border: 1px dashed var(--accent); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.fit-when { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.fit-part, .fit-split { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.fit-warn { flex: 1 0 100%; display: flex; gap: var(--sp-1); padding-bottom: var(--sp-1); color: var(--warn-ink); overflow-wrap: anywhere; }
+.fit-short { align-items: flex-start; gap: var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
+.fit-short p { display: flex; gap: var(--sp-1); }
+.fit-short p svg { align-self: flex-start; margin-top: var(--sp-05); }
+.fit-none { margin: 0; padding: var(--sp-15) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.fit-slipped { padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); }
+.fit-slipped h3 { margin-bottom: var(--sp-05); color: var(--ink); }
+.fit-slip { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); }
+.fit-slip:last-child { border-bottom: 0; }
+.fit-slip-text { flex: 1; min-width: 0; }
+.fit-all { display: flex; flex-wrap: wrap; gap: var(--sp-15); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.fit-free { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); }
+.fit-free > span { min-width: 0; overflow-wrap: anywhere; }
+.fit-free .btn { flex: none; }
+.fit-foot { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.schedule-app .fit-panel .fit-foot { flex: none; padding: var(--sp-2) var(--sp-35) var(--sp-25); border-top: 1px solid var(--hair); }
+.fit-said { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--ink2); font-size: var(--fs-sm); }
+/* Empty, it stays in the page so that what appears in it is announced; it only gives its gap back. */
+.fit-said:has(> span:only-child:empty) { margin-bottom: calc(-1 * var(--sp-15)); }
+.fit-said span { min-width: 0; overflow-wrap: anywhere; }
+.fit-said .btn { flex: none; }
+.fit-do { display: flex; gap: var(--sp-15); }
+
+/* What a task's block offers, first in the event dialog. */
+.event-form .task-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-sm); }
+.event-form .task-row-said { flex: 1 1 auto; display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.event-form .task-row-said svg { flex: none; }
+.event-form .task-row-note { flex: 1 0 100%; color: var(--muted); }
+.event-form .task-row-note:empty { display: none; }
+@media (forced-colors: active) { .schedule-app .ev.proposed .ev-body { border-color: Highlight; } }
