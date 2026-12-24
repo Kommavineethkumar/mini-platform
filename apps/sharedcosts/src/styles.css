@@ -18,7 +18,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .first-says .problem { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .first-acts { display: flex; justify-content: center; }
 .first-more { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
-.figure { white-space: nowrap; }
 .reveal { display: contents; }
 
 /* ---------------------------------------------------------------- the head */

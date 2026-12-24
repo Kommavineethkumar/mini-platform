@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
-import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion, shortcutTitle } from "@mini/kit";
+import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion, useUnfold, shortcutTitle } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { askWords, isReachAsk } from "../core/app/reach";
@@ -13,7 +13,7 @@ import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lin
 import type { CapDraft, Turn } from "../core/types";
 import { type BuildStep, plainFailure } from "./BuildProgress";
 import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
-import { useActedSettle, useFolds } from "./motion";
+import { useActedSettle } from "./motion";
 import { useEnterSend } from "./useEnterSend";
 import { useNewestLine } from "./useNewestLine";
 import { QUIET_LINE } from "../core/app/noAnswer";
@@ -354,27 +354,37 @@ export function foldedTurns(count: number, head: number): number {
   return Math.min(count - SHOWN_TURNS, Math.max(0, head));
 }
 
+/** One of the older changes: a line, and the change in full while it is open. */
+function EarlierTurn({ turn, n, open, onToggle, view }: { turn: Turn; n: number; open: boolean; onToggle: () => void; view: () => ComponentChildren }) {
+  const row = useRef<HTMLLIElement>(null);
+  const pressed = useUnfold(row, open);
+  return (
+    <li ref={row}>
+      <button type="button" class="bd-earlier-row" aria-expanded={open} onClick={() => { pressed(); onToggle(); }}>
+        <span class="bd-earlier-n num">{n}</span><span class="ell">{splitPointed(turn.ask).said || turn.say}</span>
+      </button>
+      {open && view()}
+    </li>
+  );
+}
+
 /** The older changes of a long chat, one line each: the version and what was asked. A press opens that change in full. */
 function EarlierTurns({ turns, view }: { turns: readonly Turn[]; view: (i: number) => ComponentChildren }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
-  const fold = useFolds();
+  const box = useRef<HTMLElement>(null);
+  const pressed = useUnfold(box, open);
   const toggle = (id: string) => setShown((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
   return (
     // Inside the chat's live log: opening an old change is the person's own press, so it is not read out like news.
-    <section class="bd-earlier" aria-label="Earlier changes" aria-live="off">
-      <button type="button" class="bd-earlier-head" aria-expanded={open} onClick={(e) => { fold((e.currentTarget as HTMLElement).parentElement, open); setOpen(!open); }}>
+    <section ref={box} class="bd-earlier" aria-label="Earlier changes" aria-live="off">
+      <button type="button" class="bd-earlier-head" aria-expanded={open} onClick={() => { pressed(); setOpen(!open); }}>
         <Icon name={open ? "down" : "right"} size={12} />{turns.length} earlier changes
       </button>
       {open && (
         <ol class="bd-earlier-list">
           {turns.map((t, i) => (
-            <li key={t.id}>
-              <button type="button" class="bd-earlier-row" aria-expanded={shown.has(t.id)} onClick={(e) => { fold((e.currentTarget as HTMLElement).parentElement, shown.has(t.id)); toggle(t.id); }}>
-                <span class="bd-earlier-n num">{i + 1}</span><span class="ell">{splitPointed(t.ask).said || t.say}</span>
-              </button>
-              {shown.has(t.id) && view(i)}
-            </li>
+            <EarlierTurn key={t.id} turn={t} n={i + 1} open={shown.has(t.id)} onToggle={() => toggle(t.id)} view={() => view(i)} />
           ))}
         </ol>
       )}
