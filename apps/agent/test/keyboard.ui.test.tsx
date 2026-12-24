@@ -8,11 +8,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryItem } from "../src/core/memory";
 import type { Step } from "../src/core/types";
 import { AskCard, RequestCard } from "../src/ui/AskCard";
+import { ChangesPane } from "../src/ui/ChangesPane";
 import { Chat } from "../src/ui/Chat";
 import { Queue } from "../src/ui/Composer";
 import { Controller, type UiState } from "../src/ui/controller";
 import { FilesTree } from "../src/ui/FilesTree";
+import { FindInChat } from "../src/ui/FindInChat";
+import { JumpToLatest } from "../src/ui/JumpToLatest";
+import { Markdown } from "../src/ui/markdown";
 import { MemorySheet } from "../src/ui/MemorySheet";
+import { PanelSwitcher } from "../src/ui/Panel";
 import { Composer } from "../src/ui/parts";
 
 vi.mock("../src/ui/askBridge", async (orig) => ({ ...(await orig<typeof import("../src/ui/askBridge")>()), inShell: () => true, answerQuestion: vi.fn(async () => ({ ok: true })) }));
@@ -355,4 +360,85 @@ it("forgetting a note goes to the next one, and leaving an edit goes back to Edi
   expect(at().closest(".mem-item")?.textContent).toContain("Note a");
   await press(byLabel("Forget: Note a"));
   expect(at().getAttribute("role")).toBe("tab");
+});
+
+it("code wider than the chat can be scrolled with the keyboard; code that fits is no Tab stop", async () => {
+  const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(900);
+  const room = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+  try {
+    await act(() => render(<Markdown text={"```ts\nconst a = 1;\n```"} />, root));
+    await settle();
+    expect(must(root.querySelector<HTMLElement>(".md-pre")).tabIndex).toBe(0);
+    wide.mockReturnValue(300);
+    await act(() => render(<Markdown text={"```ts\nconst b = 2;\n```"} />, root));
+    await settle();
+    expect(root.querySelector(".md-pre")?.hasAttribute("tabindex")).toBe(false);
+  } finally { wide.mockRestore(); room.mockRestore(); }
+});
+
+describe("the Changes pane", () => {
+  const file = (path: string) => ({ path, index: ".", worktree: "M", staged: false, unstaged: true, untracked: false, conflicted: false });
+  const pane = async () => {
+    let paths = ["a.ts", "b.ts", "c.ts"];
+    const c = {
+      state: { conv: { id: "x" } }, mini: { ui: { openView() {} } }, gitRepo: () => ({ repo: "/r" }), openTerminalHere() {},
+      gitChanges: async () => ({ status: { repo: "/r", branch: "main", head: "a", upstream: null, ahead: 0, behind: 0, clean: false, files: paths.map(file) }, diff: { files: paths.map((path) => ({ path, additions: 1, deletions: 0, binary: false })), patch: null, truncated: false, additions: 1, deletions: 0, staged: false, base: null } }),
+      gitStage: async ([p]: string[]) => { paths = paths.filter((x) => x !== p); }, gitDiscard: async ([p]: string[]) => { paths = paths.filter((x) => x !== p); },
+    };
+    await act(async () => { render(<ChangesPane c={c as never} s={{ conv: { id: "x" }, sessions: {}, runs: {} } as never} />, root); });
+    await settle();
+  };
+  it("staging a file goes on to the next one", async () => {
+    await pane();
+    await press(byLabel("Stage b.ts"));
+    expect(root.querySelectorAll(".ag-change")).toHaveLength(2);
+    expect(at().title).toBe("c.ts");
+  });
+
+  it("Discard asks where the keyboard is: Escape goes back to the file, Discard goes on to the next", async () => {
+    await pane();
+    await press(byLabel("Discard changes to b.ts"));
+    expect(at().closest('[role="alertdialog"]')).toBeTruthy();
+    expect(at().textContent).toBe("Cancel");
+    await key("Escape");
+    expect(root.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(at()).toBe(byLabel("Discard changes to b.ts"));
+    await press(at());
+    await press(button("Discard"));
+    expect(root.querySelectorAll(".ag-change")).toHaveLength(2);
+    expect(at().title).toBe("c.ts");
+  });
+});
+
+describe("small things over the thread", () => {
+  it("Escape closes Find from any of its buttons, and typing goes on in the message box", async () => {
+    await act(() => render(<><FindInChat target={() => root} chatId="x" /><textarea id="ag-input" /></>, root));
+    await key("/");
+    await settle(40);
+    byLabel("Close find").focus();
+    await key("Escape");
+    expect(root.querySelector(".ag-find")).toBeNull();
+    expect(at()).toBe(box());
+  });
+
+  it("Jump to latest hands the keyboard to the message box as it goes", async () => {
+    const el = document.createElement("div");
+    for (const [k, v] of [["scrollHeight", 4000], ["clientHeight", 300], ["scrollTop", 0]] as const) Object.defineProperty(el, k, { configurable: true, writable: true, value: v });
+    await act(() => render(<><JumpToLatest target={() => el} /><textarea id="ag-input" /></>, root));
+    await press(must(root.querySelector<HTMLElement>(".ag-jump-latest")));
+    expect(root.querySelector(".ag-jump-latest")).toBeNull();
+    expect(at()).toBe(box());
+  });
+
+  it("picking a chat in the side panel's switcher puts the keyboard back on it", async () => {
+    const c = { open: vi.fn(), newChat: vi.fn() };
+    const s = { convs: [{ id: "a", title: "One", updatedAt: 2 }, { id: "b", title: "Two", updatedAt: 1 }], conv: { id: "a", title: "One" }, sessions: {}, runs: {} };
+    await act(() => render(<PanelSwitcher c={c as never} s={s as never} />, root));
+    const switcher = must(root.querySelector<HTMLElement>(".ag-switch-btn"));
+    await press(switcher);
+    await key("ArrowDown");
+    await press(at());
+    expect(c.open).toHaveBeenCalledWith("b");
+    expect(at()).toBe(switcher);
+  });
 });

@@ -83,7 +83,7 @@ export function useRovingRows<T extends HTMLElement = HTMLDivElement>(rowSelecto
     const sync = () => {
       const rows = list();
       if (!active?.isConnected) active = active ? rows[Math.min(place, rows.length - 1)] : rows.find((r) => r.hasAttribute("aria-current")) ?? rows[0];
-      place = Math.max(0, rows.indexOf(active!));
+      place = active ? Math.max(0, rows.indexOf(active)) : 0;
       for (const row of rows) for (const el of controls(row)) el.tabIndex = row === active ? 0 : -1;
     };
     const go = (row: HTMLElement | undefined) => { if (!row) return; active = row; sync(); controls(row)[0]?.focus(); };
