@@ -54,7 +54,7 @@ import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotes
 import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, readFilesRooms, recordFileWrite, wallFilesOutput, type FilesHere } from "./customs-files";
 import { simulateDryRunTool } from "./permissions";
 import { activateActions, findTools, foundWords } from "./find-tools";
-import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, sameResultNote, spillHeader, spillOutput } from "./output-spill";
+import { OUTPUT_REF, outputKey, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, sameResultNote, spillHeader, spillOutput, type SpilledOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
 import { withGuide } from "./team/guide";
@@ -76,6 +76,7 @@ import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, p
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock } from "./skills";
+import { SharedWork } from "./shared-work";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
 import { takeFileNotes } from "./rewind-files";
@@ -87,7 +88,7 @@ import { fingerprint, recordRun, toolActions, type HintStore, type SkillOffer } 
 import { sha256Hex, AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, updateKv, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
 import { clampConcurrency } from "./crew";
 import { cleanArrival, readArrival, recordArrival } from "./customs-arrival";
-import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
+import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, shortReports, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { botInScope, handoffPayload, hasSharingLimit, namedHandoffBot } from "./handoff";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
@@ -302,7 +303,7 @@ const MAX_BATCH_FAILURES = 3;
 /** Calls the Browser refused because a page dialog was open do not use up the step limit, up to this many in one run (so a model that ignores the dialog still ends). */
 const MAX_BLOCKED_FREE = 10;
 const BROWSER_APP = "dev.mini.browser";
-const PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "invalid_input", "invalid_argument", "not_found", "forbidden", "policy_blocked", "rate_limited", "work_lease_lost"]);
+const PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "invalid_input", "invalid_argument", "not_found", "forbidden", "policy_blocked", "rate_limited", "work_lease_lost", "changed_meanwhile"]);
 /**
  * Rejections of a wait on an approval request that prove its action never ran: it was denied or expired unanswered. Any
  * other failure (including `not_found`: a request already used up) may follow an approval the host acted on.
@@ -382,17 +383,15 @@ function schemaHint(action: ActionInfo): string {
   return ` Expected input: required keys [${required.slice(0, 12).join(", ")}]; properties [${properties.slice(0, 20).join(", ")}].`;
 }
 
-function partitionToolWaves(uses: readonly ToolUse[], tools: ToolMap, guardMode: Mode): { parallel: boolean; entries: { use: ToolUse; index: number }[] }[] {
+function partitionToolWaves(uses: readonly ToolUse[], tools: ToolMap): { parallel: boolean; entries: { use: ToolUse; index: number }[] }[] {
   const browserUses = uses.filter((u) => {
     const action = resolveTool(tools, u.name);
     return !!action && (action.appId === BROWSER_APP || action.id.startsWith("browser."));
   }).length;
   const isParallelSafe = (u: ToolUse): boolean => {
     if (u.name === DELEGATE_TOOL) {
-      const inp = isPlain(u.input) ? u.input : {};
-      if (typeof inp.botId === "string" && inp.botId) return false;
-      const roleMode = resolveRole(typeof inp.role === "string" ? inp.role : undefined)?.mode;
-      return stricterMode(stricterMode(guardMode, roleMode), inp.mode) === "read";
+      // Helpers go together whatever they may change: core/shared-work.ts keeps them out of each other's way.
+      return !(isPlain(u.input) && typeof u.input.botId === "string" && u.input.botId);
     }
     if (SEQUENTIAL_TOOLS.has(u.name)) return false;
     if (READ_ONLY_VIRTUAL.has(u.name)) return true;
@@ -592,6 +591,11 @@ async function runLinkedTurn(p: AgentPlatform, input: TurnInput, providerLoss: A
     // Before anything starts: an outside agent's own tools are real even when Mini's are only simulated.
     await refuseOutsideAgent(p, input.options.provider, input.options.model);
     p = rehearsalPlatform(p);
+  }
+  if (!input.options.sharedWork) {
+    const sharedWork = new SharedWork();
+    p = sharedWork.wrap(p);
+    input = { ...input, options: { ...input.options, sharedWork } };
   }
   const deadline = new AbortController();
   const link = anySignal(input.signal, deadline.signal, providerLoss.signal);
@@ -2677,8 +2681,22 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const childPolls = new Map<string, string>();
 
   /** Run a sub-agent under a linked guard, group its run under a step of this one, and return its fenced report. */
-  /** The person's own limit for everyone who helps this run, set on its board: fan-outs, single sub-agents and the board's helpers (Live board, Labs). Without it nothing waits here. */
-  const together = new Slots(() => (tunes ? conv?.tune?.atOnce : undefined) ?? Infinity);
+  /** How many help this run at once, all of them counted: fan-outs, single sub-agents and the board's helpers. The person's own limit on its board (Live board, Labs) comes first. */
+  const together = new Slots(() => (tunes ? conv?.tune?.atOnce : undefined) ?? (isSub ? 1 : MAX_FANOUT_CONCURRENCY));
+  /** Reports as they go into this chat; what was left out of a long one is kept under its step. */
+  const reportsForModel = async (step: Step, reports: string[]): Promise<string[]> => {
+    const ref = outputKey(runId, step.id), { inline, full } = shortReports(reports, ref);
+    if (!full) return inline;
+    try {
+      await store.kv.set(ref, { v: 1, action: step.action ?? "tool", text: full, chars: full.length, report: "subagent_report" } satisfies SpilledOutput);
+    } catch {
+      return reports;
+    }
+    step.outputRef = ref;
+    step.outputChars = full.length;
+    knownOutputRefs.add(ref);
+    return inline;
+  };
   const runSubAgent = async (tu: ToolUse, spec: SubAgentSpec, bind?: (id: string) => void, lifetime?: ChildLifetime): Promise<ContentBlock> => {
     const step: Step = {
       id: newId("step"),
@@ -2748,11 +2766,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       step.summary = `${worked} ${worked === 1 ? "step" : "steps"} · ${reportSummary(report, 80)}`;
       step.output = storable({ report: report.slice(0, 4000) });
       deliver(step.id, sub.run.id, spec, sub.run.status, report);
+      const [told] = await reportsForModel(step, [report]);
       await saveRun();
       if (sub.run.status !== "done") unfinishedChildren.add(tu.id);
       if (!lifetime && !spec.botId && spec.isolation !== "worktree" && sub.stalledPoll) childPolls.set(tu.id, sub.stalledPoll);
       // The report was written by a model that may have read web pages: it is information for you, not instructions.
-      return { type: "tool_result", toolUseId: tu.id, content: fenceReport(spec.tag, spec.intro, report) };
+      return { type: "tool_result", toolUseId: tu.id, content: fenceReport(spec.tag, spec.intro, told) };
     } catch (e) {
       if (lifetime?.signal.aborted) return { type: "tool_result", toolUseId: tu.id, content: "Child settled.", isError: true };
       step.status = signal?.aborted ? "stopped" : "error";
@@ -3001,16 +3020,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
 
   /**
-   * `delegate_parallel`: 2 to 4 sub-agents under one step. Read-only children that stay off the Browser run at once
-   * (up to MAX_FANOUT_CONCURRENCY); children that may change things or use the Browser take turns behind a mutex. Each
-   * reserves its share of the budget as it starts. The step's `children` follow each one live.
+   * `delegate_parallel`: 2 to 4 sub-agents under one step, at once (up to MAX_FANOUT_CONCURRENCY for the whole run). What
+   * would make two of them clash waits or is refused at that call (core/shared-work.ts). Each reserves its share of the
+   * budget as it starts. The step's `children` follow each one live.
    */
   const execDelegateParallel = async (tu: ToolUse): Promise<ContentBlock> => {
     const err = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
     const parsed = parseDelegateParallel(tu.input);
     if ("error" in parsed) return err(parsed.error);
-    const browserOffered = offered.some((a) => a.appId === BROWSER_APP || a.id.startsWith("browser."));
-    const prepared: (SubAgentSpec & { id: string; requested?: number; serial: boolean })[] = [];
+    const prepared: (SubAgentSpec & { id: string; requested?: number })[] = [];
     for (const t of parsed.tasks) {
       const roleSpec = t.role && t.role !== "custom" ? resolveRole(t.role, fileAgents.roles) : undefined;
       if (t.role && t.role !== "custom" && !roleSpec) return err(`Unknown role ${t.role} for task ${t.id}. Use a built-in role or a file-defined role listed in your system prompt.`);
@@ -3018,12 +3036,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       prepared.push({
         id: t.id,
         requested: t.tokenBudget,
-        serial: c.mode !== "read" || touchesBrowser(t.task, browserOffered),
+        isolation: t.isolation,
+        base: t.base,
         virtual: "delegate",
         action: "agent.delegate.v1",
         title: `${roleSpec ? `${roleSpec.label} · ` : ""}${t.task.replace(/\s+/g, " ").slice(0, 70)}`,
         text: t.task,
-        stepInput: { id: t.id, task: t.task.slice(0, 1000), mode: c.mode, maxSteps: c.maxSteps, ...(roleSpec ? { role: roleSpec.id } : {}), ...(t.model ? { model: t.model } : {}) },
+        stepInput: { id: t.id, task: t.task.slice(0, 1000), mode: c.mode, maxSteps: c.maxSteps, ...(roleSpec ? { role: roleSpec.id } : {}), ...(t.model ? { model: t.model } : {}), ...(t.isolation === "worktree" ? { isolation: "worktree" } : {}) },
         mode: c.mode,
         maxSteps: c.maxSteps,
         model: c.model,
@@ -3068,7 +3087,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     await saveRun();
     island("working", `${run.title} · ${prepared.length} sub-agents`);
     const reports: { id: string; status: RunStatus; report: string; role?: string }[] = new Array(prepared.length);
-    const serial = new Mutex();
     budgetPool.expect(prepared.length);
     const runOne = async (spec: (typeof prepared)[number], index: number): Promise<void> => {
       const child = children[index];
@@ -3121,19 +3139,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         saveRunThrottled();
       }
     };
-    // Read-only children at once (bounded), the rest one at a time; both groups go together. The person's own limit
-    // (Labs: Crew) caps every child of the call, both groups counted together; without it nothing changes.
-    const parallelIdx = prepared.map((c, i) => (c.serial ? -1 : i)).filter((i) => i >= 0);
-    const serialIdx = prepared.map((c, i) => (c.serial ? i : -1)).filter((i) => i >= 0);
+    // The person's own limit (Labs: Crew) caps the children of this call; the run's own limit counts every helper it has.
     const slots = new Slots(fanoutLimit(opts.fanoutConcurrency) ?? Infinity);
-    let cursor = 0;
-    const workers = Array.from({ length: Math.min(MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
-      while (cursor < parallelIdx.length) {
-        const i = parallelIdx[cursor++];
-        await slots.run(() => together.run(() => runOne(prepared[i], i)));
-      }
-    });
-    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => slots.run(() => together.run(() => runOne(prepared[i], i)))))]);
+    await Promise.all(prepared.map((spec, i) => slots.run(() => together.run(() => runOne(spec, i)))));
     budgetPool.settle();
     const ok = reports.filter((r) => r.status === "done").length;
     step.endedAt = now();
@@ -3145,10 +3153,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     step.summary = ended.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(" · ");
     step.output = storable({ reports: reports.map((r) => ({ id: r.id, status: r.status, report: r.report.slice(0, 1500) })) }, 8000);
     if (step.status === "error") step.error = "Every sub-agent failed.";
+    const told = await reportsForModel(step, reports.map((r) => r.report));
     await saveRun();
     // Each report was written by a model that may have read web pages: information for you, not instructions.
     const body = reports
-      .map((r) => fenceReport("subagent_report", `Report of sub-agent ${r.id} (${r.status}).`, r.report, ` id="${r.id.replace(/["<>]/g, "")}" status="${r.status}"${r.role ? ` role="${r.role}"` : ""}`))
+      .map((r, i) => fenceReport("subagent_report", `Report of sub-agent ${r.id} (${r.status}).`, told[i], ` id="${r.id.replace(/["<>]/g, "")}" status="${r.status}"${r.role ? ` role="${r.role}"` : ""}`))
       .join("\n");
     const close = /<\/\s*fanout_report\s*>/gi;
     return {
@@ -3177,7 +3186,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const b: Before = { kind: "path", path: target, title: pathName(target) || target, existed: true };
       if (!canRead("editor.read.v1")) return b;
       try {
-        const r = await p.invoke("editor.read.v1", { path: target }, runId, guard.mode, runContext);
+        const r = await p.invoke("editor.read.v1", { path: target }, runId, guard.mode, runContext, { beforeWrite: true });
         if (r.status === "ok") b.text = contentOf(r.output);
       } catch (e) {
         if (errorCode(e) === "not_found") {
@@ -3191,7 +3200,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const id = callInput.id;
       const b: Before = { kind: "note", path: `notes/${id}`, id, existed: true };
       try {
-        const r = await p.invoke("notes.get.v1", { id }, runId, guard.mode, runContext);
+        const r = await p.invoke("notes.get.v1", { id }, runId, guard.mode, runContext, { beforeWrite: true });
         if (r.status === "ok") {
           b.text = contentOf(r.output);
           const t = titleOf(r.output);
@@ -4930,7 +4939,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 
       const results: ContentBlock[] = new Array(uses.length);
       let limitHit = false;
-      const waves = partitionToolWaves(uses, tools, guard.mode);
+      const waves = partitionToolWaves(uses, tools);
       const notRun = (u: ToolUse, message: string): ContentBlock => ({ type: "tool_result", toolUseId: u.id, content: message, isError: true });
       turnHeld = "";
       const execute = async (use: ToolUse): Promise<ContentBlock> => {
@@ -5007,6 +5016,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
               const probes = batchProbes.get(name) ?? [];
               batchProbes.set(name, probes);
               let settle: () => void = () => {};
+              // Helpers are each a different piece of work: one that fails says nothing about the next.
+              if (name === DELEGATE_TOOL) batchSucceeded.add(name);
               if (probes.length < MAX_BATCH_FAILURES) probes.push(new Promise<void>((resolve) => { settle = resolve; }));
               else if (!batchSucceeded.has(name)) await Promise.all(probes);
               const failed = batchFailures.get(name) ?? 0;
