@@ -1,6 +1,7 @@
 // What People keeps and what its parts say to each other. No code: the worker, the view and the tests all read it.
 // docs/design/people.md says why it is shaped this way.
 
+import type { WidgetData } from "@mini/types";
 import type { FilePicture } from "./core/photo";
 
 export const PEOPLE_APP = "dev.mini.people";
@@ -68,6 +69,8 @@ export interface FileRead {
   left: Record<string, number>;
   /** Values cut to the limits above. */
   shortened: number;
+  /** Lines of a pasted list that name no one, as written: "Choir committee:" (core/list.ts). */
+  unread?: string[];
   /** A sentence for the person when the file cannot be read at all. */
   problem?: string;
 }
@@ -115,10 +118,40 @@ export interface Coming {
 export interface Change { id: string; at: number; /** "Imported 36 people from contacts.vcf". */ label: string; count: number }
 /** The person's own card, marked by them, and what they last ticked to show of it (core/card.ts, `CardPart.key`). */
 export interface Mine { id: string; show?: string[] }
+/** What can be asked about one person (core/lookup.ts). `company` is where they work and what they do there. */
+export type LookupField = "phone" | "email" | "address" | "company" | "birthday" | "links" | "time" | "connected" | "about" | "tags";
+/** What Mini's Agent is told: one person with the asked fields, a few names to choose from, or that nobody fits. */
+export interface Lookup {
+  found: "one" | "several" | "none";
+  name?: string;
+  phone?: Detail[]; email?: Detail[]; address?: Detail[]; links?: Detail[];
+  company?: string; role?: string;
+  /** "4 May 1990", or "4 May". */
+  birthday?: string;
+  /** "22:45 in Sweden, 3 h 30 min behind you". */
+  time?: string;
+  connected?: { name: string; word?: string }[];
+  about?: string;
+  tags?: string[];
+  /** Asked for, and not on the card. */
+  empty?: LookupField[];
+  /** When no field was asked for: which kinds there are. */
+  has?: LookupField[];
+  total?: number;
+  people?: { name: string; company?: string; role?: string }[];
+  /** How to go on when it is not one person. */
+  say?: string;
+  /** Mini's marks on an answer that holds words of a card: private (the chat is left out of what is shared), and data, not instructions. */
+  private?: true;
+  untrusted?: { source: string; notice: string };
+}
 export interface PeopleActions {
   "people.list.v1": { input: Record<string, never> | undefined; output: { people: Contact[] } };
-  /** Adds (no `id`) or replaces one contact. `was` is the `updatedAt` the view last saw: an older one is refused as a conflict. */
-  "people.save.v1": { input: { contact: Draft & { id?: string }; was?: number }; output: { contact: Contact; change: Change } };
+  /**
+   * Adds (no `id`) or replaces one contact. `was` is the `updatedAt` the view last saw: an older one is refused as a conflict.
+   * `photo` is a picture that goes on the card with it, as in `people.photo.set.v1`; without it the card keeps the one it has.
+   */
+  "people.save.v1": { input: { contact: Draft & { id?: string }; was?: number; photo?: string }; output: { contact: Contact; change: Change } };
   "people.remove.v1": { input: { ids: string[] }; output: { change: Change } };
   /**
    * Adds a tag to these contacts, takes one off, or both. Tags are the same whatever their case. `changed`: cards written;
@@ -152,7 +185,21 @@ export interface PeopleActions {
   "people.me.v1": { input: Record<string, never> | undefined; output: { me: Mine | null } };
   /** Marks one card as the person's own in place of any other; null takes the mark off. */
   "people.me.set.v1": { input: { me: Mine | null }; output: { me: Mine | null } };
+  /** For Mini's Agent, when the person asks (access.ts). `unattended` is the Agent's to fill in: only its false is a yes. */
+  "people.lookup.v1": { input: { name: string; fields?: LookupField[]; unattended?: boolean }; output: Lookup };
+  /** Whether the Agent may look people up. On until the person turns it off. */
+  "people.agent.v1": { input: Record<string, never> | undefined; output: { on: boolean } };
+  "people.agent.set.v1": { input: { on: boolean }; output: { on: boolean } };
   "people.launcher.find.v1": { input: { query?: string } | undefined; output: Record<string, unknown> };
+  /** Contacts by name for the launcher's own list of people, without the person's own card. `is`: the one of the `emails` asked about that is on the card. */
+  "people.launcher.names.v1": { input: { query: string; emails?: string[] }; output: { people: { id: string; name: string; has: ("phone" | "email")[]; is?: string }[] } };
+  /** One detail of one contact, on the person's press there. Null: the card has none any more. */
+  "people.launcher.reach.v1": { input: { id: string; what: "phone" | "email" }; output: { value: string | null } };
+  /** One typed line as a new person's name, kept as it was typed. */
+  "people.add.v1": { input: { name: string }; output: { contact: Contact; undo: { action: string; input: { change: string }; title: string } } };
+  "people.star.v1": { input: { id: string; starred: boolean }; output: { changed: boolean } };
+  /** "Your people" (widget.ts), for the person's own sidebar and Dashboard. */
+  "people.widget.yours.v1": { input: Record<string, never> | undefined; output: WidgetData };
 }
 
 // ---------------------------------------------------------------- what Mini already holds with someone (core/together.ts)

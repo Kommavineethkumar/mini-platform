@@ -11,13 +11,14 @@ import { createTeam } from "./teamRoom";
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve({}), collab: undefined as unknown, listeners: new Map<string, Set<Listener>>(),
-  shown: [] as unknown[], did: [] as string[], open: undefined as ((key: string) => void) | undefined,
+  shown: [] as unknown[], did: [] as string[], toasts: [] as { text: string; view?: unknown }[], front: undefined as ((active: boolean) => void) | undefined, settings: {} as Record<string, unknown>, open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.belongings" }, context: { workspace: "local:ws_1" }, view: { params: {} }, ui: { setTitle: () => {} }, typed: () => ({ call }), call, cap: (capability: string, op: string, args: unknown) => shell.cap(capability, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    onActive: (fn: (active: boolean) => void) => { shell.front = fn; fn(true); return () => {}; }, get settings() { return shell.settings; }, notify: { toast: async (t: { text: string }) => { shell.toasts.push(t); } },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
     shared: { did: (words: string, item: { key: string; title: string }) => { shell.did.push(`${item.title}: ${words}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
@@ -58,7 +59,7 @@ beforeEach(() => {
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.cap = async (capability, op, args) => (op === "getMany" ? host.ctx.cap(capability, op, args) : {});
-  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.did.length = 0;
+  shell.collab = team.collab; shell.listeners.clear(); shell.shown.length = 0; shell.did.length = 0; shell.toasts.length = 0; shell.settings = {};
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   Element.prototype.scrollIntoView = () => {};
   root = document.body.appendChild(document.createElement("div"));
@@ -351,6 +352,62 @@ it("makes a second change while the first is still on its way", async () => {
   expect(team.values()["i:1"]).not.toHaveProperty("holder");
 });
 
+describe("looking for what everyone has", () => {
+  const check = { kind: "check", ...asha, on: "2026-12-24" }, tent = { kind: "item", name: "Tent", owner: me };
+  it("is started by whoever manages, and each thing is answered for by who has it", async () => {
+    team.put("u1", "i:1", { ...drill, holder: { ...me, since: "2026-12-20" } });
+    team.put("me", "i:2", tent);
+    team.put("u1", "i:3", { ...camera, holder: { ...cleo, since: "2026-12-20" } });
+    await mount(team.scope("owner"));
+    await press("Studio");
+    await press("Check what is where");
+    expect(text()).toContain("Everyone in Studio is asked where the 3 shared things are");
+    await press("Ask everyone");
+    expect(team.values()["c:now"]).toEqual({ kind: "check", ...me, on: "2026-12-24" });
+    expect(text()).toContain("0 of 3 looked for.");
+    expect(rows("For you")).toEqual([expect.stringContaining("Do you still have it?"), expect.stringContaining("Is it still there?")]);
+    await press("I still have Drill");
+    expect(team.values()["s:1"]).toEqual({ kind: "seen", ...me, on: "2026-12-24" });
+    await press("TTent");
+    await press("I can't find it");
+    expect(team.values()["s:2"]).toEqual({ kind: "seen", ...me, on: "2026-12-24", not: true });
+    expect(text()).toContain("Not found by you, today");
+    expect(text()).toContain("2 of 3 looked for, 1 not found.");
+    await press("Show the 2 still to find");
+    expect(rows("Everything shared").map((r) => r.slice(0, 4))).toEqual(["CCam", "TTen"]);
+    await press("Show all things");
+    await press("I found it");
+    expect(team.values()["s:2"]).not.toHaveProperty("not");
+    await press("End the check");
+    expect(team.values()).not.toHaveProperty("c:now");
+    // The newest notice is first.
+    const undo = buttons().find((b) => nameOf(b) === "Undo");
+    await does(() => undo?.click());
+    expect(team.values()).toHaveProperty("c:now");
+  });
+  it("is not offered to someone who does not manage, who still answers", async () => {
+    team.put("me", "i:2", tent);
+    team.put("u1", "c:now", check);
+    await mount();
+    await press("Studio");
+    expect(text()).toContain("Asha asks everyone to look for what they have, since today.");
+    for (const no of ["Check what is where", "End the check"]) expect(buttons().map(nameOf)).not.toContain(no);
+    await press("Tent is there");
+    expect(text()).toContain("It was found.");
+  });
+  it("tells the owner what another did not find, until somebody has it in hand", async () => {
+    team.put("me", "i:2", tent);
+    team.put("u3", "s:2", { kind: "seen", ...cleo, on: "2026-12-23", not: true });
+    await mount();
+    await press("Studio");
+    expect(rows("For you")).toEqual([expect.stringContaining("Not found by Cleo, 23 Dec")]);
+    await press("TTent");
+    await press("Take it");
+    expect(rows("For you")).toEqual([]);
+    expect(team.values()).not.toHaveProperty("s:2");
+  });
+});
+
 describe("when nothing can be changed", () => {
   it("lets a viewer look and nothing else", async () => {
     team.put("u1", "i:1", drill);
@@ -396,4 +453,32 @@ it("opens the thing a teammate sent, or says that it is gone", async () => {
   expect(text()).toContain("Everyone in Studio sees this page.");
   await does(() => shell.open?.("i:9"));
   expect(text()).toContain("That thing is no longer shared.");
+});
+
+describe("told at once", () => {
+  const behind = () => does(() => shell.front?.(false));
+  it("says what is for me while another app is in front, and opens the thing", async () => {
+    team.put("u1", "i:camera", { ...camera, owner: me });
+    await mount();
+    await behind();
+    await does(() => { team.put("u3", "a:camera~u3", { kind: "ask", name: "Cleo" }); });
+    expect(shell.toasts).toEqual([{ text: "Cleo asks for Camera", action: "Open", view: { viewId: "main", params: { shared: "i:camera" } }, deliver: true }]);
+    // The same ask in other words is not told twice.
+    await does(() => { team.put("u3", "a:camera~u3", { kind: "ask", name: "Cleo", note: "For Friday" }); });
+    expect(shell.toasts).toHaveLength(1);
+  });
+  it("says nothing in front, of what was there before, of what is for others, or when it is switched off", async () => {
+    team.put("u1", "i:camera", { ...camera, owner: me });
+    team.put("u3", "a:camera~u3", { kind: "ask", name: "Cleo" });
+    await mount();
+    await behind();
+    await does(() => { team.put("u1", "i:drill", drill); });
+    await does(() => { team.put("u3", "i:drill", { ...drill, holder: { ...cleo, since: "2026-12-24" } }); });
+    await does(() => shell.front?.(true));
+    await does(() => { team.put("u1", "a:camera~u1", { kind: "ask", name: "Asha" }); });
+    await behind();
+    shell.settings = { tellAtOnce: false };
+    await does(() => { team.put("u1", "i:drill", { ...drill, holder: { ...me, since: "2026-12-24" } }); });
+    expect(shell.toasts).toEqual([]);
+  });
 });

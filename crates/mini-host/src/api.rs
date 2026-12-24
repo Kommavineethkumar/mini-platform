@@ -1391,14 +1391,19 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
-/// Takes the `input` and `output` schemas off a catalogue entry's actions. They are over half of the list's bytes and grow with
-/// every app, and only a call needs them: an installed app's are in `GET /apps` and `GET /actions`.
-fn without_action_schemas(entry: &mut Value) {
-    let Some(actions) = entry.get_mut("manifest").and_then(|m| m.get_mut("actions")).and_then(Value::as_array_mut) else { return };
-    for action in actions.iter_mut().filter_map(Value::as_object_mut) {
-        action.remove("input");
-        action.remove("output");
-    }
+/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas and its settings'
+/// `description` words. Together they are most of the list's bytes and grow with every app; an installed app's are in `GET /apps`
+/// (its schemas in `GET /actions` too). The settings themselves stay, since a listing says how many there are.
+fn without_installed_only(entry: &mut Value) {
+    let Some(manifest) = entry.get_mut("manifest") else { return };
+    let mut strip = |list: &str, keys: &[&str]| {
+        let rows = manifest.get_mut(list).and_then(Value::as_array_mut);
+        for row in rows.into_iter().flatten().filter_map(Value::as_object_mut) {
+            keys.iter().for_each(|k| drop(row.remove(*k)));
+        }
+    };
+    strip("actions", &["input", "output"]);
+    strip("settings", &["description"]);
 }
 
 async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, Query(q): Q) -> ApiResult<Response> {
@@ -1462,7 +1467,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
-    out.iter_mut().for_each(without_action_schemas);
+    out.iter_mut().for_each(without_installed_only);
     let payload = match unchecked {
         Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
         None => Value::Array(out),
@@ -2094,7 +2099,7 @@ async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<
 }
 
 async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
-    let mode = body.get("mode").and_then(|m| m.as_str()).map(String::from);
+    let mode = dispatch::call_mode(&body);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
     let pinned = match view_authority(&c)? {
         Some(view) => {
@@ -2113,6 +2118,7 @@ async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) 
     let claim = crate::surfaces::claim_for_invoke(&s, &c, &req.action)?; // a surface token's worker calls are narrowed too (AK7)
     let invoke = async {
         match pinned.as_ref() {
+            Some(app) if c.surface.is_none() => dispatch::invoke_from_view(&s, c.actor.clone(), req, mode, app).await,
             Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, mode, app).await,
             None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await,
         }
@@ -3703,6 +3709,20 @@ async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_catalogue_entry_leaves_out_what_only_an_installed_app_needs() {
+        let mut entry = json!({ "packageId": "dev.test.one", "manifest": {
+            "actions": [{ "id": "a.one.v1", "title": "One", "description": "Does one thing", "input": {}, "output": {} }],
+            "settings": [{ "key": "k", "title": "K", "type": "boolean", "description": "What K does" }],
+        } });
+        without_installed_only(&mut entry);
+        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One", "description": "Does one thing" }]));
+        assert_eq!(entry["manifest"]["settings"], json!([{ "key": "k", "title": "K", "type": "boolean" }]));
+        let mut bare = json!({ "packageId": "dev.test.two" });
+        without_installed_only(&mut bare);
+        assert_eq!(bare, json!({ "packageId": "dev.test.two" }));
+    }
 
     /// `GET /models/acp` reads the namespace in one query and answers exactly what the `kv_list` + per-key `kv_get`
     /// loop answered: same rows, same (key) order, nothing outside the `acp_` prefix, for 0, 1 and many rows.

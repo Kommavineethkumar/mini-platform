@@ -26,6 +26,10 @@ body { overflow: hidden; background: var(--ground); }
 .bar { min-height: 44px; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-5) var(--sp-15); }
 .dash.embedded .bar { min-height: 40px; padding: var(--sp-15) var(--sp-5) var(--sp-1); }
 @media (max-width: 520px) { .bar .edit-hint { display: none; } }
+/* Once the page is scrolled its tiles go under the bar: a line says where, so none of them looks cut off. */
+.bar { position: relative; }
+.bar::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--hair); opacity: 0; transition: opacity var(--dash-hover) ease; }
+.dash[data-scrolled] > .bar::after { opacity: 1; }
 .bar h1 { margin: 0 var(--sp-15) 0 0; font-size: var(--fs-lg); line-height: 22px; font-weight: var(--fw-semibold); letter-spacing: -0.015em; }
 .bar .grow { flex: 1; }
 .bar-btns { margin-inline-start: auto; display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; justify-content: flex-end; }
@@ -38,14 +42,16 @@ body { overflow: hidden; background: var(--ground); }
 .setup-wrap { max-width: 1400px; margin: 0 auto var(--sp-3); }
 .send-checks { margin-top: var(--sp-3); }
 /* What do you want to do first? (ui/FirstCard.tsx) */
-.fc { container-type: inline-size; position: relative; box-sizing: border-box; max-width: 720px; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-4); }
+.fc { container-type: inline-size; position: relative; box-sizing: border-box; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-4); }
 .fc[data-quiet]:not(:has(.fc-goals)) { padding: var(--sp-15) var(--sp-2); }
 .fc-h { margin: 0 var(--sp-8) var(--sp-3) 0; font-size: var(--fs-lead); line-height: 1.35; font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .fc-x { position: absolute; top: var(--sp-25); inset-inline-end: var(--sp-25); }
 .fc[data-quiet]:not(:has(.fc-goals)) .fc-x { top: calc(var(--sp-15) + (38px - var(--icon-hit)) / 2); inset-inline-end: var(--sp-15); }
 .fc[data-quiet]:not(:has(.fc-goals)) .fc-more { inset-inline-end: 40px; }
 .fc-goals, .fc-steps { list-style: none; margin: 0; padding: 0; }
-.fc-goals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--sp-2); }
+.fc-goals { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+@container (min-width: 540px) { .fc-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 1040px) { .fc-goals { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .fc-goals li { display: flex; min-width: 0; }
 .fc-goal { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); min-height: 60px; padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--c-tile-r, var(--r-lg)); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .fc-goal:hover { background-image: linear-gradient(var(--hover), var(--hover)); box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair2)); }
@@ -158,6 +164,9 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .li-main.static { cursor: default; }
 .li-dot { width: 6px; height: 6px; border-radius: var(--r-round); flex: none; }
 .li-ic { display: inline-flex; flex: none; color: var(--muted); }
+/* Recent activity: an app's icon or a mark in the same square, so the names line up. */
+.ra-ic { width: 18px; justify-content: center; }
+.ra-ic[data-bad] { color: var(--danger-ink); }
 .li-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .li-t { font-size: var(--fs-body); line-height: 17px; font-weight: var(--fw-medium); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .li-t.wrap { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -204,10 +213,10 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 
 .composer {
   display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-xl);
-  background: var(--raised); box-shadow: var(--card-lift);
+  background: var(--raised); box-shadow: var(--field-ring), var(--card-lift);
   transition: box-shadow var(--dash-hover) ease;
 }
-.composer:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--hair3), var(--card-lift); }
+.composer:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring), var(--card-lift); }
 .c-in { width: 100%; min-width: 0; min-height: 24px; padding: var(--sp-1) var(--sp-05); border: 0; outline: none; background: transparent; font: inherit; font-size: var(--fs-title); line-height: 1.4; color: var(--ink); }
 .c-in::placeholder { color: var(--faint); }
 .c-bar { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
@@ -234,7 +243,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .greet .c-bar { min-height: 28px; }
 .cap-tile { flex: 1; gap: var(--sp-1); padding: 0; background: transparent; box-shadow: none; }
 .dark .cap-tile, .cap-tile:focus-within, .dark .cap-tile:focus-within { box-shadow: none; }
-.cap-tile .cap-in { flex: 1; min-height: 28px; max-height: none; padding: var(--sp-15) var(--sp-2); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-body); }
+.cap-tile .cap-in { flex: 1; min-height: 28px; max-height: none; padding: var(--sp-15) var(--sp-2); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ background: var(--fill); box-shadow: var(--field-ring); font-size: var(--fs-body); }
 .cap-tile .cap-in:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .cap-tile .c-bar { flex: none; min-height: 28px; }
 /* A medium greeting has room for one line and one row under it. */
@@ -928,6 +937,8 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .gl-meta { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 /* One goal by itself (ui/GoalPanel.tsx). */
 .gp-way { display: flex; flex-direction: column; gap: var(--sp-15); }
+/* The words take their width from a row on the card; in this column that would be their height. */
+.gp-way > .gl-where { flex: none; }
 .gp-to { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .gp-to > :first-child { flex: 1 1 0; min-width: 0; }
 .gp-steps { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); min-height: var(--field-h); margin-top: calc(var(--fs-sm) * var(--lh) + var(--sp-1)); } /* beside the box, not its label */

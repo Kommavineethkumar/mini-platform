@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { awayId, doneId, factsId, thanksId, turnId } from "../src/shared";
+import { awayId, doneId, factsId, handId, partsId, thanksId, turnId } from "../src/shared";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
@@ -185,6 +185,74 @@ describe("while the shared list is in front", () => {
   });
 });
 
+describe("a chore with parts", () => {
+  const kitchen = (more = {}) => bins({ name: "Clean the kitchen", parts: ["Counters", "Floor"], ...more });
+  const box = (label: string) => { const b = [...document.querySelectorAll<HTMLInputElement>(".ch-parts input")].find((i) => i.closest("label")?.textContent?.startsWith(label)); if (!b) throw new Error(`No part “${label}”`); return b; };
+  const flip = async (label: string) => { await act(async () => { box(label).click(); }); await settle(); };
+  const asha = (...parts: string[]) => put("asha", partsId("bins1", "asha"), { name: "Asha", round: "2026-12-10", parts });
+  const open = async (more = {}) => { await put("asha", factsId("bins1"), kitchen(more)); await mount(); await press("Clean the kitchen"); };
+  it("gets them when it is added, one on each line, and changes them later without losing what else it is", async () => {
+    await mount();
+    await press("Add shared chore"); await type("What needs doing", "Clean the kitchen"); await press("More details");
+    await type("Parts, one on each line", "Counters\n- Floor\n\nfloor");
+    await press("Add chore");
+    const id = ids()[0] ?? "", now = () => team.all("chores").find((e) => e.id === id)?.value;
+    expect(now()).toMatchObject({ name: "Clean the kitchen", parts: ["Counters", "Floor"] });
+    await press("More for Clean the kitchen"); await press("Edit");
+    await type("Notes", "Mop is in the hall"); await press("Save changes");
+    expect(now()).toMatchObject({ notes: "Mop is in the hall", parts: ["Counters", "Floor"] });
+    await press("More for Clean the kitchen"); await press("Edit");
+    await type("Parts, one on each line", ""); await press("Save changes");
+    expect(now()).toMatchObject({ notes: "Mop is in the hall" }); expect(now().parts).toBeUndefined();
+    await press("Undo");
+    expect(now().parts).toEqual(["Counters", "Floor"]);
+  });
+  it("keeps the form with what to put right when a part is too long", async () => {
+    await mount();
+    await press("Add shared chore"); await type("What needs doing", "Clean the kitchen"); await press("More details");
+    await type("Parts, one on each line", "x".repeat(61)); await press("Add chore");
+    expect(dialog()).toContain("A part can be 60 letters long at most."); expect(ids()).toEqual([]);
+  });
+  it("shows everyone how far it is, and lets each person untick only what they did", async () => {
+    await open(); await asha("Counters");
+    expect(row("bins1")).toContain("1 of 2 parts done");
+    expect([box("Counters").checked, box("Counters").disabled, box("Floor").checked, box("Floor").disabled]).toEqual([true, true, false, false]);
+    expect(dialog()).toContain("CountersAsha");
+    await put("asha", factsId("bins1"), kitchen({ parts: ["Counters", "Floor", "Bin"] }));
+    await flip("Floor");
+    expect(dialog()).toContain("FloorYou"); expect(row("bins1")).toContain("2 of 3 parts done");
+    expect(shell.did.mock.calls.map(([w]) => w)).toEqual(["did a part of it"]);
+    await flip("Floor");
+    expect(ids()).not.toContain(partsId("bins1", "me1")); expect(row("bins1")).toContain("1 of 3 parts done");
+  });
+  it("is done with the last part, by everyone who did one, and Undo takes that back", async () => {
+    await open(); await asha("Counters"); await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1 });
+    await flip("Floor");
+    expect(dialog()).toContain("Ashalast did it today");
+    expect(text() + document.body.textContent).toContain("Marked done: Clean the kitchen");
+    expect(team.all("chores").find((e) => e.id === doneId("bins1", TODAY, "me1"))?.value).toEqual({ name: "Ben", with: [{ id: "asha", name: "Asha" }] });
+    expect(dialog()).toContain("You, with Asha"); expect(row("bins1")).toContain("last done today by Asha and you");
+    expect([box("Floor").checked, box("Floor").disabled]).toEqual([true, true]);
+    await press("Undo");
+    expect(ids()).not.toContain(doneId("bins1", TODAY, "me1")); expect([box("Counters").checked, box("Floor").checked]).toEqual([true, false]);
+    expect(row("bins1")).toContain("1 of 2 parts done");
+  });
+  it("counts whoever did a part when Done is pressed with some left, and says so when it was not saved", async () => {
+    await open(); await asha("Counters");
+    team.state.refuse = Object.assign(new Error("room says no"), { collabCode: "collab_offline" });
+    await flip("Floor");
+    expect(document.body.textContent).toContain("Mini cannot reach your team just now."); expect(ids()).not.toContain(partsId("bins1", "me1"));
+    team.state.refuse = undefined;
+    await press("Mark Clean the kitchen done");
+    expect(team.all("chores").find((e) => e.id === doneId("bins1", TODAY, "me1"))?.value.with).toEqual([{ id: "asha", name: "Asha" }]);
+  });
+  it("can only be looked at by a viewer", async () => {
+    team.say(team.scope({ role: "viewer" }));
+    await open(); await asha("Counters");
+    expect([box("Counters").disabled, box("Floor").disabled]).toEqual([true, true]); expect(dialog()).toContain("CountersAsha");
+  });
+});
+
 describe("sharing one's own", () => {
   const add = async () => {
     const r = await run("chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months", notes: "White vinegar" }) as { chore: { id: string } };
@@ -274,6 +342,76 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("Your turn");
     await press("Leave the turns");
     expect(ids()).not.toContain(turnId("bins1", "me1"));
+  });
+  it("asks for a hand with a word, and hears who does it", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await mount();
+    await press("More for Take out the bins"); await press("Ask for a hand…");
+    expect(dialog()).toContain("Anyone in Flat 4 can do “Take out the bins” this time. Your place in the turns stays.");
+    await type("A word with it (optional)", "x".repeat(400)); await press("Ask");
+    expect(dialog()).toContain("The note"); // too long: it stays, with what was typed
+    await type("A word with it (optional)", "I am back late on Thursday"); await press("Ask");
+    expect(row("bins1")).toContain("You asked for a hand");
+    expect(shell.did.mock.calls.at(-1)?.[0]).toBe("asks for a hand with a chore");
+    await press("Take out the bins");
+    expect(dialog()).toContain("I am back late on Thursday"); expect(has("Never mind")).toBe(true); expect(has("Ask for a hand")).toBe(false);
+    await put("asha", handId("bins1", "asha"), { name: "Asha", for: "me1", round: "2026-12-10" });
+    expect(row("bins1")).toContain("Asha does it for you"); expect(dialog()).toContain("Asha does it for you"); expect(has("Never mind")).toBe(false);
+    await put("asha", doneId("bins1", TODAY, "asha"), { name: "Asha" });
+    expect(row("bins1")).not.toContain("Asha does it for you"); expect(has("Say thanks to Asha")).toBe(true);
+  });
+  it("does it this time for whoever asked, without joining the turns, and can still say no", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1, ask: { round: "2026-12-10" } });
+    await mount();
+    expect(row("bins1")).toContain("Asha asks for a hand");
+    await press("More for Take out the bins"); await press("I’ll do it");
+    expect(row("bins1")).toContain("You do it for Asha"); expect(ids()).not.toContain(turnId("bins1", "me1"));
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Flat 41 waiting for you");
+    await press("Undo");
+    expect(row("bins1")).toContain("Asha asks for a hand");
+    await press("Take out the bins"); await press("I’ll do it, for Asha");
+    await press("I can’t after all");
+    expect(dialog()).toContain("Asha asks for a hand"); expect(ids()).not.toContain(handId("bins1", "me1"));
+  });
+  it("shows who does what in the weeks to come, copies it as text, and opens a chore from there", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await mount();
+    const copied = vi.fn(async (_text: string) => {});
+    vi.spyOn(navigator, "clipboard", "get").mockReturnValue({ writeText: copied } as unknown as Clipboard);
+    await press("More"); await press("Who does what");
+    expect(dialog()).toContain("The next four weeks in Flat 4, if each chore is done on its day. 2 turns are yours.");
+    expect(dialog()).toContain("Next 7 daysTake out the binsYou today"); expect(dialog()).toContain("31 December to 6 JanuaryTake out the binsAsha on Thursday");
+    // It follows the list while it is open.
+    await put("asha", awayId("asha"), { name: "Asha", times: [{ from: "2026-12-30", until: "2027-01-02" }] });
+    expect(dialog()).toContain("31 December to 6 JanuaryTake out the binsYou on Thursday");
+    await press("Copy as text");
+    expect(copied.mock.calls[0]?.[0]).toContain("Who does what in Flat 4\n\n24 to 30 December\n- Take out the bins: Ben on Thursday");
+    expect(dialog()).toContain("Copied.");
+    copied.mockRejectedValue(new Error("not here"));
+    await press("Copy as text"); expect(dialog()).toContain("Mini could not copy it here.");
+    await press("Take out the bins: You today");
+    expect(dialog()).toContain("Taking turns"); expect(dialog()).not.toContain("Next 7 days");
+  });
+  it("lets someone who may only look see the weeks to come, and change nothing from that menu", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    team.say(team.scope({ role: "viewer" }));
+    await mount();
+    await press("More");
+    expect(has("Who does what")).toBe(true); expect(has("Ideas")).toBe(false); expect(has("Say when you are away")).toBe(false);
+  });
+  it("does not take on what someone else took a moment before", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1, ask: { round: "2026-12-10" } });
+    await mount();
+    await press("More for Take out the bins");
+    await put("cara", handId("bins1", "cara"), { name: "Cara", for: "asha", round: "2026-12-10" });
+    if (has("I’ll do it")) await press("I’ll do it");
+    expect(row("bins1")).toContain("Cara does it for Asha"); expect(ids()).not.toContain(handId("bins1", "me1"));
   });
   it("gives the turns of someone who is away to the others, and takes them back", async () => {
     await put("asha", factsId("bins1"), bins());
@@ -448,7 +586,7 @@ describe("when it cannot be changed or reached", () => {
     await mount();
     expect(text()).toContain("You can look at these chores but not change them.");
     await press("Take out the bins");
-    expect(buttons().map(nameOf).filter((n) => /^(mark|done|i did|not now|say|take turns|pass|leave|add|more|change)/i.test(n))).toEqual([]);
+    expect(buttons().map(nameOf).filter((n) => /^(mark|done|i did|not now|say|take turns|pass|leave|add|more for|change|ideas)/i.test(n))).toEqual([]);
   });
   it("says so when the team cannot be reached", async () => {
     team.state.unreachable = true;

@@ -263,6 +263,12 @@ body {
   align-items: center;
   gap: var(--sp-15);
 }
+/* On the narrowest phones the three stay on one line: Cancel alone under them read as something else. */
+@media (max-width: 340px) {
+  .stage-card.timer .actions { gap: var(--sp-05); }
+  .stage-card.timer .actions .cta { padding-inline: var(--sp-35); }
+  .stage-card.timer .actions .sec-btn { padding-inline: var(--sp-25); }
+}
 /* When the block ends and the button that moves it, on one quiet line under the dial. */
 .ends-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: var(--sp-1); }
 .ends-row:empty { display: none; }
@@ -363,7 +369,6 @@ body {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.focus > .stats { max-width: 540px; } /* style-ok: wider than the timer card, so they stay on one line where the window has room */
 /* Three or more may take a second line, which must not begin with a dot: room between them parts them instead. */
 .stats:has(> .stat:nth-child(3)) { gap: var(--sp-1) var(--sp-4); }
 .stats:has(> .stat:nth-child(3)) > .stat::before { content: none; }
@@ -686,7 +691,7 @@ body {
 .planned-row .mini-linkbtn { flex: none; }
 
 /* What a block of to-dos is for, under the timer and once it has ended (BlockTodosView.tsx). */
-.block-todos { width: min(100%, 340px); text-align: start; }
+.block-todos { width: min(100%, 380px); text-align: start; }
 .block-todos .planned-t { white-space: normal; text-wrap: pretty; overflow-wrap: anywhere; }
 .block-todos .ticked .planned-t { color: var(--muted); }
 .block-todo-acts { flex: none; display: flex; gap: var(--sp-3); }

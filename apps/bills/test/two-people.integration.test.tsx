@@ -8,11 +8,16 @@ import { team, until } from "../../../tools/e2e/two-people";
 import type { Value } from "../src/teamSubs";
 
 const APP = "dev.mini.bills";
-const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ");
+/** A screen reader hears a comma where a dot is drawn. */
+const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ").replaceAll(" · , ", " · ");
 
 /** Bills' own page, on this person's `mini`. Every page has its own copy of the app. */
 async function openApp(mini: Mini) {
   vi.resetModules();
+  // Nothing here puts another app in front of this one, so the test says when that is so.
+  let front = (_active: boolean) => {};
+  const notices = vi.spyOn(mini.notify, "toast");
+  vi.spyOn(mini, "onActive").mockImplementation((cb) => { front = cb; cb(true); return () => {}; });
   vi.doMock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini }));
   const [{ App }, { h, render }] = await Promise.all([import("../src/App"), import("preact")]);
   const root = document.createElement("div");
@@ -22,7 +27,8 @@ async function openApp(mini: Mini) {
   const find = (name: string, at: ParentNode = root) => [...at.querySelectorAll<HTMLButtonElement>("button,[role=menuitem]")].find((b) => (b.getAttribute("aria-label") ?? words(b)).trim().includes(name) && !b.disabled);
   const press = async (name: string, at?: ParentNode) => { (await until(`the button ${name}`, () => find(name, at))).click(); };
   return {
-    root, find, press,
+    root, find, press, front: (active: boolean) => front(active),
+    told: () => notices.mock.calls.map(([t]) => (typeof t === "string" ? t : t.text)),
     anywhere: (name: string) => press(name, document),
     fill: async (label: string, value: string) => {
       const input = await until(label, () => [...document.querySelectorAll<HTMLInputElement>("input,textarea")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label)));
@@ -39,10 +45,10 @@ const day = (n: number) => new Date(Date.now() + n * 864e5).toLocaleDateString("
 it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it and decide about it", async () => {
   // Beside the list, so that both can be read.
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: /min-width/.test(q), media: q, addEventListener() {}, removeEventListener() {} }));
-  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
   try {
     const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openApp(mini)) }; };
-    await t.of("Asha").action("bills.currency.set.v1", { currency: "EUR" });
+    for (const who of ["Asha", "Ben"]) await t.of(who).action("bills.currency.set.v1", { currency: "EUR" });
     await t.of("Asha").action("bills.add.v1", { name: "Hosting", amount: 240, howOften: "1 year", next: day(20), cancelDaysBefore: 7, paidWith: "Visa 4242", note: "On my own card" });
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
     const teamTab = async (p: typeof asha) => { const tab = await until("the team's tab", () => [...p.root.querySelectorAll<HTMLElement>("[role=tab]")].pop()); tab.click(); };
@@ -103,6 +109,43 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     expect(copy.me).toBe(t.of("Asha").id);
     // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
     expect(await t.of("Asha").action("bills.team.v1", {})).toMatchObject({ count: 1, subscriptions: [{ name: "Hosting", state: "to cancel", cost: 300, costBefore: [{ cost: 240, currency: "EUR" }], lookedAfterBy: "You", notNeededBy: ["Ben"] }] });
+
+    // Ben asks for one that nobody pays for yet. Asha would use it, and pays for it from then on.
+    await ben.press("Add a subscription");
+    (await until("the choice", () => [...document.querySelectorAll<HTMLElement>("[role=radio]")].find((r) => words(r).includes("Ask for it first")))).click();
+    await ben.fill("Name", "Figma");
+    await ben.fill("Amount (€)", "15");
+    for (const p of [asha, vic]) p.front(false);
+    await ben.anywhere("Ask Studio");
+    // Asha looks after the workspace and has another app in front: she is told, by the host of her own Mini. Vic is not.
+    await until("the notice", () => asha.told().includes("Ben asks the team to pay for Figma"));
+    asha.front(true); ben.front(false);
+    for (const p of [asha, vic]) await p.says("Ben asked for it today · 1 would use it");
+    expect(vic.find("I would use Figma")).toBeUndefined();
+    await asha.press("I would use Figma");
+    await ben.says("2 would use it");
+    await asha.press("Figma, ");
+    await asha.press("We pay for it now");
+    await asha.fill("Renews next", day(30));
+    await asha.anywhere("Add it");
+    for (const p of [ben, vic]) await p.says("Asha looks after it · 2 use it");
+    await until("the notice for Ben", () => ben.told().length > 0);
+    expect([asha.told(), ben.told(), vic.told()]).toEqual([["Ben asks the team to pay for Figma"], ["The team pays for Figma now, which you asked for"], []]);
+
+    // Asha asks everyone whether they use what Ben added. Ben is asked on top of his list, and Vic, who may only look, is not.
+    await ben.press("Add a subscription");
+    await ben.fill("Name", "Miro");
+    await ben.fill("Amount (€)", "8");
+    await ben.fill("Renews next", day(25));
+    await ben.anywhere("Add it");
+    await asha.press("Miro, ");
+    asha.front(false);
+    await asha.press("Ask everyone if they use it");
+    await ben.says("Do you use this?");
+    expect(vic.find("I use Miro")).toBeUndefined();
+    await ben.press("I use Miro");
+    await asha.says("You asked everyone today. 1 has answered.");
+    await until("answered", () => !words(ben.root).includes("Do you use this?"));
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");

@@ -172,6 +172,8 @@ export interface Settings {
   labsFrameRefused: boolean;
   /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
   labsPageChecks: boolean;
+  /** Labs, Calls this page makes (pagecalls/): what a page asks its server for, which failed or were slow, and what one press caused. Off by default. */
+  labsPageCalls: boolean;
   /** Labs, Controls for what's playing (player.ts, core/player.ts): the shell's top bar shows what plays in a tab that is not in front, with its controls. Off by default. */
   labsPlayer: boolean;
   /** Labs, Translate a page (translateLab.ts, pageTranslate.ts): the page's own words change into another language in place, through the person's model, when they press Translate. Off by default. */
@@ -222,6 +224,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsCollect: false,
   labsFrameRefused: false,
   labsPageChecks: false,
+  labsPageCalls: false,
   labsPlayer: false,
   labsTranslate: false,
   translateTo: "",
@@ -285,6 +288,8 @@ export const KV = {
   askSystem: "browser.askSystem",
   /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
   closed: "browser.closed",
+  /** Labs, Projects (core/projectTabs.ts): closed pages of the person's projects, as they were. Never from private or agent tabs. */
+  projectTabs: "browser.projectTabs",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */
   engine: "browser.engine",
   /** Project profiles (core/identity.ts `ProjectProfile[]`). */
@@ -320,6 +325,10 @@ export const KV = {
    * so listing this prefix lists every site that has agent storage. Never written from private tabs.
    */
   agentStoragePrefix: "browser.agentStorage.",
+  /** Labs, Projects (projectTrail.ts): a prefix, one key for each project, with the addresses of the pages that belong to it. Addresses only; never from private or agent tabs. */
+  projectTrailPrefix: "browser.projectTrail.",
+  /** Labs, Projects: whether the person's lists last showed only the project they were in. */
+  projectOnly: "browser.projectOnly",
 } as const;
 
 export const HISTORY_CAP = 5000;

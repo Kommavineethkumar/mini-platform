@@ -6,8 +6,10 @@ import { mini, type CollabOp, type CollabRoom, type CollabScope } from "@mini/sd
 import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
+import { CHECK_KEY, type Check, checkOf, type Seen, seenKey } from "./check";
 import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
 import { problem } from "./thing";
+import { useNews } from "./useNews";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
 /** After this long without an answer the page says so. */
@@ -55,6 +57,12 @@ export interface Equipment {
   stop: (row: Row) => Promise<Back>;
   ask: (row: Row, note: string) => Promise<Back>;
   unask: (row: Row) => Promise<Back>;
+  /** Everyone is asked to look for what they have. */
+  check?: Check;
+  startCheck: () => Promise<Back>;
+  endCheck: () => Promise<Back>;
+  /** I looked for it, and it is there or it is not. */
+  looked: (row: Row, found: boolean) => Promise<Back>;
   /** Said to the one who asks. They may ask again. */
   notNow: (who: AskRow) => Promise<void>;
 }
@@ -76,7 +84,7 @@ async function both(r: Room, item: Op, picture: Op[]): Promise<number> {
 /** The thing first: when somebody changed it meanwhile it stays, with its picture. */
 async function gone(r: Room, key: string, ifSeq: number): Promise<void> {
   await r.remove(key, { ifSeq });
-  if (r.get(pictureKey(key))) await r.remove(pictureKey(key)).catch(() => { /* whoever put it there clears it away */ });
+  for (const id of [pictureKey(key), seenKey(key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever put it there clears it away */ });
 }
 
 /** Puts a change in the team's "What changed" list, under the name of the thing. Everybody there reads it: what was done, never who has it or a note. */
@@ -91,7 +99,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
   const self = scope?.self, name = clean(self?.name ?? "", 120) || "A teammate";
   const me = useMemo<Me>(() => ({ id: self?.id ?? "", name, manages: !!scope && MANAGES.includes(scope.role) }), [self?.id, name, scope?.role]);
   const entries = here ? rs.entries : [];
-  const rows = useMemo(() => rowsOf(entries, me.id), [entries, me.id]);
+  const rows = useMemo(() => rowsOf(entries, me.id, today), [entries, me.id, today]), check = checkOf(entries, today);
 
   const waits = !!scope && !unopened && (!here || rs.status === "loading" || rs.status === "closed");
   const [slow, setSlow] = useState(false);
@@ -103,6 +111,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
   }, [waits, scope?.key]);
 
   const viewOnly = here && rs.status !== "access-removed" && rs.readOnly, live = here && rs.status === "live", can = live && !viewOnly;
+  useNews(here ? scope?.key : undefined, live, entries, me, today, scope ? placeName(scope) : "");
   // My asks that are over go away by themselves: only I may say that I no longer ask.
   const over = can ? leftOver(entries, me.id).map((e) => e.id).join("\n") : "";
   useEffect(() => { if (room) for (const id of over.split("\n").filter(Boolean)) void room.remove(id).catch(() => { /* the next time it is read */ }); }, [room, over]);
@@ -139,6 +148,8 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
   });
   /** The thing as it is by now. What is being typed about it does not have to be typed again because it changed hands meanwhile. */
   const now = (row: Row): Row => { const e = room?.get(row.key); return e?.value.kind === "item" ? { ...row, item: e.value, seq: e.seq } : row; };
+  /** It is in somebody's hands, so an earlier "not found" is over. */
+  const found = async (back: Back, row: Row): Promise<Back> => { if (row.last?.not) await room?.remove(seenKey(row.key)).catch(() => { /* the later day counts */ }); return back; };
   const mine = (row: Row) => row.mine ?? row.asks.find((a) => a.id === me.id);
 
   return {
@@ -163,14 +174,14 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
         return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: from.item, ifSeq: seq }, showing(q, row.key, row.picture ?? "")); did(row.key, from.item, UNDID); });
       });
     },
-    take: (row) => put(row, (item) => handTo(item, me, today), "took it"),
-    hand: (row, to) => put(row, (item) => handTo(item, to, today), "handed it on"),
+    take: async (row) => found(await put(row, (item) => handTo(item, me, today), "took it"), row),
+    hand: async (row, to) => found(await put(row, (item) => handTo(item, to, today), "handed it on"), row),
     returned: async (row) => {
       const holder = row.item.holder?.id, back = await put(row, (item) => setDown(item, today), holder === me.id ? "brought it back" : "said it is back");
       // An ask its writer had no chance to clear would come up again now that they no longer have it.
       const old = holder ? room?.get(askKey(row.key, holder)) : undefined;
       if (old) await room?.remove(old.id).catch(() => {});
-      return back;
+      return found(back, row);
     },
     dueBack: (row, day) => { const n = now(row); return put(n.item.holder?.id === row.item.holder?.id ? n : row, (item) => backBy(item, day), "changed when it is due back"); },
     book: async (row, from, to) => {
@@ -199,6 +210,24 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       await r.remove(a.key);
       did(row.key, row.item, "no longer asks for it");
       return () => run(async (q) => { await q.update(a.key, askOf(row, me, a.note ?? "").value); did(row.key, row.item, UNDID); });
+    }),
+    ...(check ? { check } : {}),
+    startCheck: () => run(async (r) => {
+      const { seq } = await r.update(CHECK_KEY, { kind: "check", id: me.id, name: me.name, on: today });
+      mini.shared?.did?.("asked everyone to look for what they have");
+      return () => run(async (q) => { await q.remove(CHECK_KEY, { ifSeq: seq }); });
+    }),
+    endCheck: () => run(async (r) => {
+      const was = r.get(CHECK_KEY)?.value;
+      if (was) await r.remove(CHECK_KEY);
+      return async () => { if (was) await run((q) => q.update(CHECK_KEY, was, { ifSeq: q.get(CHECK_KEY)?.seq ?? 0 })); };
+    }),
+    // That a thing is where it should be is no news, and thirty of them would hide what is.
+    looked: (row, there) => run(async (r) => {
+      const id = seenKey(row.key), was = r.get(id)?.value, value: Seen = { kind: "seen", id: me.id, name: me.name, on: today, ...(there ? {} : { not: true }) };
+      const { seq } = await r.update(id, value);
+      if (!there) did(row.key, row.item, "did not find it");
+      return () => run(async (q) => { if (was) await q.update(id, was, { ifSeq: seq }); else await q.remove(id, { ifSeq: seq }); });
     }),
     // Not told in "What changed": a no is between the two of them.
     notNow: (who) => run(async (r) => { await r.update(who.key, { kind: "ask", name: who.name, ...(who.note ? { note: who.note } : {}), no: me.name }, { ifSeq: who.seq }); }),

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.remote",
   "name": "Remote",
-  "version": "1.11.0",
+  "version": "1.15.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
   "icon": "icon.svg",
