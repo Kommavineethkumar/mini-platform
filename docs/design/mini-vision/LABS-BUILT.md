@@ -82,7 +82,6 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | Crop and resize a picture | Files app setting `labsPictureEdit` | Files: pick a picture, then "Edit picture…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | See Word, Excel, sound and video | Files app setting `labsKinds` | Files: pick a Word, Excel, PowerPoint, sound or video file | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Find a file you half remember | Files app setting `labsFinder` | Files: the folder's More, "Find a file…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
-<<<<<<< HEAD
 | Text that looks like what it means | Notes app setting `labsLiveMarks` | Open note: Write | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Bring a note back later | Notes app setting `labsBringBack` | Open note: More, "Bring back…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Move words to another note | Notes app setting `labsMoveWords` | Open note: choose lines, then More, "Move to another note…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
@@ -94,10 +93,7 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | Fill in a PDF | Reader app setting `labsFillPdf` | Reader: an open PDF's More, "Fill in…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Search all your PDFs at once | Reader app setting `labsSearchPdfs` | Reader: the start page, "Search all PDFs…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Take your highlights with you | Reader app setting `labsMarkedCopy` | Reader: a marked PDF's More, "Save with highlights…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
-| Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files; an open one can be discussed, handed over and gone to; a dot marks what is new | Off: copies up to 2 MB, no notice outside Files |
-=======
 | Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files; an open one can be discussed, handed over and gone to; a dot marks what is new; an update says what changed, and a saved copy can follow it | Off: copies up to 2 MB, no notice outside Files |
->>>>>>> 86f09600ef9acfe8246b03193a31d85776198ca3
 | Save a session as a note | Terminal app setting `labsSessionNote` | Terminal, More › Save this session as a note… | Off: some secrets can be missed, so look it over; not yet seen in a running Mini |
 | Recipes for the app you're in | Recipes app setting `labsRecipesHere` | Command bar over an app such as Browser or Notes, Recipes for Browser | Off: not yet seen in a running Mini |
 
