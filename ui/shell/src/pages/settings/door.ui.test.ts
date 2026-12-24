@@ -133,7 +133,7 @@ describe("the door: lab on", () => {
     await settle();
     expect(previewCalls()).toHaveLength(0);
     expect(join).not.toHaveBeenCalled();
-    expect(text()).toContain("Paste the invite link or token you were sent.");
+    expect(text()).toContain("Paste the invite link or code you were sent.");
   });
 
   it("Accept runs the existing join once, with the same body, then the lobby shows what is being set up", async () => {

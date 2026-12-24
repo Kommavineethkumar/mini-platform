@@ -402,8 +402,8 @@ export const shareLines = (entries: { reviewed: { email: string }; issued?: { ur
 export const inviteMessage = (o: { org: string; url?: string; token: string; portal?: string; until?: number | null }): string => {
   const day = fmtDate(o.until), only = `is only for you${day ? ` and works until ${day}` : ""}.`;
   return o.url
-    ? `Join ${o.org} in Mini: ${o.url}\n\nThe link ${only} If you have Mini already, paste it in Settings › Accounts › Join an organisation.`
-    : `Join ${o.org} in Mini.\n\n${o.portal ? `Portal address: ${o.portal}\n` : ""}Invite code: ${o.token}\n\nIn Mini, choose “I have an invite” during setup, or Settings › Accounts › Join an organisation later. The code ${only}`;
+    ? `Join ${o.org} in Mini: ${o.url}\n\nThe link ${only} If you have Mini already, open Settings › Accounts › Join an organisation, choose “I have an invite” and paste it there.`
+    : `Join ${o.org} in Mini.\n\n${o.portal ? `Portal address: ${o.portal}\n` : ""}Invite code: ${o.token}\n\nIn Mini, choose “I have an invite” during setup, or in Settings › Accounts › Join an organisation. Paste this whole message there. The code ${only}`;
 };
 
 /** What the people will get, said before anything is made. */
