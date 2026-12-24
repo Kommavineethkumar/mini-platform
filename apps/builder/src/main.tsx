@@ -105,7 +105,7 @@ async function boot() {
   // Live cards (Labs): the shell says so as soon as this document is ready, so listen from the start and keep the word.
   let liveCardsOn = false;
   const liveCardsTold = new Set<(on: boolean) => void>();
-  mini.on("command", (cmd: unknown) => { const on = liveCardWord(cmd); if (on !== null) { liveCardsOn = on; liveCardsTold.forEach((f) => f(on)); } });
+  mini.on("command", (cmd: unknown) => { const on = liveCardWord(cmd); if (on !== null) { liveCardsOn = on; for (const f of liveCardsTold) f(on); } });
   const inside = await connect({ ready: () => mini.ready(), framed: inShell(), timeoutMs: 1500 });
   // Framed but unanswered: running standalone would silently keep drafts in memory only, so say so instead.
   if (!inside && inShell()) throw new Error("Builder could not reach Mini. Close this view and open it again.");
