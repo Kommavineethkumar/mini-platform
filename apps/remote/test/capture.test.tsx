@@ -210,6 +210,7 @@ describe("speech on the phone", () => {
   it("a pasted link is offered to open on the computer, whole, and says when it opened", async () => {
     const LINK = `https://ferry.example/times?ask=today&${"a".repeat(600)}`;
     await show({ d: digest({ can: ["open"] }), online: true });
+    expect(q("#sl-hint")?.textContent).toBe("Your keyboard's mic works too. Paste a link to open it on your computer.");
     await type(LINK);
     expect(q<HTMLTextAreaElement>("textarea")?.value).toBe(LINK);
     expect(q(".sl-why")?.textContent).toBe("Opens ferry.example in the Browser on your computer.");

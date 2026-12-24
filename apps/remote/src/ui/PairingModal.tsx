@@ -5,6 +5,7 @@ import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, ago, encodeQr, q
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
 import { phoneEnds, untilWords } from "../phones";
+import type { PhoneItem } from "../tophone";
 import { useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
@@ -59,8 +60,11 @@ function isPortalUrl(value: string): boolean {
   return isPhoneUrl(value) && !/[?#]/.test(value) && new URL(value).pathname === "/";
 }
 
-/** `waiting`: the titles of what is kept for the phone (Send to my phone), newest first. It goes to the phone paired here. */
-export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClose: () => void; waiting?: readonly string[] }) {
+/** How long a phone may stay paired, in minutes and in words. */
+const STAYS = [[30, "30 minutes"], [240, "4 hours"], [720, "12 hours"], [1440, "24 hours"]] as const;
+
+/** `waiting`: what is kept for the phone (Send to my phone), newest first. It goes to the phone paired here. */
+export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClose: () => void; waiting?: readonly Pick<PhoneItem, "title" | "seen">[] }) {
   const api = ctl.source.pairing;
   const p = ctl.pairing;
   const [busy, setBusy] = useState<string | null>(null);
@@ -109,7 +113,7 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
     const now = document.activeElement;
     if ((!now || now === document.body) && document.hasFocus()) ref.current?.querySelector<HTMLElement>(".pair-live input, .pair-start select")?.focus({ preventScroll: true });
   }, [sharing]);
-  const kept = waiting?.[0] ? { what: `“${waiting[0]}”${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ""}`, many: waiting.length > 1 } : null;
+  const kept = waiting?.[0] ? { what: `“${waiting[0].title}”${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ""}`, many: waiting.length > 1, seen: waiting.every((x) => x.seen) } : null;
   // A phone paired for approvals or for some apps is never handed what the person sent (../tophone.ts `reachOf`).
   const shows = (s: string | undefined) => s !== "approvals_only" && s !== "selected_apps";
   const portals = p?.availablePortals.filter(x => (x.status === "online" || x.status === "connected") && isPortalUrl(x.url)) ?? [];
@@ -152,7 +156,7 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
           {joined ? (
             <div class="pair-joined" role="status">
               <span class="pair-joined-ic"><Icon name="check" size={15} /></span>
-              <span class="pair-joined-text">{joined.name} is paired.{kept && shows(p?.scope) ? ` ${kept.what} ${kept.many ? "are" : "is"} on ${kept.many ? "their" : "its"} way to it.` : " You can close this and use Mini from your phone."}</span>
+              <span class="pair-joined-text">{joined.name} is paired.{kept && shows(p?.scope) ? ` ${kept.what} ${kept.many ? "are" : "is"} ${kept.seen ? "on it now" : `on ${kept.many ? "their" : "its"} way to it`}.` : " You can close this and use Mini from your phone."}</span>
               <Button size="sm" kind="primary" onClick={close}>Done</Button>
             </div>
           ) : kept && api && !p?.devices.length ? (
@@ -197,12 +201,12 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
               <label class="field">What this phone may do<select aria-label="What this phone may do" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full access</option><option value="read_only">Read only</option><option value="approvals_only">Approvals only</option><option value="selected_apps">Selected apps</option></select></label>
               {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><Checkbox key={app.id} checked={selectedApps.includes(app.id)} onChange={on=>setSelectedApps(ids=>on?[...ids,app.id]:ids.filter(id=>id!==app.id))} label={app.name}/>)}</fieldset>}
               <h3>On the same network</h3>
-              <p class="muted">Your phone and this Mini on the same Wi-Fi or network.</p>
+              <p class="muted">Your phone and this Mini on the same Wi-Fi or network. It stays paired for {STAYS.find(([m]) => m === duration)?.[1]}, or until you stop sharing.</p>
               <Button kind="primary" size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Pair on this network"}</Button>
               <details class="set-disc pair-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
                 <summary>More pairing options</summary>
                 <div class="pair-more-body">
-                  <label class="field">Stays paired for<select aria-label="Stays paired for" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}><option value={30}>30 minutes</option><option value={240}>4 hours</option><option value={720}>12 hours</option><option value={1440}>24 hours</option></select></label>
+                  <label class="field">Stays paired for<select aria-label="Stays paired for" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}>{STAYS.map(([m, words]) => <option key={m} value={m}>{words}</option>)}</select></label>
                   <h3>From another network</h3>
                   <p class="muted">Choose a connected portal or enter its HTTPS address. Both devices need to be able to reach it.</p>
                   {selectedPortal && (

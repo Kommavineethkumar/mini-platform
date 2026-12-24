@@ -186,9 +186,12 @@ describe("on the computer, with no phone paired", () => {
     w.pairing = paired();
     await w.publish();
     expect(modal?.querySelector(".pair-joined")?.textContent).toContain("Mobile Safari is paired. “Ferry times” is on its way to it.");
+    w.held = markSeen(w.held, sendOf(w).id, "iPhone", Date.now());
+    await w.publish();
+    expect(modal?.querySelector(".pair-joined")?.textContent).toContain("“Ferry times” is on it now.");
     await press("Done");
     expect(root.querySelector(".pairing")).toBeNull();
-    expect(root.querySelector(".tp-row.new [role=status]")?.textContent).toBe("On its way. It shows when your phone opens Mini.");
+    expect(root.querySelector(".tp-row.new [role=status]")?.textContent).toBe("Seen on iPhone.");
   });
 });
 

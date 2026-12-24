@@ -93,7 +93,7 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
         <span class="sl-lbl">{kind === "device" ? "Heard" : "Your thought"}</span>
         <textarea rows={3} maxLength={URL_MAX + 1} value={text} placeholder="Add to the weekly plan: review the contrast on Friday" aria-describedby={kind === "device" ? undefined : "sl-hint"} onInput={(e) => { const box = e.currentTarget as HTMLTextAreaElement, kept = edit(box.value); if (kept !== box.value) box.value = kept; }} />
       </label>
-      {kind !== "device" && <p id="sl-hint" class="sl-note">Your keyboard's mic works too.</p>}
+      {kind !== "device" && <p id="sl-hint" class="sl-note">Your keyboard's mic works too.{land.digest?.can?.includes("open") ? " Paste a link to open it on your computer." : ""}</p>}
       {kind === "device" && (
         <button type="button" class={`tb-btn sl-mic${listening ? " on" : ""}`} aria-pressed={listening} aria-label={listening ? "Stop listening and review" : "Start listening"} onClick={mic}>
           <Icon name="mic" size={16} />{listening ? "Done" : "Speak"}
