@@ -6,7 +6,7 @@ export const TASKS_ACTION = "teamboard.tasks.list.v1";
 /** The `storage.kv` key that says which task the current block came from. */
 export const LINK_KEY = "focus.taskLink";
 /** How many tasks show before "Show more", and how many more each press shows. */
-export const FIRST_TASKS = 5, MORE_TASKS = 10;
+export const FIRST_TASKS = 3, MORE_TASKS = 10;
 /** A due date counts as soon up to this many days ahead. */
 const SOON_DAYS = 7;
 

@@ -41,7 +41,7 @@ describe("on", () => {
     host.state.actions.set(LIST, () => board(7));
     await mount();
     expect(host.callsTo(LIST).map((c) => c.input)).toEqual([{ assignee: "me", limit: 500 }]);
-    expect(rows()).toHaveLength(5);
+    expect(rows()).toHaveLength(3);
     expect(rows()[1]?.textContent).toBe("Task 1Doing");
     await act(async () => { rows()[1]?.click(); });
     expect(intention().value).toBe("Task 1");
@@ -97,7 +97,7 @@ describe("on", () => {
     await mount();
     await press("Show more");
     expect(rows()).toHaveLength(7);
-    expect(document.activeElement).toBe(rows()[5]);
+    expect(document.activeElement).toBe(rows()[3]);
     expect(button("Show more")).toBeUndefined();
   });
 

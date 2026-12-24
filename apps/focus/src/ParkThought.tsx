@@ -6,7 +6,7 @@ import { actionIds, placeOf, samePlace } from "./focusTasks";
 import { MAKE_ACTION, makeInput, makeKey, readFailure, readMade, THOUGHT_MAX, type Made, type Make, type Thought } from "./parkedThoughts";
 import type { Parked } from "./useParked";
 
-const FIRST = 5, MORE = 10;
+const FIRST = 3, MORE = 10;
 /** How long "Parked" stays beside the count. */
 const SAID_MS = 2500;
 /** How long a press waits for the person's own answer when a rule of theirs asks first. */

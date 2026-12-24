@@ -180,19 +180,24 @@ export function BlockPlanStart({ lab, disabled, onOpen, onUndo }: { lab: BlockPl
   </div>;
 }
 
-/** Under a running timer: what comes after it, and when if it goes on as it is. */
+const AHEAD = 1;
+/** Under a running timer: what comes after it, and when if it goes on as it is. The rest of a longer plan waits behind a press. */
 export function BlockPlanAhead({ rest, endsAt, leftMs, breakMin, timeOf }: { rest: PlannedBlock[]; endsAt: number | undefined; leftMs: number } & Omit<Times, "from">) {
   const now = useMinute(endsAt === undefined);
+  const [all, setAll] = useState(false);
+  // One more than that shows whole: a button would take as much room.
+  const folds = rest.length > AHEAD + 1;
   const times = timesFrom(rest, (endsAt ?? now + leftMs) + breakMin * 60_000, breakMin);
   return <section class="plan plan-ahead" aria-labelledby="plan-ahead-h">
     <h3 id="plan-ahead-h">Next in your plan</h3>
-    <ol>{rest.map((b, i) => {
+    <ol>{(folds && !all ? rest.slice(0, AHEAD) : rest).map((b, i) => {
       const t = times[i];
       return <li key={b.id} class="plan-row"><span class="plan-b">
         <span class={i ? "plan-t" : "plan-t plan-first"} title={nameOf(b)}>{nameOf(b)}</span>
         <span class="plan-m">{t && <When start={t.start} end={t.end} now={now} timeOf={timeOf} />}</span>
       </span></li>;
     })}</ol>
+    {folds && <LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${rest.length - AHEAD} more`}</LinkButton>}
     <p class="plan-note">{endsAt === undefined ? "Times if you resume now" : "Times if this block runs to its end"}, with {breakMin} min breaks.<Notes times={times} now={now} /></p>
   </section>;
 }

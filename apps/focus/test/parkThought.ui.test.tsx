@@ -149,6 +149,15 @@ describe("once no block runs", () => {
     expect(button("Clear").getAttribute("aria-describedby")).toBe(root.querySelector(".parked-t")?.id);
   });
 
+  it("lists three at first and the rest on a press", async () => {
+    seed("One", "Two", "Three", "Four", "Five");
+    await mount();
+    expect(rows()).toEqual(["One", "Two", "Three"]);
+    await press("Show more");
+    expect(rows()).toHaveLength(5);
+    expect(root.querySelectorAll(".parked li")[3]?.contains(document.activeElement)).toBe(true);
+  });
+
   it("makes exactly one task however often it is pressed, then takes the line off", async () => {
     seed("Call the bank", "Buy milk");
     host.state.actions.set(TASK, () => ({}));
