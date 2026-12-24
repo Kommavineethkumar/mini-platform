@@ -26,7 +26,7 @@ Reopen closed tab, Print), then the groups:
 | Share with others | Teammate, team reading list, short link, site note, live walkthrough, packs of pages |
 | More for this page | System browser, pop out a part, your details, this site's search, follow, live cards, where you used it, layout |
 | Text you selected | Everything that needs selected words |
-| Snooze this tab | The times, and Pick a time |
+| Snooze this tab | When it should come back |
 | All your tabs | Find in all tabs, compare, close unpinned, close duplicates |
 | For developers | Developer tools, inspect, page checks, calls this page makes |
 | Snoozed (3) | The tabs that wait |
