@@ -318,7 +318,7 @@ export type LabId =
   | "foldernote"
   | "filenames"
   | "clearcopies"
-  | "filetree"
+  | "filetree" | "sharedfiles"
   | "sharedfiles"
   | "askfolder"
   | "twofiles"
@@ -2996,6 +2996,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsTree" },
   },
   {
+    id: "sharedfiles",
+    name: "Shared files",
+    sentence: "Put a copy of a file where your team can look at it, comment on it and save their own copy. Your file stays where it is, nothing is shared until you press Share, and you can stop sharing at any time.",
+    where: "Files, in a team workspace: a file's More, \"Share with …\", and the folder's More, \"Shared files\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsShelf" },
+  },
+  {
     id: "filesgit",
     name: "What changed since your last commit",
     sentence: "For a folder kept in git: the list says which files are new or changed and how many a folder holds. \"Changed\" shows them together, deleted ones too, each opened at what changed, and a file's history is one press away. It only reads git.",
@@ -3005,7 +3012,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sharedfiles",
     name: "Shared files",
-    sentence: "Put a copy of a file where your team can look at it, comment and save their own copy. Nothing is shared until you press Share, and you can stop at any time. Files can go in groups, everyone sees who opened one and what an update changed, and you can ask for a file. Send to… in other apps puts words there too.",
+    sentence: "Put a copy of a file where your team can look at it, comment on it and save their own copy. Your file stays where it is, nothing is shared until you press Share, and you can stop at any time. Teammates see what changed when you update it, and you can ask them for a file. Send to… in other apps puts words there too.",
     where: "Files, in a team workspace: a file's More, \"Share with …\"; the folder's More, \"Shared files\", with \"Ask for a file…\" in it; and \"Share with …\" under the list with several files picked",
     switch: { kind: "app", app: FILES_APP, key: "labsShelf" },
   },

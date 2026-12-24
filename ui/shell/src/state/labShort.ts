@@ -405,6 +405,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   filesgit: "The list says which files changed since your last commit, and shows what.",
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",

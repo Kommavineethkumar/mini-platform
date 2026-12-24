@@ -101,6 +101,7 @@ The messages and their limits are in CONTRACT § 5, "Shared items".
 Added 2026-12-24. The faces in the top bar open "Here now": each teammate in this workspace or project, what they have open, "Go there" and "Follow". Mini draws it from `mini.shared.show`; an app does nothing more for it.
 
 - Every window sends a heartbeat to the core room `core/people` (relayed by the Portal, never stored): within a second of a change, then every 20 s while the window is visible, and a `bye` when it is hidden, locked, closed or goes to another workspace. Rules in `ui/shell/src/state/peopleHereLogic.ts`, signals in `state/peopleHere.ts`.
+- **What it costs.** After six changes in 20 s the next ones wait 5 s, so an app whose title changes every second does not send every second. Nothing is sent while Mini is offline or the account is signed out; the first heartbeat goes out within a second of being back. A room the Portal refuses is left alone until the person goes elsewhere, comes back to the window, or the Portal has been away. A teammate's heartbeat that says nothing new draws nothing. `ui/shell/src/frame/teamRooms.scale.ui.test.ts` counts all of this with 25 people, 200 discussions, a full shelf and 500 changes.
 - `{ session, live?: { v: 1, app?, view?, key?, title?, since, via? } }`. `since` is when the person came there: of several windows, the one used last is shown. `via: "follow"` marks a place they were brought to by following someone; nobody follows that, so two people who follow each other stay put.
 - Privacy: `key` and `title` are only what the app said through `mini.shared.show`. Without a shared item only the app is named, and not even that for Mini's own pages, Vault, Capital, an app the person installed for themselves, or an app working in a personal copy.
 - Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
@@ -521,14 +522,14 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - Say what was done, never what is in it: everyone in the workspace or project reads the words. No names of people, no text of a note, no amounts.
 - Call it for what this person did by hand here. Not for a teammate's change that arrived, a sync, an agent's work, or each key typed (once an edit is finished, or without words).
 - A change made on a row, with the item not open, names it: `mini.shared.did("took it", { key, title })`. Only an item the rest of the workspace can open too, as with `show`.
-- Calling it often is fine. Mini gathers calls for 2 s, then writes at most once a minute for each item. An older Mini ignores it.
+- Calling it often is fine. Mini gathers calls for 2 s, then writes at most once a minute for each item, and for at most 40 different items of one app in 10 minutes; more are left out, so one app cannot push out what the team did. An older Mini ignores it.
 - Mini tells of its own: kept on the team shelf, handed over, a discussion resolved. Comments are not in the list; discussions have their own. Those on a record of an app made in Builder are told of, because nothing else would.
 
 **How it works.**
 
 - **The room.** `activity` under app id `core`, one entry for each item and person: `{ v: 1, app, view?, key, title, by, byName, did? }`. Its id is a hash of app, key and person. `did` holds the last two different phrases. Changes less than 4 hours after the one before are put together; after that the old words go.
 - **Who and when are the Portal's.** An entry counts only when the person in it is the one the Portal says wrote it, so nobody can say what somebody else did, and the time shown is the Portal's. A teammate can still write over an entry; it then says nothing and is not shown.
-- **At most 200.** Whoever writes takes the room down to 180, the longest unchanged first, with `ifSeq`, so two people doing it at once do no harm.
+- **At most 200.** Whoever writes takes the room down to 180, the longest unchanged first, with `ifSeq`, so two people doing it at once do no harm. When the Portal says the room is full, it is made short first and the change is then written.
 - **New or seen** goes by the room's own numbers, not by a clock. The mark is kept on this computer for each workspace and project (the last 40), and moves once the sheet was looked at. The first time in a place, what is there already counts as seen. A person's own changes are in the list and are never news.
 - **Quiet.** Nothing that fails is said, because the change itself went through. Out of reach, a change is tried again once a minute, ten times.
 - **Privacy.** With "Show teammates what I have open" off nothing is written, by apps or by Mini. Viewers and guests read the list and never write it. A personal workspace, and an app in its personal copy, have none.
