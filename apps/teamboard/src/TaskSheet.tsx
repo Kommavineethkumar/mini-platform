@@ -33,6 +33,7 @@ import { usePlanTime } from "./PlanTime";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
 import { useHandOver } from "./HandOver";
+import { useLookOver } from "./LookOver";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
 import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
@@ -588,6 +589,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
     onDecided: (t) => { onSaved({ ...task, ...t }); setApprovalReceipt({ scope: approvalScope, status: "rejected", updatedAt: t.updatedAt }); },
     onSaid: () => { onCommented(task.id); setCommentRefresh((n) => n + 1); },
   });
+  const replyBelow = (id: string) => { chooseReply(id); requestAnimationFrame(() => { const box = document.getElementById(COMMENT_BOX); box?.focus(); box?.scrollIntoView?.({ block: "nearest" }); }); };
   const hand = useHandOver({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, unsaved: Object.keys(patch).some((k) => k !== "assignee" && k !== "assigneeLabel"),
     picked: patch.assignee !== undefined ? assignedUserId({ assignee: assignee as Task["assignee"], assigneeLabel: null }) : null,
@@ -599,8 +601,15 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
       onSaved(t);
     },
     onSaid: (c) => { addToList(c); onCommented(task.id); },
-    onAsk: (id) => { chooseReply(id); requestAnimationFrame(() => { const box = document.getElementById(COMMENT_BOX); box?.focus(); box?.scrollIntoView?.({ block: "nearest" }); }); },
+    onAsk: replyBelow,
     onCheck: () => setCommentRefresh((n) => n + 1),
+  });
+  const lookOver = useLookOver({
+    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
+    onRead: (t) => { base.current = { ...base.current, column: t.column }; onSaved(t); },
+    onSaid: (c) => { addToList(c); onCommented(task.id); },
+    onCheck: () => setCommentRefresh((n) => n + 1),
+    onAsk: replyBelow,
   });
   handWords.current = hand.words;
   const news = useNewLine({ reads, task, comments, meId, end: listEnd, busy: () => dirty || !!commentDraft.current.text.trim() });
@@ -608,14 +617,14 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
       !!commentDraft.current.text.trim() || composingComment.current || steps.busy() || steps.adding || !!steps.field.current || heldReportEdited() || decisionDraftDirty.current ||
-      savingTask.current || postingComment.current || hand.pending() || words.pending() || decisionInFlight.current || sendingDelete.current ||
+      savingTask.current || postingComment.current || hand.pending() || lookOver.pending() || words.pending() || decisionInFlight.current || sendingDelete.current ||
       !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere;
     blockFollowing.current = blocked;
     return () => { if (blockFollowing.current === blocked) blockFollowing.current = null; };
   });
   const requestLeave = (then: () => void) => {
     steps.finishField();
-    if (!sheet.open || savingTask.current || postingComment.current || hand.busy() || reviewDraft || showProposals || currentDiscard.current) return;
+    if (!sheet.open || savingTask.current || postingComment.current || hand.busy() || lookOver.busy() || reviewDraft || showProposals || currentDiscard.current) return;
     const unsentComment = composingComment.current || !!commentDraft.current.text.trim() || !!hand.words() || hand.unsent;
     // A step taken up just now saves by itself, so it is nothing to ask about.
     if (unsentComment || heldReportEdited() || decisionDraftDirty.current || ((dirty || !draftReviewed(true)) && canEdit)) setDiscard({ then }); else then();
@@ -627,7 +636,7 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
     return () => { if (closeSheet.current === close) closeSheet.current = null; };
   });
   // Ctrl or Cmd and Enter saves from any field of the sheet. Not while a dialog above it has the keyboard.
-  const saveOff = !canEdit || !dirty || invalid || saving || hand.open || hand.unsent || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion);
+  const saveOff = !canEdit || !dirty || invalid || saving || hand.open || hand.unsent || lookOver.sending || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion);
   const saveNow = useRef((_force?: boolean) => {});
   saveNow.current = (force) => { if (!saveOff) void save(force); };
   const saveKey = useRef(() => {});
@@ -946,8 +955,9 @@ export function TaskSheet({ presenceRoom = null, reads, linked = null, linkedWor
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
-          {hand.top}
-          <FinishedNote task={task} data={data} comments={comments} />
+          {lookOver.top}
+          {(hand.must || !lookOver.top) && hand.top}
+          {!lookOver.saysWhat && <FinishedNote task={task} data={data} comments={comments} />}
           <ReadyNote task={task} data={data} comments={comments} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <TaskPeople room={presenceRoom} taskId={task.id} meId={meId} />

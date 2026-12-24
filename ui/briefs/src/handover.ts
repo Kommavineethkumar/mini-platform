@@ -137,3 +137,38 @@ export function handoverState(comments: readonly HandoverComment[], holder: stri
   const taken = took && TOOK.test(took.body);
   return { ...(handover ? { handover } : {}), answer: taken ? "taken" : "waiting", ...(taken ? { answeredAt: took.createdAt } : {}) };
 }
+
+// ---- closing the loop: whoever gave the task answers a "Finished" note
+
+/** The whole first line, as it is written here: "Looks good. Thanks!" is an ordinary comment. */
+const LOOKS_GOOD = /^Looks good\. @\{(?:user:)?([^{}:\s]+)\}$/;
+const NOT_YET = /^Not finished yet\. @\{(?:user:)?([^{}:\s]+)\}$/;
+export const looksGoodBody = (holder: string): string => `Looks good. ${mention(holder)}`;
+/** What is missing, told to whoever finished it. The task goes back to them in the same press. */
+export const notYetBody = (holder: string, missing: string): string => `Not finished yet. ${mention(holder)}\n${missing.trim()}`;
+
+/** What a comment answers to finished work, and whom. `missing` is empty when it looks good. */
+export function lookedOver(c: HandoverComment): { word: "good" | "missing"; holder: string; missing: string } | undefined {
+  if (c.from) return undefined;
+  const first = c.body.split("\n")[0]?.trim() ?? "", good = LOOKS_GOOD.exec(first)?.[1], not = NOT_YET.exec(first)?.[1];
+  return good ? { word: "good", holder: good, missing: "" } : not ? { word: "missing", holder: not, missing: rest(c.body) } : undefined;
+}
+
+export interface FinishedRound {
+  /** The holder's newest "Finished" note since the task last changed hands with a note. */
+  note: { id: string; by: { id: string; name: string }; what: string; at: number };
+  /** The giver's newest answer to that note. */
+  answer?: { id: string; by: { id: string; name: string }; word: "good" | "missing"; missing: string; at: number };
+}
+/** The last round of work that `holder` finished for `giver`. Only what the two of them wrote counts. */
+export function finishedRound(comments: readonly HandoverComment[], holder: string, giver: string): FinishedRound | undefined {
+  let round: FinishedRound | undefined;
+  for (const c of [...comments].sort((a, b) => a.createdAt - b.createdAt)) {
+    if (c.from) continue;
+    const what = c.author.id === holder ? finishedNote(c) : undefined, said = c.author.id === giver ? lookedOver(c) : undefined;
+    if (handoverOf(c) || BACK.test(c.body)) round = undefined;
+    else if (what !== undefined) round = { note: { id: c.id, by: c.author, what, at: c.createdAt } };
+    else if (round && said?.holder === holder) round = { note: round.note, answer: { id: c.id, by: c.author, word: said.word, missing: said.missing, at: c.createdAt } };
+  }
+  return round;
+}

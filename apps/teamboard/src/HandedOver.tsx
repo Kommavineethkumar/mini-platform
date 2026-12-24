@@ -4,10 +4,14 @@
 // Portal has no list by who assigned a task, so this reads the organisation's tasks and keeps the reader's. That is a bigger read
 // than My tasks itself: it is made when the panel opens, when it is refreshed or shown again, and at most twice a minute as tasks
 // change, never on My tasks' own timer.
+//
+// First come the tasks somebody finished lately whose "Finished" note the reader has not answered (LookOver.tsx, on the task).
+// Their comments are read while the list is closed too, since its heading says how many there are: ten tasks at the most.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Icon } from "@mini/kit";
+import { Badge, Button, Icon, LinkButton } from "@mini/kit";
 import { userAddress } from "@mini/types";
+import { lookAt } from "@mini/briefs/look-over";
 import { whoAmI } from "./api";
 import { assignedUserId, assigneeName, bare, dueInfo, explain } from "./core";
 import type { Ctx, MyTask } from "./core";
@@ -35,6 +39,15 @@ export function handedToOthers(tasks: readonly MyTask[], me: string): MyTask[] {
   }).sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9") || b.createdAt - a.createdAt);
 }
 
+/** A finished task is asked about this long after its last change, and this many at the most. */
+const LOOK_MS = 14 * 86_400_000, LOOK_MOST = 10;
+/** Tasks `me` gave to another person that were finished lately, with something written on them: the newest first. */
+export function finishedByOthers(tasks: readonly MyTask[], me: string, now: number): MyTask[] {
+  const by = userAddress(me);
+  return by ? tasks.filter((t) => { const who = assignedUserId(t); return t.done && t.assignedBy === by && !!who && who !== me && t.commentCount > 0 && now - t.updatedAt < LOOK_MS; })
+    .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, LOOK_MOST) : [];
+}
+
 export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
   api: BoardApi; ctx: Ctx; today: string;
   /** Grows when the reader presses Refresh. */
@@ -44,6 +57,7 @@ export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
   onBack: () => void;
 }) {
   const [given, setTasks] = useState<MyTask[]>([]);
+  const [finished, setFinished] = useState<MyTask[]>([]);
   const [meId, setMeId] = useState("");
   /** Tasks that came back while their old holder was not told: they stay until that is settled. */
   const [stuck, setStuck] = useState<MyTask[]>([]);
@@ -67,6 +81,7 @@ export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
         if (!Array.isArray(list)) throw new Error("Board received an incomplete list.");
         setMeId(me);
         setTasks(handedToOthers(list, me));
+        setFinished(finishedByOthers(list, me, Date.now()));
         setError(null);
       } catch (e) { if (live && mine === ticket) setError(explain(e)); }
     };
@@ -86,20 +101,35 @@ export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
   // "Show more" goes with what it did: the keyboard goes on to the first task it showed.
   const box = useRef<HTMLDetailsElement>(null);
   const shownMore = useRef(false);
-  useLayoutEffect(() => { if (!all || !shownMore.current) return; shownMore.current = false; box.current?.querySelectorAll<HTMLElement>("button.mine")[SHOWN]?.focus(); }, [all]);
+  useLayoutEffect(() => { if (!all || !shownMore.current) return; shownMore.current = false; box.current?.querySelectorAll<HTMLElement>("[data-given] > button.mine")[SHOWN]?.focus(); }, [all]);
   const list = useMemo(() => (all || tasks.length <= SHOWN + 1 ? tasks : tasks.slice(0, SHOWN)), [tasks, all]);
   const said = useSaid(api, meId && `${ctx.account} ${meId}`, list, open, asked);
   const may = useMayWrite(ctx, list, open);
+  const notes = useSaid(api, meId && `${ctx.account} ${meId}`, finished, finished.length > 0, asked);
+  const unanswered = finished.filter((t) => { const said = notes.of(t.id), look = said && lookAt(t, said, true); return look?.is === "waiting" && look.giver.id === meId; });
+  const mayAnswer = useMayWrite(ctx, unanswered, unanswered.length > 0);
+  const toLook = unanswered.filter(mayAnswer);
   // A failed first read says nothing: the reader did not ask for this list, and My tasks above says when Portal is out of reach.
-  if (!tasks.length) return null;
+  if (!tasks.length && !toLook.length) return null;
   return (
     <details ref={box} class="set-disc handed" open={open} onToggle={(e) => { const now = e.currentTarget.open; if (now === open) return; setOpen(now); keepOpen(now); }}>
-      <summary>Handed to others<Badge>{tasks.length}</Badge></summary>
+      <summary>Handed to others<Badge>{tasks.length + toLook.length}</Badge>{toLook.length > 0 && <span class="handed-look">{toLook.length} to look over</span>}</summary>
       {error && <p class="tb-pad muted" role="status">Could not refresh this list, so it may be out of date. {error}</p>}
+      {toLook.map((t) => (
+        <div key={t.id}><button type="button" class="mine" onClick={() => onOpen(t)}>
+          <AssigneeMark task={t} size={18} />
+          <span class="mine-main">
+            <span class="mine-title" title={t.title}>{t.title}</span>
+            <span class="mine-meta"><span class="ell">{assigneeName(t)} · {t.scope.project?.name ?? t.scope.workspace.name} · {t.columnName}</span></span>
+          </span>
+          <Icon name="right" size={12} />
+        </button>
+        <div class="hm-foot"><span>Finished.</span><LinkButton label={`Look it over: ${t.title}`} underline="always" onClick={() => onOpen(t)}>Look it over</LinkButton></div></div>
+      ))}
       {list.map((t) => {
         const due = dueInfo(t.due, today), holder = { id: assignedUserId(t) ?? "", name: assigneeName(t) };
         return (
-          <div key={t.id}><button type="button" class="mine" onClick={() => onOpen(t)}>
+          <div key={t.id} data-given=""><button type="button" class="mine" onClick={() => onOpen(t)}>
             <AssigneeMark task={t} size={18} />
             <span class="mine-main">
               <span class="mine-title" title={t.title}>{t.title}</span>

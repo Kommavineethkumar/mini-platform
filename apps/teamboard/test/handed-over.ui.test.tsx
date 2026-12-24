@@ -4,14 +4,16 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const on = vi.hoisted(() => ({ list: vi.fn(), openView: vi.fn() }));
+const on = vi.hoisted(() => ({ list: vi.fn(), openView: vi.fn(), said: {} as Record<string, unknown[]>, write: false, reads: [] as string[] }));
 vi.mock("@mini/sdk", () => ({ mini: { on: () => () => {}, activeInterval: () => () => {}, ui: { setTitle() {}, openView: on.openView, toastError: vi.fn() } } }));
 vi.mock("../src/api", () => ({
-  apiFor: () => ({ board: async () => ({ can: { write: false } }), orgTasks: async (f?: { assignee?: string }) => f?.assignee ? [] : on.list() }),
+  apiFor: () => ({ board: async () => ({ can: { write: on.write } }), comments: async (id: string) => { on.reads.push(id); return on.said[id] ?? []; }, orgTasks: async (f?: { assignee?: string }) => f?.assignee ? [] : on.list() }),
   whoAmI: async () => ({ id: "a" }),
 }));
 vi.mock("../src/sidebar", () => ({ publishSidebar: async () => {}, onSidebarActivate: () => () => {}, onOpenRow: () => () => {} }));
-import { handedToOthers } from "../src/HandedOver";
+import { finishedBody, looksGoodBody, notYetBody } from "@mini/briefs/handover";
+import { forgetReads } from "../src/handReads";
+import { finishedByOthers, handedToOthers } from "../src/HandedOver";
 import { MyTasks } from "../src/MyTasks";
 import type { MyTask } from "../src/core";
 
@@ -22,7 +24,7 @@ const row = (id: string, assignee: string | null, by: string | null, more: Parti
 const root = document.createElement("div");
 const show = () => act(async () => { render(<MyTasks ctx={{ account: "acct", org: "o", workspace: "w" }} />, root); await new Promise((r) => setTimeout(r)); });
 beforeEach(() => { localStorage.clear(); document.body.append(root); });
-afterEach(() => { act(() => render(null, root)); root.remove(); on.list.mockReset(); on.openView.mockReset(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); on.list.mockReset(); on.openView.mockReset(); on.said = {}; on.write = false; on.reads = []; forgetReads(); });
 const fold = () => root.querySelector<HTMLDetailsElement>("details.handed");
 
 it("counts only open tasks that I gave to another person, due ones first", () => {
@@ -69,4 +71,36 @@ it("starts closed, stays open once opened, shows five and then the rest, and ope
   expect(document.activeElement).toBe(rows()[0]);
   await act(async () => { rows()[7]?.click(); });
   expect(on.openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { task: "Task 7" } });
+});
+
+const note = (who: string, name: string, body: string, at: number) => ({ id: `${who}${at}`, author: { id: who, name }, from: null, body, createdAt: at });
+const finished = (id: string, more: Partial<MyTask> = {}) => row(id, "user:b", "user:a", { done: true, column: "done", columnName: "Done", commentCount: 1, updatedAt: Date.now(), ...more });
+it("looks at tasks somebody finished lately, with something written on them, ten at the most", () => {
+  const now = Date.now();
+  const rows = [finished("new"), finished("old", { updatedAt: now - 15 * 86_400_000 }), finished("silent", { commentCount: 0 }), finished("mine", { assignee: "user:a" }), finished("other", { assignedBy: "user:c" }), row("open", "user:b", "user:a", { commentCount: 1, updatedAt: now })];
+  expect(finishedByOthers(rows, "a", now).map((t) => t.id)).toEqual(["new"]);
+  expect(finishedByOthers(Array.from({ length: 14 }, (_, n) => finished(`t${n}`)), "a", now)).toHaveLength(10);
+});
+it("says how many finished tasks wait for a word, also while it is closed, and opens the task to answer", async () => {
+  on.write = true;
+  on.list.mockReturnValue([finished("waits"), finished("answered"), finished("quiet"), row("open", "user:b", "user:a", { commentCount: 1, updatedAt: 1 })]);
+  on.said = { waits: [note("b", "Ben", finishedBody(["a"], "Two images"), 5)], answered: [note("b", "Ben", finishedBody(["a"]), 5), note("a", "Asha", looksGoodBody("b"), 6)], quiet: [note("b", "Ben", "A thought", 5)],
+    open: [note("b", "Ben", finishedBody(["a"]), 5), note("a", "Asha", notYetBody("b", "The caption"), 6)] };
+  await show();
+  await vi.waitFor(() => expect(fold()?.querySelector("summary")?.textContent).toBe("Handed to others21 to look over"));
+  expect(on.reads.sort()).toEqual(["answered", "quiet", "waits"]); // the open one only once the list is open
+  await act(async () => { const d = fold(); if (d) { d.open = true; d.dispatchEvent(new Event("toggle")); } });
+  expect([...root.querySelectorAll(".handed .mine-title")].map((e) => e.textContent)).toEqual(["waits", "open"]);
+  expect(fold()?.textContent).toContain("Finished.Look it over");
+  await vi.waitFor(() => expect(fold()?.textContent).toContain("You said what is missing"));
+  await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="Look it over: waits"]')?.click(); });
+  expect(on.openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { task: "waits" } });
+});
+it("does not ask somebody who may only read there", async () => {
+  on.list.mockReturnValue([finished("waits")]);
+  on.said = { waits: [note("b", "Ben", finishedBody(["a"]), 5)] };
+  await show();
+  await vi.waitFor(() => expect(on.reads).toEqual(["waits"]));
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(fold()).toBeNull();
 });

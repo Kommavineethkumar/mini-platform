@@ -4,6 +4,7 @@ import { useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, LinkButton } from "@mini/kit";
 import { askBackBody, takeBackBody } from "@mini/briefs/handover";
+import { lookAt } from "@mini/briefs/look-over";
 import type { Comment, MyTask } from "./core";
 import { noteAgain, passOne, sayOne, type Pass, type PassApi, type Step } from "./handSeveral";
 import { standing } from "./handing";
@@ -47,7 +48,7 @@ export function HandedBack({ api, task, meId, holder, comments, canWrite, onSaid
   const s = comments && standing(task, comments);
   if (!s) return null;
   const answered = s.answer === "taken" || s.replied === true;
-  const words = s.wantedBack ? `You asked ${holder.name} for it back` : s.answer === "taken" ? `${holder.name} has this` : s.replied ? `${holder.name} wrote about it` : "No answer yet";
+  const words = s.wantedBack ? `You asked ${holder.name} for it back` : lookAt(task, comments ?? [], false)?.is === "missing" ? "You said what is missing" : s.answer === "taken" ? `${holder.name} has this` : s.replied ? `${holder.name} wrote about it` : "No answer yet";
   const way = !canWrite || s.wantedBack ? "" : answered ? "ask" : "take";
 
   const go = (what: "ask" | "take") => during(async () => {

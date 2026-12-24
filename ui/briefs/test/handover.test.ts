@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, type HandoverComment } from "../src/handover";
+import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, finishedRound, lookedOver, looksGoodBody, notYetBody, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -132,5 +132,52 @@ describe("a review that is asked for, and an approval", () => {
     expect(approvalSaid(rows, "pending")?.words).toBe("Now cheaper");
     expect(approvalSaid(rows, "rejected")).toBeUndefined();
     expect(approvalSaid(rows, "approved")).toBeUndefined();
+  });
+});
+
+describe("the giver's answer to finished work", () => {
+  const typed = ["Finished. The copy is in.", "Handed over to @{usr_c}.", "I have this.", "Giving this back. @{usr_a}", "Looks good. @{usr_b}", "Not finished yet. @{usr_b}", ""];
+  it("says that it looks good, or what is missing in the words that were typed", () => {
+    expect(looksGoodBody(ben.id)).toBe("Looks good. @{usr_b}");
+    expect(lookedOver(say(asha, looksGoodBody(ben.id)))).toEqual({ word: "good", holder: "usr_b", missing: "" });
+    const c = say(asha, notYetBody(ben.id, " The second image.\nAnd its caption. "));
+    expect(c.body).toBe("Not finished yet. @{usr_b}\nThe second image.\nAnd its caption.");
+    expect(lookedOver(c)).toEqual({ word: "missing", holder: "usr_b", missing: "The second image.\nAnd its caption." });
+  });
+  it("is not any comment that starts with the words, nor one a bot wrote", () => {
+    for (const body of ["Looks good.", "Looks good. Thanks @{usr_b}", "Looks good, @{usr_b}", "Not finished yet. Can you wait?", "Not finished yet"]) expect(lookedOver(say(asha, body))).toBeUndefined();
+    expect(lookedOver(say(asha, looksGoodBody(ben.id), { from: "bot_1" }))).toBeUndefined();
+  });
+  it.each(typed)("never reads as a note of another kind, and no other note as it: %s", (words) => {
+    for (const body of [looksGoodBody(ben.id), notYetBody(ben.id, words)]) {
+      const gave = say(asha, handoverBody(ben.id, {})), c = say(asha, body);
+      expect([handoverOf(c), finishedNote(c), readyNote(c), askedNote(c), sentBackNote(c), outcomeNote(body, ben.id), outcomeNote(body, asha.id)]).toEqual(Array(7).fill(undefined));
+      expect([isHandoverNote(body), wantsBack(c)]).toEqual([false, false]);
+      expect(handoverState([gave, c], ben.id).answer).toBe("waiting");
+      expect(handoverState([gave, say(ben, takeBody(asha.id)), c], ben.id).answer).toBe("taken");
+    }
+    for (const body of [finishedBody([asha.id], words), handoverBody(ben.id, { next: words }), readyBody(ben.id, words), askedBody(words), sentBackBody(ben.id, words), giveBackBody(asha.id, words), takeBody(asha.id), askBackBody(ben.id), takeBackBody(ben.id)])
+      expect(lookedOver(say(asha, body))).toBeUndefined();
+  });
+  it("belongs to the round it answers: a new finished note waits again, a new hand-over starts over", () => {
+    const rows = [say(asha, handoverBody(ben.id, {}))];
+    expect(finishedRound(rows, ben.id, asha.id)).toBeUndefined();
+    const first = say(ben, finishedBody([asha.id], "Two images"));
+    rows.push(first);
+    expect(finishedRound(rows, ben.id, asha.id)).toEqual({ note: { id: first.id, by: ben, what: "Two images", at: first.createdAt } });
+    rows.push(say(asha, notYetBody(ben.id, "The caption")));
+    expect(finishedRound(rows, ben.id, asha.id)?.answer).toMatchObject({ word: "missing", missing: "The caption", by: asha });
+    rows.push(say(ben, finishedBody([asha.id], "With a caption")));
+    expect(finishedRound(rows, ben.id, asha.id)).toMatchObject({ note: { what: "With a caption" } });
+    expect(finishedRound(rows, ben.id, asha.id)?.answer).toBeUndefined();
+    rows.push(say(asha, looksGoodBody(ben.id)));
+    expect(finishedRound(rows, ben.id, asha.id)?.answer?.word).toBe("good");
+    rows.push(say(asha, handoverBody(ben.id, {})));
+    expect(finishedRound(rows, ben.id, asha.id)).toBeUndefined();
+  });
+  it("counts from the giver only, to the one who finished it", () => {
+    const done = say(ben, finishedBody([asha.id]));
+    for (const c of [say(cy, looksGoodBody(ben.id)), say(ben, looksGoodBody(ben.id)), say(asha, looksGoodBody(cy.id))]) expect(finishedRound([done, c], ben.id, asha.id)?.answer).toBeUndefined();
+    expect(finishedRound([say(cy, finishedBody([asha.id]))], ben.id, asha.id)).toBeUndefined();
   });
 });

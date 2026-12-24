@@ -32,3 +32,5 @@
   .hm-pick { grid-template-columns: minmax(0, 1fr); }
 }
 .hm-said { color: var(--muted); font-size: var(--fs-sm); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* "2 to look over", beside the heading of "Handed to others". */
+.handed-look { color: var(--ink); font-weight: var(--fw-medium); }

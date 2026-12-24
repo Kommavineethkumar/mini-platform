@@ -26,3 +26,9 @@
   .pt-need > .pt-need-dot { margin-left: auto; }
   .pt-need .pt-answer { order: 3; }
 }
+@container (max-width: 700px) {
+  .pt-need:has(> .pt-answer-actions.wide) > .pt-need-body { order: 1; flex: 1 0 100%; }
+  .pt-need:has(> .pt-answer-actions.wide) > .btn, .pt-need > .pt-answer-actions.wide > .btn { order: 2; flex: none; align-self: center; }
+  .pt-need:has(> .pt-answer-actions.wide) > .pt-need-dot { margin-left: auto; }
+  .pt-need:has(> .pt-answer-actions.wide) .pt-answer { order: 3; }
+}

@@ -2,11 +2,12 @@
 // whoever handed them a task or ask them something, and approve a task or send it back (TaskApproval.tsx). Each row draws at most
 // one main and one quiet button beside its own Open, and only for somebody who may write or decide there.
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { canWrite } from "@mini/sdk/conversations";
 import { addressParts, userAddress, type OrgNotification } from "@mini/types";
 import { clip } from "@mini/briefs/answer";
+import { outcomeNote } from "@mini/briefs/handover";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
 import { useResource } from "../kitx";
@@ -14,9 +15,10 @@ import { useSession, type Session } from "../session";
 import { bare } from "../util";
 import { isWaiting, type NeedItem } from "../whatNeedsMe";
 import { handed, handedWords, mayDecideTask, mayWriteMessages, mayWriteTasks, mentioned, readable, readersOf, replyBody, replyProblem } from "../answerHere";
-import { begin, checkAnswer, finish, sendAnswer, setAnswer, takeTask, useAnswer, type Answer } from "@mini/briefs/answer-store";
-import { Actions, Done, SayBox, answerKey, busy, holds, meOf, useFollow, useKeep, type Draw } from "./answerParts";
+import { begin, checkAnswer, finish, sendAnswer, setAnswer, takeTask, useAnswer } from "@mini/briefs/answer-store";
+import { Actions, Done, SayBox, answerKey, busy, holds, meOf, useFollow, useKeep, useMarkRead, type Draw } from "./answerParts";
 import { commentPorts, namesOf } from "./answerPorts";
+import { LookOver } from "./LookOver";
 import { TaskApproval } from "./TaskApproval";
 
 type Notice = Extract<NeedItem, { type: "notice" }>;
@@ -38,22 +40,18 @@ interface RowProps {
 export function AnswerHere(p: RowProps): ComponentChildren {
   const s = useSession(), n = p.it.notice, me = meOf(s);
   const mine = n.kind === "task_assigned" && addressParts(n.assignee)?.kind === "user";
-  if (n.kind === "task" && mayWriteTasks(me, n.workspaceId, n.projectId)) return <CommentReply {...p} n={n} s={s} />;
+  if (n.kind === "task" && mayWriteTasks(me, n.workspaceId, n.projectId)) {
+    const reply = (children: Draw) => <CommentReply {...p} n={n} s={s}>{children}</CommentReply>;
+    // Finished work waits for a word from whoever gave it; anybody else it was told to answers as to any comment.
+    return outcomeNote(n.body, bare(s.me.user.id))?.came === "finished"
+      ? <LookOver it={p.it} n={n} mark={p.mark} keep={p.keep} reply={reply}>{p.children}</LookOver> : reply(p.children);
+  }
   if (n.kind === "message" && mayWriteMessages(me, n.workspaceId, n.projectId)) return <MessageReply {...p} n={n} s={s} />;
   if (n.kind === "task_assigned" && mine && mayWriteTasks(me, n.workspaceId, n.projectId)) return <HandedToMe {...p} n={n} s={s} />;
   // The inbox lists a review only while it waits and this person may decide it; the same rule is checked here for a role that just changed.
   if (n.kind === "review_requested" && mayDecideTask(me, n.workspaceId, n.projectId))
     return <TaskApproval taskId={n.taskId} asked={n.sender} since={n.createdAt} canTell={mayWriteTasks(me, n.workspaceId, n.projectId)} keep={p.keep} onDecided={p.refresh}>{p.children}</TaskApproval>;
   return <>{p.children({})}</>;
-}
-
-/** An answered row is read: once, also when the answer came through while the row was not on screen. */
-function useMarkRead({ it, mark }: Pick<RowProps, "it" | "mark">, a: Answer, failure: string) {
-  const marked = useRef("");
-  const { id, readAt } = it.notice;
-  useEffect(() => {
-    if (a.phase === "done" && !readAt && marked.current !== id && mark(id, failure, it.also)) marked.current = id;
-  }, [a.phase, id, readAt]);
 }
 
 const replyLabel = (n: OrgNotification) => `Reply to ${n.sender}${n.title ? ` in ${n.title}` : ""}`;
