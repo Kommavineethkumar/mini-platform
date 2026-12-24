@@ -37,7 +37,7 @@ async function readFiles(files: readonly BroughtFile[]): Promise<Brought> {
   return { name, text, loop: true, ...(about ? { habits: decodeText(await readBytes(about.file, TEXT_BYTES_MAX)) } : {}) };
 }
 
-export function ImportHabits({ send, onDone, onFail, onClose }: { send: ReturnType<typeof useHabits>["send"]; onDone: (message: string, undo?: Undo) => Promise<void>; onFail: (e: unknown) => void; onClose: () => void }) {
+export function ImportHabits({ brought, send, onDone, onFail, onClose }: { /** Files chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; send: ReturnType<typeof useHabits>["send"]; onDone: (message: string, undo?: Undo) => Promise<void>; onFail: (e: unknown) => void; onClose: () => void }) {
   const [last, setLast] = useState<LastImport | null>(null);
   // Only a way back that is offered; without an answer the window works as well.
   useEffect(() => { send("habits.import.last.v1", {}).then((r) => setLast(r.last ?? null), () => undefined); }, []);
@@ -47,7 +47,7 @@ export function ImportHabits({ send, onDone, onFail, onClose }: { send: ReturnTy
   }
   const day = (text: string): string => longDate(parseDate(text) ?? localDay(), localDay());
   return (
-    <ImportWindow title="Import habits" sub="The file Loop Habit Tracker exports, one that Habits saved, or a table with days and habits. You see what it would add before anything changes."
+    <ImportWindow brought={brought} title="Import habits" sub="The file Loop Habit Tracker exports, one that Habits saved, or a table with days and habits. You see what it would add before anything changes."
       label="File with habits" accept=".zip,.csv,.txt,application/zip,text/csv,text/plain" multiple explain={explain} onClose={onClose} first={{} as { dayFirst?: boolean }}
       read={readFiles}
       look={({ name: _name, ...file }, choices) => send("habits.import.preview.v1", { ...file, ...choices })}

@@ -85,7 +85,8 @@ added while the filter is on is not put in the project; Board says that it does 
 History, Bookmarks, Read later and Downloads can show only the project's. While the person is in a project and the list has something of
 it, one row over the list offers "In <its name>" and "Everything", with how many there are. It starts on Everything until the person
 chooses, and then as they last left it. Search, days, folders and kinds work inside it. Leaving the project, presenting or locking shows
-everything again at once.
+everything again at once. With History by workspace on (Labs), History asks one question on that row instead of two: "In <its name>", "This
+workspace" or "All workspaces" ([history-by-workspace.md](history-by-workspace.md)).
 
 * **What belongs.** The project's own pages, and pages visited, bookmarked, put in Read later or downloaded in one of its tabs, or in a
   tab opened from those, while the person was in the project. A tab they opened by itself does not count until it is put in.

@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ view: { params: {} as unknown }, handlers: {} as Record<string, (arg?: unknown) => void> }));
+const mocks = vi.hoisted(() => ({ view: { params: {} as unknown }, hours: [] as object[], handlers: {} as Record<string, (arg?: unknown) => void> }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:one" },
@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", () => ({
     call: async (name: string) => name.includes("backlog") ? { backlog: [
       { id: "b1", title: "Ship the deck", minutes: 30, energy: "Low", category: "Learning", status: "open" },
       { id: "b2", title: "Read the paper", minutes: 15, energy: "High", category: "Learning", status: "open" },
-    ] } : name.includes("task") ? { tasks: [{ id: "t1", title: "Draft the plan", status: "queued" }, { id: "t2", title: "Sum it up", status: "completed" }] } : { hours: [] },
+    ] } : name.includes("task") ? { tasks: [{ id: "t1", title: "Draft the plan", status: "queued" }, { id: "t2", title: "Sum it up", status: "completed" }] } : { hours: mocks.hours },
   },
 }));
 import { App } from "../src/App";
@@ -26,7 +26,7 @@ const section = () => host.querySelector('nav [aria-current="page"]')?.textConte
 const inFocus = () => document.activeElement?.querySelector("strong")?.textContent;
 const hand = async (args: unknown) => { await act(async () => { mocks.handlers.command?.({ name: "view.params", args }); }); await settle(); };
 
-beforeEach(() => { mocks.view.params = {}; });
+beforeEach(() => { mocks.view.params = {}; mocks.hours = []; });
 afterEach(() => { render(null, host); });
 
 it("opens at a backlog item, which has the focus", async () => {
@@ -68,5 +68,17 @@ it("shows today for a goal that plans the day, whatever section is open", async 
   mocks.view.params = { backlogId: "b1" };
   await mount();
   await hand({ startWith: "day" });
+  expect(section()).toBe("Today");
+});
+it("goes from a widget to the hour it names, or to its section, wherever Capital was left", async () => {
+  const d = new Date(), date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  mocks.hours = ["09:00", "11:00"].map((startTime, i) => ({ id: `h${i}`, date, startTime, intention: `Hour ${i}`, category: "Learning", workMode: "human", status: "planned" }));
+  await mount();
+  await hand({ section: "7-day patterns" });
+  expect(section()).toBe("7-day patterns");
+  await hand({ hourId: "h1" });
+  expect(section()).toBe("Today");
+  expect(inFocus()).toContain("Hour 1");
+  await hand({ section: "nowhere" });
   expect(section()).toBe("Today");
 });
