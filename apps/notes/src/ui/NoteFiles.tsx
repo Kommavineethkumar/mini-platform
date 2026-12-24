@@ -105,7 +105,8 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   const pick = async (brought?: BroughtFile[]) => {
     const ws = workspace.current;
     try {
-      const m = await import("../bring/ImportNotes");
+      const marked = !!brought && await (await import("../highlights/read")).areHighlights(brought);
+      const m = marked ? await import("../highlights/ImportHighlights") : await import("../bring/ImportNotes");
       setOpen({ Window: m.default, workspace: ws, ...(brought ? { brought } : {}) });
     } catch { mini.ui.toastError("The import window did not open. Try again."); }
   };
@@ -115,7 +116,7 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   });
   const onAdded: ImportNotesProps["onAdded"] = (r) => {
     void import("../bring/desk").then(({ addedWords, restWords }) => {
-      const said = r.added ? addedWords(r.added, r.from, r.pictures?.there) : "These notes were already here", rest = restWords(r);
+      const said = r.said ?? (r.added ? addedWords(r.added, r.from, r.pictures?.there) : "These notes were already here"), rest = restWords(r);
       // What it added can be taken back also when it stopped half way.
       if (r.added) listen(r.import, open?.workspace);
       mini.ui.toast(r.error === undefined ? (rest ? `${said}. ${rest}` : said) : `${said}. The rest were not: ${explain(r.error)}`, r.added ? TAKE_BACK : undefined);
@@ -124,6 +125,6 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
     });
   };
 
-  const view = open && canImport && <open.Window workspace={open.workspace} brought={open.brought} onAdded={onAdded} onTakeBack={(l) => void takeBack(l.id, open.workspace)} onClose={() => setOpen(null)} />;
+  const view = open && canImport && <open.Window workspace={open.workspace} brought={open.brought} onAdded={onAdded} onTakeBack={(l) => void takeBack(l.id, open.workspace)} onHighlights={(files) => void pick(files)} onClose={() => setOpen(null)} />;
   return { exportAs: (format) => void exportAs(format), exportSlides, exportAll: () => void exportAll(), print, pick: canImport ? () => void pick() : undefined, view };
 }
