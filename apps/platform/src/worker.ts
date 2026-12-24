@@ -1,6 +1,6 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
+import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
@@ -32,6 +32,7 @@ export type Actions = {
   "platform.launcher.get.v1": { input: Empty; output: { settings: LauncherSettings; commands: Json[] } };
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
+  "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
   "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
@@ -157,6 +158,10 @@ export default defineWorker<Actions>({
   },
   async "platform.launcher.open.v1"(input, ctx) {
     await ctx.cap("shell.launcher", "open", { row: input.row, query: input.query });
+    return { shown: true };
+  },
+  async "platform.launcher.show.v1"(input, ctx) {
+    await ctx.cap("shell.launcher", "show", { title: input.title, note: input.note, items: input.items });
     return { shown: true };
   },
 

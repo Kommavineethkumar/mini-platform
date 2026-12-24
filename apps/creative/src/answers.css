@@ -14,6 +14,7 @@
 .creative-app .recap-answers { flex: 1 1 100%; box-sizing: border-box; margin: var(--sp-05) 0 0; padding: 0 0 0 var(--sp-2); border-inline-start: 2px solid var(--hair2); list-style: none; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* What waits in a session, on the list's row (waitingFor.ts): one muted line that ends in "…" rather than wrap. */
 .creative-app .session-waiting { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .session-waiting.quiet { color: var(--ink2); }
 .creative-app .session-row.marked .session-waiting { grid-column: 2; }
 @media (pointer: coarse) { .creative-app .answer-row .btn { min-height: 44px; min-width: 44px; } }
 @media (prefers-reduced-motion: reduce) { .creative-app .answer, .creative-app .session-waiting { animation: none; } }

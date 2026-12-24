@@ -31,7 +31,7 @@ export const worthSaying = (l: LeftOff): boolean => !!l.edit || l.drafts.length 
 export function whenWords(at: number, now: number): string {
   const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0), days = Math.round((midnight(now) - midnight(at)) / (24 * HOUR)), d = new Date(at);
   const day = days <= 0 ? "today" : days === 1 ? "yesterday" : days < 7 ? d.toLocaleDateString("en-US", { weekday: "long" }) : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  return `${day} ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+  return `${day} ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
 /** Files named on a line of the card; the rest are counted. */
