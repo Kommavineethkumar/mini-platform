@@ -84,7 +84,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   listnotes: "Paste a list and each line becomes a sticky note.",
   speakernotes: "Write notes for each slide and read them while you present.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
-  boardtime: "Set time aside for a sticky note, and open a board for a meeting from its event.",
+  boardtime: "Plan time or a team event from a sticky note, and open a board for a meeting.",
   pour: "An Add button at the top of the board keeps the shapes you use most.",
   doorway: "See people arrive on a board and leave it.",
   typeset: "Sets an article like a book page, with notes in the margin.",
@@ -347,7 +347,13 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   phonepresent: "Turn a PDF's pages from your phone, with your own notes on it.",
   passon: "Make a task, an event or a flashcard from words in a PDF, and see on the page what came of it.",
   readto: "Choose where to stop in a long PDF, and see the minutes to go.",
+  learnwords: "Learn the words a PDF defines, and see their lines on the page go as you do.",
+  pdfechoes: "See in the margin of a PDF which passages your notes quote, and what you wrote.",
+  tablemath: "Add up a column of a PDF's table on the page, or open the table in Tables.",
   papertag: "Add a bill, receipt, booking or recipe to its app from a tag on the PDF.",
+  reviewthrough: "See how the tasks made from a review's comments stand, and how much is settled.",
+  keepdates: "Circle a day in a PDF, and hear of it before it passes.",
+  cutout: "Cut a chart or a picture out of a PDF page and keep it with its source.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
@@ -388,7 +394,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
-  tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
   filesgit: "The list says which files changed since your last commit, and shows what.",
@@ -422,6 +427,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
+  keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Every app
   makeapp: "Turns a note, table, task, event, file or page into an app that remembers where it came from.",
   // Schedule

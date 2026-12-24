@@ -1732,7 +1732,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void team.setUsed(from, (next.app?.head ?? 0) + 1, both).catch(() => {});
   };
   // Nothing that was open for one workspace or project stays open for another.
-  useEffect(() => { if (!team) setTeamDialog(null); }, [team]);
+  const hadTeam = useRef(false);
+  useEffect(() => {
+    if (team) { hadTeam.current = true; return; }
+    setTeamDialog(null);
+    // The change being written for a teammate's app is for the team that has the app, not for the next one.
+    if (hadTeam.current) setOthers(null);
+    hadTeam.current = false;
+  }, [team]);
   // From a suggested version the way back is the app it is for, unless that is the person's own.
   const teamFrom = teamKey ? team?.list().find((a) => a.key === teamKey)?.of?.app : undefined;
   const teamParent = teamFrom ? team?.list().find((a) => a.key === teamFrom && !a.mine) : undefined;

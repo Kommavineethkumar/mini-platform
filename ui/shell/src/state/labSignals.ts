@@ -203,6 +203,8 @@ export const labWinPicture = signal(false);
 export const labFledge = signal(false);
 /** Widgets at a glance (labs.widgetglance): one key opens every sidebar and top bar widget as a sheet of cards (state/widgetGlance.ts). Off: the key is left alone. */
 export const labWidgetGlance = signal(false);
+/** Keep a widget on screen (labs.keepwidget): a widget's menu floats its card over whatever app is open (state/keptWidgets.ts, frame/KeptWidgets.tsx). Off: no menu offers it and no card shows; the ones kept wait in the setting. */
+export const labKeepWidget = signal(false);
 
 /** Sites that wait while you focus (labs.siteswait): during a focus block the Browser keeps the sites the person chose in Focus for later (frame/sitesWait.ts tells both apps). Off: neither hears of it. */
 export const labSitesWait = signal(false);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { folderShown, needsCheckpoint, recentFilesWidget } from "../src/widgets";
+import { folderChoices, folderFilesWidget, folderShown, needsCheckpoint, recentFilesWidget } from "../src/widgets";
 import { fakeCtx } from "./fake-ctx";
 
 describe("Recent files", () => {
@@ -13,6 +13,41 @@ describe("Recent files", () => {
     expect([w.value, w.subtitle, w.glance.text]).toEqual([2, "files", "2 recent files"]);
     expect([folderShown("x.png"), folderShown("src/core/x.ts")]).toEqual(["", "src/core"]);
     expect(checkWidgetData(recentFilesWidget([]))).toBeNull();
+  });
+});
+
+describe("Recent files, set to one folder", () => {
+  const files = { "scans/a.pdf": "1", "scans/b.pdf": "22", "scans/.hidden": "x", "scans/old/c.pdf": "3", "scans/id.key": "secret", "notes.md": "n", ".git/HEAD": "x", "music/x.mp3": "m" };
+  const kv = (ctx: ReturnType<typeof fakeCtx>["ctx"], key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
+  it("shows its newest files, whoever put them there, and opens the folder", async () => {
+    const f = fakeCtx(files);
+    f.files.set("scans/b.pdf", { content: "22", kind: "file", mtime: 900 });
+    const w = await worker["files.widget.recent.v1"]({ folder: "scans" }, f.ctx);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["b.pdf", "2 B"], ["a.pdf", "1 B"]]);
+    expect([w.chosen, w.value, w.glance.text, w.footer]).toEqual([{ text: "scans" }, 2, "2 files", { text: "Open folder", open: { app: "dev.mini.files", view: "main", params: { folder: "scans" } } }]);
+    const top = await worker["files.widget.recent.v1"]({ folder: "." }, f.ctx);
+    expect([top.chosen?.text, top.items?.map((i) => i.id)]).toEqual(["Workspace folder", ["notes.md"]]);
+    expect(checkWidgetData(folderFilesWidget("empty", []))).toBeNull();
+  });
+  it("a folder that is gone, or that Files does not open, is what it shows by itself, and says so", async () => {
+    const f = fakeCtx(files);
+    for (const folder of ["nope", "notes.md", "../up", ".ssh", ".mini-trash"]) {
+      const w = await worker["files.widget.recent.v1"]({ folder }, f.ctx);
+      expect([folder, w.kind, w.chosen]).toEqual([folder, "empty", { gone: "folder" }]);
+      expect(checkWidgetData(w)).toBeNull();
+    }
+    expect((await worker["files.widget.recent.v1"]({}, f.ctx)).chosen).toBeUndefined();
+  });
+  it("offers the bookmarked folders, the ones used lately and the rest at the top, each once and none that is closed", async () => {
+    const f = fakeCtx(files);
+    await kv(f.ctx, "files:bookmarks", ["scans/old", ".ssh"]);
+    await kv(f.ctx, "files:recent", [{ path: "scans/a.pdf", size: 1, mtime: 1 }, { path: "notes.md", size: 1, mtime: 1 }]);
+    expect((await worker["files.widget.folders.v1"]({ folder: "far/away" }, f.ctx)).choices).toEqual([
+      { value: ".", label: "Workspace folder" }, { value: "scans/old", label: "old", hint: "in scans · Bookmarked" }, { value: "scans", label: "scans", hint: "Used lately" },
+      { value: "music", label: "music" }, { value: "far/away", label: "away", hint: "in far" },
+    ]);
+    expect(folderChoices({ bookmarks: [], recent: [], top: [] })).toHaveLength(1);
   });
 });
 

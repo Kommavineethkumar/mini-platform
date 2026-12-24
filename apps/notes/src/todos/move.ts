@@ -38,6 +38,16 @@ export function movedWords(text: string, today: string, day: string): string | n
   return next !== text && dueOf(withoutPictures(next), today) === day ? next : null;
 }
 
+/**
+ * Words with a day written into them the way a list reads it: "Pay rent 25 Dec", with the year where it would otherwise mean another. It
+ * goes first when the words name a date themselves, because the first date of a line is when it is due.
+ */
+export function wordsWithDay(words: string, day: string, today: string): string {
+  const d = dateOf(day), short = `${d.getDate()} ${(MONTHS[d.getMonth()] ?? "").slice(0, 3)}`;
+  const reads = [`${words} ${short}`, `${words} ${short} ${d.getFullYear()}`, `${short} ${d.getFullYear()}: ${words}`];
+  return reads.find((line) => dueOf(withoutPictures(line), today) === day) ?? `${day}: ${words}`;
+}
+
 /** Tomorrow, and the Monday of next week. */
 export const laterDays = (today: string): { tomorrow: string; monday: string } => ({ tomorrow: addDays(today, 1), monday: addDays(today, 8 - (dateOf(today).getDay() || 7)) });
 
