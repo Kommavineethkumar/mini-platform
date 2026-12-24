@@ -60,7 +60,7 @@ describe("Capital Backlog, decluttered", () => {
     expect(menuItem("Share to Board…")).toBeDefined();
   });
 
-  it("completes the opportunity from the menu", async () => {
+  it("completes the item from the menu", async () => {
     const act_ = vi.fn(async () => true);
     await act(() => render(view({ backlog: [ship], act: act_ }), host));
     await openMore();

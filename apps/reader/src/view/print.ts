@@ -25,12 +25,22 @@ export function parseRange(text: string, pages: number): { from: number; to: num
   return { from, to };
 }
 
+/** Pages and ranges with commas between them ("1, 3-5, 9"), each page once and in the order of the document; null when any part names none. */
+export function parsePages(text: string, pages: number): number[] | null {
+  const all = new Set<number>();
+  for (const part of text.replace(/[,;،、，]\s*$/, "").split(/[,;،、，]/)) {
+    const r = parseRange(part, pages);
+    if (!r) return null;
+    for (let n = r.from; n <= r.to; n++) all.add(n);
+  }
+  return [...all].sort((a, b) => a - b);
+}
+
 /** The page numbers a choice stands for, or null when it names none. Never an empty array. */
 export function pagesFor(choice: PrintChoice, current: number, pages: number): number[] | null {
   if (!Number.isSafeInteger(pages) || pages < 1) return null;
   if (choice.kind === "current") return Number.isInteger(current) && current >= 1 && current <= pages ? [current] : null;
-  const r = choice.kind === "all" ? { from: 1, to: pages } : parseRange(choice.text, pages);
-  return r && Array.from({ length: r.to - r.from + 1 }, (_, i) => r.from + i);
+  return choice.kind === "all" ? Array.from({ length: pages }, (_, i) => i + 1) : parsePages(choice.text, pages);
 }
 
 /** One print job: the container it put in the page, and everything that must be undone when it ends. */

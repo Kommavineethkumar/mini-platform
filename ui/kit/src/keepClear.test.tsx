@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { useRef } from "preact/hooks";
-import { useKeepAllClear, useKeepClear, type KeepClearUi } from "./keepClear";
+import { useFootClear, useKeepAllClear, useKeepClear, type KeepClearUi } from "./keepClear";
 
 let root: HTMLElement, frames: FrameRequestCallback[];
 const boxes = new Map<string, { left: number; top: number; width: number; height: number }>();
@@ -69,4 +69,20 @@ it("asks for the whole view while a show is on, and does without a host that is 
   act(() => render(null, root));
   expect(m.keepClear.mock.lastCall).toEqual([null]);
   expect(() => act(() => render(<Show of={() => { throw new Error("not ready"); }} />, root))).not.toThrow();
+});
+
+it("the foot of a kit sheet in an app is said too, beside the app's own box, and is let go when the sheet closes", () => {
+  const m = ui(), post = vi.fn();
+  vi.stubGlobal("parent", { postMessage: post });
+  const Foot = () => { const ref = useRef<HTMLDivElement>(null); useFootClear(() => ref.current); return <div id="df" ref={ref} />; };
+  boxes.set("df", { left: 0, top: 580, width: 360, height: 60 }); boxes.set("a", { left: 0, top: 500, width: 360, height: 40 });
+  const said = () => post.mock.lastCall?.[0];
+  act(() => render(<Foot />, root)); flush();
+  expect(said()).toEqual({ mini: 1, type: "keepClear", rects: [{ x: 0, y: 580, w: 360, h: 60 }] });
+  act(() => render(null, root)); flush();
+  expect(said()).toEqual({ mini: 1, type: "keepClear", rects: [] });
+  act(() => render(<><Box id="a" ui={m.ui} /><Foot /></>, root)); flush();
+  expect(m.keepClear.mock.lastCall?.[0]).toEqual([{ x: 0, y: 580, w: 360, h: 60 }, { x: 0, y: 500, w: 360, h: 40 }]);
+  act(() => render(<Box id="a" ui={m.ui} />, root)); flush();
+  expect(m.keepClear.mock.lastCall?.[0]).toEqual([{ x: 0, y: 500, w: 360, h: 40 }]);
 });

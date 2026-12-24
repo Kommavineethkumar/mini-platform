@@ -1,7 +1,7 @@
 // A file, an event on Schedule or a download as what starts a routine (Labs, `labsWhen`; docs/design/recipes-when.md): what it
 // waits for, in words, and why a run started. What an answer can take from each is in events.ts, beside the events that apps
 // send. Pure: the host watches the folder, Schedule knows the events, the Browser tells of a download.
-import { DOWNLOAD_EVENT, FILE_EVENT, MEETING_EVENT, eventPast, eventWhen } from "./events";
+import { DOWNLOAD_EVENT, FILE_EVENT, MEETING_EVENT, PAGE_EVENT, eventPast, eventWhen } from "./events";
 
 export type When =
   /** A file arrives in a folder of the workspace. `folder` is relative to it ("" is the workspace folder itself). */
@@ -90,7 +90,8 @@ export function whenTail(w: When): string {
 }
 export const whenWords = (w: When): string => `When ${whenTail(w)}`;
 /** After "when", for either kind: "a PDF arrives in Invoices", "a page is bookmarked". Empty for a routine with only a time. */
-export const waitWords = (r: { when?: When; triggerOnEvent?: string }): string => (r.when ? whenTail(r.when) : r.triggerOnEvent ? eventWhen(r.triggerOnEvent) : "");
+export const waitWords = (r: { when?: When; triggerOnEvent?: string; watch?: { title: string } }): string =>
+  (r.when ? whenTail(r.when) : r.triggerOnEvent === PAGE_EVENT && r.watch ? `“${shown(r.watch.title, "a page you watch")}” changes` : r.triggerOnEvent ? eventWhen(r.triggerOnEvent) : "");
 
 export interface EventFile { name: string; path: string; size?: number }
 /** What a step can use as `{{event.…}}`. Every value is text somebody else may have written. */

@@ -14,6 +14,8 @@ export type Modal =
   | { t: "builder"; edit?: { custom: CustomWidget; instanceId: string }; seed?: { decl?: WidgetDecl } }
   /** `add`: a Quick links widget opens with a new, empty link to fill in. */
   | { t: "settings"; instance: Instance; add?: boolean }
+  /** What one tile shows (its widget's `options`). */
+  | { t: "choices"; id: string }
   /** The list behind every Team links widget. `add`: start at the box for a new one. */
   | { t: "team-links"; add?: boolean }
   /** A notice for everyone: a new one, or one of this person's own to change (`id`, its entry's). */
@@ -42,6 +44,9 @@ export const gridRef: { current: import("./gridctl").GridCtl | null } = { curren
 
 /** The wrap-up card (Labs, `labsWrapup`) is open: the suggestion shelves wait behind one button meanwhile. */
 export const wrapOpen = signal(false);
+
+/** The week ahead (Labs, `labsWeekahead`): set while its card is there, so that the bar's menu can bring back one that was hidden. */
+export const weekAhead = signal<{ hidden: boolean; show(): void } | null>(null);
 
 /** Only what changed (Labs, `labsCalmboard`): tiles that say the same as the last look today, and those that do not. Empty while it is off. */
 export const calmMarks = signal<ReadonlyMap<string, "same" | "changed">>(new Map());

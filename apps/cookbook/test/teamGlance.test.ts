@@ -1,5 +1,6 @@
 // What the team shares in the launcher, the widgets and an agent's answer, from the copy on this device.
 import { checkWidgetData } from "@mini/sdk";
+import { type DatesList, parseDatesList } from "@mini/sdk/dates";
 import { createTestHost } from "@mini/sdk/testing";
 import type { WidgetData } from "@mini/types";
 import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, type LauncherItem } from "@mini/types/launcher";
@@ -51,6 +52,20 @@ it("are in tonight's widget, with who cooks, before what I planned for myself", 
   expect(await widget("tonight")).toMatchObject({ glance: { text: "2 planned" }, items: [team, { title: "Toast" }] });
   kept("dinners", "d:one", { date: "2026-12-25", at: 1, name: "Leek soup" }, "u1", TODAY); kept("dinners", "d:three", { date: TODAY, at: 1, name: "Pizza" });
   expect(await widget("tonight")).toMatchObject({ items: [{ title: "Pizza", subtitle: "Nobody cooks yet", open: { params: { shared: "dinners" } } }, { title: "Toast" }] });
+});
+it("give Schedule the shared dinners I cook or am in for, when they are ready, and no others", async () => {
+  const dates = async (caller: object = HERE) => { const out = await run<object>("cookbook.dates.list.v1", { ...caller, actor: { kind: "app", appId: "dev.mini.schedule" } }, { from: "2026-12-20", to: "2027-01-31" }); expect(parseDatesList(out)).toEqual(out); return (out as DatesList).dates; };
+  const soup = { id: "team:one", title: "Leek soup", day: TODAY, detail: "Asha cooks in Studio", open: { view: "main", params: { shared: "dinner:one" } } };
+  expect(await dates()).toEqual([soup]);
+  kept("dinners", "c:one:u1", { name: "Asha", ready: "19:30" }); kept("dinners", "b:one:u2", { name: "Ben", date: TODAY, what: "bread" }, "u2"); kept("dinners", "c:two:u2", { name: "Ben" }, "u2");
+  await run("cookbook.week.plan.v1", HERE, { text: "Toast", date: "2026-12-25" });
+  expect(await dates()).toEqual([
+    { ...soup, time: "19:30", minutes: 60, detail: "Asha cooks in Studio, you bring bread" },
+    expect.objectContaining({ title: "Toast", day: "2026-12-25" }),
+    { id: "team:two", title: "Leftovers", day: "2026-12-26", detail: "You cook in Studio", open: { view: "main", params: { shared: "dinners" } } },
+  ]);
+  // In a workspace of one’s own only my own are there.
+  expect((await dates(HOME)).map((d) => d.title)).toEqual(["Toast"]);
 });
 it("say under my own shopping how much is left on the shared list", async () => {
   expect(await widget("shopping")).not.toHaveProperty("footer");

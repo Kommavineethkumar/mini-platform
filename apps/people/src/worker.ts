@@ -684,7 +684,7 @@ const actions: WorkerActions<Actions> = {
   async "people.star.v1"(input, ctx) {
     const old = await contactOf(ctx, input?.id);
     if (typeof input.starred !== "boolean") throw problem("invalid_input", "The star is either on or off.");
-    if ((old.starred ?? false) === input.starred) return { changed: false };
+    if ((old.starred ?? false) === input.starred) return { changed: false, undo: null };
     const { starred: _was, ...rest } = old;
     const next: Contact = { ...rest, ...(input.starred ? { starred: true } : {}), updatedAt: timeAfter(old) };
     await commit(ctx, Date.now(), `${input.starred ? "Starred" : "Took the star off"} ${nameOf(old)}`, [{ id: old.id, before: old, next }], NOT_SAVED);
