@@ -18329,14 +18329,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.58.0",
-    "sha256": "e872f0141c311edf6eb7e3715fbcca9525b0583aaf750dd19bdbdee0e9a51072",
-    "size": 1563295,
+    "version": "1.59.0",
+    "sha256": "f27363846040ec9a496989940813f4fe8f2128e6feccb3792a37db114052a58e",
+    "size": 1582996,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.58.0",
+      "version": "1.59.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23819,6 +23819,13 @@
           "type": "boolean",
           "title": "Labs: Dark websites",
           "description": "While Mini is dark, websites that have no dark look of their own are shown dark, with their brand colours kept and photos untouched. The Browser's menu has Dark page to see a site as it was made, and remembers it for that site. A site that is dark already, private tabs, the Agent's tabs and printed pages stay as they are. Everything happens on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWorkspaceHistory",
+          "type": "boolean",
+          "title": "Labs: History by workspace",
+          "description": "History opens on the pages of the workspace you are in. Choose All workspaces to see the rest, each with the workspace it was opened in. While this is on, Mini notes the workspace of each page you visit, on this computer; pages from before stay under All workspaces. No Agent or other app can read which workspace a page was opened in. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

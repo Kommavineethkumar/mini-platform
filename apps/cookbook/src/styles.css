@@ -21,7 +21,11 @@ body { background: var(--ground); color: var(--ink); }
 /* What stands under the tabs: it settles as one (motion.ts). */
 .panel { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .waiting { display: grid; gap: var(--sp-3); }
-.first { display: flex; flex-direction: column; justify-content: center; min-height: calc(70 * var(--dvh)); }
+.first { min-height: calc(70 * var(--dvh)); }
+.first .mini-empty-panel-extra { width: 100%; max-width: 560px; }
+.first-week { display: grid; gap: var(--sp-4); justify-items: center; box-sizing: border-box; width: min(560px, 100%); margin-inline: auto; }
+.picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--sp-2) var(--sp-5); width: 100%; margin: 0; padding: 0; border: 0; text-align: start; }
+.first-plan { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: var(--sp-3); text-align: start; }
 .starters, .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .starters { justify-content: center; }
 .do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
