@@ -3,7 +3,8 @@
 //
 // It is answered to that app alone, as the host names it, and tells it nothing it could not know: the way back it gave itself, the
 // event's id and its times. No title, no notes, no people, and never an event that only this person sees. When a shape has time set
-// aside by one person alone is another question, with its own answer (about.ts).
+// aside by one person alone is another question, with its own answer (about.ts), and so is what this device alone remembers of an event
+// others see (originEvents.ts): here the shared event itself says it, checked by `sharedOrigin`, so a teammate's device can tell too.
 import type { Asker } from "./about";
 import { localStamp } from "./agentEvents";
 import { addDays, expandEvents, startOfDay, type Occurrence, type Stored } from "./model";

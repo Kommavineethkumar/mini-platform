@@ -11,6 +11,7 @@ vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(awa
 import { App } from "../src/App";
 import type { ScheduleEvent } from "../src/model";
 import { eventBack } from "../src/sendOut";
+import { readTaskLink } from "../../teamboard/src/taskLinks";
 
 // Thursday 24 December 2026.
 const on = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
@@ -215,6 +216,24 @@ it("sends an event on, with the way back to it and nobody's name", async () => {
   expect(req.data.text).toMatch(/^Monday, December 28, 2026, .*\nRepeats every week\n\nBring the list$/);
   expect(req.data.text).not.toContain("Asha");
   // The dialog is still there: sending changed nothing.
+  expect(dialog()).not.toBeNull();
+});
+
+it("adds an event to a task by its title and the way back alone, an Only me one too", async () => {
+  lab.shared.rows = [row("e1", { title: "Launch review", start: on(28, 10), end: on(28, 11), attendees: [asha], notes: "Bring the list" })];
+  lab.mine.rows = [row("p1", { title: "Dentist", start: on(29, 9), end: on(29, 10), notes: "Left side" })];
+  await start();
+  await press("Next week");
+  await pressEvent("Launch review");
+  await menuRow("Add to a task…");
+  expect(lab.sendIntent).toHaveBeenLastCalledWith({ intent: "task.link", data: { title: "Launch review", back: { view: "main", params: { eventId: "e1", day: "2026-12-28" } } } });
+  await press("Cancel");
+  await pressEvent("Dentist");
+  await menuRow("Add to a task…");
+  const link = lab.sendIntent.mock.calls.at(-1)?.[0] as object;
+  expect(JSON.stringify(link)).not.toMatch(/Left side|Asha/);
+  expect(readTaskLink({ ...link, from: "dev.mini.schedule" })).toMatchObject({ ok: true, work: { title: "Dentist", back: { params: { eventId: "p1", day: "2026-12-29" } } } });
+  // The dialog is still there: nothing of the event changed.
   expect(dialog()).not.toBeNull();
 });
 

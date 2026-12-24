@@ -7,6 +7,8 @@ import { tellRoutines } from "@mini/sdk/routineEvents";
 import { ONLY_ME_ROOM, READ_CAP, busyRoom, calendarChoices, chosenEvents, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
 import { daysChoices, daysUntilWidget } from "./daysUntil";
 import { eventWhen, type EventWhen } from "./eventWhen";
+import { ORIGINS_KEY, readOrigins } from "./origin";
+import { originEvents, type OriginEvents } from "./originEvents";
 import { riverLab } from "./river";
 import { byRecipes, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
@@ -49,6 +51,7 @@ export type ScheduleActions = {
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
   "schedule.from.list.v1": { input: Record<string, never> | undefined; output: FromApp };
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
+  "schedule.origin.events.v1": { input: { app: string; params: Record<string, string>; ids?: string[] }; output: OriginEvents };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
 };
@@ -390,6 +393,15 @@ export default defineWorker<ScheduleActions>({
     if (!mayAskToday(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the Dashboard can ask when an event pinned there is. Use schedule.events.list.v1."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP });
     return eventWhen(events, input, Date.now(), { includePrivate: ctx.actor?.kind === "user", incomplete: capped });
+  },
+
+  // The events an app's own things led to (originEvents.ts), for Creative to say when a session's follow-up is. It tells that an Only
+  // me event is there, so it is answered as about.list is: to that app alone (as the host names it) and to the person.
+  async "schedule.origin.events.v1"(input, ctx) {
+    if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app that sent something to Schedule can ask which events were made from it."), { code: "forbidden" });
+    const [{ events, capped, keys, onlyMe }, kept] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readKv(ctx, ORIGINS_KEY)]);
+    const shared = scheduleRooms(keys, ctx.context).find((r) => !r.private), heard = new Set(keys);
+    return originEvents(events, input, Date.now(), { origins: readOrigins(kept), onlyMe, incomplete: capped, known: (id) => !!shared && heard.has(`${shared.prefix}/e/${id}`) });
   },
 
   // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.

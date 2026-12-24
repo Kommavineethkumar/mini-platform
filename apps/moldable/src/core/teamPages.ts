@@ -97,11 +97,13 @@ export function entriesOf(page: Pick<Page, "title" | "snippets">, id: string, by
   ];
 }
 
+/** The first line of a text that looks like it holds a secret, counted from 1, or 0. */
+export const secretLine = (text: string): number => coverLines(cleanText(text).split("\n")).findIndex((ranges) => ranges.length > 0) + 1;
+
 /** Where a page looks like it holds a secret, in words for the screen, or null. */
 export function secretInPage({ title, snippets }: Pick<Page, "title" | "snippets">): string | null {
-  const found = (text: string) => coverLines(cleanText(text).split("\n")).findIndex((ranges) => ranges.length > 0) + 1;
-  const [first] = snippets.flatMap((s, i) => { const line = found(s.source); return line ? [`Line ${line} of snippet ${i + 1}`] : []; });
-  const where = found(title) ? "The title" : first;
+  const [first] = snippets.flatMap((s, i) => { const line = secretLine(s.source); return line ? [`Line ${line} of snippet ${i + 1}`] : []; });
+  const where = secretLine(title) ? "The title" : first;
   return where ? `${where} looks like a secret, so this page cannot be shared. Take it out first.` : null;
 }
 
