@@ -143,3 +143,11 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .bring-list.long { max-height: 220px; overflow-y: auto; }
 .bring-list .mini-check { padding: var(--sp-05) 0; }
 @media (max-width: 560px) { .bring-two { grid-template-columns: minmax(0, 1fr); gap: var(--sp-35); } }
+
+/* A table of the team (TeamTable.tsx): its name and whose it is, where a file's name stands. */
+.team-name { display: flex; align-items: baseline; gap: var(--sp-2); flex: 0 1 auto; min-width: 0; }
+.team-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.team-place { display: inline-flex; align-items: center; gap: var(--sp-1); flex: 0 2 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+.team-place svg { flex: none; }
+.share-what { margin: 0 0 var(--sp-35); line-height: var(--lh); overflow-wrap: anywhere; }
+@media (max-width: 560px) { .team-name { flex: 1 1 0; } .team-place { flex-shrink: 4; } }

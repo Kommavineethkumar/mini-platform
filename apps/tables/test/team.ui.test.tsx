@@ -1,0 +1,255 @@
+// @vitest-environment happy-dom
+// A table the team edits together: sharing a copy, the list on the start page, and the table with somebody else in it. The room is
+// in memory (teamRoom.ts); the grid is the real one, used by the keyboard. Two real people: two-people.integration.test.tsx.
+import type { CollabPeer } from "@mini/sdk";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeHost } from "./host";
+import { createTeam } from "./teamRoom";
+
+const fx = vi.hoisted(() => ({ host: null as unknown as FakeHost }));
+vi.mock("@mini/sdk", async (load) => ({ ...(await load<typeof import("@mini/sdk")>()), get mini() { return fx.host.mini; } }));
+const { App } = await import("../src/App");
+const { everyPlace, forgetPlaces } = await import("../src/api");
+
+const host = new FakeHost(), team = createTeam();
+fx.host = host;
+let root: HTMLDivElement;
+const wait = (ms = 20) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
+const name = (b: Element) => (b.getAttribute("aria-label") ?? b.querySelector(".t")?.textContent ?? b.textContent ?? "").trim();
+const button = (words: string) => all("button, [role=menuitem]").find((b) => name(b) === words || b.textContent?.trim() === words);
+const press = async (words: string) => { const b = button(words); if (!b) throw new Error(`no "${words}" among: ${all("button, [role=menuitem]").map(name).join(" | ")}`); await act(async () => { b.click(); }); await wait(); };
+const line = () => document.querySelector(".line")?.textContent ?? "";
+const dialog = () => document.querySelector("[role=dialog], [role=alertdialog]")?.textContent ?? "";
+const grid = () => document.querySelector<HTMLElement>('[role="grid"]') as HTMLElement;
+const field = () => document.querySelector<HTMLTextAreaElement>("textarea.tb-field, .tb-field textarea, textarea") as HTMLTextAreaElement;
+const key = async (k: string, on: Element = grid(), more: KeyboardEventInit = {}) => { await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await wait(); };
+const words = async (text: string, el: HTMLInputElement | HTMLTextAreaElement = field()) => { await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); await wait(); };
+const rows = () => all(".tb-row").map((r) => [...r.querySelectorAll(".tb-cell")].map((c) => [...c.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains("tb-peer"))).map((n) => n.textContent).join("")).join(" "));
+const mount = async (role: "member" | "viewer" = "member") => { host.collab = team.collab; team.say({ ...team.scope({ role }), workspaceId: host.workspace }); await act(async () => { render(<App />, root); }); await wait(40); };
+
+const LUNCH = { name: "Lunch", columns: [{ id: "c0", name: "Dish" }, { id: "c1", name: "Who" }], by: { id: "asha", name: "Asha" }, at: Date.now() - 60_000, rows: 3 };
+const lunch = () => { team.put("tables", "asha", "t:lunch", LUNCH); for (const [id, o, c0, c1] of [["dal0", "a", "Dal", "Asha"], ["rice", "b", "Rice", ""], ["cake", "c", "Cake", "Vic"]] as const) team.put("table-lunch", "asha", `r:${id}`, { o, c0, ...(c1 ? { c1 } : {}) }); };
+const row = (id: string) => team.all("table-lunch").find((e) => e.id === `r:${id}`)?.value;
+const open = async () => { await act(async () => { all(".files-open").find((b) => b.textContent?.includes("Lunch"))?.click(); }); await wait(40); };
+const asha = (more: Partial<CollabPeer>): CollabPeer => ({ id: "asha", name: "Asha", role: "member", session: "s1", hue: 3, at: Date.now(), ...more });
+
+beforeEach(() => {
+  host.reset(); forgetPlaces(); team.reset();
+  host.put("people.csv", "Name,Town\nAnu,Pune\nBo,Oslo\n,\n");
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  root = document.body.appendChild(document.createElement("div"));
+});
+afterEach(async () => { act(() => render(null, root)); for (const p of everyPlace()) p.desk.flush(); root.remove(); document.getElementById("mini-overlay-root")?.replaceChildren(); vi.restoreAllMocks(); await wait(1); });
+
+const openFile = async () => { await act(async () => { await host.hand({ path: "people.csv" }); }); await wait(40); };
+
+describe("sharing", () => {
+  it("says what goes where, and sends a copy only when Share is pressed", async () => {
+    await mount(); await openFile();
+    await press("More"); await press("Share with Flat 4…");
+    expect(dialog()).toContain("A copy of this table goes to Flat 4: 2 rows in 2 columns. Everyone there can open it");
+    expect(dialog()).toContain("What you change in it later is not shared");
+    expect(team.all("tables")).toEqual([]);
+    await press("Cancel");
+    expect([team.all("tables"), host.did, host.onShow]).toEqual([[], [], null]);
+
+    await press("More"); await press("Share with Flat 4…");
+    await words("Our people", document.querySelector('[role=dialog] input') as HTMLInputElement);
+    await press("Share");
+    await wait(40);
+    const [entry] = team.all("tables"), id = entry?.id.slice(2) ?? "";
+    expect(entry?.value).toMatchObject({ name: "Our people", columns: [{ id: "c0", name: "Name" }, { id: "c1", name: "Town" }], by: { id: "me1", name: "Ben" }, rows: 2 });
+    expect(team.all(`table-${id}`).map((e) => [e.value.c0, e.value.c1])).toEqual([["Anu", "Pune"], ["Bo", "Oslo"]]);
+    // The team's table is what is on screen now, and what teammates are told is on it: its own name, never the file's.
+    expect([rows(), host.title, host.onShow, host.did]).toEqual([["Anu Pune", "Bo Oslo"], "Our people", { key: id, title: "Our people" }, [{ words: "shared it", key: id, title: "Our people" }]]);
+    expect(host.text("people.csv")).toBe("Name,Town\nAnu,Pune\nBo,Oslo\n,\n");
+  });
+
+  it("leaves nothing half there when it does not get through", async () => {
+    await mount(); await openFile();
+    await press("More"); await press("Share with Flat 4…");
+    team.state.refuse = Object.assign(new Error("no"), { collabCode: "collab_offline" });
+    await press("Share");
+    expect(dialog()).toContain("Mini cannot reach your team just now. The table was not shared.");
+    team.state.refuse = undefined;
+    await press("Share"); await wait(40);
+    expect(team.all("tables")).toHaveLength(1);
+  });
+
+  it("refuses a table that is too long, in words", async () => {
+    host.put("long.csv", `A\n${Array.from({ length: 1501 }, (_, i) => i + 1).join("\n")}\n`);
+    await mount();
+    await act(async () => { await host.hand({ path: "long.csv" }); }); await wait(60);
+    await press("More"); await press("Share with Flat 4…");
+    expect(dialog()).toContain("can start with at most 1,500 rows, and this one has 1,501");
+    expect(button("Share")).toBeUndefined();
+  });
+
+  it("is not there in a personal workspace, on a Mini without teams, or for somebody who may only look", async () => {
+    host.collab = team.collab;
+    team.state.scope = { ...team.scope(), kind: "personal", workspaceId: host.workspace };
+    await act(async () => { render(<App />, root); }); await wait(); await openFile(); await press("More");
+    expect(all("[role=menuitem]").some((m) => m.textContent?.includes("Share"))).toBe(false);
+    expect(team.state.opened).toEqual([]);
+    act(() => render(null, root));
+    host.collab = undefined;
+    await act(async () => { render(<App />, root); }); await wait(); await openFile(); await press("More");
+    expect(all("[role=menuitem]").some((m) => m.textContent?.includes("Share"))).toBe(false);
+    act(() => render(null, root));
+    await mount("viewer"); await openFile(); await press("More");
+    expect(all("[role=menuitem]").some((m) => m.textContent?.includes("Share"))).toBe(false);
+  });
+});
+
+describe("one table, several people", () => {
+  it("is listed on the start page, also with no file there is, and opens with who shared it", async () => {
+    host.files.clear(); lunch();
+    await mount();
+    expect(document.querySelector('[aria-label="Shared with Flat 4"]')?.textContent).toContain("LunchFrom Asha");
+    await open();
+    expect([rows(), host.title, host.onShow]).toEqual([["Dal Asha", "Rice ", "Cake Vic"], "Lunch", { key: "lunch", title: "Lunch" }]);
+    expect(line()).toContain("Asha shared this with Flat 4.");
+    expect(line()).toContain("The columns stay as they are.");
+    await press("All tables");
+    expect([host.onShow, !!document.querySelector('[aria-label="Shared with Flat 4"]')]).toEqual([null, true]);
+  });
+
+  it("keeps two people's cells in one row, and says what was done and not what was typed", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => grid().focus());
+    await key("ArrowDown"); await key("Enter");
+    team.state.first = () => team.put("table-lunch", "asha", "r:rice", { o: "b", c0: "Rice", c1: "Asha" });
+    await words("Red rice"); await key("Enter", field());
+    expect(row("rice")).toEqual({ o: "b", c0: "Red rice", c1: "Asha" });
+    expect(rows()[1]).toBe("Red rice Asha");
+    expect(host.did).toEqual([{ words: "changed a cell", key: "lunch", title: "Lunch" }]);
+    expect(JSON.stringify(host.did)).not.toContain("rice");
+  });
+
+  it("gives the words back when somebody else changed the same cell, and puts them in on Use mine", async () => {
+    lunch(); await mount(); await open();
+    team.here("table-lunch", [asha({})]);
+    await act(async () => grid().focus());
+    await key("Enter");
+    await act(async () => team.put("table-lunch", "asha", "r:dal0", { o: "a", c0: "Black dal", c1: "Asha" }));
+    await words("Yellow dal"); await key("Enter", field());
+    expect(row("dal0").c0).toBe("Black dal");
+    expect(line()).toContain("Asha changed this cell while you were typing.");
+    expect(line()).toContain("You wrote: “Yellow dal”");
+    await press("Use mine");
+    expect([row("dal0").c0, line().includes("Yellow")]).toEqual(["Yellow dal", false]);
+
+    // The same when theirs gets there first, on the way.
+    await act(async () => grid().focus()); await key("Enter");
+    team.state.first = () => team.put("table-lunch", "asha", "r:rice", { o: "b", c0: "Wild rice" });
+    await words("Red rice"); await key("Enter", field());
+    expect([row("rice").c0, line().includes("“Red rice”"), line().includes("Asha changed this cell")]).toEqual(["Wild rice", true, true]);
+  });
+
+  it("offers the words as a row of their own when the row was removed under them", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => grid().focus());
+    await key("Enter"); await words("Yellow dal");
+    await act(async () => team.drop("table-lunch", "r:dal0")); await wait();
+    expect(line()).toContain("removed this row while you were typing.");
+    await press("Add it as a row");
+    expect(rows()).toEqual(["Rice ", "Cake Vic", "Yellow dal "]);
+  });
+
+  it("gives back what could not be sent after being offline", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => team.setStatus("offline"));
+    expect(line()).toContain("Offline. Your changes wait on this device");
+    await act(async () => { team.setStatus("live"); team.emit("table-lunch", "refused", { message: "", writes: [{ op: "set", id: "r:rice", value: { o: "b", c0: "Wild rice" }, code: "conflict", at: 1 }] }); });
+    expect(line()).toContain("did not get to your team.");
+    expect(line()).toContain("“Wild rice”");
+  });
+
+  it("shows who is on which cell, and tells the others where this person is", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => team.here("table-lunch", [asha({ selection: ["cake", "c1"], editing: "Lunch" })]));
+    const tag = document.querySelector(".tb-peer");
+    expect([tag?.textContent, tag?.closest("[aria-hidden=true]") !== null, tag?.closest(".tb-cell")?.getAttribute("data-peer-hue")]).toEqual(["Asha…", true, "3"]);
+    expect(all("p.sr-only").map((p) => p.textContent)).toEqual(["Asha is typing in Who, row 3."]);
+    await act(async () => grid().focus());
+    await key("ArrowDown"); await wait(200);
+    expect(team.state.shown["table-lunch"]).toMatchObject({ selection: ["rice", "c0"], editing: null });
+    await key("Enter"); await words("R"); await wait(200);
+    expect(team.state.shown["table-lunch"]).toMatchObject({ selection: ["rice", "c0"], editing: "Lunch" });
+  });
+
+  it("adds and removes rows for everyone, and takes back only one's own", async () => {
+    lunch(); await mount(); await open();
+    await press("Add a row");
+    expect(rows()).toHaveLength(4);
+    await act(async () => { grid().focus(); });
+    await key("z", grid(), { ctrlKey: true });
+    expect(rows()).toHaveLength(3);
+    await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
+    await press("Remove row");
+    expect([rows(), host.toasts.at(-1)]).toEqual([["Rice ", "Cake Vic"], { text: "Removed 1 row", action: "Undo" }]);
+    await act(async () => host.press()); await wait();
+    expect(rows()).toEqual(["Dal Asha", "Rice ", "Cake Vic"]);
+
+    await key("Enter"); await words("Red rice"); await key("Enter", field());
+    expect(row("rice").c0).toBe("Red rice");
+    await act(async () => team.put("table-lunch", "asha", "r:rice", { o: "b", c0: "Wild rice" }));
+    await key("z", grid(), { ctrlKey: true });
+    expect([row("rice").c0, host.toasts.at(-1)?.text]).toEqual(["Wild rice", "It was changed again since, so it was left as it is."]);
+  });
+
+  it("finds rows, and keeps them still while others type", async () => {
+    lunch(); await mount(); await open();
+    await key("f", grid(), { ctrlKey: true });
+    await words("a", document.querySelector('[aria-label="Find in this table"]') as HTMLInputElement);
+    expect(rows()).toEqual(["Dal Asha", "Cake Vic"]);
+    await act(async () => { team.put("table-lunch", "asha", "r:dal0", { o: "a", c0: "Pickle" }); team.put("table-lunch", "asha", "r:tea0", { o: "d", c0: "Tea" }); team.put("table-lunch", "asha", "r:pie0", { o: "e", c0: "Plum pie" }); }); await wait();
+    expect(rows()).toEqual(["Pickle ", "Cake Vic", "Tea "]);
+  });
+
+  it("lets a viewer look, copy and nothing else", async () => {
+    lunch(); await mount("viewer"); await open();
+    expect(line()).toContain("You can look at this table but not change it.");
+    expect(button("Add a row")).toBeUndefined();
+    await act(async () => grid().focus()); await key("Enter");
+    expect(document.querySelector(".tb-field.open")).toBeNull();
+    await press("More");
+    expect(all("[role=menuitem]").map(name)).toEqual(["Save a copy…"]);
+    await press("Save a copy…"); await press("Save table");
+    expect(host.text("Lunch.csv")).toBe("Dish,Who\r\nDal,Asha\r\nRice,\r\nCake,Vic\r\n");
+    expect([host.title, host.onShow]).toEqual(["Lunch.csv", null]);
+  });
+
+  it("goes back to the team's table when the copy is not wanted", async () => {
+    lunch(); await mount(); await open();
+    await press("More"); await press("Save a copy…"); await press("Cancel");
+    expect([host.title, rows().length, [...host.files.keys()]]).toEqual(["Lunch", 3, ["people.csv"]]);
+  });
+
+  it("is taken off by who shared it or who runs the place, after a question, and comes back with Undo", async () => {
+    lunch(); await mount(); await open(); await press("More");
+    expect(all("[role=menuitem]").map(name)).not.toContain("Take it off…");
+    await key("Escape", document.body); await press("All tables");
+    await act(async () => team.put("tables", "me1", "t:lunch", { ...LUNCH, by: { id: "me1", name: "Ben" } })); await wait();
+    await open(); await press("More"); await press("Take it off…");
+    expect(dialog()).toContain("It goes away for everyone in Flat 4.");
+    await press("Take it off"); await wait(40);
+    expect([team.all("tables"), team.all("table-lunch"), host.toasts.at(-1)]).toEqual([[], [], { text: "Took Lunch off", action: "Undo" }]);
+    await act(async () => host.press()); await wait(40);
+    expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
+  });
+
+  it("opens from a teammate's link, and says so when the table is not there any more", async () => {
+    lunch(); await mount();
+    await act(async () => { for (const f of host.openers) f("lunch"); }); await wait(40);
+    expect(host.title).toBe("Lunch");
+    await act(async () => team.drop("tables", "t:lunch")); await wait();
+    expect([root.textContent?.includes("This table is not in Flat 4 any more."), host.onShow]).toEqual([true, null]);
+    await press("All tables");
+    expect(root.textContent).toContain("Open a table");
+  });
+});

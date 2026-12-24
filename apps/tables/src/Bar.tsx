@@ -17,6 +17,8 @@ export interface BarProps {
   desk: Desk; file: OpenFile; unsaved: number; canSave: boolean;
   words: string; onWords: (words: string) => void; finding: boolean; onFinding: (on: boolean) => void; findRef: RefObject<HTMLInputElement>;
   onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onTidy: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void; onBring: (what: Bringing) => void;
+  /** The team workspace or project a copy can go to, and the way there. Left out in a personal one. */
+  shareWith?: string; onShare: () => void;
   /** Hands the table to Builder. Left out while that is not offered. */
   onMakeApp?: () => void;
 }
@@ -73,7 +75,7 @@ function FileButton({ desk, file, onHome, onNew, unsaved }: BarProps) {
 }
 
 const MORE_W = 272;
-function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onMakeApp, onBring }: BarProps) {
+function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo, onMakeApp, onBring, shareWith, onShare }: BarProps) {
   const [at, setAt] = useState<At>();
   const close = () => setAt(undefined), rows = (desk.view(file)?.shown.rows ?? 0) > 0, ready = file.status === "ready";
   const pick = (go: () => void) => () => { close(); go(); };
@@ -90,8 +92,10 @@ function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo
       {ready && rows && <MenuItem icon="beside" onClick={pick(() => onBring("compare"))}>Compare with another table…</MenuItem>}
       {ready && rows && <MenuSep />}
       {ready && !file.made && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}
+      {ready && rows && shareWith && <MenuItem icon="share" onClick={pick(onShare)}>Share with {shareWith}…</MenuItem>}
       {onMakeApp && <MenuItem icon="puzzle" onClick={pick(onMakeApp)}>{MAKE_APP_LABEL}</MenuItem>}
-      <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>
+      {/* Ten rows at most: with sharing among them, this one is in the file's own menu. */}
+      {!(ready && rows && shareWith) && <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>}
       <MenuItem icon="x" onClick={pick(() => onClose(file))}>{file.made ? "Close table" : "Close file"}</MenuItem>
     </Popover>}
   </>;

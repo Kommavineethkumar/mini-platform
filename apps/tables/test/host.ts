@@ -18,6 +18,12 @@ export class FakeHost {
   /** Whether handing over breaks. */
   sendBreaks = false;
   title = "";
+  /** The team's rooms (teamRoom.ts). Undefined: a Mini without them. */
+  collab: unknown;
+  /** What Mini shows teammates as open here, what was said to be done to it, and who opens an item by its key. */
+  onShow: { key: string; title: string } | null = null;
+  did: { words: string; key?: string; title?: string }[] = [];
+  openers = new Set<(key: string) => unknown>();
   settings: Record<string, unknown> = {};
   /** The person's model: none, or what it says to a letter. */
   model: ((letter: { system: string; user: string }, signal?: AbortSignal) => Promise<string>) | undefined;
@@ -99,6 +105,12 @@ export class FakeHost {
       get context() { return { workspace: host.workspace }; },
       get view() { return { params: host.params, instance: "v1", slot: "full-page" }; },
       get settings() { return host.settings; },
+      get collab() { return host.collab; },
+      shared: {
+        show: (item: { key: string; title: string } | null) => { host.onShow = item; },
+        onOpen: (fn: (key: string) => unknown) => { host.openers.add(fn); return () => { host.openers.delete(fn); }; },
+        did: (words: string, item?: { key: string; title: string }) => { const at = item ?? host.onShow; if (at) host.did.push({ words, key: at.key, title: at.title }); },
+      },
       model: {
         catalog: async () => ({ models: host.model ? [{ id: "m", provider: "p" }] : [] }),
         async *complete(req: { system: string; messages: { content: string }[] }, o: { signal?: AbortSignal } = {}) {
@@ -143,6 +155,6 @@ export class FakeHost {
   async touched(path: string): Promise<void> { for (const w of this.watches) if (w.path === path) w.tell(); }
   reset(): void {
     for (const m of [this.files, this.kv, this.rows, this.listeners, this.handlers, this.sidebar]) m.clear();
-    this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.fault = this.after = undefined;
+    this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.collab = undefined; this.onShow = null; this.did = []; this.openers.clear(); this.fault = this.after = undefined;
   }
 }

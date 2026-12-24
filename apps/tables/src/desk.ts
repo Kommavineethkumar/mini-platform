@@ -383,10 +383,10 @@ export class Desk {
   wouldLose(f: OpenFile): boolean { if (f.made) { const m = this.madeOf(f); return !!m && !fitsMade(m); } if (this.tooMany(f)) return true; const d = this.draftOf(f); return !!d && !fitsDraft(d); }
 
   /** Puts a file away. Unsaved changes are kept on this device and come back when it is opened again. */
-  close(f = this.front, how: { quiet?: boolean } = {}): void {
+  close(f = this.front, how: { quiet?: boolean; /** Nothing of it is kept for later. */ drop?: boolean } = {}): void {
     if (!f) return;
     const n = this.unsaved(f);
-    if (n && f.made && !this.wouldLose(f)) {
+    if (n && f.made && !how.drop && !this.wouldLose(f)) {
       this.store(f);
       if (!how.quiet) this.d.toast(`${f.name} is kept on this device. You find it where you open a table.`);
     } else if (f.made) void this.d.keep.dropMade(f.made.key).catch(() => {});
