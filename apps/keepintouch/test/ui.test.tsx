@@ -6,24 +6,29 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
+import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.keepintouch" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
     typed: () => ({ call }), call,
+    get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
+    updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
+    request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
 });
 import { App } from "../src/App";
 
-let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
+let host: ReturnType<typeof createTestHost>, plan: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement, wide = false;
 const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
 const send = (name: string, v: unknown) => { for (const fn of shell.listeners.get(name) ?? []) fn(v); };
 const run = (action: string, input: unknown) => host.run<{ person: { id: string } }>(worker, action, input);
@@ -49,7 +54,9 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
 
 beforeEach(() => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
+  plan = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: plan.caps });
+  shell.settings = {}; shell.apps = []; shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {};
@@ -313,6 +320,49 @@ describe("files", () => {
     await press("More for Ravi"); await press("Delete");
     await press("Import contacts"); await file("x.vcf", await saved[0]?.text() ?? ""); await press("Add 1 person");
     expect(await host.run(worker, "keepintouch.person.get.v1", { name: "Ravi", contact: true })).toMatchObject({ person: { birthday: "01-02", every: "week", last: "2026-12-23", notes: [{ text: "Peanuts" }], contact: { phone: "+91 1" } } });
+  });
+});
+
+describe("the morning reminder", () => {
+  it("is turned on with a time, and Mondays apart", async () => {
+    await add("Ravi");
+    await mount();
+    await press("More"); await press("Remind me in the morning");
+    expect(has("Also tell me on Mondays")).toBe(false);
+    await press("Morning reminder"); await type("Time", "07:30"); await press("Also tell me on Mondays"); await press("Save");
+    expect(dialog()).toBeNull();
+    expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
+    expect(shell.settings).toEqual({ remind: true, remindAt: "07:30", remindHello: true });
+    await press("More");
+    expect(button("Remind me in the morning").getAttribute("aria-current")).toBe("true");
+  });
+});
+
+describe("a time to talk, in Schedule", () => {
+  const schedule = [{ id: "dev.mini.schedule", enabled: true }];
+  const asked: { action: string; input: unknown }[] = [];
+  const answer = (output: unknown) => { const own = shell.call; asked.length = 0; shell.call = async (action, input) => { if (!action.startsWith("schedule.")) return own(action, input); asked.push({ action, input }); return output; }; };
+  beforeEach(async () => { await add("Ravi"); });
+  it("is offered only when Schedule is here and on", async () => {
+    for (const apps of [[], [{ id: "dev.mini.schedule", enabled: false }], new Error("no"), "junk"]) {
+      shell.apps = apps;
+      await mount(); await press("More for Ravi");
+      expect(has("Plan a time to talk")).toBe(false);
+      await act(async () => { render(null, root); });
+    }
+  });
+  it("adds half an hour called after the person", async () => {
+    shell.apps = schedule; answer({ created: true });
+    await mount(); await press("More for Ravi"); await press("Plan a time to talk");
+    await type("Day", "2026-12-28"); await type("Time", "19:15"); await press("Add to Schedule");
+    expect(asked).toEqual([{ action: "schedule.event.create.v1", input: { title: "Talk to Ravi", date: "2026-12-28", time: "19:15", minutes: 30 } }]);
+    expect(dialog()).toBeNull();
+    expect(text()).toMatch(/Added to Schedule: 28 Dec, /);
+  });
+  it("keeps what was picked and says why when Schedule does not add it", async () => {
+    shell.apps = schedule; answer({ created: false, message: "That time has already passed." });
+    await mount(); await press("More for Ravi"); await press("Plan a time to talk"); await press("Add to Schedule");
+    expect(dialog()?.textContent).toContain("That time has already passed.");
   });
 });
 

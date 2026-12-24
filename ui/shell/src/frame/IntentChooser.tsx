@@ -20,6 +20,7 @@ import { DEFAULTS_KEY, choiceNoun, copyable, defaultKey, fileFacts, filterHandle
 import { lastHandler, noteHandler } from "../state/intentLast";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
+import { focusAppView } from "./focusReturn";
 import "./intents.css";
 
 interface Ask {
@@ -79,6 +80,7 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
       // Living seams (labs): the crossing's ends and kinds only, never `data`, and where in the sending app it was made (ids
       // only), so the ledger's "Go to where it came from" leads back there; a no-op with the lab off.
       recordIntentSeam(fromItem ? { app: from, item: fromItem } : { app: from }, h.appId, intent, data, undefined, place);
+      if (h.kind === "view") focusAppView(h.appId);
       const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
       if (remembered) toast(`${label}. You chose it for ${choiceNoun(intent, data)}.`, { action: "Change", onAction: () => void saveDefault(defaultKey(intent, data), null).then(() => toast("Mini will ask next time.")) });
       else if (h.kind === "action") toast(`${label}.`, { icon: "check" });

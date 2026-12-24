@@ -19,8 +19,8 @@
 // What it measures
 //   * the release binary (default target/release/mini, .exe on Windows) against the budget;
 //   * every packages/.local/*.minipkg, each and in total;
-//   * how much of the binary is the packages themselves: a package embedded verbatim (include_bytes!) is found
-//     by content, so "embedded share" is a measurement, not a guess;
+//   * how much of the binary is the packages themselves: their pieces are found by content (what several packages
+//     share is embedded once, crates/mini-assets), so "embedded share" is a measurement, not a guess;
 //   * a section breakdown from `size` (macOS: `size -m` with __TEXT, __DATA, ...; Linux: `size -A`) with
 //     `otool -l` as the fallback on macOS, and a symbol summary from `nm` when present. These tools are optional:
 //     a machine without them still gets the budget verdict.
@@ -201,18 +201,47 @@ export function measurePackages(dir, opts) {
   };
 }
 
-/** Which packages sit verbatim inside the binary (include_bytes!) and how many bytes of it they are. */
+/** A package cut where its files' compressed data begins and ends, as crates/mini-assets/src/pieces.rs embeds it; whole when it is not a plain zip. */
+export function cutPackage(zip) {
+  const end = zip.length - 22;
+  if (end < 0 || zip.readUInt32LE(end) !== 0x06054b50) return [zip];
+  const ranges = [];
+  let at = zip.readUInt32LE(end + 16);
+  for (let n = zip.readUInt16LE(end + 10); n > 0; n--) {
+    if (at + 46 > end || zip.readUInt32LE(at) !== 0x02014b50) return [zip];
+    const local = zip.readUInt32LE(at + 42), start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    ranges.push([start, start + zip.readUInt32LE(at + 20)]);
+    at += 46 + zip.readUInt16LE(at + 28) + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+  }
+  const pieces = [];
+  let done = 0;
+  for (const [from, to] of ranges.sort((x, y) => x[0] - y[0])) {
+    if (to - from < 64) continue;
+    pieces.push(zip.subarray(done, from), zip.subarray(from, to));
+    done = to;
+  }
+  return [...pieces, zip.subarray(done)].filter((p) => p.length);
+}
+
+/** Which packages are inside the binary, piece by piece, and how many bytes of it they are: what several packages share is there once. */
 export function embeddedShare(binaryPath, packagesDir, packages) {
   if (!packages.present || !packages.files.length) return { found: 0, bytes: 0, names: [] };
   const bin = readFileSync(binaryPath);
+  const seen = new Set();
   const names = [];
   let bytes = 0;
+  let last = 0; // new pieces lie one after the other, so the next is looked for from here first
   for (const f of packages.files) {
-    const pkg = readFileSync(join(resolve(packagesDir), f.name));
-    if (pkg.length && bin.indexOf(pkg) !== -1) {
-      names.push(f.name);
-      bytes += pkg.length;
-    }
+    const fresh = new Map(cutPackage(readFileSync(join(resolve(packagesDir), f.name))).map((p) => [p.toString("latin1"), p]).filter(([key]) => !seen.has(key)));
+    const found = [...fresh.values()].every((piece) => {
+      let at = bin.indexOf(piece, last);
+      if (at === -1) at = bin.indexOf(piece);
+      if (at !== -1) last = at;
+      return at !== -1;
+    });
+    if (!found || f.bytes === 0) continue;
+    for (const [key, piece] of fresh) { seen.add(key); bytes += piece.length; }
+    names.push(f.name);
   }
   return { found: names.length, bytes, names };
 }
@@ -281,7 +310,7 @@ export function renderText(r, opts) {
   }
   if (r.embedded) {
     out.push("", "Embedded packages");
-    out.push(r.embedded.found ? `  ${r.embedded.found} of ${r.packages.files.length} packages sit verbatim in the binary: ${fmtBytes(r.embedded.bytes)} = ${r.embedded.percentOfBinary.toFixed(1)}% of it` : "  none of the packages were found verbatim in the binary (not embedded, or compressed)");
+    out.push(r.embedded.found ? `  ${r.embedded.found} of ${r.packages.files.length} packages are in the binary, with what they share once: ${fmtBytes(r.embedded.bytes)} = ${r.embedded.percentOfBinary.toFixed(1)}% of it` : "  none of the packages were found in the binary (not embedded, or compressed)");
   }
   if (r.sections) {
     out.push("", `Sections (${r.sections.tool})`);
