@@ -92,7 +92,7 @@ describe("the note list while the open note is typed in", () => {
     await type("Note 1\nfreshest words");
     await save();
     expect(apiMocks.update).toHaveBeenCalledTimes(1);
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Note 1\nfreshest words" }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Note 1\nfreshest words" }, "local:ws_1", expect.any(Number));
     const row = (id: string) => rows().find((r) => r.querySelector(".title")?.textContent === id)!;
     expect(row("Note 1").querySelector(".sub")?.textContent).toBe("freshest words");
     expect(row("Note 2").querySelector(".sub")?.textContent).toBe("body of 2");
