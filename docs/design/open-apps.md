@@ -26,6 +26,8 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 | **One row per app, the ones on screen opened out** | Bounded by the number of apps, one press to any app, two to any item. |
 | Most recent first | The row under the pointer would change with every switch. "The last app" has a key instead. |
 
+**Long lists scroll in their own box.** With sixty tabs under Browser, the apps below it were a long scroll away. The items of an app now give up room first and scroll by themselves, down to four rows, so the rows of the other open apps stay in view.
+
 **The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
 
 The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. Five show there before "More", three in a low window, to leave the room to the list. The icon rail shows the open apps that are not pinned, up to five.
