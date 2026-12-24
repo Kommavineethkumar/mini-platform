@@ -6,7 +6,7 @@
 /* The way to more of an app: it turns over while that is open. */
 .ntf-open svg { transition: transform var(--dur-layout) var(--ease); }
 /* What this computer says about notifications: an icon in the tone, the sentence in ink, the computer's own words one press away. */
-.ntf-note { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
+.ntf-note { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--hair-0); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
 .ntf-note > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .ntf-note[data-tone="warn"] > svg { color: var(--warn-ink); }
 .ntf-note[data-tone="ok"] > svg { color: var(--ok-ink); }
@@ -14,9 +14,9 @@
 .ntf-tech > code { display: block; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .ntf-what { margin: 0; padding: 0 0 var(--sp-3) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 /* One app: its row, then what opens under it, stepped in under its name so it reads as its own. */
-.ntf-app { border-top: 1px solid var(--hair); }
+.ntf-app { border-top: 1px solid var(--hair-0); }
 .set-long-rows > .ntf-app:first-child { border-top: 0; }
-.set-long + .set-long-rows > .ntf-app:first-child { border-top: 1px solid var(--hair); }
+.set-long + .set-long-rows > .ntf-app:first-child { border-top: 1px solid var(--hair-0); }
 .ntf-app > .set-app-row { border-top: 0; }
 .ntf-app-more { padding: 0 0 var(--sp-2) calc(28px + var(--sp-3)); } /* style-ok: the app icon's drawn width, so the rows start under the app's name */
 /* What a notification looks like: a drawing, not a control, so it is flat and has nothing to press. */

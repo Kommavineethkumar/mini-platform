@@ -107,6 +107,13 @@ export interface BoxShape {
    */
   source?: unknown;
   /**
+   * Set on a frame that is a timeline (Time on the board, Labs, timeline.ts), and only on a frame: `{ v: 1, from, by, count }`, the days its
+   * columns cover. A thing in it is dated by where it stands, and no date is written anywhere else. It is the board's: everyone sees
+   * its ruler, and a copy of the frame carries it. Read strictly (`timelineOf`): one that does not read is no timeline and the rest of
+   * the frame stands. A build that does not know the field keeps it and draws a plain frame.
+   */
+  timeline?: unknown;
+  /**
    * Set on a rectangle that is a picture (pictures.ts): a small copy of it as a `data:` address, its size and its own colour; the
    * shape's `text` is its caption. Read strictly (`pictureOf`): one that does not read is no picture and the rest of the shape stands.
    * A build that does not know the field keeps it and draws a rectangle with the caption.
@@ -281,7 +288,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "thing"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -323,8 +330,8 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
-  // `source` (shapeSource.ts), `thing` (things.ts), `sketched`, `talk` and `review` are not refused here: one that does not read
-  // (`sourceOf`, `thingOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`) is read as none, and the rest of the shape stands.
+  // `source` (shapeSource.ts), `thing` (things.ts), `sketched`, `talk`, `review` and `timeline` are not refused here: one that does not
+  // read (`sourceOf`, `thingOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`, `timelineOf`) is read as none, and the rest stands.
   if (s.notes !== undefined && (s.kind !== "frame" || typeof s.notes !== "string" || s.notes.length > MAX_TEXT)) return "the speaker notes are text, on a frame";
   return null;
 }
