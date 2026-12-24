@@ -1353,6 +1353,16 @@ without Schedule, or with one from before this, there is no control and no reque
 | the same file `openDay` and `openForm` | "Open" beside the planned time; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start?, project? }, at }`; Schedule drops either after two minutes, since params come back with a restored window; the form is filled in and saves nothing until Create event | Schedule | as above | `apps/schedule/test/about.test.ts`, `about.ui.test.tsx` |
 | `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task }`, and the project's context when the task is in another project than the one open | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
 
+**One line as a task** (Labs, Board setting `labsTaskLine`, off). "Write the launch post, 2 hours tomorrow at 3, due Friday @Asha" in the box
+a new task is typed in: `apps/teamboard/src/lineRead.ts` reads the end of the line on this device (days as `@mini/briefs/day`, times as
+Schedule's `typeEvent.ts`), and `TaskLine.tsx` asks for the rest. Nothing is asked of Schedule for a line that names no time.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/TaskLine.tsx`, `schedule.events.list.v1` | a time was read and the typing rested; an answer about another time is dropped | `{ from, to, limit }`; used of the answer: `start`, `end`, `yours` and, for an event that is not private, `title` ("3:00 PM is taken by “Design review”"). A private event has no name in that answer, so the line says only that the time is taken | Schedule | the words of the line and the title of the task | `apps/teamboard/test/taskline.ui.test.tsx` |
+| the same file, `schedule.hours.read.v1` and `schedule.time.open.v1` | only when that time is taken, to offer the next open one | `{ from, to }`; `{ minutes, from, limit }` | Schedule | as above | the same |
+| the same file `useLinePlan`, `schedule.event.create.v1`, `schedule.event.undo.v1` | Enter or Add task, after the task was made; the one Undo in its message | what "Plan time" sends, through the same `addInput`; `{ id, version }` | Schedule, the Only me events only | the due date and who has the task | the same |
+
 **A meeting that lands on it.** When an event the person hosts or is asked to (not one they declined) is put over time that was set
 aside, Schedule says so in one line above Week and Day and in that time's own dialog, and offers the next open time of the same length
 before the task is due (`apps/schedule/src/landedOn.ts`, `useLanded.ts`, `LandedLine.tsx`). Nothing moves without the press, the move
