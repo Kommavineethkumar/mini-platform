@@ -15,11 +15,13 @@ import {
   SMOKE_SANDBOX,
   type SmokePass,
   smokeDoc,
+  tryProblem,
   nearlyEmpty,
   noDataYet,
   themeOf,
   TIMEOUT_MESSAGE,
 } from "../src/core/app/smoke";
+import type { TryStep } from "../src/core/app/planread";
 
 const page = (body: string, script: string, style = "") => `<!doctype html>
 <html lang="en">
@@ -44,8 +46,8 @@ beforeEach(() => {
 });
 
 /** Runs the smoke document of `html` in `win` and returns the frame's report. */
-async function runInWindow(html: string, seed: Record<string, string> = {}) {
-  const doc = smokeDoc(html, seed, "chan", { settleMs: 0, stepMs: 0 });
+async function runInWindow(html: string, seed: Record<string, string> = {}, tries?: readonly TryStep[]) {
+  const doc = smokeDoc(html, seed, "chan", { settleMs: 0, stepMs: 0 }, tries);
   // happy-dom has no layout: a height comes from the element's own style, else 40 px.
   Object.defineProperty(win.HTMLElement.prototype, "clientHeight", {
     configurable: true,
@@ -91,8 +93,24 @@ describe("the frame", () => {
     expect(report.pressed).toEqual(["Archive"]);
     expect(report.saved).toEqual({ "app:archived": "[true,null]" });
     expect(report.errors).toEqual([]);
-    expect(SMOKE_SANDBOX).toBe("allow-scripts");
+    // A form's submit has to reach the app, as it does once installed; the page's CSP still sends it nowhere.
+    expect(SMOKE_SANDBOX).toBe("allow-scripts allow-forms");
+    expect(smokeDoc(html, {}, "c")).toContain("form-action 'none'");
     expect(smokeDoc(html, {}, "c")).not.toContain("allow-modals");
+  });
+
+  it("says what the last step was and what the page read when a worked example goes wrong, and picks a choice by its words", async () => {
+    const html = page(
+      `<label>Stage <select id="s"><option value="n">New</option><option value="w">Won</option></select></label><button id="go">Save lead</button><p id="out">Nothing saved</p>`,
+      `document.getElementById('go').addEventListener('click', () => { document.getElementById('out').textContent = 'Saved as ' + document.getElementById('s').value; });`,
+    );
+    const steps: TryStep[] = [{ kind: "fill", name: "Stage", value: "Won" }, { kind: "press", name: "Save lead" }, { kind: "expect", text: "Total 5" }];
+    const report = await runInWindow(html, {}, steps);
+    expect(report.tried?.failed).toMatchObject({ after: true, last: 'pressing "Save lead"' });
+    expect(report.tried?.failed?.saw).toContain("Saved as w");
+    const told = tryProblem(report.tried ?? { done: 0, total: 0 });
+    expect(told).toMatchObject({ code: "try.failed", severity: "warn" });
+    expect(told?.message).toContain('after pressing "Save lead", the text "Total 5" showing did not hold. The page then read: "');
   });
 
   it("sits in the viewport unseen, never hidden or off screen, so Chromium does not throttle its timers", () => {
