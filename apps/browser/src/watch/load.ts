@@ -161,7 +161,7 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
 }
 
 /** What is asked of every address that the page at `url` leads to. */
-export async function rulesFor(ctx: LoadCtx, url: string, blocked: (url: string) => boolean = () => false): Promise<Rules> {
+export async function rulesFor(ctx: LoadCtx, url: string, blocked: Blocked = () => false): Promise<Rules> {
   const own = readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined));
   return { blocked, never: (at) => (!onNeverList(at, own) ? undefined : at !== url && looksSignedIn(at) && !looksSignedIn(url) ? "sign_in" : "never_kept") };
 }

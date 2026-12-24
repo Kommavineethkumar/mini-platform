@@ -21,14 +21,10 @@ import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX,
 import { plansOn } from "../shop/core/plans";
 import { settleAnswer } from "../pageAnswer/core/step";
 import { enoughFor as drawnFor, kept, readFor, whole, type Reader } from "../pageAnswer/read";
-<<<<<<< HEAD
-import { loadPage, type Loaded } from "./load";
+import { loadPage, type Blocked, type Loaded } from "./load";
 import { loadPosts, postsHere } from "./posts/load";
 import { knownOf } from "./posts/posts";
 import { settlePosts } from "./posts/step";
-=======
-import { loadPage, type Blocked, type Loaded } from "./load";
->>>>>>> origin/main
 import { forgetLog, logCheck, tellLogs } from "./log/log";
 import { changeWatches, get, mendTimes, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
@@ -253,7 +249,7 @@ async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes
 }
 /** New posts of a whole site or page are read in a way of their own (posts/). A part of a page that a person picked is compared like any other. */
 const listsPosts = (w: Pick<Watch, "rule" | "part">): boolean => w.rule.kind === "posts" && !w.part;
-async function postsCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }, o: { waiting: boolean; power?: Power; from: number; blocked: (url: string) => boolean }): Promise<{ settled: Settled; bytes: number }> {
+async function postsCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }, o: { waiting: boolean; power?: Power; from: number; blocked: Blocked }): Promise<{ settled: Settled; bytes: number }> {
   const memory = await readMemory(ctx, w.id), { etag: _e, modified: _m, ...place } = w.posts ?? { from: "page" as const };
   // Without what was known, "nothing is different" would say nothing.
   const was = w.posts && (memory?.posts ? w.posts : place);
