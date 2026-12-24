@@ -19,7 +19,7 @@ const spans = (all: readonly Booking[], me: Me, today: string): string => all.sl
 function item(row: Row, me: Me, today: string): LauncherItem {
   const { item: i } = row;
   const facts = [
-    ["Now", (!i.holder && lostText(row, me, today)) || stateText(i, me, today)], ["What is wrong", faultText(i, me, today)], ["Kept in", i.place], ["Last seen", seenText(row, me, today)], ["Looked after by", who(i.owner, me)], ["To take it", i.ask ? `Ask ${i.owner.id === me.id ? "you" : i.owner.name} first` : ""], ["Booked by", spans(booked(i, today), me, today)],
+    ["Now", (!i.holder && lostText(row, me, today)) || stateText(i, me, today)], ["What is wrong", faultText(i, me, today)], ["Kept in", i.place], ["Last seen", seenText(row, me, today)], ["Looked after by", `${who(i.owner, me)}${row.offer ? ", until someone else does" : ""}`], ["To take it", i.ask ? `Ask ${i.owner.id === me.id ? "you" : i.owner.name} first` : ""], ["Booked by", spans(booked(i, today), me, today)],
   ] as const;
   return {
     id: `team:${row.key}`, title: i.name, subtitle: rowText(row, me, today), icon: i.fault || row.last?.not ? "warn" : i.holder ? "users" : "box",
@@ -49,7 +49,7 @@ export function teamComing(c: TeamCopy, today: string): WidgetItem[] {
 }
 
 export interface SharedThing {
-  key: string; name: string; now: string; hasIt?: string; since?: string; backBy?: string; wrong?: string; lastSeen?: string; notFound?: string; keptIn?: string; about?: string; lookedAfterBy: string; askFirst: boolean;
+  key: string; name: string; now: string; hasIt?: string; since?: string; backBy?: string; wrong?: string; lastSeen?: string; notFound?: string; keptIn?: string; about?: string; lookedAfterBy: string; needsSomeoneToLookAfterIt?: true; askFirst: boolean;
   booked?: { by: string; from: string; to: string }[]; askedForBy?: string[];
 }
 export interface SharedList { summary: string; place?: string; readOn?: string; things: SharedThing[]; count: number; untrusted?: typeof TEAM_WORDS }
@@ -63,7 +63,7 @@ export function sharedList(c: TeamCopy | "none" | null, query: string, today: st
     const next = booked(i, today);
     return {
       key, name: i.name, now: stateText(i, me, today), ...(i.holder ? { hasIt: who(i.holder, me), since: i.holder.since, ...(i.holder.back ? { backBy: i.holder.back } : {}) } : {}),
-      ...(i.fault ? { wrong: faultText(i, me, today) } : {}), ...(seen ? { lastSeen: seen } : {}), ...(lost ? { notFound: lost } : {}), ...(i.place ? { keptIn: i.place } : {}), ...(i.about ? { about: i.about } : {}), lookedAfterBy: who(i.owner, me), askFirst: !!i.ask,
+      ...(i.fault ? { wrong: faultText(i, me, today) } : {}), ...(seen ? { lastSeen: seen } : {}), ...(lost ? { notFound: lost } : {}), ...(i.place ? { keptIn: i.place } : {}), ...(i.about ? { about: i.about } : {}), lookedAfterBy: who(i.owner, me), ...(row.offer ? { needsSomeoneToLookAfterIt: true as const } : {}), askFirst: !!i.ask,
       ...(next.length ? { booked: next.map((b) => ({ by: who(b, me), from: b.from, to: b.to })) } : {}), ...(asks.length ? { askedForBy: asks.map((a) => who(a, me)) } : {}),
     };
   });

@@ -6,9 +6,12 @@ import type { Context, InvokeResponse } from "@mini/sdk";
 import { ID, SENT_MAX, arrived, needsOf, peopleOf, sentOf, surelySent, tasksOf, type BoardNow, type BoardTask, type Sent } from "./model";
 
 export const CREATE = "teamboard.task.create.v1";
-const TASKS = "teamboard.tasks.list.v1", PEOPLE = "teamboard.project.people.v1", FIELDS = "teamboard.fields.list.v1";
+/** Moving a task to the board's last column, and back (finish.ts). */
+export const UPDATE = "teamboard.task.update.v1";
+export const TASKS = "teamboard.tasks.list.v1";
+const PEOPLE = "teamboard.project.people.v1", FIELDS = "teamboard.fields.list.v1";
 /** Every action of Board that Notes calls (manifest.json lists the same). */
-export const BOARD_ACTIONS: readonly string[] = [TASKS, PEOPLE, FIELDS, CREATE];
+export const BOARD_ACTIONS: readonly string[] = [TASKS, PEOPLE, FIELDS, CREATE, UPDATE];
 /** The most tasks Board lists at once. */
 const MOST = 500;
 

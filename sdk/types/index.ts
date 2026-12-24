@@ -53,6 +53,7 @@ export * from "./condense";
 export * from "./translate";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
+export * from "./database";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
 export * from "./messages";
 // Task assignees, `task.assigned` and the org notification inbox (docs/design/company-and-federation.md).
