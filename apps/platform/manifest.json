@@ -842,7 +842,7 @@
                 "row": {
                   "type": "string",
                   "maxLength": 200,
-                  "description": "The id of a row: app:<app id>, launch:<app id>/<command id>, action:<action id>, view:<app id>/<view id>, page:<page id> (such as page:settings), cmd:<command id> or own:<id> for one of the person's own commands. platform.launcher.get.v1 lists the launch: rows and the person's own commands."
+                  "description": "The id of a row: app:<app id>, launch:<app id>/<command id>, action:<action id>, view:<app id>/<view id>, page:<page id> (such as page:settings), command:<command id> or own:<id> for one of the person's own commands. platform.launcher.get.v1 lists the launch: rows and the person's own commands."
                 },
                 "alias": {
                   "type": [
@@ -982,7 +982,7 @@
           "row": {
             "type": "string",
             "maxLength": 200,
-            "description": "The id of a row: app:<app id>, launch:<app id>/<command id>, action:<action id>, view:<app id>/<view id>, page:<page id> (such as page:settings), cmd:<command id> or own:<id> for one of the person's own commands. platform.launcher.get.v1 lists the launch: rows and the person's own commands."
+            "description": "The id of a row: app:<app id>, launch:<app id>/<command id>, action:<action id>, view:<app id>/<view id>, page:<page id> (such as page:settings), command:<command id> or own:<id> for one of the person's own commands. platform.launcher.get.v1 lists the launch: rows and the person's own commands."
           },
           "query": {
             "type": "string",

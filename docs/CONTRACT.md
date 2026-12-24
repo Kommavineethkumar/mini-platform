@@ -1142,7 +1142,7 @@ Reads one window of a declared program as text and presses a control or sets a f
 
 **The setting.** `launcher` is one core setting for all of the person's windows: `{aliases: {row: alias}, hidden: [row], shown: [row], pins: [row], commands: [command]}`. `shown` holds rows that start hidden (`default: false`) and the person shows. At most 200 aliases, 500 hidden, 500 shown, 9 pins and 100 commands.
 
-- **A row** is named by its id: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `cmd:<command id>` or `own:<id>`, at most 200 characters. A row that no longer exists is kept and does nothing.
+- **A row** is named by its id: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`, `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>`, at most 200 characters. A row that no longer exists is kept and does nothing.
 - **An alias** is one word of at most 20 characters in lower case, and one row's only.
 - **A command** has `id`, `title`, `subtitle?`, `icon?`, `keywords?` and one of: `do: "ask"` with `prompt`; `do: "run"` with `action`, `input?`; `do: "open"` with `app`, `view?`, `params?`; `do: "link"` with `url` (web or mail). `{input}` in a prompt or an address is what the person types.
 - **`madeBy`** `{kind: "agent"|"app", name}` is on a command that the person did not make, until they agree to it: the first press shows what it does and asks.

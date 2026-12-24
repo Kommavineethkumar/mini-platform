@@ -492,7 +492,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.sidebar.upsert(entries: SidebarEntry[]): Promise<number>` | Add or replace entries by `id`. |
 | `mini.sidebar.remove(ids: string[]): Promise<number>` | Remove entries by id. |
 | `mini.sidebar.list(): Promise<SidebarEntry[]>` | This app's own entries. |
-| `mini.sidebar.on<K extends SidebarCommand>(command: K, fn: (args: SidebarCommandArgs[K]) => unknown): () => void` | Answer `sidebar.<command>`. Several listeners may listen to one command; the first that returns a value other than `undefined` supplies the `commandResult` output. Returns an unsubscribe function. |
+| `mini.sidebar.on<K extends SidebarCommand>(command: K, fn: (args: SidebarCommandArgs[K]) => unknown): () => void` | Answer `sidebar.<command>`. Several listeners may listen to one command; the first that returns a value other than `undefined` supplies the `commandResult` output. A view that is at work on something else answers `activate` or `create` with `{another: params}`: Mini opens another view of the app on those params and this one goes on hidden. Returns an unsubscribe function. |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:SidebarEntry -->

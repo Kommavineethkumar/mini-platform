@@ -3,7 +3,7 @@
 // same rules and cases: sdk/js/contract/launcherSettings.cases.json). Pure: the shell, the agent's tools and tests share it.
 //
 // A row is named by its id in the launcher: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`,
-// `view:<app id>/<view id>`, `page:<page id>`, `cmd:<command id>` or `own:<id>` for a person's own command.
+// `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>` for a person's own command.
 
 export const LAUNCHER_ALIAS_MAX = 20;
 export const LAUNCHER_ALIASES_MAX = 200;
@@ -57,7 +57,7 @@ type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const CONTROL = /\p{Cc}/u;
 const lineOk = (v: unknown, max: number): v is string => typeof v === "string" && v.trim() !== "" && v.length <= max && !CONTROL.test(v);
-const ROW = /^(launch|action|app|view|page|cmd|own):[^\s\p{Cc}]+$/u;
+const ROW = /^(launch|action|app|view|page|command|own):[^\s\p{Cc}]+$/u;
 export const launcherRowOk = (v: unknown): v is string => typeof v === "string" && v.length <= LAUNCHER_ROW_MAX && ROW.test(v);
 /** An alias is one word, kept in lower case: typing it finds the row before anything else. */
 export const launcherAliasOk = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= LAUNCHER_ALIAS_MAX && !/[\s\p{Cc}]/u.test(v) && v === v.toLowerCase();

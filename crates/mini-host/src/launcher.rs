@@ -76,7 +76,7 @@ fn lower(c: char) -> bool {
 
 fn row_ok(s: &str) -> bool {
     len(s) <= ROW_MAX
-        && s.split_once(':').is_some_and(|(kind, id)| matches!(kind, "launch" | "action" | "app" | "view" | "page" | "cmd" | "own") && !id.is_empty() && unspaced(id))
+        && s.split_once(':').is_some_and(|(kind, id)| matches!(kind, "launch" | "action" | "app" | "view" | "page" | "command" | "own") && !id.is_empty() && unspaced(id))
 }
 fn alias_ok(s: &str) -> bool {
     (1..=ALIAS_MAX).contains(&len(s)) && unspaced(s) && s.to_lowercase() == s
