@@ -86,6 +86,9 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
   return { v: 1, seq: tasks.length, createdAt: now, tasks: tasks.map((t) => ({ ...t, writtenBy: [OWNER_WRITER] })), comments: [] };
 }
 
+/** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
+export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && seedState("").tasks.some((s) => s.title === t.title);
+
 const validState = (v: unknown): v is PersonalState =>
   !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
 
