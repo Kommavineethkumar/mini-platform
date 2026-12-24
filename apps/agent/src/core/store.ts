@@ -1120,12 +1120,31 @@ export class AgentStore {
     await this.serial(key, async () => {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<T[]>(key);
-        const next = await update(Array.isArray(current) ? current : []);
+        const next = await update(key === K.convIndex ? (await this.chatList(current)) as T[] : Array.isArray(current) ? current : []);
         // Older hosts cannot atomically maintain indexes (`swapOrSet`). Bot claims themselves never fall back.
         if (await swapOrSet(this.kv, key, current, next)) return;
       }
       throw new Error(`Could not update ${key} after concurrent changes.`);
     });
+  }
+
+  /**
+   * The chats of a stored list. One that is there and cannot be read (cut short, or kept by a newer Mini) is made again from the
+   * chats themselves: taking it for an empty one would leave every chat but the next out of the list. Throws when that cannot be
+   * done, so that nothing is written over it.
+   */
+  private async chatList(stored: unknown): Promise<ConversationSummary[]> {
+    if (Array.isArray(stored)) return stored as ConversationSummary[];
+    if (stored === undefined || stored === null) return [];
+    if (!this.kv.list) throw new Error("Your list of chats could not be read. Nothing was changed, and your chats are still kept.");
+    const prefix = K.conv(""), ids = (await this.kv.list(prefix)).map((key) => key.slice(prefix.length)), found: ConversationSummary[] = [];
+    for (let i = 0; i < ids.length; i += 20) {
+      for (const chat of await Promise.all(ids.slice(i, i + 20).map(async (id) => ((await this.isDeleted(id)) ? undefined : bareRecord(await this.rawRecord(id)))))) {
+        // One damaged chat must not keep the others out.
+        if (chat) try { found.push(convSummary(chat)); } catch { /* it stays stored */ }
+      }
+    }
+    return found.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_INDEX);
   }
 
   /** One atomic value contains both the index and payloads; never fall back to non-atomic writes. */
@@ -1465,7 +1484,9 @@ export class AgentStore {
     } else {
       throw initialIndex.err;
     }
-    const list = await this.withRecoveryChats(Array.isArray(v) ? v : []);
+    const recent = await this.chatList(v);
+    if (v && !Array.isArray(v)) await this.tryCas(K.convIndex, v, recent).catch(() => undefined);
+    const list = await this.withRecoveryChats(recent);
     const digests = mutated
       ? await this.catalogDigests()
       : initialDigests.ok
@@ -1777,7 +1798,7 @@ export class AgentStore {
     }
     const records = chats.map((c) => ({ key: K.conv(c.id), expected: undefined, value: { ...storableConversation(c), [WRITE_ID]: `${globalThis.crypto.randomUUID()}:0` } }));
     for (let tries = 0; tries < 20; tries++) {
-      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = Array.isArray(list) ? list : [];
+      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = await this.chatList(list);
       full(now.length);
       const next = [...now, ...chats.map(convSummary)].sort((a, b) => b.updatedAt - a.updatedAt);
       if (await this.kv.compareExchangeMany([{ key: K.convIndex, expected: list, value: next }, ...records])) return;
@@ -1863,7 +1884,7 @@ export class AgentStore {
     return this.serial(K.convIndex, async () => {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<ConversationSummary[]>(K.convIndex);
-        const list = Array.isArray(current) ? current : [];
+        const list = await this.chatList(current);
         const stored = bareRecord(await this.rawRecord(id));
         const next = stored ? await this.upsertChat(list, convSummary(stored)) : list.filter((x) => x.id !== id);
         if (JSON.stringify(next) === JSON.stringify(list) && Array.isArray(current)) return;
@@ -3194,6 +3215,9 @@ export class MemoryKv implements KvStore {
   }
   async delete(key: string): Promise<void> {
     this.data.delete(key);
+  }
+  async list(prefix: string): Promise<string[]> {
+    return [...this.data.keys()].filter((key) => key.startsWith(prefix));
   }
 }
 

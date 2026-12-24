@@ -161,6 +161,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
         (keys) => ctx.cap("storage.kv", "getMany", { keys }),
         async (key) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? undefined,
       ),
+      async list(prefix) {
+        return (await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? [];
+      },
       async set(key, value) {
         await ctx.cap("storage.kv", "set", { key, value });
       },
