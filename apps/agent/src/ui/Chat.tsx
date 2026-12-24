@@ -8,7 +8,7 @@ import { createPortal, memo } from "preact/compat";
 import type { ComponentChild } from "preact";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
-import { dayKey } from "../core/stream/days";
+import { dayKey, dayLabel, daysBetween } from "../core/stream/days";
 import { runMayShare, runWasPrivate } from "../core/run-card";
 import { keptSources } from "../core/sources";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
@@ -572,7 +572,9 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
 
 /** "28 min", with its "ago" for a screen reader only: in a narrow list the chat's title needs the room more. */
 function ShortAgo({ at }: { at: number }) {
-  const full = ago(at);
+  // `ago` counts hours: the night before last is still "Yesterday" to it. By the calendar, as the list's headings are, it is a weekday.
+  const said = ago(at);
+  const full = said === YESTERDAY && daysBetween(at, Date.now()) > 1 ? dayLabel(at) : said;
   const short = full.replace(/ ago$/, "");
   return short === full ? <span>{full}</span> : <span title={full}>{short}<span class="visually-hidden"> ago</span></span>;
 }

@@ -2,14 +2,14 @@
 // The chat list: what waits on the person first, then the days in words, and a word for a chat that failed.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConvList } from "../src/ui/Chat";
 import { chatDays } from "../src/ui/chatDays";
 import type { Controller, UiState } from "../src/ui/controller";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
-afterEach(async () => { await act(() => render(null, root)); root.remove(); });
+afterEach(async () => { await act(() => render(null, root)); root.remove(); vi.useRealTimers(); });
 
 const DAY = 86_400_000;
 const noon = () => new Date().setHours(12, 0, 0, 0);
@@ -58,4 +58,12 @@ it("says in a word that a chat failed, with one mark and not two", async () => {
   expect(status("Dentist")?.textContent).toBe("Failed");
   expect(status("Dentist")?.className).not.toContain("visually-hidden");
   expect(root.querySelectorAll(".row .ag-status-dot, .row .ubadge")).toHaveLength(1);
+});
+
+it("names the weekday for the night before last, not Yesterday", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 24, 9));
+  await show([{ id: "a", title: "Trip", updatedAt: new Date(2026, 11, 22, 23).getTime() }]);
+  expect(read()).toEqual(["# Last 7 days", "Trip"]);
+  expect(status("Trip")?.textContent).toBe(new Date(2026, 11, 22).toLocaleDateString(undefined, { weekday: "long" }));
 });
