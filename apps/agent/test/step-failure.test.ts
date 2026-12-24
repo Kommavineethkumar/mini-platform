@@ -148,6 +148,17 @@ describe("a run in which something fails", () => {
   });
 });
 
+describe("a change whose request is wrong", () => {
+  it("is not put to the person: a yes to it would do nothing", async () => {
+    const p = new FakePlatform({ actions: [{ ...action("notes.save.v1", "local"), input: { type: "object", required: ["text"], properties: { text: { type: "string", maxLength: 3 }, kind: { type: "string", enum: ["note", "clip"] }, day: { type: "string" } } } }], invoke: () => ({ status: "ok", output: { saved: true } }),
+      script: [[tool("a", SAVE, { text: "long text", kind: "paper", day: null }), done("tool_use")], [tool("b", SAVE, { text: "long text", kind: "Clip", day: null }), done("tool_use")], [text("Saved."), done()]] });
+    await runTurn(p, { text: "Go", options: opts({ mode: "ask" }) });
+    expect(said(p)[0]).toContain('kind must be one of "note", "clip", not "paper"');
+    // A text over its length is left to the app, which may cut it itself.
+    expect(p.invocations).toHaveLength(1);
+  });
+});
+
 describe("a failing call that comes back after other calls", () => {
   it("draws a word at the third time and a stop at the fifth", () => {
     const d = new NoProgressDetector();

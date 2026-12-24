@@ -58,8 +58,11 @@ const shown = (v: unknown): string => { const s = JSON.stringify(v) ?? String(v)
 const MOST_PROBLEMS = 6;
 const MOST_CHOICES = 12;
 
-/** Every way `value` misses `schema`, each naming its field: the whole list at once, so one more try is enough. */
-export function inputProblems(value: unknown, schema: unknown, at = ""): string[] {
+/**
+ * Every way `value` misses `schema`, each naming its field: the whole list at once, so one more try is enough. `sizes: false`
+ * leaves out how long a text or list may be, which some apps cut to size themselves.
+ */
+export function inputProblems(value: unknown, schema: unknown, at = "", sizes = true): string[] {
   if (!isRecord(schema)) return [];
   const name = at || "the input";
   if (Array.isArray(schema.enum) && !schema.enum.some((v) => JSON.stringify(v) === JSON.stringify(value))) {
@@ -79,14 +82,19 @@ export function inputProblems(value: unknown, schema: unknown, at = ""): string[
       out.push(`${at ? `${at}.` : ""}${k} is missing${hint ? ` (${hint.length > 100 ? `${hint.slice(0, 100)}…` : hint.replace(/\.$/, "")})` : ""}`);
     }
     for (const [k, v] of Object.entries(value)) {
-      if (k in props) out.push(...inputProblems(v, props[k], `${at ? `${at}.` : ""}${k}`));
+      // The host takes `null` for "not given".
+      if (v === null && k in props) continue;
+      if (k in props) out.push(...inputProblems(v, props[k], `${at ? `${at}.` : ""}${k}`, sizes));
       else if (schema.additionalProperties === false) out.push(`${at ? `${at}.` : ""}${k} is not a field of this action`);
     }
   } else if (Array.isArray(value)) {
-    limit("minItems", (n) => value.length < n, (n) => `needs at least ${n} items`);
-    limit("maxItems", (n) => value.length > n, (n) => `takes at most ${n} items`);
-    value.forEach((v, i) => { if (out.length < MOST_PROBLEMS) out.push(...inputProblems(v, schema.items, `${at}[${i}]`)); });
+    if (sizes) {
+      limit("minItems", (n) => value.length < n, (n) => `needs at least ${n} items`);
+      limit("maxItems", (n) => value.length > n, (n) => `takes at most ${n} items`);
+    }
+    value.forEach((v, i) => { if (out.length < MOST_PROBLEMS) out.push(...inputProblems(v, schema.items, `${at}[${i}]`, sizes)); });
   } else if (typeof value === "string") {
+    if (!sizes) return out;
     limit("minLength", (n) => value.length < n, (n) => `needs at least ${n} characters`);
     limit("maxLength", (n) => value.length > n, (n) => `takes at most ${n} characters, not ${value.length}`);
   } else if (typeof value === "number") {

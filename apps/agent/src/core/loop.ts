@@ -81,7 +81,7 @@ import { addSources, attachmentSources, extractSources } from "./sources";
 import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speaksOfTable, tablePath, tableQuestion, tableSeen, UNANSWERED } from "./tableAsks";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
-import { FailedCalls, changedNothing, failureForModel, inputHint, mayHaveLanded, readFailure, saidItFailed } from "./step-failure";
+import { FailedCalls, changedNothing, failureForModel, inputHint, inputProblems, mayHaveLanded, readFailure, saidItFailed } from "./step-failure";
 import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
@@ -3617,14 +3617,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const gated = await prepareToolCall({ action: virtual ? virtualActionId(tu.name) : action?.id ?? virtualActionId(tu.name), info: action, schema: virtualSpec?.inputSchema ?? action?.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.current, hooks: opts.hooks, run, signal });
     const { input, risk, mode: callMode } = gated.call;
     const stepCause = gated.call.cause ?? cause;
-    if (gated.kind === "denied" && gated.wrongInput) {
-      const schema = virtualSpec?.inputSchema ?? action?.input;
+    const schema = virtualSpec?.inputSchema ?? action?.input;
+    // A change that its app would refuse as wrong is not put to the person first: a yes to it would do nothing.
+    const wrong = gated.kind === "denied" ? gated.wrongInput : !!action && action.sideEffect !== "none" && !reattach && !retried && inputProblems(input, schema, "", false).length > 0;
+    if (wrong) {
+      const error = "Tool arguments do not match the tool schema.";
       const t = now();
-      const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: action ? stepTitle(action, action.id, input) : toolNameWords(tu.name), input: storable(input, 4000), cause: stepCause, status: "error", error: gated.reason, risk, startedAt: t, endedAt: t };
+      const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: action ? stepTitle(action, action.id, input) : toolNameWords(tu.name), input: storable(input, 4000), cause: stepCause, status: "error", error, risk, startedAt: t, endedAt: t };
       run.steps.push(step);
       run.segments.push({ type: "step", stepId: step.id });
       await saveRun();
-      return { type: "tool_result", toolUseId: tu.id, content: `Error (invalid_input): ${gated.reason}${inputHint(input, schema)}`, isError: true };
+      return { type: "tool_result", toolUseId: tu.id, content: `Error (invalid_input): ${error}${inputHint(input, schema)}`, isError: true };
     }
     const denial = gated.kind === "denied" ? gated.reason : undefined;
     const changes = planGate && !denial && !reattach ? changeKey(tu.name, action, input) : undefined;
