@@ -11,10 +11,11 @@ import { byId, canHold, hasItem, holds, itemKey, placeKey, PROJECT_COLORS, proje
 import { setAsk } from "../../state/mySetsStore";
 import { canMakeProjectWidgets } from "../../state/projectWidgetsStore";
 import { eventWords, FIND_KINDS, FIND_WITH_EVENTS, fileWords, itemsOfHits, pathOf } from "../../state/projectSearch";
-import { addFound, addToProject, canCarryProject, carrySheet, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, onlyYou, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
+import { addFound, addToProject, canCarryProject, carrySheet, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openContents, onlyYou, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
+import { canLayOut, openProjectBoard } from "./projectBoard";
 import { MakeNew, makesFor } from "./ProjectMake";
 import { ProjectTile } from "./Projects";
 import { EntryIcon } from "./rows";
@@ -33,10 +34,12 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
   return (
     <Popover x={at.x} y={at.y} width={224} onClose={onClose} label={p.name}>
       {!onAbout && <MenuItem icon="popout" onClick={run(() => enterProject(p.id))}>Open</MenuItem>}
+      {!onAbout && <MenuItem icon="book" onClick={run(() => openContents(p.id))}>Contents</MenuItem>}
       {!p.team && <MenuItem icon="edit" onClick={run(() => { if (currentProject.peek()?.id !== p.id) enterProject(p.id); renamingProject.value = p.id; })}>Rename…</MenuItem>}
       {onAbout && <MenuItem icon="note" onClick={run(onAbout)}>{p.about ? "Edit what it's for…" : "Say what it's for…"}</MenuItem>}
       {p.team && <MenuItem icon="flag" sub="Board, milestones and people" onClick={run(() => openTeamSpace(p))}>Open the team's space</MenuItem>}
       {onAbout && <MenuItem icon="gear" onClick={run(() => openEnvSheet(p.id))}>Environment…</MenuItem>}
+      {canLayOut(p) && <MenuItem icon="lay1" sub={p.board ? undefined : "A board of your own, with what is in it"} onClick={run(() => void openProjectBoard(p.id))}>{p.board ? "Open its board" : "Lay out on a board"}</MenuItem>}
       {onAsk && <MenuItem icon="agent" sub="You see it before it is sent" onClick={run(onAsk)}>Ask the Agent about it…</MenuItem>}
       {canMakeProjectWidgets() && <MenuItem icon="grid" onClick={run(() => { setAsk.value = { kind: "project", project: placeKey(p) }; })}>Widgets for this project…</MenuItem>}
       {asks > 0 && <MenuItem icon="chat" onClick={run(() => { pairSheet.value = p.id; })}>{asks === 1 ? "Can ask 1 project…" : `Can ask ${asks} projects…`}</MenuItem>}

@@ -394,7 +394,7 @@ interface InitInfo { /* … */ collab?: CollabScope }
 | shell → app | `collab.scope` | `{scope: CollabScope}` | On context switch, role change, personal/team toggle. SDK emits `access` on every open room, or closes rooms whose `scope.key` changed. |
 | app → shell (request) | `collab.scope.get` | `{}` → reply `{scope}` | For SDKs whose `init` had no `collab`. |
 | app ↔ shell | `collab.local` | `{room, scopeKey, payload: WireLocal}` | § 4.3 relay. |
-| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly, waiting?}` | Feeds the shell pill; throttled to 2/s by the SDK. |
+| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly, waiting?}` | Feeds the shell pill; throttled to 2/s by the SDK. With `waiting`, the shell also remembers the count per app, place and room on this device (`ui/shell/src/state/unsent.ts`), and says it when the app's last view closes and when the account is back online. |
 | app → shell | `collab.mode` | `{mode: "personal" \| "team"}` | App asks to switch its view to the personal copy; shell answers with `collab.scope`. |
 | app → shell | `announce` | `{text, priority?: "polite" \| "assertive"}` | Lets a sandboxed app speak through the shell's live region (§ 6.3). ≤ 200 chars, rate-limited 1 per 500 ms per frame. |
 | shell → app | `arrange` | `{action: ArrangeAction, slot, rect}` | Informs the app after a move so it can restore inner focus. |
@@ -489,11 +489,11 @@ export function announce(text: string, o?: { priority?: "polite" | "assertive"; 
 | Action refused | "Cannot split: this window already has 3 panes." | none |
 | Mode switch | "Team workspace: Design review. You can edit as member." / "Personal space. Only you can see changes here." / "Team workspace: Design review. View only (guest)." | key `mode`, 0 |
 | Access change mid-session | "Your access changed to view only." (assertive if an editor is focused) | none |
-| Peer joins / leaves | "Asha joined." / "Asha and 2 others joined." / "Ravi left." | key `presence`, 3 s, batched |
-| Peer edits | "Asha changed 3 items." Never per keystroke; never for the focused item's own text (that goes to `conflict` UI). | key `edit:<peer>`, 5 s |
+| Peer opens / leaves the item in front | "Asha has this open." / "Asha and Ravi have this open." / "Ravi no longer has this open." (collaboration-framework.md, "On the item itself") | key `presence`; after 3 s here, 10 s gone |
+| Peer edits the item in front | "Asha added a card." / "Asha changed this." Never per keystroke; never for the focused item's own text (that goes to `conflict` UI). | key `item-changed`; once in 5 min for each person |
 | Sync state | "Offline. Changes will sync when you reconnect." / "Back online. 4 changes synced." | key `sync`, 2 s |
 
-A setting **Settings → Accessibility → Collaboration announcements**: `all` | `joins and access only` (default) | `off`. Mode and access messages are never suppressed.
+A setting **Settings → Accessibility → Collaboration announcements**: `all` | `joins and access only` (default) | `off`. Mode and access messages are never suppressed. Not built yet (2026-12-24).
 
 ### 6.4 Focus
 

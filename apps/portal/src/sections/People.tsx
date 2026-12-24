@@ -218,13 +218,13 @@ export function People() {
                 const addresses = compactAddresses.get(compactIdentity(m));
                 const sub = addresses?.has(m.email) && addresses.size > 1
                   ? <>{m.title}<span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{m.email}</span></>
-                  : narrow ? m.title || m.email : m.email;
+                  : narrow ? <span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{m.title || m.email}</span> : m.email;
                 const status = said.get(bare(m.userId));
                 return <Who name={m.name || m.email} sub={status ? <>{sub}<span class="ell" title={statusLine(status, now)} style={{ display: "block", maxWidth: "32ch" }}>{statusLine(status, now)}</span></> : sub} />;
               } },
               // A column that nobody has a word in is a row of dashes: it comes with the first title, and the first manager.
-              ...(hasChart && !narrow && people.some((p) => p.title) ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell">{m.title}</span> : <span class="faint">—</span> }] : []),
-              ...(hasChart && !narrow && people.some((p) => p.managerUserId) ? [{ key: "manager", title: "Reports to", width: 150, render: (m: Member) => m.managerUserId ? <span class="ell">{s.nameOf(m.managerUserId)}</span> : <span class="faint">—</span> }] : []),
+              ...(hasChart && !narrow && people.some((p) => p.title) ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell pt-cell" title={m.title}>{m.title}</span> : <span class="faint">—</span> }] : []),
+              ...(hasChart && !narrow && people.some((p) => p.managerUserId) ? [{ key: "manager", title: "Reports to", width: 150, render: (m: Member) => m.managerUserId ? <span class="ell pt-cell" title={s.nameOf(m.managerUserId)}>{s.nameOf(m.managerUserId)}</span> : <span class="faint">—</span> }] : []),
               { key: "role", title: "Role", width: narrow ? 90 : 120, render: (m) => ROLE_LABEL[m.role as keyof typeof ROLE_LABEL] ?? m.role },
               ...(narrow ? [] : [
                 { key: "status", title: "Status", width: 120, render: (m: Member) => <StatusPill status={m.status} /> },

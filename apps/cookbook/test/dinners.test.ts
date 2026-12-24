@@ -1,6 +1,6 @@
 // The rules of the shared week, without a page or a room.
 import { describe, expect, it } from "vitest";
-import { haveKey, leftKey, leftOvers, bringKey, bringsText, cookingText, cookKey, cooksText, eaters, eatKey, eatsText, type Dinner, dinnerKey, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersValue, DISH_BYTES, dishKey, lostOps, neededOf, planOps, readDinners, removeOps, roomFor, shoppedKey, tooFew, toShare } from "../src/dinners";
+import { mayThank, thanksKey, thanksLines, thanksText, haveKey, leftKey, leftOvers, bringKey, bringsText, cookingText, cookKey, cooksText, eaters, eatKey, eatsText, type Dinner, dinnerKey, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersValue, DISH_BYTES, dishKey, lostOps, neededOf, planOps, readDinners, removeOps, roomFor, shoppedKey, tooFew, toShare } from "../src/dinners";
 import type { Dish } from "../src/dish";
 
 const TODAY = "2026-12-24";
@@ -29,6 +29,9 @@ describe("what is let into the room", () => {
     expect(dinnerProblem(leftKey("a1"), { portions: 2, date: TODAY })).toBe("said");
     expect(dinnerProblem(haveKey("a1", "ben"), { name: "Ben", said: "x" })).toBeNull();
     expect(dinnerProblem(haveKey("a1", "ben"), { name: "Ben" })).toBe("said");
+    expect(dinnerProblem(thanksKey("a1", "ben"), { name: "Ben", date: TODAY })).toBeNull();
+    expect(dinnerProblem(thanksKey("a1", "ben"), { name: "Ben" })).toBe("date");
+    expect(dinnerProblem("t:a1", { name: "Ben", date: TODAY })).toBe("id");
     expect(dinnerProblem("h:a1", { name: "Ben", said: "x" })).toBe("id");
     expect(dinnerProblem("l:a1:ben", { portions: 2, date: TODAY, said: "x" })).toBe("id");
     expect(dinnerProblem("b:a1", { name: "Ben", date: TODAY, what: "Salad" })).toBe("id");
@@ -83,6 +86,16 @@ describe("reading it", () => {
     expect(leftOvers(all, "asha", TODAY).map((l) => [l.id, l.free, l.mine])).toEqual([["b", 1, false], ["a", 1, true], ["f", 0, true], ["c", 2, false]]);
     expect(leftOvers(all, "asha", TODAY)[2]?.text).toBe("Dal f from Tuesday 22 December: you have what was left");
   });
+  it("tells whoever cooked who says thanks, and asks only who was in the day before", () => {
+    const of = (id: string, date: string, ...thanks: [string, string, string?][]) => [entry(dinnerKey(id), dinner(`Dal ${id}`, { date })), entry(cookKey(id, "asha"), { name: "Asha" }), entry(eatKey(id, "ben"), { name: "Ben", date, in: true }, "ben"), ...thanks.map(([who, day, by]) => entry(thanksKey(id, who.toLowerCase()), { name: who, date: day }, by ?? who.toLowerCase()))];
+    // Kim's was for another day, Vic's was written by someone else.
+    const all = readDinners([...of("a", "2026-12-23", ["Kim", "2026-12-22"], ["Vic", "2026-12-23", "asha"]), ...of("b", TODAY, ["Ben", TODAY], ["Kim", TODAY]), ...of("c", "2026-12-21", ["Ben", "2026-12-21"], ["Kim", "2026-12-21"]), ...of("d", "2026-12-20", ["Kim", "2026-12-20"]), ...of("e", "2026-12-25")]);
+    expect(thanksLines(all, "asha", TODAY).map((l) => [l.text, l.ask])).toEqual([["Ben and Kim thank you for Dal c from Monday 21 December", false]]);
+    expect(thanksLines(all, "ben", TODAY).map((l) => [l.text, l.ask])).toEqual([["Asha cooked Dal a yesterday", true]]);
+    expect(thanksLines(all, "kim", TODAY)).toEqual([]);
+    expect(all.map((d) => mayThank(d, "ben", TODAY))).toEqual([true, true, true, false, false]); expect(all.some((d) => mayThank(d, "asha", TODAY))).toBe(false);
+    expect(all[1] && [thanksText(all[1], "ben"), thanksText(all[1], "asha")]).toEqual(["You and Kim say thanks", "Ben and Kim say thanks"]);
+  });
   it("says who eats along, and does not name whoever cooks again", () => {
     const p = (l: string) => l.split(" ").filter(Boolean).map((name) => ({ id: name.toLowerCase(), name }));
     const say = (yes: string, no = "", cooks = "") => eatsText({ cooks: p(cooks), eats: { yes: p(yes), no: p(no) } }, "ben");
@@ -109,7 +122,7 @@ describe("reading it", () => {
     expect(week.days.flatMap((d) => d.meals)).toMatchObject([{ name: "Dal", dish: "a1", servings: 4, shoppedFor: 4, cooks: { text: "You cook", mine: true } }, { name: "Rice", dish: null, servings: null, shoppedFor: null, cooks: { text: "", mine: false } }]);
   });
   it("knows what still has to go on the list", () => {
-    const d = (more: Partial<Dinner>): Dinner => ({ id: "a1", ...dinner("Dal"), serves: 4, dish: dal, cooks: [], eats: { yes: [], no: [] }, brings: [], ...more });
+    const d = (more: Partial<Dinner>): Dinner => ({ id: "a1", ...dinner("Dal"), serves: 4, dish: dal, cooks: [], eats: { yes: [], no: [] }, brings: [], thanks: [], ...more });
     expect([d({}), d({ shopped: 4 }), d({ shopped: 2 }), d({ dish: undefined }), d({ dish: { ...dal, ingredients: [] } })].map((x) => neededOf(x, TODAY).state)).toEqual(["new", "there", "changed", "nothing", "nothing"]);
   });
 });
@@ -133,11 +146,11 @@ describe("what is written", () => {
     expect(lostOps(all.filter((e) => e.id !== "d:a1" && e.id !== "r:a1"), TODAY).map((o) => o.id)).toEqual(["c:a1:ben", "s:a1"]);
   });
   it("lets go of who ate along once that is more than a week ago, and of nothing else", () => {
-    const of = (id: string, date: string) => [entry(dinnerKey(id), dinner("Dal", { date })), entry(cookKey(id, "ben"), { name: "Ben" }), entry(eatKey(id, "ben"), { name: "Ben", date, in: true }), entry(leftKey(id), { portions: 1, date, said: "x" }), entry(haveKey(id, "ben"), { name: "Ben", said: "x" })];
-    expect(lostOps([...of("a1", "2026-12-16"), ...of("a2", "2026-12-17"), ...of("a3", "2026-12-30")], TODAY).map((o) => o.id)).toEqual(["e:a1:ben", "l:a1", "h:a1:ben"]);
+    const of = (id: string, date: string) => [entry(dinnerKey(id), dinner("Dal", { date })), entry(cookKey(id, "ben"), { name: "Ben" }), entry(eatKey(id, "ben"), { name: "Ben", date, in: true }), entry(leftKey(id), { portions: 1, date, said: "x" }), entry(haveKey(id, "ben"), { name: "Ben", said: "x" }), entry(thanksKey(id, "ben"), { name: "Ben", date })];
+    expect(lostOps([...of("a1", "2026-12-16"), ...of("a2", "2026-12-17"), ...of("a3", "2026-12-30")], TODAY).map((o) => o.id)).toEqual(["e:a1:ben", "l:a1", "h:a1:ben", "t:a1:ben"]);
   });
   it("makes room by letting go of the oldest dinners, never of the last four weeks", () => {
-    const many = (n: number, date: (i: number) => string): Dinner[] => Array.from({ length: n }, (_, i) => ({ id: `a${i}`, ...dinner("Dal"), date: date(i), cooks: [], eats: { yes: [], no: [] }, brings: [] }));
+    const many = (n: number, date: (i: number) => string): Dinner[] => Array.from({ length: n }, (_, i) => ({ id: `a${i}`, ...dinner("Dal"), date: date(i), cooks: [], eats: { yes: [], no: [] }, brings: [], thanks: [] }));
     expect(roomFor(many(5, () => "2026-01-01"), 1, TODAY)?.size).toBe(0);
     const full = many(DINNERS_MAX, (i) => (i === 7 ? "2026-01-01" : i === 9 ? "2026-02-01" : "2026-12-01"));
     expect([...(roomFor(full, 1, TODAY) ?? [])]).toEqual(["a7"]);
