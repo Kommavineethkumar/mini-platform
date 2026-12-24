@@ -49607,14 +49607,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.7.0",
-    "sha256": "27f7430ccccde6ebe1928d638572c9180c1ce814cd067395f33ea305fb963403",
-    "size": 312712,
+    "version": "0.8.0",
+    "sha256": "fbb27dc3d43dea40a21699ba40046c98169f5fa0a0fd50819c46de5e25a8dc7e",
+    "size": 314300,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -50413,6 +50413,81 @@
                 "type": "string"
               }
             }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.pick.v1",
+          "title": "People to choose from",
+          "description": "Your contacts by name for Mini's own \"Choose from People\" list, which hands an app only the name you press. For the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.launcher.names.v1",
+          "title": "Names for the launcher",
+          "description": "Contacts by their name, for the people Mini's launcher lists: the name, and whether a phone number or an email is kept. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "emails": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Addresses the launcher has already; the answer says which of them is on whose card."
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.launcher.reach.v1",
+          "title": "One detail for the launcher",
+          "description": "The first phone number or email of one contact, when you press Copy or Email in Mini's launcher. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "what": {
+                "type": "string",
+                "enum": [
+                  "phone",
+                  "email"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "what"
+            ]
           },
           "output": {
             "type": "object"
@@ -60315,14 +60390,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.46.0",
-    "sha256": "21b6bbbed1aa7362e9deec21aadc1d326740931c8c92ed699d38b9ed203575bb",
-    "size": 439904,
+    "version": "0.47.0",
+    "sha256": "73bad34b7616f6e8900cbebcf7e773d909c11982384407fbd880c7b281049472",
+    "size": 459833,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.46.0",
+      "version": "0.47.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62053,14 +62128,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.12.0",
-    "sha256": "5c9b3e0dffedc70d283ce2f1a3004f07b5f775f0c6af924fe2e658ec86efe46d",
-    "size": 314283,
+    "version": "0.13.0",
+    "sha256": "0d8c0767bc1ee58a3df1857650dccd018c3a903e327c5009bf725691e515a67a",
+    "size": 316440,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62102,6 +62177,9 @@
         }
       ],
       "launcher": {
+        "search": {
+          "action": "sharedcosts.launcher.find.v1"
+        },
         "commands": [
           {
             "id": "add",
@@ -68202,6 +68280,25 @@
           "input": {
             "type": "object",
             "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "sharedcosts.launcher.find.v1",
+          "title": "Find a group in the launcher",
+          "description": "The groups in use by name and by who is in them, for Mini's launcher.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
           },
           "output": {
             "type": "object",
