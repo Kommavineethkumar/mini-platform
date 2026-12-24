@@ -13,8 +13,8 @@ import { Coach } from "./Coach";
 import { Debugger } from "./Debugger";
 import { Editor, type RunMode } from "./Editor";
 import { MenuButton } from "./MenuButton";
-import { requestNav } from "./nav";
 import { ResultStrip } from "./ResultStrip";
+import { requestNav, useNav } from "./nav";
 import type { SurfaceId } from "./surfaces";
 import { ViewHost } from "./ViewHost";
 
@@ -23,33 +23,61 @@ type Result =
   | { state: "done"; outcome: Outcome; source: string; full: boolean };
 
 interface Props extends SurfaceProps {
+  /** Play is the section on screen (this stays mounted under the others). */
+  active?: boolean;
   /** Text sent by "Open in Play". */
   incoming: { text: string } | null;
   announce(text: string): void;
   onOpenSurface(s: SurfaceId): void;
 }
 
-export function Playground({ services, inspect, incoming, announce, onOpenSurface }: Props) {
-  const { session, store } = services;
+export function Playground({ services, inspect, active = true, incoming, announce, onOpenSurface }: Props) {
+  const { session, store, openPages, onStored } = services;
   const [source, setSource] = useState<string | null>(null); // null: saved text not read yet
   const [result, setResult] = useState<Result>({ state: "idle" });
   const [ran, setRan] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
+  const [chosen, setChosen] = useState(false); // the person edited or ran it in this view
+  const text = useRef<string | null>(null); text.current = source;
+  const saved = useRef<string>(); // as storage has it, as far as this view knows
   const signal = useRef<{ aborted: boolean } | null>(null);
   const running = result.state === "running";
 
-  useEffect(() => { store.get<string>("play:source").then((saved) => setSource((now) => now ?? saved ?? FIRST_SCRIPT)); }, [store]);
-  useEffect(() => { if (incoming) setSource(incoming.text); }, [incoming]);
+  useEffect(() => { store.get<string>("play:source").then((kept) => { saved.current ??= kept; setSource((now) => now ?? kept ?? FIRST_SCRIPT); }); }, [store]);
+  const edit = (next: string) => { setChosen(true); setSource(next); };
+  useEffect(() => { if (incoming) edit(incoming.text); }, [incoming]);
+  // The script is one for all views: what another view wrote comes in here, unless something typed here is still to be saved.
+  useEffect(() => onStored?.((key) => {
+    if (key && key !== "play:source") return;
+    void store.get<string>("play:source").then((kept) => {
+      if (typeof kept !== "string" || text.current !== saved.current) return;
+      saved.current = kept;
+      setSource(kept);
+    }).catch(() => { /* read again at the next change */ });
+  }), [store]);
   useEffect(() => {
     if (source === null) return;
-    const t = setTimeout(() => void store.set("play:source", source), 300);
+    const t = setTimeout(() => void save(source), 300);
     return () => clearTimeout(t);
   }, [source, store]);
+  // Its row in Mini's sidebar: there while Play is on screen with a script the person works on.
+  useNav("play", () => setChosen(true));
+  useEffect(() => openPages?.attach("play", {
+    flush: async () => { try { if (text.current !== null) await save(text.current); return true; } catch { return false; } },
+    close: () => setChosen(false),
+  }), []);
+  useEffect(() => { openPages?.showScript(active ? source : null, chosen); }, [active, source, chosen]);
+
+  async function save(now: string) {
+    if (now === saved.current) return;
+    await store.set("play:source", now);
+    saved.current = now;
+  }
 
   useEffect(() => { void store.get("play:history").then((saved) => setHistory((now) => (now.length ? now : readHistory(saved)))); }, [store]);
   const keep = (script: string) => { if (!script.trim()) return; const next = remember(history, script); setHistory(next); void store.set("play:history", next); };
   // The script it replaces joins the list, run or not, so going back to it is one press too.
-  const bringBack = (script: string) => { if (source !== null) keep(source); setSource(script); setResult({ state: "idle" }); };
+  const bringBack = (script: string) => { if (source !== null) keep(source); edit(script); setResult({ state: "idle" }); };
   const saveAsPage = async () => {
     if (!source?.trim()) return;
     const page = pageFromScript(await listPages(store), source);
@@ -77,6 +105,7 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
   async function run(mode: RunMode) {
     if (source === null || signal.current) return;
     keep(source);
+    setChosen(true);
     const ctl = { aborted: false };
     signal.current = ctl;
     setResult({ state: "running" });
@@ -124,9 +153,9 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
       {data.error && <ErrorNote error={data.error} />}
       {data.said && <p role="status" class="mo-note">{data.said}</p>}
       <Coach services={services} ran={ran} running={running}
-        onAddView={() => setSource((s) => (s === null ? s : `${s.trimEnd()}\n\n${ADD_VIEW_SNIPPET}`))}
+        onAddView={() => { if (source !== null) edit(`${source.trimEnd()}\n\n${ADD_VIEW_SNIPPET}`); }}
         onLoadSample={async () => { await services.loadSample(); onOpenSurface("notebook"); }} />
-      {source === null ? <Skeleton height={200} /> : <Editor value={source} onChange={setSource} onRun={run}
+      {source === null ? <Skeleton height={200} /> : <Editor value={source} onChange={edit} onRun={run}
         errorLine={failed && result.state === "done" && result.source === source ? failed.line : undefined} />}
       {result.state === "running" && <p role="status" class="mo-note"><Spinner /> Running…</p>}
       {result.state === "stopped" && <p role="status" class="mo-note">Stopped.</p>}
