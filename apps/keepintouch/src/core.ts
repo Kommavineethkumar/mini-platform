@@ -395,7 +395,7 @@ export function summaryText(coming: readonly Coming[], people: number): string {
   if (now.length === 1 && now[0]) return now[0].kind === "birthday" ? `${now[0].title} is today` : `Today: ${now[0].title}`;
   if (now.length) return `${now.length} dates today`;
   if (coming.length) return `${coming.length} ${coming.length === 1 ? "date" : "dates"} in the next ${COMING_DAYS} days`;
-  return people ? `No dates in the next ${COMING_DAYS} days` : "Nobody here yet";
+  return people ? `No birthdays or dates in the next ${COMING_DAYS} days` : "Nobody here yet";
 }
 
 /** The morning reminder: dates and promises for today and tomorrow, and how many people to say hello to. It can be seen by others, so it holds no name. */
