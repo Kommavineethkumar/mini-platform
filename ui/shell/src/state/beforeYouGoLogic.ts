@@ -47,7 +47,8 @@ export function waitsOnYou(i: { me: string; entries: Iterable<DiscussionEntry>; 
 }
 
 const things = (n: number): string => (n === 1 ? "1 thing" : `${n} things`);
-export const goTitle = (n: number, place: string): string => `${things(n)} in ${place} ${n === 1 ? "waits" : "wait"} on you. Hand over what cannot wait, or leave ${n === 1 ? "it" : "them"} for when you are back.`;
+export const waitsHere = (n: number, place: string): string => `${things(n)} in ${place} ${n === 1 ? "waits" : "wait"} on you`;
+export const goTitle = (n: number, place: string): string => `${waitsHere(n, place)}. Hand over what cannot wait, or leave ${n === 1 ? "it" : "them"} for when you are back.`;
 export const whyWaits = (w: Waits): string =>
   (w.why === "handed" ? (w.who ? `${w.who} handed it to you` : "It is with you") : w.why === "named" ? `${w.who} named you in a comment` : `${w.who} asks a question here`);
 /** What the button does. */

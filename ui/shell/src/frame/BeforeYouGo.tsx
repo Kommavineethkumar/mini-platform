@@ -12,7 +12,7 @@ import type { Actor } from "../state/itemDiscussionsLogic";
 import { newClientId } from "../state/itemThread";
 import { placeName } from "../state/teamShelf";
 import { appById, toast } from "../state/store";
-import { beforeGo, statusClock, statusOf } from "../state/teamStatus";
+import { beforeGo, myStatus, statusClock, statusOf } from "../state/teamStatus";
 import { isAway, statusWords } from "../state/teamStatusLogic";
 import "./beforeYouGo.css";
 
@@ -21,9 +21,9 @@ const SHOWN = 5;
 const NOTE_MAX = 500;
 
 /** "Hand over to Leo (away: Back on Monday)". */
-function optionFor(p: Actor): string {
+function optionFor(p: Actor, cover: string | undefined): string {
   const s = statusOf(p.id);
-  return `Hand over to ${p.name}${s && isAway(s) ? ` (away: ${statusWords(s, statusClock.value)})` : ""}`;
+  return `Hand over to ${p.name}${s && isAway(s) ? ` (away: ${statusWords(s, statusClock.value)})` : p.id === cover ? " (covers for you)" : ""}`;
 }
 
 export function BeforeYouGo({ scope }: { scope: CollabScope }) {
@@ -56,6 +56,8 @@ export function BeforeYouGo({ scope }: { scope: CollabScope }) {
 
   const gone = (w: Waits) => { const r = came.get(w.entry.id); return r && "gone" in r ? r.gone : null; };
   const chosen = going.waits.flatMap((w) => { const p = gone(w) ? undefined : going.people.find((x) => x.id === to.get(w.entry.id)); return p ? [{ w, p }] : []; });
+  // Whoever covers for them is asked first; nothing is chosen for them.
+  const cover = myStatus.value?.cover?.id, people = [...going.people.filter((p) => p.id === cover), ...going.people.filter((p) => p.id !== cover)];
   const shown = all ? going.waits : going.waits.slice(0, SHOWN);
 
   const hand = async () => {
@@ -105,7 +107,7 @@ export function BeforeYouGo({ scope }: { scope: CollabScope }) {
             <li key={e.id} data-id={e.id}>
               <div class="people-go-what"><span class="people-name" title={e.title}>{e.title}</span><span class="people-place">{app ? `${whyWaits(w)}, in ${app}` : whyWaits(w)}</span></div>
               {g ? <div class="people-go-done"><span>With {g.to.name} now</span><Button size="sm" kind="ghost" label={`Take back ${e.title}`} disabled={busy} onClick={() => void back(w)}>Take back</Button></div>
-                : <Select ariaLabel={`What to do with ${e.title}`} value={to.get(e.id) ?? ""} disabled={busy} onChange={(v) => setTo(new Map(to).set(e.id, v))} options={[{ value: "", label: "Leave it" }, ...going.people.map((p) => ({ value: p.id, label: optionFor(p) }))]} />}
+                : <Select ariaLabel={`What to do with ${e.title}`} value={to.get(e.id) ?? ""} disabled={busy} onChange={(v) => setTo(new Map(to).set(e.id, v))} options={[{ value: "", label: "Leave it" }, ...people.map((p) => ({ value: p.id, label: optionFor(p, cover) }))]} />}
               {r && "why" in r && <ErrorNote error={`Not handed over. ${r.why}`} />}
             </li>
           );

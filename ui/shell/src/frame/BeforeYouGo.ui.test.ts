@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { entryValue, parseEntry, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { resetAwayForTests } from "../state/awayHanded";
+import { resetCoverForTests } from "../state/coverStore";
 import { inboxItems } from "../state/inbox";
 import { loadIndex, activeTeamScope, resetDiscussionsForTests, wireDiscussions } from "../state/itemDiscussions";
 import { __resetPeopleHereForTests, showOpen, wirePeopleHere } from "../state/peopleHere";
@@ -15,6 +16,7 @@ import { activityNews, closeActivity, openActivity, resetActivityForTests, wireA
 import { beforeGo, resetStatusForTests, wireStatus } from "../state/teamStatus";
 import { dayAfter, dayStart, statusEntryId } from "../state/teamStatusLogic";
 import { must } from "../testSupport";
+import { AwayDialog } from "./AwayDialog";
 import { runCommand } from "./commands";
 import { PresenceStack } from "./PeopleHere";
 import { StatusHint } from "./StatusHint";
@@ -89,7 +91,7 @@ const rows = () => [...document.querySelectorAll<HTMLElement>(".people-go li")];
 const choose = (key: string, who: string) => act(() => { const s = must(document.querySelector<HTMLSelectElement>(`select[aria-label="What to do with ${key}"]`)); s.value = who; s.dispatchEvent(new Event("change", { bubbles: true })); });
 const open = async () => {
   contexts.value = tree();
-  await act(async () => { wirePeopleHere(); wireStatus(); wireDiscussions(); wireActivity(); render(h("div", {}, h(PresenceStack, {}), h(TeamActivity, {})), root); });
+  await act(async () => { wirePeopleHere(); wireStatus(); wireDiscussions(); wireActivity(); render(h("div", {}, h(PresenceStack, {}), h(TeamActivity, {}), h(AwayDialog, {})), root); });
   await flush();
   await act(async () => { runCommand("openPeopleHere"); });
   await flush();
@@ -105,7 +107,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { closeActivity(); render(null, root); });
   root.remove();
-  await act(async () => { resetStatusForTests(); resetDiscussionsForTests(); __resetPeopleHereForTests(); resetActivityForTests(); resetAwayForTests(); contexts.value = null; });
+  await act(async () => { resetStatusForTests(); resetCoverForTests(); resetDiscussionsForTests(); __resetPeopleHereForTests(); resetActivityForTests(); resetAwayForTests(); contexts.value = null; });
   await flush();
 });
 
@@ -177,6 +179,33 @@ describe("before being away", () => {
     expect(step()).toBeNull();
     expect(portal.sent).toEqual([]);
     expect(withNow("Plan")?.to.id).toBe("u_me");
+  });
+});
+
+describe("after Going away", () => {
+  const dialogAway = async (cover: string, save: string) => {
+    await open(); await click("Going away…");
+    const who = must([...document.querySelectorAll<HTMLSelectElement>(".going-away select")].at(-1));
+    await act(async () => { who.value = cover; who.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click(save);
+    for (let i = 0; i < 40; i++) await flush();
+  };
+
+  it("says in one line what waits, and opens the step with who covers first", async () => {
+    mine("Plan");
+    await dialogAway("u_priya", "Ask Priya to cover");
+    expect(toasts.value.map((t) => t.text)).toEqual(["Priya covers for you, and finds it on Home", "1 thing in Design waits on you"]);
+    expect(step()).toBeNull();
+    await act(async () => { must(toasts.value.at(-1)?.onAction)(); });
+    for (let i = 0; i < 100 && !beforeGo.value?.up; i++) await flush();
+    expect([...must(rows()[0]?.querySelector("select")).options].map((o) => o.text)).toEqual(["Leave it", "Hand over to Priya (covers for you)", "Hand over to Leo"]);
+    expect(portal.sent).toEqual([]);
+  });
+
+  it("says nothing more when nothing waits", async () => {
+    index("Other");
+    await dialogAway("", "Say you are away");
+    expect(toasts.value.map((t) => t.text)).toEqual(["Your team sees that you are away"]);
   });
 });
 

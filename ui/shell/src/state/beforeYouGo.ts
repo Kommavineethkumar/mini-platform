@@ -7,15 +7,19 @@ import { untracked } from "@preact/signals";
 import { isAppNotification, type CollabScope } from "@mini/types";
 import { keepHanded } from "./awayHanded";
 import type { Gone } from "./awayHandedLogic";
-import { waitsOnYou, type Named, type Waits } from "./beforeYouGoLogic";
+import { waitsHere, waitsOnYou, type Named, type Waits } from "./beforeYouGoLogic";
 import { readCoreRoom } from "./coreRooms";
 import { mayTake } from "./firstDay";
 import { peopleOf } from "./firstDayStore";
 import { inboxItems } from "./inbox";
-import { changeEntry, discussedIn, entryOf, indexOf, loadIndex, readSeq } from "./itemDiscussions";
+import { activeTeamScope, changeEntry, discussedIn, entryOf, indexOf, loadIndex, readSeq } from "./itemDiscussions";
 import type { Actor, DiscussedItem } from "./itemDiscussionsLogic";
 import { parsePickSlot } from "./itemQuestionLogic";
 import { handQuietly } from "./itemThread";
+import { peopleOpen } from "./peopleHere";
+import { toast } from "./store";
+import { placeName } from "./teamShelf";
+import { beforeGo, statusForm } from "./teamStatus";
 
 export interface Going { waits: Waits[]; /** Teammates here who may change things. */ people: Actor[] }
 
@@ -31,6 +35,16 @@ export async function readGoing(scope: CollabScope): Promise<Going> {
     waits: waitsOnYou({ me, entries: index.entries.values(), notes, slots: (picks?.entries ?? []).map(parsePickSlot), seen: (e) => untracked(() => readSeq(scope, e.conversation)) > 0, nameOf: (id) => names.get(id) || undefined, now: Date.now() }),
     people: members.filter((m) => m.userId !== me && mayTake(m) && m.name.trim()).map((m) => ({ id: m.userId, name: m.name.trim() })).sort((a, b) => a.name.localeCompare(b.name)),
   };
+}
+
+/** After "Going away", which is a dialog of its own: when something waits, one line says so and "Before you go" opens the step. */
+export async function offerGoing(): Promise<void> {
+  const at = activeTeamScope.peek();
+  if (!at?.self || !at.capabilities.canWrite) return;
+  // Nothing is said when it cannot be read: that they are away is told already.
+  const g = await readGoing(at).catch(() => null);
+  if (!g?.waits.length || !g.people.length || activeTeamScope.peek()?.key !== at.key) return;
+  toast(waitsHere(g.waits.length, placeName(at)), { icon: "users", action: "Before you go", ttl: 10_000, onAction: () => { statusForm.value = false; beforeGo.value = { scope: at, up: false }; peopleOpen.value = true; } });
 }
 
 export type Result = { gone: Gone } | { why: string };
