@@ -12,12 +12,12 @@
 
 .ed .g-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; isolation: isolate; user-select: none; -webkit-user-select: none; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: default; overscroll-behavior: contain; }
 .ed .g-in { position: relative; }
-.ed .g-head { position: sticky; top: 0; z-index: 4; /* style-ok: order inside the grid's own layer (isolated) */ display: flex; background: var(--wash); box-shadow: inset 0 -1px 0 0 var(--hair); font-weight: var(--fw-semibold); }
+.ed .g-head { position: sticky; top: 0; z-index: 4; /* style-ok: order inside the grid's own layer (isolated) */ display: flex; background: linear-gradient(var(--wash), var(--wash)), var(--cover); /* --cover: solid under every look, for what the cells pass under */ box-shadow: inset 0 -1px 0 0 var(--hair); font-weight: var(--fw-semibold); }
 .ed .g-row { position: absolute; left: 0; display: flex; }
-.ed .g-num, .ed .g-corner { position: sticky; left: 0; z-index: 3; /* style-ok: order inside the grid's own layer (isolated) */ flex: none; display: flex; align-items: center; justify-content: flex-end; padding-right: var(--sp-2); box-sizing: border-box; background: var(--ground); color: var(--muted); font-size: var(--fs-meta); box-shadow: inset -1px 0 0 0 var(--hair); }
-.ed .g-corner { background: var(--wash); box-shadow: inset -1px -1px 0 0 var(--hair); }
+.ed .g-num, .ed .g-corner { position: sticky; left: 0; z-index: 3; /* style-ok: order inside the grid's own layer (isolated) */ flex: none; display: flex; align-items: center; justify-content: flex-end; padding-right: var(--sp-2); box-sizing: border-box; background: var(--cover); color: var(--muted); font-size: var(--fs-meta); box-shadow: inset -1px 0 0 0 var(--hair); }
+.ed .g-corner { background: linear-gradient(var(--wash), var(--wash)), var(--cover); box-shadow: inset -1px -1px 0 0 var(--hair); }
 /* The row and the column a cell is in are marked the same way. */
-.ed .g-num.in { color: var(--ink); font-weight: var(--fw-medium); background: linear-gradient(var(--sel), var(--sel)), var(--ground); }
+.ed .g-num.in { color: var(--ink); font-weight: var(--fw-medium); background: linear-gradient(var(--sel), var(--sel)), var(--cover); }
 .ed .g-cell { position: relative; flex: none; display: flex; align-items: center; min-width: 0; padding: 0 var(--sp-25); box-sizing: border-box; color: var(--ink); box-shadow: inset -1px -1px 0 0 var(--hair); }
 .ed .g-cell .g-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .ed .g-cell.n { justify-content: flex-end; }
@@ -42,7 +42,7 @@
 .ed .g-foot { position: absolute; left: 0; right: 0; height: 34px; display: flex; align-items: center; padding-left: var(--sp-15); }
 .ed .g-foot .btn { position: sticky; left: var(--sp-15); color: var(--muted); }
 .ed .g-empty { padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
-.ed .g-field { position: absolute; margin: 0; padding: 0 var(--sp-25); border: 0; border-radius: 0; resize: none; overflow: auto; opacity: 0; pointer-events: none; width: 40px; height: 28px; box-sizing: border-box; font: inherit; font-variant-numeric: inherit; line-height: 20px; padding-block: var(--sp-1); background: var(--raised, var(--ground)); color: var(--ink); outline: none; user-select: text; -webkit-user-select: text; }
+.ed .g-field { position: absolute; margin: 0; padding: 0 var(--sp-25); border: 0; border-radius: 0; resize: none; overflow: auto; opacity: 0; pointer-events: none; width: 40px; height: 28px; box-sizing: border-box; font: inherit; font-variant-numeric: inherit; line-height: 20px; padding-block: var(--sp-1); background: linear-gradient(var(--raised), var(--raised)), var(--ground-solid); color: var(--ink); outline: none; user-select: text; -webkit-user-select: text; }
 .ed .g-field.open { opacity: 1; pointer-events: auto; box-shadow: inset 0 0 0 2px var(--focus-ring), var(--pop-shadow); /* style-ok: the same ring as the active cell's */ cursor: text; }
 .ed .g-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 @media (prefers-reduced-motion: no-preference) {
