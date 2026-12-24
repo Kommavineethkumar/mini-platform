@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.76.0",
+    "version": "1.77.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -543,7 +543,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.30.0",
+    "version": "1.31.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -574,7 +574,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.68.0",
+    "version": "0.69.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},

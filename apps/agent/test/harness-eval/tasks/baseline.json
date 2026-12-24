@@ -4,6 +4,8 @@
     "find a fact in notes": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0289 },
     "add an event": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.033 },
     "find a free time": { "passed": true, "modelCalls": 4, "toolCalls": 3, "usd": 0.0367 },
+    "get ready for a meeting": { "passed": true, "modelCalls": 5, "toolCalls": 4, "usd": 0.0419 },
+    "next steps after a meeting": { "passed": true, "modelCalls": 5, "toolCalls": 4, "usd": 0.0425 },
     "write it down, then correct it": { "passed": true, "modelCalls": 6, "toolCalls": 4, "usd": 0.0459 },
     "sort a receipt": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0345 },
     "add up spending": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0334 },
