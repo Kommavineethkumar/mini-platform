@@ -14,6 +14,7 @@ import { isAppId } from "@mini/types/pageDrop";
 import type { CopiedShapes } from "./boardClipboard";
 import { between } from "./fractional";
 import { isBox, type BoxShape, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
+import type { TaskMoves } from "./taskMove";
 
 /** The workspace and project a thing was in when it was put on the board: the same id in another one is another thing, or none. */
 export interface ThingPlace { workspace: string; project?: string }
@@ -227,22 +228,27 @@ export function wentPlain(shapes: Iterable<Shape>, shared: ThingPlace | null): s
 
 /** The size of a new card, and the space between several: the button under one fits in it. */
 export const THING_CARD = { w: 240, h: 112, apart: 32 } as const;
+/** A file whose picture Files reads for another app (`files.picture.read.v1`): SVG, AVIF and BMP it does not. */
+export const isPicture = (t: Thing): boolean => t.kind === "file" && /\.(png|jpe?g|gif|webp)$/i.test(t.path);
+/** The size a card starts at. A picture is two rows of cards high, so it stands in the rows the others are in. */
+export const startSize = (t: Thing): { w: number; h: number } => ({ w: THING_CARD.w, h: isPicture(t) ? THING_CARD.h * 2 + THING_CARD.apart : THING_CARD.h });
 const COLUMNS = 4;
 
 /** The shape of one thing: a neutral box with its title, and the thing. */
 export const thingShape = (t: Thing, at: { x: number; y: number }, pos: string): BoxShape => ({
-  kind: "rect", parent: { id: "root", pos }, x: at.x, y: at.y, w: THING_CARD.w, h: THING_CARD.h, rot: 0, fill: "neutral", stroke: "neutral", text: t.title, thing: t,
+  kind: "rect", parent: { id: "root", pos }, x: at.x, y: at.y, ...startSize(t), rot: 0, fill: "neutral", stroke: "neutral", text: t.title, thing: t,
 });
 
 /** A card per thing, in rows of up to four, as shapes a paste puts down (boardClipboard.ts `pasteOps`), in the order given. */
 export function thingCards(things: readonly Thing[], columns = COLUMNS): CopiedShapes {
   const doc = new Map<ShapeId, BoxShape>(), top: ShapeId[] = [];
-  let pos: string | null = null;
+  let pos: string | null = null, y = 0;
   things.forEach((t, i) => {
     const id: ShapeId = `c:${i + 1}`;
     pos = between(pos, null);
-    doc.set(id, thingShape(t, { x: (i % columns) * (THING_CARD.w + THING_CARD.apart), y: Math.floor(i / columns) * (THING_CARD.h + THING_CARD.apart) }, pos));
+    doc.set(id, thingShape(t, { x: (i % columns) * (THING_CARD.w + THING_CARD.apart), y }, pos));
     top.push(id);
+    if (i % columns === columns - 1) y += Math.max(...things.slice(i - columns + 1, i + 1).map((r) => startSize(r).h)) + THING_CARD.apart;
   });
   return { doc, top };
 }
@@ -259,8 +265,8 @@ export function cardGrid(view: Rect): CardGrid {
 /** Looked through for a free place before one is taken anyway. */
 const PLACES_MAX = 3000;
 /** The first free place at or after the `n`th, left to right and then down. `taken` says whether something is already in a rectangle. */
-export function nextPlace(grid: CardGrid, n: number, taken: (r: Rect) => boolean): { n: number; at: Rect } {
-  const { w, h, apart } = THING_CARD, place = (i: number): Rect => ({ x: grid.x + (i % grid.columns) * (w + apart), y: grid.y + Math.floor(i / grid.columns) * (h + apart), w, h });
+export function nextPlace(grid: CardGrid, n: number, taken: (r: Rect) => boolean, size: { w: number; h: number } = THING_CARD): { n: number; at: Rect } {
+  const { w, h, apart } = THING_CARD, place = (i: number): Rect => ({ x: grid.x + (i % grid.columns) * (w + apart), y: grid.y + Math.floor(i / grid.columns) * (h + apart), w: size.w, h: size.h });
   for (let i = n; i < n + PLACES_MAX; i++) if (!taken(place(i))) return { n: i, at: place(i) };
   return { n, at: place(n) };
 }
@@ -292,6 +298,12 @@ export interface KnownThing {
   when?: string;
   /** The day an event is on now, when it was moved: where it opens. */
   day?: string;
+  /** Which version of what is inside this is (thingInside.ts), so it is read again only when it changed; and whether there is more of it than a small card shows. */
+  mark?: string; more?: true;
+  /** How large a file is, in bytes. */
+  size?: number;
+  /** Where a task can be moved to from its card (taskMove.ts). */
+  moves?: TaskMoves;
 }
 /**
  * `waiting`: not asked yet, or the answer is on its way. `gone`: its app answered and it is certainly not there. `unread`: anything

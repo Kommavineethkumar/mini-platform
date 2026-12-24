@@ -408,20 +408,23 @@ the reading of a note or a file that a board already has, when that board opens 
 ### Cards from your other apps, on a board
 
 Labs, Canvas's `labsThings`, off by default ([canvas-things](canvas-things.md)). Canvas asks these apps only to list what can be added
-and to show the cards on the open board, only while the board is in sight, and it writes nothing to them.
+and to show the cards on the open board, only while the board is in sight. What is inside a thing is asked for only while a card large enough
+to show it is in sight, kept in that view's memory and let go with the card. It writes to one of them, on the person's press: a task's column.
 
 | Comes in (action) | When | What is kept | What is left out | Tests |
 |---|---|---|---|---|
 | Board, `teamboard.tasks.list.v1` | the picker; a task's card | the task's id and title, on the shape | the notes and everything else of the task; its column, holder and due day are shown and not kept | `apps/canvas/test/thingReads.test.ts`, `things.ui.test.tsx` |
-| Notes, `notes.list.v1`, `notes.search.v1`, `notes.get.v1` | the picker; a note's card | its id and title, on your own boards only | the note's text; its first words are shown and not kept | the same |
-| Schedule, `schedule.events.list.v1` | the picker; an event's card | its id, day and title, on your own boards only | events marked private and busy times; who is invited, notes and links | the same |
-| Files, `files.widget.recent.v1`, `files.search.v1`, `files.list.v1` | the picker; a file's card | its path and name, on your own boards only | the file's contents, which are never read; blocked files | the same |
+| Board, `teamboard.task.get.v1`; Notes, `notes.get.v1`; Schedule, `schedule.event.get.v1`; Files, `files.read.v1` (256 KB, `trackRecent: false`), `files.picture.read.v1` (5 MB) | a card of 180 by 156 or more is in sight, and "Show more" on a small one; again only when the thing changed | nothing: at most 80 lines, 60 rows or a picture of 1024 pixels, shown and held in memory (24 pictures at most), on the person's own screen and in the picture they export | the Agent's picture and words of the board; an event marked private; a larger file, a PDF, an Excel file | `apps/canvas/test/thingInside.test.ts`, `things.ui.test.tsx` |
+| Notes, `notes.list.v1`, `notes.search.v1`, `notes.get.v1` | the picker; a note's card | its id and title, on your own boards only | the note's text; its first words are shown and not kept (more of it in a large card, above) | the same |
+| Schedule, `schedule.events.list.v1` | the picker; an event's card | its id, day and title, on your own boards only | events marked private and busy times; links; who is invited and notes, but for a large card (above) | the same |
+| Files, `files.widget.recent.v1`, `files.search.v1`, `files.list.v1` | the picker; a file's card | its path and name, on your own boards only | the file's contents, but for a large card (above); blocked files | the same |
 | shell `state/pageTakers.ts` `handOver` (`pages.take` with `rows`) | a row of the sidebar let go on "Add to this board", or "Add to the open board" in its menu; only while the switch is on | its app, id and title (`thingOfRow`), on your own boards only, but for a task of the shared board's own Board | private and hidden rows, runs, and rows that repeat a link are never offered; a subtitle, an address, a state and a time are never sent | `ui/shell/src/frame/pageDrop.ui.test.ts`, `sdk/js/test/pages.test.ts`, `apps/canvas/test/thingRows.test.ts` |
 | a link to an item (`mini://open?…&item=…`), pasted | the person's paste, of links alone | the item's app and key, or the task | a link of another workspace, which stays text; on a shared board every link but one to its own Board's task | `apps/canvas/test/thingRows.test.ts`, `things.ui.test.tsx` |
 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
 |---|---|---|---|---|---|
 | `apps/canvas/src/things.ts` `openThing`, `useThings.tsx` | the button under a selected card, a double-click, Enter, the right-click menu and the command menu | `{ task }`, `{ noteId }`, `{ eventId, day }` or `{ path }`; for an item what its app reads for its own row (`APP_ROWS`), a shared item's key, or nothing; nothing for a thing that is gone | Board, Notes, Schedule, Files, Tables or Reader, and an item's own app | the title, and anything read | `apps/canvas/test/things.test.ts`, `things.ui.test.tsx` |
+| `apps/canvas/src/taskMove.ts` `moveTask`, `useTaskMoves.tsx` | a column chosen on a task's card, in its right-click menu or in the command menu, and Undo in the notice after it | `teamboard.task.update.v1` `{ id, column }`, in the place of the Board the card is read from | Board, which decides whether this person may; Mini asks first where their rules say so | the board's own content; nothing is offered where Board is read only, and a column a team's Board keeps for the person opens Board | `apps/canvas/test/thingInside.test.ts`, `things.ui.test.tsx` |
 
 ### Run a recipe on this
 

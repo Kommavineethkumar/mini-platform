@@ -426,4 +426,166 @@ describe("cards from your other apps", () => {
     await arrive(sent({ thing: { kind: "poster", id: "x", title: "Plan" } }));
     expect(stickies()).toEqual([2, false]);
   });
+
+  describe("a large card", () => {
+    const BIG = { w: 320, h: 300 }, inside = () => asked("notes.get.v1").length;
+    const LONG = "Plan\nFirst words\n- [ ] Second thing\n- [x] Third thing\nand a line more";
+    beforeEach(() => { answers["notes.get.v1"] = { note: { id: "n1", title: "Plan", text: LONG, updatedAt: 1000 } }; });
+
+    it("shows what is inside once it is in sight and large, and reads it again only when it changed", async () => {
+      await open(MINE, { "a:1": card(NOTE) });
+      await eventually(() => expect(inside()).toBe(1));
+      await tick(320);
+      expect(inside()).toBe(1);
+      await act(async () => { render(null, host); });
+      net = relay(); mocks.call.mockClear();
+      await open(MINE, { "a:1": card(NOTE, BIG) });
+      await eventually(() => { expect(painted).toContain("Third thing"); expect(inside()).toBe(2); });
+      await act(async () => { minute(); });
+      await tick(320);
+      expect(inside()).toBe(3);
+      answers["notes.get.v1"] = { note: { id: "n1", title: "Plan", text: `${LONG}\nNew line`, updatedAt: 2000 } };
+      await act(async () => { minute(); });
+      await eventually(() => { expect(painted).toContain("New line"); expect(inside()).toBe(5); });
+      expect(JSON.stringify(shapes())).not.toMatch(/thing"?[^:"]*words|Third|New line/);
+    });
+
+    it("out of sight, or with the switch off, is not asked for", async () => {
+      await open(MINE, { "a:1": card(NOTE, { ...BIG, x: 5000 }) });
+      await tick(400);
+      expect(inside()).toBe(1);
+      await act(async () => { render(null, host); });
+      net = relay(); mocks.call.mockClear(); mocks.settings = {};
+      await open(MINE, { "a:1": card(NOTE, BIG) });
+      await tick(400);
+      expect(asked()).toEqual([]);
+      await clickAt(100, 50);
+      expect([...host.querySelectorAll(".source-way button")].map((b) => b.textContent)).toEqual(["Open in Notes"]);
+    });
+
+    it("is one press from a small one and back, each one step of Undo, and there on no board that is only read", async () => {
+      await open(MINE, { "a:1": card(NOTE) });
+      await eventually(() => expect(inside()).toBe(1));
+      await clickAt(100, 50);
+      await press(button("Show more of Plan"));
+      await eventually(() => expect(must(shapes()[0]).h).toBeGreaterThan(112));
+      expect(must(shapes()[0]).w).toBe(320);
+      await eventually(() => expect(painted).toContain("Third thing"));
+      await press(button("Undo"));
+      expect(shapes()[0]).toMatchObject({ w: 240, h: 112 });
+      await press(button("Redo"));
+      await press(button("Show less of Plan"));
+      expect(shapes()[0]).toMatchObject({ w: 240, h: 112 });
+      await mouse("contextmenu", 100, 50);
+      expect(menuRows("Selected shapes").map(rowLabel).slice(0, 2)).toEqual(["Open in Notes", "Show more"]);
+    });
+
+    it("grows where nothing is in the way and goes back there, or in front when something is on every side", async () => {
+      const plain = (o: Partial<BoxShape>) => ({ ...card(NOTE, o), thing: undefined }) as unknown as BoxShape, at = () => must(shapes().find((s) => s.thing));
+      await open(MINE, { "a:1": card(NOTE, { x: 300, y: 300 }), "a:2": plain({ x: 572, y: 300 }) });
+      await eventually(() => expect(inside()).toBe(1));
+      await clickAt(400, 350);
+      await press(button("Show more of Plan"));
+      await eventually(() => expect(at()).toMatchObject({ x: 220, y: 300, w: 320 }));
+      await press(button("Show less of Plan"));
+      expect(at()).toMatchObject({ x: 300, y: 300, w: 240, h: 112 });
+      await act(async () => { render(null, host); });
+      net = relay();
+      await open(MINE, { "a:1": card(NOTE, { x: 300, y: 300 }), "a:2": plain({ x: 572, y: 300 }), "a:3": plain({ x: 28, y: 300 }) });
+      await eventually(() => expect(inside()).toBeGreaterThan(2));
+      await clickAt(400, 350);
+      await press(button("Show more of Plan"));
+      await eventually(() => expect(at()).toMatchObject({ x: 300, y: 300, w: 320 }));
+      for (const s of shapes()) if (!s.thing) expect(at().parent.pos > s.parent.pos).toBe(true);
+    });
+
+    it("says so, and stays as it is, when its app cannot be read", async () => {
+      await open(MINE, { "a:1": card(NOTE) });
+      await eventually(() => expect(inside()).toBe(1));
+      await clickAt(100, 50);
+      answers["notes.get.v1"] = new Error("away");
+      await press(button("Show more of Plan"));
+      await tick();
+      expect(shapes()[0]).toMatchObject({ w: 240, h: 112 });
+      expect(document.body.textContent).toContain("Notes can't be read now. Try again in a moment.");
+    });
+
+    it("never gives what is inside to the Agent's picture or words", async () => {
+      await open(MINE, { "a:1": card(NOTE, BIG) });
+      await eventually(() => expect(painted).toContain("Third thing"));
+      await clickAt(100, 50);
+      expect(hint()).toContain("Note: Plan");
+      expect(hint()).not.toContain("Third thing");
+    });
+  });
+
+  describe("moving a task from its card", () => {
+    const MOVE = "teamboard.task.update.v1", moved = () => mocks.call.mock.calls.filter(([a]) => a === MOVE);
+    let finish: (v?: unknown) => void, refuse: (e: unknown) => void;
+    beforeEach(() => {
+      mocks.actions = [...EVERY, MOVE];
+      const plain = mocks.call.getMockImplementation() as (a: string) => Promise<unknown>;
+      mocks.call.mockImplementation((action: string, input: { column?: string }) => (action !== MOVE ? plain(action) : new Promise((ok, no) => {
+        finish = (v = {}) => { answers[READS.task] = { board: BOARD, tasks: [{ id: "t1", title: "Fix login", columnId: input.column, assignee: "Ben" }] }; ok(v); };
+        refuse = no;
+      })));
+    });
+    const pick = async (name: string) => { await press(button("Doing: move Fix login to another column")); await press(must(menuRows("Move to another column").find((r) => r.textContent === name), name)); };
+
+    it("shows it at once, tells the Board, and Undo takes it back", async () => {
+      await open(MINE, { "a:1": card(TASK) });
+      await eventually(() => expect(painted).toContain("Doing"));
+      await clickAt(100, 50);
+      await press(button("Doing: move Fix login to another column"));
+      expect(menuRows("Move to another column").map((r) => [r.textContent, r.getAttribute("aria-current")])).toEqual([["Move to To do", null], ["Move to Doing", "true"], ["Move to Done", null]]);
+      await press(must(menuRows("Move to another column")[2], "Done"));
+      expect(moved().map(([, i]) => i)).toEqual([{ id: "t1", column: "done" }]);
+      expect(hint()).toContain("Task: Fix login, Done, in Board");
+      expect(document.body.textContent).not.toContain("Moved to Done");
+      await act(async () => { finish(); });
+      await eventually(() => expect(document.body.textContent).toContain("Moved to Done"));
+      const undo = must(must(document.querySelector(".mini-toast"), "the notice").querySelector<HTMLButtonElement>(".ta button"), "Undo");
+      await press(undo);
+      expect(moved().at(-1)?.[1]).toEqual({ id: "t1", column: "doing" });
+      await act(async () => { finish(); });
+      await eventually(() => expect(hint()).toContain("Task: Fix login, Doing"));
+      expect(shapes()).toHaveLength(1);
+      expect(JSON.stringify(shapes())).not.toContain("done");
+    });
+
+    it("puts it back with plain words when it is refused", async () => {
+      await open(MINE, { "a:1": card(TASK) });
+      await eventually(() => expect(painted).toContain("Doing"));
+      await clickAt(100, 50);
+      await pick("Move to Done");
+      await act(async () => { refuse(Object.assign(new Error("teamboard.task.update.v1 denied"), { code: "request_denied" })); });
+      await tick();
+      expect(hint()).toContain("Task: Fix login, Doing");
+      expect(document.body.textContent).toContain("The task was not moved. You did not allow it.");
+    });
+
+    it("is there on a board that can only be read, asked of that board's own Board, and not where the Board is only read", async () => {
+      await open(teamScope("viewer"), { "a:1": card(TASK) }, "viewer");
+      await eventually(() => expect(painted).toContain("Doing"));
+      await clickAt(100, 50);
+      await pick("Move to To do");
+      expect(moved()[0]?.[2]).toMatchObject({ context: { account: "acc_1", org: "org_1", workspace: "ws_1" } });
+      await act(async () => { finish(); });
+      await tick();
+      answers[READS.task] = { board: { ...BOARD, readOnly: true }, tasks: [{ id: "t1", title: "Fix login", columnId: "doing" }] };
+      await act(async () => { minute(); });
+      await eventually(() => expect([...host.querySelectorAll(".source-way button")].map((b) => b.textContent)).toEqual(["Open in Board"]));
+    });
+
+    it("opens the Board for a column only the person can move it to there", async () => {
+      answers[READS.task] = { board: { ...BOARD, finishOnBoard: true }, tasks: [{ id: "t1", title: "Fix login", columnId: "doing" }] };
+      await open(MINE, { "a:1": card(TASK) });
+      await eventually(() => expect(painted).toContain("Doing"));
+      await mouse("contextmenu", 100, 50);
+      await press(must(menuRows("Selected shapes").find((r) => rowLabel(r) === "Move to…"), "the row"));
+      await press(must(menuRows("Selected shapes")[2], "Done"));
+      expect(moved()).toEqual([]);
+      expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
+    });
+  });
 });

@@ -16,7 +16,8 @@ import { markFits, nameLimit } from "./frameStands";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
-import { drawThing, THING_ROUND, type ThingsNow } from "./thingDraw";
+import { THING_ROUND, thingPaint, type ThingsNow } from "./thingDraw";
+import { stampFrame, stampThing } from "./thingStamp";
 import { thingKey, thingOf } from "./things";
 import { GROUP_PAD, groupOutline } from "./groupResize";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
@@ -537,9 +538,8 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
 function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false) {
   const card = editing ? undefined : cardOf(s), thing = editing || card ? null : thingOf(s, thingsNow?.shared === true);
   if ((card || thing) && Math.max(s.w, s.h) * zoom >= 16) {
-    g.save();
-    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-    if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
+    const under = (g: CanvasRenderingContext2D) => {
+      if (up < 0 || !pal.shadow || typeof g.roundRect !== "function") return;
       g.save();
       castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
       g.fillStyle = pal.ground;
@@ -547,8 +547,15 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       g.roundRect(0, 0, s.w, s.h, card ? 18 : Math.min(THING_ROUND, s.h / 3));
       g.fill();
       g.restore();
-    }
-    const drawn = card ? drawCard(g, card, s, pal, zoom) : !!thing && drawThing(g, thing, thingsNow?.states.get(thingKey(thing)), s, pal, zoom, thingsNow?.offered);
+    };
+    const key = thing ? thingKey(thing) : "", paint = thing && thingPaint(g, thing, thingsNow?.states.get(key), s, pal, zoom, thingsNow?.offered, thingsNow?.inside?.get(key));
+    // On the live board a card at rest is laid down from its kept picture; one in hand, turned or in a picture is painted.
+    if (paint && px && up <= 0 && isTranslation(m) && stampThing(g, paint, (into) => { under(into); paint(into); }, s, { x: m[4] * px.s + px.x, y: m[5] * px.s + px.y, scale: px.s, dpr }, up === 0)) return;
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    under(g);
+    const drawn = card ? drawCard(g, card, s, pal, zoom) : !!paint;
+    if (paint) paint(g);
     g.restore();
     if (drawn) return;
   }
@@ -1243,6 +1250,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // A crisp frame starts on a whole pixel too, so moving the board never changes how a shape's edges fall.
   const scale = dpr * zoom, ox = -vp.x * scale, oy = -vp.y * scale;
   thingsNow = scene.things ?? null;
+  if (scene.crisp) stampFrame(size.w * size.h * dpr * dpr);
   px = scene.crisp ? { s: scale, x: Math.round(ox), y: Math.round(oy) } : null;
   g.setTransform(scale, 0, 0, scale, px?.x ?? ox, px?.y ?? oy);
   // Shapes under the same clipping frames follow one another in paint order, so the canvas is cut once for each run
