@@ -2375,7 +2375,7 @@ export function App() {
   const theirs = asking && stored.find((s) => !s.private && s.id === asking.on.eventId)?.value;
   const toTalkAbout = whoIsComing && meeting && theirs && editing && talk.state !== "off" ? <TalkAbout key={`${meeting.event}@${meeting.day}`} talk={talk} meeting={meeting}
     title={theirs.title} people={[theirs.host, ...theirs.attendees]} known={known} now={now}
-    ticksSteps={labs.nextSteps} openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
+    ticksSteps={labs.nextSteps} startsFrom={labs.pointSets ? theirs.kind : undefined} openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
     day={oneOff(editing.value) ? undefined : occurrenceDay} over={meeting.end <= now} hosts={!!talk.me && editing.value.host.id === talk.me.id} /> : undefined;
 
   // Who leads it, under who is coming.

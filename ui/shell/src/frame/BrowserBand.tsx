@@ -14,6 +14,7 @@ import { BROWSER_APP_ID } from "../state/startPage";
 import { occlude } from "../state/occlusion";
 import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
+import { focusItsFrame } from "./focusReturn";
 import { PaneMenu } from "./ViewActions";
 import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
@@ -777,7 +778,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
       </div>
     );
   }
-  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} check={e.check} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); }}>{e.label}</MenuItem>;
+  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} check={e.check} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); if (e.label?.endsWith("…")) focusItsFrame(view.itemId, anchor); }}>{e.label}</MenuItem>;
 }
 
 /** How many page items the band shows at rest beside the bookmark: the one that applies most. */

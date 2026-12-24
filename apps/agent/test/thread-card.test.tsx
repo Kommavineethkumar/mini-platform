@@ -42,6 +42,11 @@ describe("reading the host's card for the thread", () => {
     });
   });
 
+  it("keeps a What that names the thing whole", () => {
+    const named = "Mark a bill as paid: 'Electricity and gas, flat 4'";
+    expect(threadCardOf(request(hostCard({ title: named, what: { text: named, source: "mini" } })))?.what.text).toBe(named);
+  });
+
   it("is none for a legacy request or a card of another shape", () => {
     for (const r of [request(undefined), request({ ...hostCard(), v: 2 }), request({ ...hostCard(), where: { text: "", source: "mini" } }),
       request({ ...hostCard(), undo: { text: "Rewind restores it", state: "maybe", source: "mini" } }), request({ ...hostCard(), risk: "severe" }), null, "x"]) {
