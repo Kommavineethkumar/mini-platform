@@ -1996,6 +1996,8 @@ it("discloses the limit when Reader Find can only step through the first matches
   });
   const count = () => host.querySelector(".findbar .count")?.textContent;
   await vi.waitFor(() => expect(count()).toBe("1 of 200 shown"));
+  // The count shows a moment before the effect that starts a new search at its first match; a step must come after both.
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   const step = (shiftKey: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", {
     key: "Enter", bubbles: true, cancelable: true, shiftKey,
   }));
