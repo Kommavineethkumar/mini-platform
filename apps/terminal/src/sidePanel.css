@@ -32,15 +32,14 @@
 .term .spanel-body .mini-lr-lead [data-kind] { display: flex; }
 /* Stopped is a solid square: hollow, it was an empty box to tick. */
 .term .spanel-body [data-kind="neutral"] svg { fill: currentColor; }
-/* The sizes of the Sessions list, whose place this column takes; the taller line keeps the tails of g, p and y. */
-.term .spanel-body .cmd { padding: 0; background: transparent; font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); line-height: var(--lh); color: inherit; }
-.term .spanel-body .mini-lr-title { line-height: var(--lh); font-size: calc(12.5px * var(--text-scale)); }
-.term .spanel-body .mini-lr-sub { font-size: calc(11.5px * var(--text-scale)); }
+/* The line is tall enough for the tails of g, p and y: the row's tight one cut them off. */
+.term .spanel-body .cmd { padding: 0; background: transparent; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); color: inherit; }
+.term .spanel-body .mini-lr-title { line-height: var(--lh); }
 .term .spanel-body .untold { color: var(--muted); }
 .term .spanel-tick { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 16px; height: 16px; border: 1px solid var(--muted); border-radius: var(--r-xs); color: var(--on-accent); }
 .term .spanel-tick[data-on] { border-color: var(--accent); background: var(--accent); }
 /* An error's words matter more than a tidy row: up to three lines. */
 .term .spanel-body .says { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font-weight: var(--fw-regular); }
 /* Its mark stands at the first of those lines, not halfway down them. */
-.term .spanel-body [data-prow]:has(.says) .mini-lr-lead { align-self: flex-start; height: calc(12.5px * var(--text-scale) * var(--lh)); }
+.term .spanel-body [data-prow]:has(.says) .mini-lr-lead { align-self: flex-start; height: calc(var(--fs-body) * var(--lh)); }
 @media (forced-colors: active) { .term .spanel.over { border: 1px solid CanvasText; } .term .spanel-tick[data-on] { background: Highlight; } }
