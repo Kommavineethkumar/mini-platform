@@ -288,7 +288,7 @@ describe("waking snoozed tabs without a view", () => {
 
 describe("pause, hand back and inspect from the sidebar", () => {
   const withAgent = (control: "agent" | "person", paused?: boolean) => {
-    const s = apply(emptyTabs(), { type: "open", id: "ag", url: "https://a.example/", agent: true, now: 1 } as any, { type: "control", id: "ag", control, paused } as any);
+    const s = apply(emptyTabs(), { type: "open", id: "ag", url: "https://a.example/", agent: true, now: 1 } as never, { type: "control", id: "ag", control, paused } as never);
     return { s, t: s.tabs[0] };
   };
   it("an agent tab being driven offers Pause and Take over; a paused one offers Resume agent", () => {
@@ -311,14 +311,14 @@ describe("pause, hand back and inspect from the sidebar", () => {
     const d = withAgent("agent");
     expect(planAction(d.s, d.t, "pause", env).effects).toEqual([{ kind: "pause", id: "ag" }]);
     expect(planAction(d.s, d.t, "inspect", env).effects).toEqual([{ kind: "inspect", id: "ag" }]);
-    const mine = r(emptyTabs(), { type: "open", id: "m", url: "https://m.example/", now: 1 } as any);
+    const mine = r(emptyTabs(), { type: "open", id: "m", url: "https://m.example/", now: 1 } as never);
     expect(() => planAction(mine, mine.tabs[0], "pause", env)).toThrow(/Only the agent's tabs/);
-    const internal = r(emptyTabs(), { type: "open", id: "n", url: "mini://newtab", now: 1 } as any);
+    const internal = r(emptyTabs(), { type: "open", id: "n", url: "mini://newtab", now: 1 } as never);
     expect(() => planAction(internal, internal.tabs[0], "inspect", env)).toThrow(/web pages/);
   });
   it("Hand back clears the pause", () => {
     const p = withAgent("person", true);
-    const back = r(p.s, { type: "control", id: "ag", control: "agent" } as any);
+    const back = r(p.s, { type: "control", id: "ag", control: "agent" } as never);
     expect(back.tabs[0]).toMatchObject({ control: "agent", paused: undefined });
   });
 });

@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url))), APP = "dev.mini.browser", PAGE = "https://rates.example/today", FILE = "Rates today.csv";
 // The Browser's reader of a page's tables, as it is.
@@ -157,9 +157,8 @@ try {
     await kv("set", { key: `browser.watch.table.${watch.id}`, value: { v: 1, path: FILE, key: ["Currency"], since: 1, zone: "UTC", at: Date.now(), held: { words: "The table on the page has no column “Sell” any more. It has “They pay” now.", wait: false, anyway: true, since: Date.now(), told: true } } });
     const { page, frame } = await open();
     await frame.getByRole("button", { name: "More", exact: true }).first().click();
-    const all = frame.getByRole("menuitem", { name: "More…", exact: true });
-    await frame.waitForTimeout(1200); if (await all.count()) await all.click();
-    await frame.getByRole("menuitem", { name: "Watched pages" }).click();
+    await frame.waitForTimeout(1200);
+    await (await browserMenuRow(frame, "Watched pages")).click();
     const row = frame.locator(".wp-row");
     await row.getByText("Rates today.csv is paused.").waitFor();
     await snap(page, "page-table-watched");

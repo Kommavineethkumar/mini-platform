@@ -100,7 +100,7 @@ describe("One surface in Notes", () => {
       textarea().dispatchEvent(new Event("input", { bubbles: true }));
     });
     { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(() => { put.click(); }); }
-    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1", expect.any(Number));
     await state({ on: false, objects: [] });
     if (reenabled) await state({ on: true, objects: [] });
     await act(async () => { finish({ ...PLAN, text: edited }); });
@@ -127,7 +127,7 @@ describe("One surface in Notes", () => {
       textarea().dispatchEvent(new Event("input", { bubbles: true }));
     });
     { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(() => { put.click(); }); }
-    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1", expect.any(Number));
     const other = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(row => row.textContent?.includes(next.title));
     await act(() => need(other, "second note").click());
     await act(async () => { finish({ ...PLAN, text: edited }); });

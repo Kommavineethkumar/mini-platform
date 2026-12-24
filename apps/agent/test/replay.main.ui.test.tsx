@@ -346,6 +346,7 @@ describe("Replay · capital", () => {
       expect(app.hours()).toHaveLength(1);
     });
   });
+
 });
 
 describe("Replay · ghost", () => {

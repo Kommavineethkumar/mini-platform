@@ -22,7 +22,7 @@ export function BookmarkDialog(props: {
   title: string;
   /** The page being saved: its site shows under the name. When editing, the bookmark's address, which can be changed. */
   url?: string;
-  folders: BookmarkFolder[]; onSave: ((choice: BookmarkChoice) => void) | ((choice: BookmarkChoice) => Promise<BookmarkSaveProblem | undefined>); onClose: () => void;
+  folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => undefined | Promise<undefined | BookmarkSaveProblem>; onClose: () => void;
   /** Editing a saved bookmark: its folder now, and Remove. */
   editing?: { folder: string | null; onRemove: () => unknown };
 }) {

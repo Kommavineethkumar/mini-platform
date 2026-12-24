@@ -338,7 +338,7 @@ describe("approval requests are on the claim before the run waits", () => {
     const h = approvalHost();
     await botChat(h.p);
     let invoked = 0;
-    const pending = h.p.invokeImpl;
+    const pending = h.p.invokeImpl!;
     h.p.invokeImpl = async (...a) => { invoked++; return pending(...a); };
     const swap = h.p.store.compareExchange.bind(h.p.store);
     h.p.store.compareExchange = async (key, expected, next) => {

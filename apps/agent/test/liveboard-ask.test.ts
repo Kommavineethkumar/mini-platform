@@ -89,22 +89,22 @@ describe("a chat on Chat, asked in words for a drawing", () => {
 });
 
 describe("looking for a way to draw among the Canvas app's own tools", () => {
-  const askedOn = async (liveBoard?: LiveBoardOptions) => {
+  const reasonAfter = async (liveBoard?: LiveBoardOptions) => {
     const p = platform([look, end]);
     await runTurn(p, { text: ASK, options: opts(liveBoard ? { liveBoard } : {}) });
     return said(p.requests[1]);
   };
   it("on Canvas: names the tool that draws", async () => {
-    expect(await askedOn({ mode: "ask", canvas: true })).toMatch(/only read.*board_draw/);
+    expect(await reasonAfter({ mode: "ask", canvas: true })).toMatch(/only read.*board_draw/);
   });
   it("on Chat: names the tool that moves the chat to Canvas", async () => {
-    expect(await askedOn(chat())).toMatch(/only read.*board_open/);
+    expect(await reasonAfter(chat())).toMatch(/only read.*board_open/);
   });
   it("in a run nobody typed: says where the switch is", async () => {
-    expect(await askedOn({ mode: "ask" })).toMatch(/only read.*Chat \| Canvas/);
+    expect(await reasonAfter({ mode: "ask" })).toMatch(/only read.*Chat \| Canvas/);
   });
   it("with the lab off: says which lab draws", async () => {
-    const got = await askedOn();
+    const got = await reasonAfter();
     expect(got).toMatch(/only read.*Live board.*Settings/);
     expect(got).not.toMatch(/board_/);
   });
