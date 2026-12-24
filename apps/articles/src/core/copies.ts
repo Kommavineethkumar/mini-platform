@@ -4,15 +4,16 @@
 // Notes asks and is answered in numbers: which pages have a copy, since when, and how many of the quotes are in it. The text of a page
 // or a copy never leaves Articles. Nothing here runs by itself: a copy is made, and a page is read again, only on the person's press.
 import { blocksFromElement, countWords } from "./blocks";
-import { blocksText, cleanBlocks } from "./cleanBlocks";
-import { articleFromDocument } from "./extract";
+import { blocksText, cleanBlocks, jsonBytes } from "./cleanBlocks";
+import { articleFromDocument, type PageArticle } from "./extract";
 import { PAGE_MAX } from "./fetchPage";
 import { hash } from "./hash";
 import { ask, fail, SiteProblem, textOfAnswer, type Answer, type Ctx } from "./net";
 import { pageDocument } from "./pageDom";
 import { getPage, putPage } from "./saved";
 import { change, get, type StoredPage } from "./store";
-import { KEYS, type Block, type CopyOf, type PageStop, type QuotedPage } from "./types";
+import { plainText } from "./text";
+import { KEYS, LIMITS, type Block, type CopyOf, type PageStop, type QuotedPage } from "./types";
 import { absolute, addressKey, withoutTracking } from "./url";
 
 export const COPIES = { pages: 200, quotes: 200, quote: 2000 } as const;
@@ -30,9 +31,11 @@ const SIGN_IN_WORDS = 150;
 export const bare = (s: string): string =>
   s.normalize("NFKC").replace(/\[\s*(?:\d{1,3}|[a-z])\s*\]/gi, "").replace(/\ue000/g, "").replace(/(\d)[.,](?=\d)/g, "$1\ue000").toLowerCase().replace(/[^\p{L}\p{N}\p{M}\ue000]+/gu, "");
 
-/** Whether the quote stands in a text already made `bare`. What a quote leaves out ("…") may be anything, but the order stays. */
+/** What a quote leaves out ("\u2026") may be anything: the parts it has, made bare. */
+const partsOf = (quote: string): string[] => quote.split(/\u2026|\.{3}|\[\s*\]/).map(bare).filter(Boolean);
+/** Whether the quote stands in a text already made `bare`. Its parts stand in their order. */
 export function hasQuote(text: string, quote: string): boolean {
-  const parts = quote.split(/…|\.{3}|\[\s*\]/).map(bare).filter(Boolean);
+  const parts = partsOf(quote);
   if (!parts.length) return false;
   let at = 0;
   for (const p of parts) {
@@ -74,7 +77,9 @@ const stopFor = (status: number): PageStop | undefined =>
     : status === 401 || status === 402 || status === 403 || status === 407 || status === 451 ? "sign_in"
     : status === 429 || status >= 500 ? "busy" : "gone";
 
-interface Now { title: string; byline?: string; site?: string; blocks: Block[]; /** Every block of the page, its menus too. */ whole: () => Block[]; text: string }
+interface Now { /** All words of the page, however long it is, its menus too. */ text: string; read: () => { article: PageArticle; /** Every block of the page. */ whole: () => Block[] } }
+/** Characters looked through. The article itself is read from the first PAGE_MAX of them (core/fetchPage.ts). */
+const LOOK_MAX = 8_000_000;
 
 function readNow(a: Answer, url: string): Now | PageStop {
   const kind = (a.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
@@ -82,12 +87,13 @@ function readNow(a: Answer, url: string): Now | PageStop {
   if (kind && !/^text\/(?:html|plain|xml)$|^application\/(?:xhtml\+)?xml$/.test(kind)) return "file";
   const raw = textOfAnswer(a);
   if (raw === undefined) return "file";
-  const html = (kind === "text/plain" ? `<pre>${raw.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>` : raw).slice(0, PAGE_MAX);
-  const doc = pageDocument(html), at = a.url || url, article = articleFromDocument(doc, at), text = doc.body?.textContent ?? "";
-  const words = countWords(text);
-  if (words < WORDS_MIN) return /<input\b[^>]*\btype\s*=\s*["']?password/i.test(html) ? "sign_in" : "empty";
-  if (words < SIGN_IN_WORDS && /<input\b[^>]*\btype\s*=\s*["']?password/i.test(html)) return "sign_in";
-  return { title: article.title, ...(article.byline ? { byline: article.byline } : {}), ...(article.site ? { site: article.site } : {}), blocks: article.blocks, whole: () => (doc.body ? blocksFromElement(doc.body, at) : []), text };
+  const html = kind === "text/plain" ? `<pre>${raw.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>` : raw, text = plainText(html.slice(0, LOOK_MAX));
+  const words = countWords(text), signIn = words < SIGN_IN_WORDS && /<input\b[^>]*\btype\s*=\s*["']?password/i.test(html);
+  if (signIn || words < WORDS_MIN) return signIn ? "sign_in" : "empty";
+  return { text, read: () => {
+    const doc = pageDocument(html.slice(0, PAGE_MAX)), at = a.url || url;
+    return { article: articleFromDocument(doc, at), whole: () => (doc.body ? blocksFromElement(doc.body, at) : []) };
+  } };
 }
 
 async function pageNow(ctx: Ctx, url: string): Promise<Now | PageStop> {
@@ -116,6 +122,36 @@ export async function listCopies(ctx: Ctx, pages: readonly (QuotedPage & { asked
 /** Pictures are left where they are: a copy is there for the words, and a page of pictures would take a hundred times the room. */
 const withoutPictures = (blocks: readonly Block[]): Block[] => blocks.map((b): Block => { if (b.t !== "img") return b; const { pic: _pic, ...rest } = b; return rest; });
 
+/** Words kept on each side of a quote that is put after the article. */
+const AROUND = 25;
+/** A quote with the words around it, from the plain text of a page; null when it is not there. */
+export function passageOf(text: string, quote: string): string | null {
+  const words = text.split(" "), ends: number[] = [];
+  let all = "", from = 0;
+  for (const w of words) { all += bare(w); ends.push(all.length); }
+  /** The first word that ends after a place. */
+  const wordAt = (place: number): number => { let low = 0, high = ends.length - 1; while (low < high) { const mid = (low + high) >> 1; if ((ends[mid] ?? 0) > place) high = mid; else low = mid + 1; } return low; };
+  const out: string[] = [];
+  for (const part of partsOf(quote)) {
+    const i = all.indexOf(part, from);
+    if (i < 0) return null;
+    from = i + part.length;
+    out.push(words.slice(Math.max(0, wordAt(i) - AROUND), wordAt(from - 1) + 1 + AROUND).join(" "));
+  }
+  return out.length ? out.join(" \u2026 ") : null;
+}
+/** Bytes a copy may take: under what one stored value holds. */
+const COPY_BYTES = 850_000;
+/** The article, cut where there is no more room, and after it the quotes it lacks: from beside it, or from far down a very long page. */
+function withPassages(blocks: Block[], text: string, quotes: readonly string[]): Block[] {
+  const has = found(blocksText(blocks), quotes), there = bare(text);
+  const passages = quotes.flatMap((q, i): Block[] => { const p = !has[i] && hasQuote(there, q) ? passageOf(text, q) : null; return p ? [{ t: "p", spans: [{ text: p }] }] : []; });
+  if (!passages.length) return blocks;
+  const end: Block[] = [{ t: "h", level: 2, spans: [{ text: "Also on this page" }] }, ...passages], out = blocks.slice(0, LIMITS.blocks - end.length);
+  for (let left = COPY_BYTES - jsonBytes(end), i = 0; i < out.length; i++) { left -= jsonBytes(out[i]) + 1; if (left < 0) out.length = i; }
+  return [...out, ...end];
+}
+
 export async function keepCopy(ctx: Ctx, { url, quotes }: QuotedPage, newer = false): Promise<{ copy: CopyOf | null; stop?: PageStop }> {
   const id = idFor(url), there = await get<StoredPage>(ctx, KEYS.saved(id));
   // A copy says what the page said when it was kept, so a later press never puts another in its place unasked.
@@ -129,15 +165,14 @@ export async function keepCopy(ctx: Ctx, { url, quotes }: QuotedPage, newer = fa
   }
   const now = await pageNow(ctx, url);
   if (typeof now === "string") return { copy: null, stop: now };
-  // The article is kept, or the whole page when the quotes are from beside it: a comment, a box, a table of facts.
-  let blocks = cleanBlocks(withoutPictures(now.blocks)), missing = lost(found(blocksText(blocks), quotes));
-  if (missing || countWords(blocksText(blocks)) < WORDS_MIN) {
-    const all = cleanBlocks(withoutPictures(now.whole())), left = lost(found(blocksText(all), quotes));
-    if (left < missing || countWords(blocksText(blocks)) < WORDS_MIN) { blocks = all; missing = left; }
-  }
+  const { article, whole } = now.read();
+  let blocks = cleanBlocks(withoutPictures(article.blocks));
+  if (countWords(blocksText(blocks)) < WORDS_MIN) blocks = cleanBlocks(withoutPictures(whole()));
+  blocks = cleanBlocks(withPassages(blocks, now.text, quotes));
+  const missing = lost(found(blocksText(blocks), quotes));
   if (countWords(blocksText(blocks)) < WORDS_MIN) return { copy: null, stop: "empty" };
   try {
-    const { page } = await putPage(ctx, { url, title: now.title, ...(now.site ? { site: now.site } : {}), ...(now.byline ? { byline: now.byline } : {}), blocks, picturesFound: 0, cited: true });
+    const { page } = await putPage(ctx, { url, title: article.title, ...(article.site ? { site: article.site } : {}), ...(article.byline ? { byline: article.byline } : {}), blocks, picturesFound: 0, cited: true });
     return { copy: { id: page.id, at: page.savedAt, missing } };
   } catch (e) {
     const code = (e as { code?: unknown }).code;

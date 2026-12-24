@@ -90,7 +90,7 @@ A video channel and a podcast offer their posts like any site. What comes is a d
 "Keep copies" in a note's sources saves the words of the pages it quotes here (`core/copies.ts`), so that a quote can still be checked when its
 page has changed or gone ([sources.md](sources.md), "In Notes"). It is a saved page like any other, without pictures: Saved says "Kept for a
 note" on it, and it is opened and removed there. The worker reads the page with the same extractor as the view, over a small document of its
-own (`core/pageDom.ts`), and keeps the whole page when the quoted words stand beside the article. A copy that is there is never replaced
+own (`core/pageDom.ts`). A quote from beside the article, or from far down a very long page, is put after it. A copy that is there is never replaced
 unasked. Notes hears ids, dates and which quotes were found, never a text.
 
 ## Moving in and out

@@ -1,6 +1,7 @@
 // Copies of the pages a note quotes: who may ask, what is kept and what stands in the way, and looking for quotes on the page as it is
 // now and in the copy.
 import { describe, expect, it } from "vitest";
+import { blocksText } from "../src/core/cleanBlocks";
 import { bare, hasQuote } from "../src/core/copies";
 import { KEYS, LIMITS, type SavedPage } from "../src/core/types";
 import { savedWhere } from "../src/ui/words";
@@ -39,7 +40,7 @@ describe("keeping a copy", () => {
     f.web[URL] = page(html("<p>Nothing of it is left.</p>"));
     expect((await f.worker["articles.copies.keep.v1"]({ url: URL, quotes: [QUOTE] }, f.notes)).copy).toEqual(copy);
     expect(f.asked).toHaveLength(1);
-    expect((await f.worker["articles.copies.list.v1"]({ pages: [{ url: URL, quotes: [QUOTE, "not there"] }, { url: "https://other.example/", quotes: [] }, { url: "file:///etc/passwd" }] }, f.notes)).copies).toEqual([{ ...copy, url: URL, missing: 1 }]);
+    expect((await f.worker["articles.copies.list.v1"]({ pages: [{ url: URL, quotes: [QUOTE, "not there"] }, { url: "https://other.example/", quotes: [] }, { url: "file:///etc/passwd", quotes: [] }] }, f.notes)).copies).toEqual([{ ...copy, url: URL, missing: 1 }]);
   });
   it("a newer one is put in its place only when asked for; a page kept to read stays that", async () => {
     const f = start({ [URL]: page(html("<p>Before.</p>")) });
@@ -50,10 +51,16 @@ describe("keeping a copy", () => {
     expect((await keep(true)).copy).toMatchObject({ id: mine.id, missing: 0 });
     expect(f.store.get(KEYS.saved(mine.id))).not.toHaveProperty("cited");
   });
-  it("words from beside the article bring the whole page, so the quote is in the copy", async () => {
-    const f = start({ [URL]: page(html(TIDE)) });
-    const { copy } = await f.worker["articles.copies.keep.v1"]({ url: URL, quotes: ["Opening hours are nine to five."] }, f.notes);
-    expect(copy?.missing).toBe(0);
+  it("a quote from beside the article, or from far down a very long page, is put after it with the words around it", async () => {
+    const long = Array.from({ length: 9000 }, (_, i) => `<p>Paragraph <a href="/x">number ${i}</a> of a page that goes <b>on and on</b>.</p>`).join("");
+    const f = start({ [URL]: page(html(TIDE)), "https://long.example/": page(html(long)) });
+    const side = await f.worker["articles.copies.keep.v1"]({ url: URL, quotes: [QUOTE, "Opening hours are nine to five.", "never said"] }, f.notes);
+    expect(side.copy?.missing).toBe(1);
+    const { body } = await f.worker["articles.saved.get.v1"]({ id: side.copy?.id ?? "" }, f.ctx);
+    expect(blocksText(body.blocks.slice(-2))).toMatch(/^Also on this page\n.*the year. Opening hours are nine to five\.$/);
+    const quotes = ["Paragraph number 8999 of a page \u2026 on and on", "Paragraph number 20 of a page"], asked = { url: "https://long.example/", quotes };
+    expect((await f.worker["articles.copies.keep.v1"](asked, f.notes)).copy?.missing).toBe(0);
+    expect(await f.worker["articles.copies.check.v1"](asked, f.notes)).toEqual({ page: { has: [true, true] } });
   });
   it("a copy Articles made by itself is none to count on, and becomes one that stays", async () => {
     const f = start({ [URL]: page(html(TIDE)) });

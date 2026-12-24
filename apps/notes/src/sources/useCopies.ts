@@ -39,8 +39,7 @@ export function useCopies(sources: readonly ListedSource[]): Copies {
     const had = await copiesOf(now.current);
     if (live.current && !run.current) setCopies(had);
   }, []);
-  // Also when the person comes back from another app: Read later in the Browser may have kept one, or Articles let one go.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again when the note's pages change, not at each key.
+  // Again when the note's pages change, and when the person comes back from another app: Read later in the Browser may have kept one, or Articles let one go.
   useEffect(() => {
     void look();
     const back = () => { void look(); };
