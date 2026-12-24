@@ -97,7 +97,9 @@ Way 4 fits later, for apps a whole team must share. An app made in way 1 already
 ## What is left for way 1
 
 1. **A Mac.** The profile is written and starts from "nothing allowed", so what it forgets keeps an app from starting. It needs one session on a real Mac.
-2. **Windows.** An app with its own server does not start there, on purpose, until Windows can hold it.
+2. **Windows.** An app with its own server does not start there, on purpose, until Windows can hold it. The way I'd take, read about and not built:
+   - **An app's server** in an [AppContainer](https://learn.microsoft.com/windows/win32/secauthz/appcontainer-isolation): Windows' own box for apps, with files and the network shut unless given. It fits a program whose needs are few and known. Windows also [shuts ports on the same computer](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/troubleshooting-uwp-firewall) for such a program, so Mini would talk to it through a pipe (`transport: "stdio"` exists already) instead of a port.
+   - **Building an app** needs a shell and many tools, which is why [Codex left AppContainer out](https://openai.com/index/building-codex-windows-sandbox/) and uses two extra Windows users with firewall rules, set up once with administrator rights. Mini could do the same later, or build in WSL2.
 3. **Builder.** Offer "Make it a full app" when a request is too big for one page.
 4. **The Portal** does not check these apps in a special way yet.
 
