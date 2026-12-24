@@ -189,3 +189,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .tr-code { font-size: var(--fs-head); }
   .tr-bookings-bar > p.tr-grow { flex-basis: 100%; }
 }
+
+/* Forced colours drop shadows and fills: the cards keep an edge, and how far a trip or a budget is keeps its bar. */
+@media (forced-colors: active) {
+  .tr-main, .tr-card, .tr-booking { border: 1px solid CanvasText; }
+  .tr-track { border: 1px solid CanvasText; }
+  .tr-track > span { background: CanvasText; forced-color-adjust: none; }
+}

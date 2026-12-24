@@ -152,6 +152,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .explain tfoot :is(td, th) { border-top-color: var(--hair3); font-weight: var(--fw-semibold); }
 
 @media (forced-colors: active) {
+  .card-list, .who { border: 1px solid CanvasText; }
   .scale, .budget { border: 1px solid CanvasText; }
   .scale > span, .budget > span { background: CanvasText; forced-color-adjust: none; }
 }
