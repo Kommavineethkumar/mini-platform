@@ -24,12 +24,12 @@ const button = (text: string) => [...host.querySelectorAll("button")].find(b => 
 const labelled = (scope: ParentNode, text: string) => [...scope.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));
 const sections = () => [...host.querySelectorAll("section")];
 // By its heading, not its place: between 9 and 10 the planned hour also has a card of its own above the others.
-const closeOut = () => sections().find(s => s.querySelector("h2")?.textContent === "Close out");
+const closeOut = () => sections().find(s => s.querySelector("h2")?.textContent === "How did it go?");
 
 afterEach(() => { render(null, host); vi.useRealTimers(); vi.clearAllMocks(); });
 
 describe("Capital Today, decluttered", () => {
-  it("folds Expected output, Category, Work mode and Date under More options, and opens it with one press", async () => {
+  it("folds Expected result, Category, Work mode and Date under More options, and opens it with one press", async () => {
     await act(() => render(view(), host));
     const plan = sections()[0];
     const disc = plan.querySelector<HTMLDetailsElement>("details.set-disc");
@@ -60,7 +60,7 @@ describe("Capital Today, decluttered", () => {
     expect(start.classList.contains("row-extra")).toBe(true);
     expect(start.hidden).toBe(false);
     expect(start.tabIndex).toBeGreaterThanOrEqual(0);
-    expect(button("Close out")).toBeDefined();
+    expect(button("Finish")).toBeDefined();
   });
 
   it("shows one notice at a time: the Focus result wins over the close-out reminder", async () => {
@@ -68,7 +68,7 @@ describe("Capital Today, decluttered", () => {
     const now = new Date(); now.setHours(15, 0, 0, 0); vi.setSystemTime(now);
     send.mockResolvedValue({ ok: false, status: "cancelled" });
     await act(() => render(view({ hours: [{ id: "h1", date: day(now), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
-    const reminders = labelled(host, "Gentle close-out reminders")?.querySelector("input");
+    const reminders = labelled(host, "Tell me when an hour has ended")?.querySelector("input");
     if (!reminders) throw new Error("Expected the reminders checkbox");
     await act(() => { reminders.click(); });
     expect(host.querySelectorAll('p[role="status"]')).toHaveLength(1);
@@ -81,17 +81,17 @@ describe("Capital Today, decluttered", () => {
 
   it("offers close-out reminders only while today has a planned hour", async () => {
     await act(() => render(view(), host));
-    expect(labelled(host, "Gentle close-out reminders")).toBeUndefined();
+    expect(labelled(host, "Tell me when an hour has ended")).toBeUndefined();
     await act(() => render(view({ hours: [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
-    expect(labelled(host, "Gentle close-out reminders")).toBeDefined();
+    expect(labelled(host, "Tell me when an hour has ended")).toBeDefined();
   });
 
   it("keeps one primary while a close-out is open, and folds its rarer fields", async () => {
     await act(() => render(view({ hours: [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
     expect(button("Plan hour")?.classList.contains("primary")).toBe(true);
-    await act(() => { button("Close out")?.click(); });
+    await act(() => { button("Finish")?.click(); });
     expect(button("Plan hour")?.classList.contains("primary")).toBe(false);
-    expect(button("Save close-out")?.classList.contains("primary")).toBe(true);
+    expect(button("Save")?.classList.contains("primary")).toBe(true);
     expect(host.querySelectorAll("button.primary")).toHaveLength(1);
     const close = closeOut();
     if (!close) throw new Error("Expected the close-out section");
@@ -99,21 +99,28 @@ describe("Capital Today, decluttered", () => {
     if (!disc) throw new Error("Expected the close-out More options fold");
     expect(disc.open).toBe(false);
     for (const name of ["Energy", "Interruptions", "Notes", "Follow-up"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(true);
-    for (const name of ["Actual activity", "Output", "Value (1–5)", "Focus (1–5)"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(false);
+    for (const name of ["Actual activity", "Output", "Value, 1 low to 5 high", "Focus, 1 low to 5 high"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(false);
   });
 
   it("opens the close-out fold by itself when Energy is not Medium", async () => {
     await act(() => render(view({ energy: "High", hours: [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
-    await act(() => { button("Close out")?.click(); });
+    await act(() => { button("Finish")?.click(); });
     expect(closeOut()?.querySelector<HTMLDetailsElement>("details.set-disc")?.open).toBe(true);
+  });
+
+  it("shows the categories in everyday words and still saves the names it always had", async () => {
+    await act(() => render(view(), host));
+    const options = [...host.querySelectorAll<HTMLOptionElement>("option")].filter(o => (categories as readonly string[]).includes(o.value));
+    expect(options.map(o => o.value)).toEqual([...categories]);
+    expect(options.map(o => o.textContent)).toEqual(["Learning", "Making something", "New opportunities", "Saving time later", "Main work", "Looking back and improving"]);
   });
 
   it("names an hour's status in plain words", async () => {
     await act(() => render(view({ hours: [
       { id: "h1", date: day(), startTime: "08:00", intention: "Done", category: "Learning", status: "completed" },
-      { id: "h2", date: day(), startTime: "09:00", intention: "Next", category: "Learning", status: "planned" },
+      { id: "h2", date: day(), startTime: "09:00", intention: "Next", category: "Work & Domain Depth", status: "planned" },
     ] }), host));
     const rows = [...host.querySelectorAll("article p")].map(p => p.textContent);
-    expect(rows).toEqual(["Completed · Learning", "Planned · Learning"]);
+    expect(rows).toEqual(["Finished", "Planned · Main work"]);
   });
 });

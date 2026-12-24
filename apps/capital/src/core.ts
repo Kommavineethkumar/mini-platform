@@ -1,5 +1,11 @@
 /** Pure domain logic. Imported rows keep all original fields, including fields Capital does not understand. */
 export const categories = ["Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization"] as const;
+/** The six categories in everyday words. The names above are what is saved, exported and given to actions. */
+const CATEGORY_WORDS: Record<string, string> = { "Artifact Creation": "Making something", "Opportunity Development": "New opportunities", "Automation & Leverage": "Saving time later", "Work & Domain Depth": "Main work", "Reflection & Optimization": "Looking back and improving" };
+export const categoryLabel = (category: unknown): string => CATEGORY_WORDS[String(category ?? "")] ?? String(category ?? "");
+/** What each section is called on screen; the names in `TABS` are how Capital, its links and its tests tell them apart. */
+const TAB_WORDS: Record<string, string> = { "7-day patterns": "Last 7 days", Backlog: "Later", "Agent queue": "For the Agent", "History & backup": "History" };
+export const tabLabel = (tab: string): string => TAB_WORDS[tab] ?? tab;
 export type Category = typeof categories[number];
 export type Row = Record<string, unknown> & { id: string };
 /** Run one of Capital's actions and read the lists again: whether it worked. With `note`, a change that can be taken back says so with Undo. */
@@ -48,6 +54,8 @@ export interface Weekly {
   days: { date: string; hours: number; leverage: number }[];
   recommendation: string;
 }
+
+const MOST_HOURS = "You spent the most hours on";
 
 /** Inclusive seven local calendar days, ending on `today` (YYYY-MM-DD). */
 export function weeklyAnalytics(hours: Row[], today: string): Weekly {
@@ -103,19 +111,19 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
     if (categoryCounts[c]! > categoryCounts[strongest]!) strongest = c;
   }
   const recommendation = count < 3
-    ? `Close ${3 - count} more ${count === 2 ? "hour" : "hours"} and a suggestion for your next one shows here.`
+    ? `Finish ${3 - count} more ${count === 2 ? "hour" : "hours"} and a suggestion for your next one shows here.`
     : reactive > Math.max(1, count / 3)
-      ? "Protect the next hour from interruptions: choose one thing you can finish and close everything else."
+      ? "Protect the next hour from interruptions: choose one thing you can finish and put the rest away."
       : categoryCounts[strongest] === 0
         ? "Choose one thing you can finish in the next hour."
         : strongest === "Learning" && outputCount < count * .45
           ? "End your next hour of learning with something you can keep: a note, a try-out or an explanation."
-          : `You spent the most hours on ${strongest.toLowerCase()}. Your next one could go there too.`;
+          : `${MOST_HOURS} ${categoryLabel(strongest).toLowerCase()}. Your next one could go there too.`;
   return { count, categoryCounts, averageValue: scored ? sum / scored : null, outputCount, interruptions, modes, timeBands, days, recommendation };
 }
 
 /** Whether that advice only names the most frequent category: it steps back when the person has said where they want their hours to go. */
-export const namesFrequent = (recommendation: string): boolean => recommendation.startsWith("Consider ");
+export const namesFrequent = (recommendation: string): boolean => recommendation.startsWith(MOST_HOURS);
 
 /** RFC 4180-style quoting; include every field in the original backup rows. */
 export function hoursCsv(hours: Row[]): string {

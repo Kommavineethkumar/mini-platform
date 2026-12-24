@@ -3,14 +3,14 @@ import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { DryGhost, type DryMark } from "./BarDryRun";
-import type { Row } from "./core";
+import { categories, categoryLabel, type Row } from "./core";
 import type { Busy } from "./day/around";
 import { EventRow, MoreEvents } from "./day/EventRow";
 import { clockAt, DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes, type Work } from "./dayTime";
 import { clockWord } from "./planTimes";
 
 /** An hour's status in plain words; an unknown one shows as it is. */
-const HOUR_WORDS: Record<string, string> = { planned: "Planned", completed: "Completed" };
+const HOUR_WORDS: Record<string, string> = { planned: "Planned", completed: "Finished" };
 
 type Drawn = TimelineRow | { kind: "ghost" };
 /** The rows with the dry run's ghost hour where it would go. */
@@ -45,7 +45,7 @@ export function Timeline({ hours, today, now, work, dryMark, events, onEvent, pl
     const h = r.hour, on = placed(h);
     return <article key={h.id} data-row={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{edit(h) || <>
       <div class="row-main"><strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>{r.now && <span class="badge-new">Now</span>}
-        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {String(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
+        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)}{h.category !== categories[0] && ` · ${categoryLabel(h.category)}`}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
       {h.status !== "completed" && <div class="row-acts">{actions(h)}</div>}
     </>}</article>;
   })}</>;

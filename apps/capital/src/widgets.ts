@@ -14,7 +14,7 @@ const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const span = (min: number) => (min < 60 ? `${min} min` : min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`);
 
 /** Tick an hour off as done. It keeps no ratings, so none are made up; opening the hour first is how to give them. */
-const done = (id: string): WidgetAction => ({ id: "capital.hour.done.v1", label: "Done", icon: "check", input: { id }, done: "Hour closed", undo: { id: "capital.hour.reopen.v1", input: { id } } });
+const done = (id: string): WidgetAction => ({ id: "capital.hour.done.v1", label: "Done", icon: "check", input: { id }, done: "Hour finished", undo: { id: "capital.hour.reopen.v1", input: { id } } });
 
 /** "16:00", on the device's own clock. */
 const clock = (ms: number): string => { const at = new Date(ms); return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`; };
@@ -40,9 +40,9 @@ export function nextHourWidget(hours: Row[], backlog: Row[], now: number): Widge
   const rows: WidgetItem[] = [
     ...(live && liveStart !== null ? [{ id: live.hour.id, title: line(live.hour.intention, "This hour"), subtitle: `Now, until ${clock(liveStart + HOUR_MS)}`, tint: "accent" as const, action: done(live.hour.id), open: open(live.hour.id) }] : []),
     ...ahead.slice(0, 3).map(({ h, at }) => ({ id: h.id, title: line(h.intention, "Planned hour"), subtitle: `${String(h.startTime)} · in ${span(Math.max(1, Math.round((at - now) / 60_000)))}`, icon: "clock", open: open() })),
-    ...over.slice(-3).reverse().map(({ h }) => ({ id: h.id, title: line(h.intention, "Planned hour"), subtitle: `${String(h.startTime)} · Over, not closed yet`, tint: "warn" as const, action: done(h.id), open: open(h.id) })),
-    ...fits.map((b) => ({ id: b.id, title: line(b.title, "Opportunity"), subtitle: `From your backlog · ${span(Number(b.minutes) || 60)}`, icon: "flag",
-      action: { id: "capital.hour.plan.v1", label: "Plan it", input: { ...plan, intention: line(b.title, "Opportunity"), category: (categories as readonly unknown[]).includes(b.category) ? b.category : plan?.category }, done: "On the plan, starting now" }, open: open() })),
+    ...over.slice(-3).reverse().map(({ h }) => ({ id: h.id, title: line(h.intention, "Planned hour"), subtitle: `${String(h.startTime)} · Over, not finished yet`, tint: "warn" as const, action: done(h.id), open: open(h.id) })),
+    ...fits.map((b) => ({ id: b.id, title: line(b.title, "Something for later"), subtitle: `From Later · ${span(Number(b.minutes) || 60)}`, icon: "flag",
+      action: { id: "capital.hour.plan.v1", label: "Plan it", input: { ...plan, intention: line(b.title, "Something for later"), category: (categories as readonly unknown[]).includes(b.category) ? b.category : plan?.category }, done: "On the plan, starting now" }, open: open() })),
   ];
   const next = ahead[0], wait = next ? Math.max(1, Math.round((next.at - now) / 60_000)) : 0;
   const base = {
@@ -50,24 +50,24 @@ export function nextHourWidget(hours: Row[], backlog: Row[], now: number): Widge
     // Mini counts the figure down by itself: to the end of the hour that is on, else to the start of the next one.
     ...(liveStart !== null ? { endsAt: liveStart + HOUR_MS } : next ? { endsAt: next.at } : {}),
     ...(plan ? { add: { id: "capital.hour.plan.v1", label: live ? "Plan the hour after this" : "Plan an hour from now", field: "intention", placeholder: live ? "Then what?" : "What is the next hour for?", input: plan, done: `Planned for ${plan.startTime}` } } : {}),
-    glance: live ? { text: `${live.remaining} min left`, icon: "clock", tint: "accent" as const } : next ? { text: `Next in ${span(wait)}`, icon: "clock" } : over.length ? { text: `${over.length} to close`, icon: "clock", tint: "warn" as const } : { text: "Nothing planned", icon: "clock" },
+    glance: live ? { text: `${live.remaining} min left`, icon: "clock", tint: "accent" as const } : next ? { text: `Next in ${span(wait)}`, icon: "clock" } : over.length ? { text: `${over.length} to finish`, icon: "clock", tint: "warn" as const } : { text: "Nothing planned", icon: "clock" },
   };
   if (!rows.length) return { ...base, kind: "empty", empty: { text: weeklyAnalytics(hours, today).count < 3 ? "Nothing is planned. Say what the next hour is for." : weeklyAnalytics(hours, today).recommendation } };
   return {
     ...base, kind: "list", items: rows,
-    ...(live ? { value: live.remaining, subtitle: "min left" } : next ? { value: wait, subtitle: "min to go" } : over.length ? { value: over.length, subtitle: "to close" } : { value: fits.length, subtitle: "to pick from" }),
+    ...(live ? { value: live.remaining, subtitle: "min left" } : next ? { value: wait, subtitle: "min to go" } : over.length ? { value: over.length, subtitle: "to finish" } : { value: fits.length, subtitle: "to pick from" }),
   };
 }
 
 export function weekWidget(hours: Row[], now: number): WidgetData {
   const title = "This week", w = weeklyAnalytics(hours, dayOf(new Date(now)));
   const footer = { text: "Open Capital", open: open() };
-  if (!w.count) return { kind: "empty", title, updatedAt: now, private: true, empty: { text: "No hours closed in the last seven days. Tick one off in Next hour and it counts here." }, footer, glance: { text: "No hours yet", icon: "clock" } };
+  if (!w.count) return { kind: "empty", title, updatedAt: now, private: true, empty: { text: "No hours finished in the last seven days. Tick one off in Next hour and it counts here." }, footer, glance: { text: "No hours yet", icon: "clock" } };
   const high = w.days.reduce((n, d) => n + d.leverage, 0);
   const day = (date: string) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(`${date}T00:00:00Z`).getUTCDay()] ?? date;
   return {
     kind: "chart", chart: "bar", title, updatedAt: now, private: true, value: w.count, unit: w.count === 1 ? "hour" : "hours",
-    series: [{ name: high ? `${high} scored 4 or 5` : w.outputCount ? `${count(w.outputCount, "output")} to show for it` : "Hours closed each day", points: w.days.map((d) => [day(d.date), d.hours]) }],
+    series: [{ name: high ? `${high} scored 4 or 5` : w.outputCount ? `${count(w.outputCount, "result")} to show for it` : "Hours finished each day", points: w.days.map((d) => [day(d.date), d.hours]) }],
     footer, glance: { text: `${count(w.count, "hour")} this week`, icon: "clock" },
   };
 }

@@ -5,7 +5,7 @@ import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
 import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
-import { categories, closeHourFromParams, explain, namesFrequent, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
+import { categories, closeHourFromParams, explain, namesFrequent, rowFromParams, tabLabel, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
 import { focusSoon } from "./focusSoon";
 import { fillOn } from "./fillDay";
 import { planDayOn } from "./planDay";
@@ -39,8 +39,8 @@ function setTitle(title: string): void {
 
 /** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
 const DONE_WORDS: Record<string, string> = {
-  "hour.plan": "Hour planned.", "hour.close": "Close-out saved.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.",
-  "backlog.update": "Changes saved.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
+  "hour.plan": "Hour planned.", "hour.close": "Hour finished.", "backlog.add": "Added to Later.", "backlog.complete": "Marked complete.",
+  "backlog.update": "Changes saved.", "task.queue": "Task added.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
 };
 
 interface Undo { action: string; input: object }
@@ -190,7 +190,7 @@ export function App() {
     return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => {
-    setTitle(tab);
+    setTitle(tabLabel(tab));
     // Leaving Today ends a hand-off: coming back must not open that close-out again.
     if (tab !== "Today") setCloseHourId(null);
   }, [tab]);
@@ -222,9 +222,9 @@ export function App() {
 
   return <main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
-      ? <h1 class="sr-only">{tab}</h1>
+      ? <h1 class="sr-only">{tabLabel(tab)}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
-    <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
+    <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{tabLabel(t)}</button>)}{fewTabs && <button key="more" type="button" title="Last 7 days, For the Agent, History" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">

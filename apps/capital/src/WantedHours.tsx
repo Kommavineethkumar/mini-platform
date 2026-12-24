@@ -1,7 +1,7 @@
-// Where you want your hours to go (Labs): on 7-day patterns, this week's hours beside the ones wanted, and the small form that sets them.
+// Where you want your hours to go (Labs): on Last 7 days, this week's hours beside the ones wanted, and the small form that sets them.
 import { Button, LinkButton, NumberField } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { categories, type Row } from "./core";
+import { categories, categoryLabel, type Row } from "./core";
 import { useLookedAt, useWorkingDay } from "./day/useDay";
 import { focusSoon } from "./focusSoon";
 import { cleanTargets, differenceWords, TARGET_MAX, type Targets, totalOf, usualHours, weekNow, wentWords } from "./hourTargets";
@@ -33,7 +33,7 @@ export function WantedHours({ targets, hours, today, now, onSave, onEditing }: {
     : set ? <>
       <p class="quiet">This week, {dayWords(first)} to {dayWords(last)}: {week.rows.reduce((n, r) => n + r.went, 0)} of {hoursWord(totalOf(targets))}.</p>
       <ul class="ht-list">{week.rows.map(r => <li key={r.category}>
-        <span class="ht-name">{r.category}</span><span class="ht-nums">{wentWords(r)}</span>
+        <span class="ht-name">{categoryLabel(r.category)}</span><span class="ht-nums">{wentWords(r)}</span>
         <span class="ht-bar" aria-hidden="true" title={`Went ${r.went}${r.planned ? `, planned ${r.planned}` : ""}, wanted ${r.wanted}`}>
           <span class="ht-want" style={{ width: part(r.wanted) }}/>
           {r.went > 0 && <span class="ht-went" style={{ width: part(r.went) }}/>}
@@ -43,7 +43,7 @@ export function WantedHours({ targets, hours, today, now, onSave, onEditing }: {
         <span class="ht-diff">{differenceWords(r, week)}</span>
       </li>)}</ul>
       <p class="ht-key" aria-hidden="true"><span class="ht-k-went">Went</span>{week.rows.some(r => r.planned > 0) && <span class="ht-k-plan">Planned</span>}<span class="ht-k-want">Wanted</span></p>
-      {week.rest.length > 0 && <p class="pt-rest">Also this week: {week.rest.map(r => `${r.name} ${r.hours}`).join(", ")}.</p>}
+      {week.rest.length > 0 && <p class="pt-rest">Also this week: {week.rest.map(r => `${categoryLabel(r.name)} ${r.hours}`).join(", ")}.</p>}
     </> : <div class="ht-empty" data-ht-set=""><p>Say roughly how many hours a week you want for what you care about. This page then shows what each one got, and planning offers what is furthest from it.</p>
       <Button onClick={change}>Set your hours</Button></div>}
     <p class={problem || before ? "ht-saved quiet" : "sr-only"} role="status">{problem ? "That could not be kept on this device. It lasts until Capital closes. " : before ? "Saved. " : ""}
@@ -58,7 +58,7 @@ function TargetsForm({ targets, fresh, onSave, onCancel }: { targets: Targets; f
   return <form class="ht-form" aria-label="Hours a week" onSubmit={e => { e.preventDefault(); onSave(next); }}
     onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
     <p class="quiet">Hours a week for each{usual ? ", filled in from your last weeks" : ""}. Rough numbers are fine, and 0 leaves one out.</p>
-    {categories.map(c => <NumberField key={c} label={c} value={draft[c] ?? 0} min={0} max={TARGET_MAX} step={1} steppers onInput={v => setDraft(d => ({ ...d, [c]: v }))}/>)}
+    {categories.map(c => <NumberField key={c} label={categoryLabel(c)} value={draft[c] ?? 0} min={0} max={TARGET_MAX} step={1} steppers onInput={v => setDraft(d => ({ ...d, [c]: v }))}/>)}
     <p class="ht-total">{total ? `${hoursWord(total)} a week in all` : "Nothing to follow yet"}</p>
     <div class="form-acts"><button type="submit" class="primary">Save</button><button type="button" onClick={onCancel}>Cancel</button></div>
   </form>;

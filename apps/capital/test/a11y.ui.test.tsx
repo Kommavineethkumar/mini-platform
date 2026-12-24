@@ -32,29 +32,29 @@ it("says each change once it is saved", async () => {
   expect(said()).toBe("");
   await submit(must(host.querySelector("form")));
   expect(said()).toBe("Hour planned.");
-  await go("Backlog");
+  await go("Later");
   await submit(must(host.querySelector("form")));
-  expect(said()).toBe("Added to the backlog.");
-  await go("Agent queue");
+  expect(said()).toBe("Added to Later.");
+  await go("For the Agent");
   await submit(must(host.querySelector("form")));
-  expect(said()).toBe("Task queued.");
+  expect(said()).toBe("Task added.");
 });
 
 it("names the row in each row's buttons, and the hour in the close-out form", async () => {
   await start();
   expect(button("Start Focus timer").getAttribute("aria-label")).toBe("Start Focus timer for Write spec");
-  expect(button("Close out").getAttribute("aria-label")).toBe("Close out Write spec");
-  await act(async () => button("Close out").click());
-  expect(must(document.getElementById("close-activity")).closest("form")?.getAttribute("aria-label")).toBe("Close out Write spec");
-  await go("Backlog");
+  expect(button("Finish").getAttribute("aria-label")).toBe("Finish Write spec");
+  await act(async () => button("Finish").click());
+  expect(must(document.getElementById("close-activity")).closest("form")?.getAttribute("aria-label")).toBe("Finish Write spec");
+  await go("Later");
   expect(button("Plan this hour").getAttribute("aria-label")).toBe("Plan this hour: Tidy docs");
-  await go("Agent queue");
+  await go("For the Agent");
   expect(button("Hand to Agent").getAttribute("aria-label")).toBe("Hand to Agent: Sort inbox");
 });
 
 it("counts search results with a noun and leaves the shortcut key out of the field's name", async () => {
   await start();
-  await go("Backlog");
+  await go("Later");
   const box = must(host.querySelector<HTMLInputElement>('input[type="search"]'));
   await type(box, "zzz");
   expect(host.querySelector(".backlog-count")?.textContent).toBe("0 of 1 items shown");
@@ -68,7 +68,7 @@ it("says the week's figures in words", async () => {
   try {
     await act(async () => render(<PatternsView weekly={weekly} />, host));
     const bar = must(host.querySelector(".leverage progress"));
-    expect([bar.getAttribute("aria-label"), bar.getAttribute("aria-valuetext")]).toEqual(["Mon, hours worth 4 or 5", "1 of 3 closed hours"]);
+    expect([bar.getAttribute("aria-label"), bar.getAttribute("aria-valuetext")]).toEqual(["Mon, hours worth 4 or 5", "1 of 3 finished hours"]);
     expect([...host.querySelectorAll(".kpi")].find((k) => k.textContent?.startsWith("Average value"))?.textContent).toContain("No value yet");
     expect(host.querySelector(".pt-copy")?.hasAttribute("aria-live")).toBe(false);
     await act(async () => button("Copy week summary").click());

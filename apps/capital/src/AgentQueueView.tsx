@@ -44,7 +44,7 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
   /** Whether the Agent has it already: then the next step is saying it is done, not handing it over again. */
   const handed = (task: Row) => task.status === "running" || task.status === "needs_input";
   const taskItems = (task: Row): MoreItem[] => over(task)
-    ? [{label:"Put back in the queue", onSelect:() => setStatus(task, "inbox", "Reopened")}]
+    ? [{label:"Put back on the list", onSelect:() => setStatus(task, "inbox", "Reopened")}]
     : [
       handed(task) ? {label:"Hand to Agent again", onSelect:() => void handoff(task)} : {label:"Mark complete", onSelect:() => setStatus(task, "completed", "Completed")},
       {label:"Cancel task", danger:true, onSelect:() => setStatus(task, "cancelled", "Cancelled")},
@@ -56,10 +56,10 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
       await act("task.update", {id:task.id, status:"running"});
     } catch (error) { onError(explain(error)); }
   }
-  return <section ref={list}><h2>Agent queue</h2><form class="top-form" onSubmit={e => {e.preventDefault(); void queue();}}>
+  return <section ref={list}><h2>For the Agent</h2><form class="top-form" onSubmit={e => {e.preventDefault(); void queue();}}>
     <label>Task<input ref={titleBox} required value={title} onInput={e => setTitle(e.currentTarget.value)}/></label>
     <label>Instructions<textarea value={instructions} onInput={e => setInstructions(e.currentTarget.value)}/></label>
-    <button type="submit" class="primary">Queue task</button></form>
+    <button type="submit" class="primary">Add task</button></form>
     {tasks.length > 0 && <div class="backlog-find aq-find"><label class="backlog-search"><span class="sr-only">Search tasks</span><input ref={search} type="search" placeholder="Search tasks" value={query} onInput={e => setQuery(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); if (query) setQuery(""); else e.currentTarget.blur(); } }}/>
       {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a drawn key hint, not a control; read out it became part of the field's name. */}
       <kbd class="kbd" aria-hidden="true" title="Press / to search">/</kbd></label><span class="backlog-count aq-count" aria-live="polite">{searching || filter !== "all" ? <>{`${shown.length} of ${tasks.length}`}<span class="sr-only"> tasks shown</span></> : `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}</span></div>}

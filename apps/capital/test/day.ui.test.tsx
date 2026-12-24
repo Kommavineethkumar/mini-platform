@@ -166,7 +166,7 @@ it("lands from Focus on the close-out with its suggestion, puts it in only when 
   await submit(box());
   expect(sent("capital.hour.close.v1")).toMatchObject([{ id: "h1", actualActivity: `Went well. ${words}` }]);
   expect(host.querySelector("#close-activity")).toBeNull();
-  await act(async () => button("Backlog").click());
+  await act(async () => button("Later").click());
   await act(async () => button("Today").click());
   expect(host.querySelector("#close-activity")).toBeNull();
 });
@@ -190,7 +190,7 @@ it("does not open a cancelled hand-off again on the way back to Today", async ()
   m.params.closeHourId = "h1";
   await open();
   await act(async () => button("Cancel").click());
-  await act(async () => button("Backlog").click());
+  await act(async () => button("Later").click());
   await act(async () => button("Today").click());
   expect(host.querySelector("#close-activity")).toBeNull();
 });
@@ -211,11 +211,11 @@ it("offers what the others know when one app fails, and a suggestion does not fo
   m.hours = [{ id: "h1", date: DAY, startTime: "10:00", intention: "Early", status: "planned" }, { id: "h2", date: DAY, startTime: "08:00", intention: "Quiet", status: "planned" }];
   m.answers[FOCUS] = new Error("Focus is busy");
   await open();
-  await act(async () => button("Close out Early").click());
+  await act(async () => button("Finish Early").click());
   await settle();
   await act(() => button("Use this").click());
   expect(field("#close-activity").value).toBe("Early. Meeting: Design review. In Done, changed in this hour: Tidy the folder.");
-  await act(async () => button("Close out Quiet").click());
+  await act(async () => button("Finish Quiet").click());
   await settle();
   expect(field("#close-activity").value).toBe("Quiet");
   expect(host.querySelector(".hour-known")).toBeNull();

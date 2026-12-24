@@ -226,7 +226,7 @@ export function lineWords(offers: readonly Offer[], day: "today" | "yesterday"):
   const parts = names.flatMap(([kinds, word]) => { const n = new Set(added.filter(o => kinds.includes(o.kind)).map(o => (o.kind === "private" ? o.key : plain(o.title)))).size; return n ? [count(n, word)] : []; });
   return [
     added.length ? `${count(added.length, "hour")} of ${day} ${added.length === 1 ? "is" : "are"} not here yet: ${listed(parts)}.` : "",
-    closes ? `${count(closes, "planned hour")}${added.length ? "" : ` of ${day}`} can be closed with what happened.` : "",
+    closes ? `${count(closes, "planned hour")}${added.length ? "" : ` of ${day}`} can be finished with what happened.` : "",
   ].filter(Boolean).join(" ");
 }
 
@@ -246,10 +246,10 @@ export function toSave(offers: readonly Offer[], edits: Readonly<Record<string, 
   });
 }
 
-/** "Add 5 hours", "Close 2 hours", "Add 4 hours and close 1". */
+/** "Add 5 hours", "Finish 2 hours", "Add 4 hours and finish 1". */
 export function pressWords(offers: readonly Offer[], done = false): string {
   const closes = offers.filter(o => o.hour).length, adds = offers.length - closes;
-  const [add, close] = done ? ["Added", "Closed"] : ["Add", "Close"];
+  const [add, close] = done ? ["Added", "Finished"] : ["Add", "Finish"];
   return adds && closes ? `${add} ${count(adds, "hour")} and ${close.toLowerCase()} ${closes}` : closes ? `${close} ${count(closes, "hour")}` : `${add} ${count(adds, "hour")}`;
 }
 

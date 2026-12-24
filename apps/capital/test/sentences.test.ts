@@ -19,7 +19,7 @@ describe("Capital in plain sentences: the switch", () => {
 });
 
 describe("Capital in plain sentences: the two weeks", () => {
-  it("compares this week with the seven days before, closed hours only", () => {
+  it("compares this week with the seven days before, finished hours only", () => {
     expect(shiftDate("2026-12-02", 7)).toBe("2026-12-09");
     expect(shiftDate("2026-03-01", -1)).toBe("2026-02-28");
     const w = twoWeeks([hour("2026-12-03"), hour("2026-12-02"), hour("2026-11-26"), hour("2026-11-25"), hour("2026-12-09", { status: "planned" })], TODAY);
@@ -30,18 +30,18 @@ describe("Capital in plain sentences: the two weeks", () => {
 });
 
 describe("Capital in plain sentences: the sentences", () => {
-  it("says there is nothing to describe when nothing was closed", () => {
+  it("says there is nothing to describe when nothing was finished", () => {
     const s = plainSentences(twoWeeks([hour("2026-12-08", { status: "planned" })], TODAY));
     expect(s).toHaveLength(1);
-    expect(sentenceText(s[0])).toBe("No hours have been closed out in the last two weeks, so there is nothing to describe yet.");
+    expect(sentenceText(s[0])).toBe("No hours have been finished in the last two weeks, so there is nothing to describe yet.");
   });
 
   it("states how much changed: percent for larger weeks, a count for small ones, and the empty week", () => {
-    expect(texts([...many(12, "2026-12-04"), ...many(10, "2026-11-28")])[0]).toBe("You closed 12 hours this week, 20% more than the 10 the week before.");
-    expect(texts([...many(3, "2026-12-04"), ...many(5, "2026-11-28")])[0]).toBe("You closed 3 hours this week, 2 fewer than the 5 the week before.");
-    expect(texts([...many(4, "2026-12-04"), ...many(4, "2026-11-28")])[0]).toBe("You closed 4 hours this week, the same as the week before.");
-    expect(texts([hour("2026-12-04")])[0]).toBe("You closed 1 hour this week; the week before had none.");
-    expect(texts(many(4, "2026-11-28"))[0]).toBe("No hours were closed this week; the week before had 4.");
+    expect(texts([...many(12, "2026-12-04"), ...many(10, "2026-11-28")])[0]).toBe("You finished 12 hours this week, 20% more than the 10 the week before.");
+    expect(texts([...many(3, "2026-12-04"), ...many(5, "2026-11-28")])[0]).toBe("You finished 3 hours this week, 2 fewer than the 5 the week before.");
+    expect(texts([...many(4, "2026-12-04"), ...many(4, "2026-11-28")])[0]).toBe("You finished 4 hours this week, the same as the week before.");
+    expect(texts([hour("2026-12-04")])[0]).toBe("You finished 1 hour this week; the week before had none.");
+    expect(texts(many(4, "2026-11-28"))[0]).toBe("No hours were finished this week; the week before had 4.");
   });
 
   it("names the category that moved most, and the one that leads", () => {
@@ -49,9 +49,9 @@ describe("Capital in plain sentences: the sentences", () => {
       ...many(5, "2026-12-04", { category: "Automation & Leverage" }), hour("2026-12-05", { category: "Learning" }), hour("2026-12-06", { category: "Learning" }),
       ...many(4, "2026-11-28", { category: "Learning" }), hour("2026-11-28", { category: "Automation & Leverage" }),
     ];
-    expect(sentenceText(byId(hours, "lead")!)).toBe("More than half went to automation & leverage: 5 of 7 hours.");
-    expect(sentenceText(byId(hours, "move")!)).toBe("Automation & leverage rose from 1 hour to 5.");
-    expect(sentenceText(byId([...many(3, "2026-12-04", { category: "Learning" }), ...many(3, "2026-11-28", { category: "Reflection & Optimization" })], "move")!)).toMatch(/^(Learning went from none to 3 hours|Reflection & optimization went from 3 hours to none)\.$/);
+    expect(sentenceText(byId(hours, "lead")!)).toBe("More than half went to saving time later: 5 of 7 hours.");
+    expect(sentenceText(byId(hours, "move")!)).toBe("Saving time later rose from 1 hour to 5.");
+    expect(sentenceText(byId([...many(3, "2026-12-04", { category: "Learning" }), ...many(3, "2026-11-28", { category: "Reflection & Optimization" })], "move")!)).toMatch(/^(Learning went from none to 3 hours|Looking back and improving went from 3 hours to none)\.$/);
     // A tie for first names no leader.
     expect(byId([...many(2, "2026-12-04", { category: "Learning" }), ...many(2, "2026-12-05", { category: "Artifact Creation" })], "lead")).toBeUndefined();
   });
@@ -63,10 +63,10 @@ describe("Capital in plain sentences: the sentences", () => {
     expect(all.map((s) => s.id)).toEqual(["closed", "band", "outputs", "modes"]);
     const t = (id: string) => sentenceText(all.find((s) => s.id === id)!);
     expect(t("band")).toBe("Most hours started in the morning: 4 of 5.");
-    expect(t("outputs")).toBe("3 of the 5 hours ended with a written output.");
-    expect(t("modes")).toBe("The Agent ran 3 of the hours and you oversaw it for 1.");
+    expect(t("outputs")).toBe("3 of the 5 hours ended with a written result.");
+    expect(t("modes")).toBe("The Agent ran 3 of the hours and you checked its work for 1.");
     expect(sentenceText(byId([...many(3, "2026-12-08"), hour("2026-12-04")], "day")!)).toBe("Tuesday was the fullest day, with 3 hours.");
-    expect(sentenceText(byId([hour("2026-12-04", { workMode: "oversight" })], "modes")!)).toBe("You oversaw the Agent for 1 of the hours.");
+    expect(sentenceText(byId([hour("2026-12-04", { workMode: "oversight" })], "modes")!)).toBe("You checked the Agent’s work for 1 of the hours.");
   });
 
   it("states interruptions against the week before, without judging them", () => {

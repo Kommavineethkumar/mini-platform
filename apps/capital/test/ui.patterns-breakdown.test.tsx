@@ -29,11 +29,11 @@ describe("Capital 7-day patterns, breakdown", () => {
   it("reads each day of the strip in words", async () => {
     await act(() => render(<PatternsView weekly={week()} />, host));
     const strip = host.querySelector(".pt-strip");
-    expect(strip?.getAttribute("aria-label")).toBe("Closed hours, last 7 days");
+    expect(strip?.getAttribute("aria-label")).toBe("Finished hours, last 7 days");
     const said = [...(strip?.querySelectorAll(".sr-only") ?? [])].map(s => s.textContent);
     expect(said).toHaveLength(7);
-    expect(said[6]).toBe("Today: 2 closed hours");
-    expect(said[5]).toMatch(/: 1 closed hour$/);
+    expect(said[6]).toBe("Today: 2 finished hours");
+    expect(said[5]).toMatch(/: 1 finished hour$/);
   });
 
   it("draws no strip on an empty week", async () => {

@@ -68,7 +68,7 @@ describe("one entry for each clock hour", () => {
     const [o] = offers([took("focus", "Draft", "09:00", "09:25", { interruptions: 1 }), took("focus", "draft ", "09:30", "09:55", { interruptions: 1 }), took("meeting", "Call", "09:25", "09:55")]);
     expect(o).toMatchObject({ title: "Draft", from: "2 focus blocks, 50 minutes, 2 interruptions", interruptions: 2, notes: "Also: Call" });
   });
-  it("offers only hours that are over, and nothing on top of what is planned or closed", () => {
+  it("offers only hours that are over, and nothing on top of what is planned or finished", () => {
     const list = [took("meeting", "A", "09:00", "10:00"), took("meeting", "B", "11:00", "13:00"), took("meeting", "C", "14:00", "15:00")];
     expect(say(list, [hour("x", "09:30")], m("12:59"))).toEqual(["11:00 B"]);
     expect(say(list, [hour("x", "11:30", { status: "completed" })])).toEqual(["09:00 A", "14:00 C"]);
@@ -118,12 +118,12 @@ describe("names and words", () => {
     const list = [took("meeting", "A", "09:00", "11:00"), took("meeting", "B", "11:00", "12:00"), took("focus", "C", "12:00", "13:00"), took("private", "A private event", "14:00", "15:00")];
     expect(lineWords(offers(list), "today")).toBe("5 hours of today are not here yet: 2 meetings, 1 focus block and 1 private event.");
     expect(lineWords(offers([list[2]]), "yesterday")).toBe("1 hour of yesterday is not here yet: 1 focus block.");
-    expect(lineWords(offers([list[2]], [hour("x", "12:00", { intention: "C" })]), "today")).toBe("1 planned hour of today can be closed with what happened.");
+    expect(lineWords(offers([list[2]], [hour("x", "12:00", { intention: "C" })]), "today")).toBe("1 planned hour of today can be finished with what happened.");
   });
   it("saves each ticked hour whole, with the person's changes and no made-up rating", () => {
     const rows = [hour("p", "09:00", { intention: "Review", expectedOutput: "Notes" })];
     const list = offers([took("meeting", "Review", "09:00", "10:00"), took("focus", "Draft", "10:00", "11:00", { interruptions: 1 }), took("private", "A private event", "11:00", "12:00"), took("meeting", "Skip", "12:00", "13:00")], rows);
-    expect(pressWords(list)).toBe("Add 3 hours and close 1");
+    expect(pressWords(list)).toBe("Add 3 hours and finish 1");
     const steps = toSave(list, { [list[1].key]: { value: 4, title: " Draft two ", category: "Artifact Creation" }, [list[3].key]: { ticked: false } }, day, new Date("2026-12-24T18:00:00Z"));
     expect(steps).toEqual([
       { action: "hour.restore", input: { hour: { ...rows[0], status: "completed", actualActivity: "Review", output: "", interruptions: 0, notes: "", followUp: "" }, expectedUpdatedAt: rows[0].updatedAt } },

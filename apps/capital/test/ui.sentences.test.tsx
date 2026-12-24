@@ -29,7 +29,7 @@ import type { Sentence } from "../src/sentences";
 const host = document.createElement("div"); document.body.append(host);
 const row = (i: number, back: number, over: Record<string, unknown> = {}) => ({ id: `h${i}`, date: day(back), status: "completed", category: "Learning", workMode: "human", startTime: "09:00", score: 3, output: "", interruptions: 0, ...over });
 async function mount() { await act(async () => { render(<App />, host); }); await act(async () => { await Promise.resolve(); }); }
-async function openPatterns() { await act(async () => { [...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "7-day patterns")!.click(); }); }
+async function openPatterns() { await act(async () => { [...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "Last 7 days")!.click(); }); }
 
 beforeEach(() => {
   state.settings = {}; state.handlers.clear(); state.calls = [];
@@ -53,7 +53,7 @@ describe("Capital in plain sentences in the app", () => {
     // Above the numbers.
     expect(section.compareDocumentPosition(host.querySelector(".kpis")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const first = section.querySelector(".cw-s .cw-text")!;
-    expect(first.textContent).toBe("You closed 6 hours this week, 2 more than the 4 the week before.");
+    expect(first.textContent).toBe("You finished 6 hours this week, 2 more than the 4 the week before.");
     expect(section.textContent).toContain("You logged 2 interruptions this week; the week before had none.");
     const six = [...first.querySelectorAll<HTMLButtonElement>("button.cw-n")].find((b) => b.textContent === "6")!;
     await act(async () => { six.click(); });
@@ -62,7 +62,7 @@ describe("Capital in plain sentences in the app", () => {
     expect(why.open).toBe(true);
     expect(why.querySelector("summary")!.textContent).toBe("Why this sentence?");
     const cells = [...why.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((c) => c.textContent));
-    expect(cells[0]).toEqual(["Closed hours", "6", "4"]);
+    expect(cells[0]).toEqual(["Finished hours", "6", "4"]);
     // Reading the sentences calls nothing new: the hours already loaded are all it uses.
     expect(state.calls.every((c) => /hour\.list|backlog\.list|task\.list/.test(c))).toBe(true);
   });

@@ -27,7 +27,7 @@ export function NowCard({ hours, onClose }: { hours: Row[]; onClose?: (hour: Row
   const left = `${minutes(live.remaining)} left`;
   return <section class="now-card" aria-label="Current hour">
     <p class="now-head"><span class="now-label">Now</span><strong>{String(live.hour.intention)}</strong>
-      {onClose && <button type="button" class="now-close" aria-label={`Close out ${String(live.hour.intention)} now`} onClick={() => onClose(live.hour)}>Close out</button>}</p>
+      {onClose && <button type="button" class="now-close" aria-label={`Finish ${String(live.hour.intention)} now`} onClick={() => onClose(live.hour)}>Finish</button>}</p>
     <progress max={60} value={live.elapsed} aria-label="Time used this hour" aria-valuetext={`${minutes(live.elapsed)} in, ${left}`} />
     <p class="now-meta quiet"><span>{minutes(live.elapsed)} in</span><span>{left}</span></p>
   </section>;
@@ -37,7 +37,7 @@ export function NowCard({ hours, onClose }: { hours: Row[]; onClose?: (hour: Row
 export function IntentionChips({ hours, intention, onPick, first }: { hours: Row[]; intention: string; onPick: (pick: QuickIntention) => void; first?: { title: string; category: string; note: string } | null }) {
   const picks = topIntentions(hours).filter(p => p.intention.toLowerCase() !== first?.title.toLowerCase());
   if (picks.length === 0 && !first) return null;
-  return <fieldset class="intent-chips" aria-label="Recent intentions">
+  return <fieldset class="intent-chips" aria-label={picks.length ? "Used before" : "Suggested"}>
     {first && <button key="first" type="button" class="intent-chip" aria-pressed={intention.trim() === first.title} title={`${first.title}. ${first.note}`} onClick={() => onPick({ intention: first.title, category: first.category })}>{first.title}<span class="quiet"> · {first.note}</span></button>}
     {picks.map(p => <button key={p.intention} type="button" class="intent-chip" aria-pressed={intention.trim() === p.intention} onClick={() => onPick(p)}>{p.intention}</button>)}
   </fieldset>;
@@ -60,6 +60,6 @@ export function TodaySoFar({ hours }: { hours: Row[] }) {
     if (!navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(daySummary(hours, day)).then(() => setCopied(true), () => {});
   };
-  return <p class="so-far quiet">Today so far: {count(planned, "hour")} planned · {closed} closed{planned === 1 && <span class="badge-new">First hour</span>}
+  return <p class="so-far quiet">Today so far: {count(planned, "hour")} planned · {closed} finished{planned === 1 && <span class="badge-new">First hour</span>}
     <button type="button" class="so-far-copy" onClick={copy}>{copied ? "Copied" : "Copy today's summary"}</button><span class="sr-only" role="status">{copied ? "Today's summary copied." : ""}</span></p>;
 }

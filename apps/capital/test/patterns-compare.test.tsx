@@ -20,7 +20,7 @@ const hour = (id: string, date: string, status = "completed") => ({ id, date, st
 afterEach(() => { render(null, host); });
 
 describe("lastWeekCount and vsLastWeekLabel", () => {
-  it("counts closed hours in the 7 days before the week", () => {
+  it("counts finished hours in the 7 days before the week", () => {
     const hours = [hour("a", "2026-12-04"), hour("b", "2026-12-10"), hour("c", "2026-12-03"), hour("d", "2026-12-11"), hour("e", "2026-12-05", "open")];
     expect(lastWeekCount(hours, "2026-12-11")).toBe(2);
     expect(lastWeekCount(hours, "nope")).toBe(0);
@@ -33,7 +33,7 @@ describe("lastWeekCount and vsLastWeekLabel", () => {
 });
 
 describe("bestTimeOfDay", () => {
-  it("picks the part of day with most closed hours, earlier on a tie, none when empty", () => {
+  it("picks the part of day with most finished hours, earlier on a tie, none when empty", () => {
     expect(bestTimeOfDay({ morning: 1, afternoon: 3, evening: 2 })).toBe("Afternoon");
     expect(bestTimeOfDay({ morning: 2, afternoon: 2, evening: 0 })).toBe("Morning");
     expect(bestTimeOfDay({ morning: 0, afternoon: 0, evening: 0 })).toBeNull();

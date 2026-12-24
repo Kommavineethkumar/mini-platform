@@ -33,7 +33,7 @@ try {
   const a = await open(), f = a.frame;
   await check("one line says what of today is missing", async () => {
     await f.locator(".fill-line").waitFor();
-    assert.equal(await line(f), "6 hours of today are not here yet: 2 meetings, 1 focus block and 1 private event. 1 planned hour can be closed with what happened.Fill them in");
+    assert.equal(await line(f), "6 hours of today are not here yet: 2 meetings, 1 focus block and 1 private event. 1 planned hour can be finished with what happened.Fill them in");
     await snap(a.page, "fill-line");
   });
   await check("the list is changed and added with one press, and one Undo takes it back", async () => {
@@ -45,7 +45,7 @@ try {
     await f.getByLabel("What it was").fill("Budget");
     await f.getByLabel("What it was").press("Enter");
     await until("focus back on its button", async () => (await focused(f)).replace(/\s/g, " "), "Change Budget at 2:00 PM");
-    await f.getByRole("button", { name: "Add 5 hours and close 1" }).click();
+    await f.getByRole("button", { name: "Add 5 hours and finish 1" }).click();
     await until("added", today, ["09:00 Design review done 4", "10:00 Slides for Monday done -", "11:00 Write the letter done -", "14:00 Budget done -", "15:00 Budget with the finance team and the people from the Lisbon office done -", "16:00 Slides for Monday done -"]);
     await f.getByText("1 hour was left out.").waitFor();
     await snap(a.page, "fill-added");
@@ -61,9 +61,9 @@ try {
     await key("Tab"); await key("Tab"); await key("Space"); // Close, then the first hour: left out
     await key("Tab"); await key("Tab"); await key("ArrowRight"); // the second hour's value
     await until("the last hour is out, the next has a value", () => f.locator(".fill-hours li").evaluateAll((l) => l.slice(0, 2).map((x) => `${x.querySelector("input").checked} ${x.querySelector('[aria-checked="true"]')?.textContent ?? "-"}`)), ["false -", "true 2"]);
-    await f.getByRole("button", { name: "Add 4 hours and close 1" }).focus(); await key("Enter");
+    await f.getByRole("button", { name: "Add 4 hours and finish 1" }).focus(); await key("Enter");
     await until("added", async () => (await today())[0], "10:00 Slides for Monday done 2");
-    await f.getByText("Added 4 hours and closed 1").first().waitFor();
+    await f.getByText("Added 4 hours and finished 1").first().waitFor();
     await key("Control+z");
     await until("taken back", today, ["11:00 Write the letter"]);
   });

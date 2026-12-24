@@ -1,5 +1,5 @@
 // History list helpers: search, category counts, day grouping and the week summary for "History & backup".
-import type { Row } from "./core";
+import { categoryLabel, type Row } from "./core";
 
 
 /** The local calendar date of `now` as YYYY-MM-DD. */
@@ -56,7 +56,7 @@ export function filterHours(hours: Row[], query: string, category: string | null
     const at = dayOf(text(h.date)), onDay = at !== null && words.some((w) => named(w, at));
     // "dec 14" is that day, not an hour in December with "14" somewhere in its notes.
     if (onDay && words.some((w) => NUMBER.test(w)) && words.every((w) => NUMBER.test(w) || named(w, at) || w === at.date.slice(0, 4))) return words.every((w) => !NUMBER.test(w) || String(Number.parseInt(w, 10)) === at.day);
-    const hay = [h.intention, h.actualActivity, h.output, h.expectedOutput, h.notes, h.followUp, h.category].map(text).join(" ").toLowerCase();
+    const hay = [h.intention, h.actualActivity, h.output, h.expectedOutput, h.notes, h.followUp, h.category, categoryLabel(h.category)].map(text).join(" ").toLowerCase();
     return words.every((w) => hay.includes(w) || (at !== null && (named(w, at) || (/^\d{4}(-\d{1,2}){0,2}$/.test(w) && at.date.startsWith(w)) || (onDay && NUMBER.test(w) && String(Number.parseInt(w, 10)) === at.day))));
   });
 }
@@ -65,8 +65,8 @@ export function filterHours(hours: Row[], query: string, category: string | null
 export function hourLines(h: Row, query: string): { name: string; text: string }[] {
   const words = wordsOf(query), has = (v: string) => words.some((w) => v.toLowerCase().includes(w));
   const did = text(h.actualActivity).trim(), output = text(h.output).trim();
-  const lines = [{ name: "What happened", text: did === text(h.intention).trim() ? "" : did }, { name: "Output", text: output }];
-  for (const [name, value] of [["Planned output", h.expectedOutput], ["Notes", h.notes], ["Follow-up", h.followUp]] as const) if (has(text(value))) lines.push({ name, text: text(value).trim() });
+  const lines = [{ name: "What happened", text: did === text(h.intention).trim() ? "" : did }, { name: "Result", text: output }];
+  for (const [name, value] of [["Planned result", h.expectedOutput], ["Notes", h.notes], ["Follow-up", h.followUp]] as const) if (has(text(value))) lines.push({ name, text: text(value).trim() });
   return lines.filter((l) => l.text);
 }
 

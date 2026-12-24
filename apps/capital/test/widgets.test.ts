@@ -24,7 +24,7 @@ describe("Next hour", () => {
   it("leads with the hour running now, then what is next, then the ones still to close", () => {
     const w = nextHourWidget([hour("later", "16:00"), hour("live", "14:00"), hour("early", "09:00"), hour("closed", "10:00", { status: "completed" }), hour("old", "09:00", { date: "2026-12-23" })], [item("b", 15)], NOW);
     sound(w);
-    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now, until 15:00", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Over, not closed yet", "check"]]);
+    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now, until 15:00", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Over, not finished yet", "check"]]);
     expect([w.value, w.subtitle, w.glance?.text]).toEqual([40, "min left", "40 min left"]);
     // Mini counts down by itself: to the end of this hour, or to the start of the next one when none is on.
     expect(w.endsAt).toBe(NOW + 40 * 60_000);
@@ -37,7 +37,7 @@ describe("Next hour", () => {
   it("with nothing on the plan, offers what fits from the backlog, or says so and takes a line", () => {
     const w = nextHourWidget([], [item("long", 90), item("a", 30), item("gone", 10, { status: "completed" })], NOW);
     sound(w);
-    expect(w.items?.map((i) => [i.title, i.subtitle, i.action?.label])).toEqual([["Item a", "From your backlog · 30 min", "Plan it"]]);
+    expect(w.items?.map((i) => [i.title, i.subtitle, i.action?.label])).toEqual([["Item a", "From Later · 30 min", "Plan it"]]);
     expect(w.items?.[0]?.action?.input).toEqual({ date: DAY, startTime: "14:20", intention: "Item a", category: "Learning", workMode: "human" });
     expect(w.items?.[0]?.action?.done).not.toContain("Item a");
     const none = nextHourWidget([], [], NOW);

@@ -2,7 +2,7 @@
 import { mini } from "@mini/sdk";
 import { Checkbox, IconButton, LinkButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type ActAll, categories, type Row } from "./core";
+import { type ActAll, categories, categoryLabel, type Row } from "./core";
 import { type Busy, keptClear } from "./day/around";
 import { clockAt, minutesOf, type Work } from "./dayTime";
 import { actionIds, ALL_TASKS, backlogIdeas, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, planFrom, sameAs, shift, shiftChoices, TODAY_TASKS } from "./planDay";
@@ -81,8 +81,8 @@ export function PlanDayPanel({ want = null, hours, busy: events, backlog, today,
         })}</div>}
         {!picked && boardTasks}
         {board.kind === "failed" && <p class="quiet">Your Board tasks could not be read. <LinkButton size="inline" onClick={load}>Try again</LinkButton></p>}
-        {open.length > 0 && <Source title="Open backlog" {...source(open)}/>}
-        {nothing && board.kind !== "failed" && <p class="quiet">Nothing to pick from yet. Add something on the Backlog page, or give a Board task a date this week.</p>}
+        {open.length > 0 && <Source title="From Later" {...source(open)}/>}
+        {nothing && board.kind !== "failed" && <p class="quiet">Nothing to pick from yet. Add something on the Later page, or give a Board task a date this week.</p>}
       </div>
       <div class="pd-day">
         <h3>Your day</h3>
@@ -92,7 +92,7 @@ export function PlanDayPanel({ want = null, hours, busy: events, backlog, today,
               {shiftChoices(day, p.idea.key, hours, today, at, events, work).map(m => <option key={m} value={String(m)}>{clockAt(m)}</option>)}
             </select>}
             <strong title={p.idea.title}>{p.idea.title}</strong>
-            <select class="pd-cat" aria-label={`Category of ${p.idea.title}`} value={p.category} onChange={e => { const category = e.currentTarget.value; setChosen(day.map(x => (x === p ? { ...x, category } : x))); }}>{categories.map(c => <option key={c}>{c}</option>)}</select>
+            <select class="pd-cat" aria-label={`Category of ${p.idea.title}`} value={p.category} onChange={e => { const category = e.currentTarget.value; setChosen(day.map(x => (x === p ? { ...x, category } : x))); }}>{categories.map(c => <option key={c} value={c}>{categoryLabel(c)}</option>)}</select>
             <IconButton icon="x" size={13} label={`Take out ${p.idea.title}`} onClick={() => { drop([p.idea.key]); heading.current?.focus(); }}/>
           </li>)}
         </ol>}
