@@ -281,8 +281,8 @@ canvas-meeting-board.e2e.mjs
 # Trash; an outside agent and another app are refused. A few seconds. Needs packed apps (`pnpm build`), and no browser.
 file-make.e2e.mjs
 # Added 2026-12-24 with a log of a watched page in Tables and Notes (docs/design/page-watch.md, "A log"): rows and lines sent as the Browser
-# sends them, with the file open, changed and not saved, held by another program, moved and 18 MB long. 6 of 6 checks, two runs in a row.
-# Needs packed apps. About 20 seconds.
+# sends them, with the file open, changed and not saved, held by another program, moved and 18 MB long, and a log started in Mini's own window
+# in a workspace that has no folder yet. 7 of 7 checks, two runs in a row. Needs packed apps. About 30 seconds.
 watch-log.e2e.mjs
 
 # Added 2026-12-24 with an event for everyone from the board ("Time on the board", Labs): two people at two hosts on one real Portal.

@@ -35,7 +35,7 @@ export function SaveDialog({ desk, to, onClose, onDone }: { desk: FillDesk; to: 
     return (
       <Dialog title={path ? "Your filled copy is saved" : "Your filled copy is downloading"} width={460} onClose={onDone} class="fill-dialog"
         footer={<><Button kind={path ? "ghost" : "primary"} onClick={onDone}>Done</Button>{path && <Button kind="primary" onClick={() => { onDone(); to.open(path); }}>Open the copy</Button>}</>}>
-        <p class="fill-saved"><Icon name="file" size={18} /><span><b>{saved.name}</b><span class="muted">{path ? `${to.folder ? `In ${to.folder}, beside` : "Beside"} the original, which is as it was.` : "Look in your downloads. The original is as it was."}</span></span></p>
+        <p class="fill-saved mini-settle-sm"><Icon name="file" size={18} /><span><b>{saved.name}</b><span class="muted">{path ? `${to.folder ? `In ${to.folder}, beside` : "Beside"} the original, which is as it was.` : "Look in your downloads. The original is as it was."}</span></span></p>
       </Dialog>
     );
   }

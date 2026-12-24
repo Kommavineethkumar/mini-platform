@@ -100,11 +100,15 @@ async function each(v: EachVerb, hits: readonly CrossHit[], c: GroupContext, act
 async function closeAll(hits: readonly CrossHit[]): Promise<void> {
   const backs: { hit: CrossHit; back: () => Promise<Ran> }[] = [];
   const t = await forEach(hits.map((hit) => ({ hit })), async ({ hit }) => {
-    const row = tabRow(hit), answer = await sidebarCommand(row, "close");
-    if (answer === null) return { is: "out", why: "The Browser did not close it." };
+    let no = "The Browser did not close it.";
+    const row = tabRow(hit), answer = await sidebarCommand(row, "close", {}, undefined, (why) => { no = why; });
+    if (answer === null) return { is: "out", why: no };
     if (isObj(answer) && answer.closed === false) return { is: "out", why: "It asks you something first." };
     const undo = closeUndoOf(answer);
-    if (undo) backs.push({ hit, back: async () => ((await sidebarCommand(row, "action", { action: undo })) === null ? { is: "out", why: "The Browser did not bring it back." } : { is: "ok", output: null }) });
+    if (undo) backs.push({ hit, back: async () => {
+      let still = "The Browser did not bring it back.";
+      return (await sidebarCommand(row, "action", { action: undo }, undefined, (why) => { still = why; })) === null ? { is: "out", why: still } : { is: "ok", output: null };
+    } });
     return { is: "ok", output: answer };
   });
   const undo = backs.length > 0 && backs.length === t.ok.length;
@@ -194,7 +198,10 @@ async function openAll(hits: readonly CrossHit[], c: GroupContext, actions: read
       await viewReady(there);
       return whenStarted(() => run(a, web(hit) ? { url: hit.url } : { path: hit.ref, ...(hit.line ? { line: hit.line } : {}) }, false));
     }
-    if (there !== undefined) return (await sidebarCommand(tabRow(hit), "activate")) === null ? { is: "out", why: "The Browser did not show it." } : { is: "ok", output: null };
+    if (there !== undefined) {
+      let no = "The Browser did not show it.";
+      return (await sidebarCommand(tabRow(hit), "activate", {}, undefined, (why) => { no = why; })) === null ? { is: "out", why: no } : { is: "ok", output: null };
+    }
     const id = nextView(target, opened);
     if (id === null) return { is: "out", why: "Its app did not open." };
     opened.set(share ?? hit.id, id);

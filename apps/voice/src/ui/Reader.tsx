@@ -1,9 +1,9 @@
 // Read aloud: a start screen that takes pasted text and shows what there is to go on with, and the reader itself: the text in sentences,
 // the spoken one marked and kept in view, and one bar with Play. What reads lives in useReader.ts, so leaving this page does not stop it.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { VNode } from "preact";
+import type { Ref, VNode } from "preact";
 import { mini } from "@mini/sdk";
-import { ago, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, TextArea, textPx } from "@mini/kit";
+import { ago, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, TextArea, textPx, personActed, SETTLE_SM, settle, useListMotion } from "@mini/kit";
 import { appLabel, minutesLeft, readPasted, type Block, type Readable, type ToRead } from "../core/readAloud";
 import { isReading, type ReadingState } from "../core/reading";
 import { KEPT_DAYS, type KeptPlace } from "../core/readKept";
@@ -23,10 +23,18 @@ type Packs = Pick<Host, "packs">;
 export function ReadAloud({ reader, host, lost = null, onLost = () => {}, onVoice, onDownload }: { reader: ReaderState; host: Packs; lost?: { source?: SourceRef } | null; onLost?: () => void; /** Open the setting that picks the voice. */ onVoice: () => void; /** Open the list of voices that can be downloaded. */ onDownload: () => void }) {
   const none = reader.hasVoice === false ? <NeedsVoice reader={reader} host={host} onDownload={onDownload} /> : null;
   const [adding, setAdding] = useState(false);
-  if (!reader.text || !reader.state) return <ReadStart reader={reader} none={none} lost={lost} onLost={onLost} />;
+  // A text that a press opened, or put in the place of another, settles; one that follows by itself is simply there.
+  const page = useRef<HTMLDivElement>(null), at = reader.text && reader.state ? reader.text.id : "", was = useRef(at);
+  useLayoutEffect(() => {
+    if (was.current === at) return;
+    const el = was.current && at ? page.current?.querySelector<HTMLElement>(".rd-one") : page.current;
+    was.current = at;
+    if (el && !reader.coming && personActed()) settle(el, SETTLE_SM);
+  }, [at]);
+  if (!reader.text || !reader.state) return <ReadStart page={page} reader={reader} none={none} lost={lost} onLost={onLost} />;
   // What is up next stands outside the text's own part, which starts afresh with each text.
   return (
-    <div class="vbody reader">
+    <div ref={page} class="vbody reader">
       <ReaderView key={reader.text.id} reader={reader} text={reader.text} state={reader.state} none={none} onVoice={onVoice} onAdd={() => setAdding(true)} />
       <UpNext reader={reader} adding={adding} onAdding={setAdding} />
     </div>
@@ -64,7 +72,9 @@ function NeedsVoice({ reader, host, onDownload }: { reader: ReaderState; host: P
 
 // ------------------------------------------------------------------ start
 
-function ReadStart({ reader, none, lost, onLost }: { reader: ReaderState; none: VNode | null; /** Something kept led back to a text that is gone, and where that text came from. */ lost: { source?: SourceRef } | null; onLost: () => void }) {
+function ReadStart({ page, reader, none, lost, onLost }: { page: Ref<HTMLDivElement>; reader: ReaderState; none: VNode | null; /** Something kept led back to a text that is gone, and where that text came from. */ lost: { source?: SourceRef } | null; onLost: () => void }) {
+  const kept = useRef<HTMLUListElement>(null);
+  useListMotion(kept, reader.kept.map((p) => p.id));
   const [gone, setGone] = useState("");
   const go = () => {
     const what = readPasted(reader.draft);
@@ -74,7 +84,7 @@ function ReadStart({ reader, none, lost, onLost }: { reader: ReaderState; none: 
   };
   const goOn = async (p: KeptPlace) => { setGone(""); if (!(await reader.openKept(p))) setGone(`“${p.title}” is no longer kept here. Send it to Voice again to hear it.`); };
   return (
-    <div class="vbody read-start">
+    <div ref={page} class="vbody read-start">
       {lost && <Banner role="status" onDismiss={onLost} {...(lost.source ? { action: <Button size="sm" onClick={() => { const { source } = lost; onLost(); if (source) mini.ui.openView(sourceView(source)); }}>{sourceOpenLabel(lost.source)}</Button> } : {})}>
         That text is no longer kept in Voice.{lost.source ? " It is still where it came from." : ""}
       </Banner>}
@@ -91,9 +101,9 @@ function ReadStart({ reader, none, lost, onLost }: { reader: ReaderState; none: 
       {reader.kept.length > 0 && (
         <>
           <div class="hist-head"><h3 class="cap" id="read-kept">Go on listening</h3></div>
-          <ul class="history read-kept" aria-labelledby="read-kept">
+          <ul ref={kept} class="history read-kept" aria-labelledby="read-kept">
             {reader.kept.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} data-flip-key={p.id}>
                 <button type="button" class="read-row" onClick={() => void goOn(p)}>
                   <span class="q">{p.title}</span>
                   <span class="faint num read-where">{p.from ? `From ${appLabel(p.from)} · ` : ""}Sentence {p.at + 1} of {p.of} · {ago(p.when)}</span>
