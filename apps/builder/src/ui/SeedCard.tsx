@@ -87,7 +87,7 @@ export function SeedCard({ seed, app, appName, onOpen, onDismiss }: { seed: AppS
   return (
     <section class="bd-seed" aria-label={`From ${from.name}: ${seed.title}`} data-still={still ? "" : undefined}>
       <div class="bd-seed-head">
-        <span class="bd-seed-icon" aria-hidden="true"><Icon name={from.icon} size={15} /></span>
+        <span class="bd-seed-icon" aria-hidden="true"><Icon name={from.icon} size={14} /></span>
         <span class="bd-seed-id">
           <b class="ell" title={seed.title}>{seed.title}</b>
           <span class="muted small">From {from.name}{size && <> · <span class="num">{size}</span></>}</span>

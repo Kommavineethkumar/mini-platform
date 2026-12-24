@@ -253,6 +253,9 @@
 .tb-side { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair); border-radius: var(--r-lg); background: transparent; color: inherit; font: inherit; text-align: start; }
 .tb-side:hover:not(:disabled) { background: var(--hover); }
 .tb-side[aria-pressed="true"] { background: var(--sel); border-color: transparent; }
+/* More contrast: the period that is open has the stronger edge of the two, not none. */
+@media (prefers-contrast: more) { .tb-side[aria-pressed="true"] { border-color: var(--hair3); } }
+:root[data-contrast="more"] .tb-side[aria-pressed="true"] { border-color: var(--hair3); }
 .tb-side-l { max-width: 100%; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .tb-side-v { max-width: 100%; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tb-side-track { align-self: stretch; overflow: hidden; height: 8px; margin: var(--sp-1) 0; }
@@ -359,9 +362,10 @@
   :root:not([data-motion="reduced"], [data-motion="off"]) .tb-line-chart { animation: mini-fade var(--dur-slow) var(--ease); }
 }
 @media (forced-colors: active) {
-  .tb-word, .tb-start, .tb-pill { border: var(--bw) solid ButtonText; }
+  .tb-word, .tb-start, .tb-pill, .tb-tip { border: var(--bw) solid ButtonText; }
+  .tb-pill[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .tb-fill, .tb-dot { background: Highlight; opacity: 1; forced-color-adjust: none; }
-  .tb-bar[aria-pressed="true"], .tb-slot[aria-pressed="true"], .tb-figure[aria-pressed="true"] { outline: var(--bw-strong) solid Highlight; outline-offset: -2px; }
+  .tb-bar[aria-pressed="true"], .tb-slot[aria-pressed="true"], .tb-figure[aria-pressed="true"], .tb-side[aria-pressed="true"] { outline: var(--bw-strong) solid Highlight; outline-offset: -2px; }
 }
 
 /* ---------------------------------------------------------------- what "Tidy up" found */

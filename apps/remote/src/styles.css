@@ -263,7 +263,7 @@ textarea { resize: vertical; min-height: 64px; }
 .star.on { color: var(--agent); }
 .star.on svg { fill: currentColor; }
 .stepper { display: inline-flex; align-items: center; gap: var(--sp-05); background: var(--fill); border-radius: var(--c-seg-r, var(--r-md)); padding: var(--sp-05); }
-.stepper button { width: 26px; height: var(--icon-hit); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
+.stepper button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: var(--icon-hit); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
 @media (hover: hover) { .stepper button:hover { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); } }
 .stepper button:active { background: var(--press); }
 .stepper .num { min-width: 32px; text-align: center; }
@@ -604,6 +604,7 @@ textarea { resize: vertical; min-height: 64px; }
 .rc-status { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .rc-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .rc-step { display: grid; grid-template-columns: 1.2em 1fr; gap: var(--sp-1); color: var(--muted); }
+.rc-mark { display: inline-flex; align-items: center; justify-content: center; height: 1lh; }
 .rc-step.done { color: var(--muted); }
 .rc-step.done .rc-mark { color: var(--ok-ink); }
 .rc-step[aria-current="step"] { color: var(--ink); font-weight: var(--fw-semibold); }
@@ -674,6 +675,9 @@ fieldset.rc-panel { padding: 0; background: none; }
   .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .seg button.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop, .tb-btn.pp-next:not(:disabled) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .m-tabs button.on { border-top: 3px solid Highlight; }
   .panel, .notice, .rh-pad, .rc-card, .pp-notes, .sl-item, .actv { border: 1px solid CanvasText; }
+  .tb, .modal, .pair-card, .ms-group, .deck-sec, .stepper button { border: 1px solid CanvasText; }
+  .ms-group > .deck-sec { border: 0; }
+  .ms-group > .deck-sec + .deck-sec { border-top: 1px solid CanvasText; }
   .mini-bar, .rc-bar { border: 1px solid CanvasText; }
   .mini-bar > span, .rc-bar > i, .actv .bar > span, .live-dot, .pulse, .rh-dot { forced-color-adjust: none; background: Highlight; }
   .m-badge { border: 1px solid CanvasText; }

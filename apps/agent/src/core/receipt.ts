@@ -69,6 +69,17 @@ export function withoutCard(text: string): string {
   return t.includes(REDACTED) ? t.split(REDACTED).join(" ").replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;:)])/g, "$1").trim() : t;
 }
 
+/**
+ * The words of a PDF with every card number taken out. A PDF's letters are exact, so a long number is a card's only when its check
+ * digit fits, and the rest (an invoice number, a barcode) stays. A row of dots is a line that leads to an amount, not a hidden digit.
+ */
+export function pdfWithoutCards(text: string): string {
+  let t = text;
+  for (const at of cardNumbersIn(t).reverse()) t = `${t.slice(0, at.index)}${LEFT_OUT}${t.slice(at.end)}`;
+  return t.replace(MASKED, (m) => (/[*xX•·#]{2}|^\d+$/.test(m) ? LEFT_OUT : m));
+}
+const LEFT_OUT = "[card number left out]";
+
 /** What the model sent, with card numbers taken out of every text in it, before the call is kept with the chat. */
 export function receiptInputSafe(v: unknown): unknown {
   if (typeof v === "string") return withoutCard(v);
