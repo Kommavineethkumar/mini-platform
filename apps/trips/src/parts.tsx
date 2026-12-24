@@ -4,7 +4,8 @@ import { type ComponentChildren, Fragment, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { BookingType } from "./core";
 import { useLineOpens } from "./motion";
-import { attempt, copyText, explain, type Desk } from "./shared";
+import { copyText } from "@mini/kit/src/copyText";
+import { attempt, explain, type Desk } from "./shared";
 
 const GLYPHS: Partial<Record<BookingType, JSX.Element>> = {
   flight: <path d="M12 2.5c-1 0-1.6 1-1.6 2.6v4L3 13.7v2l7.4-2.3v4.3l-2.2 1.7v1.6L12 20l3.8 1v-1.6l-2.2-1.7v-4.3L21 15.7v-2l-7.4-4.6v-4c0-1.6-.6-2.6-1.6-2.6z" />,

@@ -22,12 +22,13 @@ const PRIVATE = "Private pages are not shared with other apps.";
 
 // ---------------------------------------------------------------- is Schedule here?
 
-const schedule = signal<{ workspace?: string; here: boolean }>({ here: false });
+const TRIPS_APP = "dev.mini.trips";
+const schedule = signal<{ workspace?: string; here: boolean; trips?: boolean }>({ here: false });
 const FRESH_MS = 30_000;
 let asked: { at: number; workspace?: string } | undefined;
 const workspaceNow = (): string | undefined => mini.context?.workspace;
 
-/** Look for Schedule in the list of actions; absent and turned off look the same. Never throws. */
+/** Look for Schedule, and for Trips (pageBooking.ts), in the list of actions; absent and turned off look the same. Never throws. */
 export async function lookForSchedule(maxAge = FRESH_MS): Promise<void> {
   const workspace = workspaceNow();
   if (asked && asked.workspace === workspace && Date.now() - asked.at < maxAge) return;
@@ -35,7 +36,8 @@ export async function lookForSchedule(maxAge = FRESH_MS): Promise<void> {
   asked = mine;
   try {
     const all: unknown = await mini.actions.list();
-    if (mine === asked) schedule.value = { workspace, here: Array.isArray(all) && all.some((a) => (a as { appId?: unknown } | null)?.appId === SCHEDULE_APP) };
+    const has = (app: string): boolean => Array.isArray(all) && all.some((a) => (a as { appId?: unknown } | null)?.appId === app);
+    if (mine === asked) schedule.value = { workspace, here: has(SCHEDULE_APP), trips: has(TRIPS_APP) };
   } catch { if (mine === asked) asked = undefined; }
 }
 
@@ -46,11 +48,15 @@ export function startPageDates(): void {
   setTimeout(() => { if (isVisible()) void lookForSchedule(); }, 3000);
 }
 
-/** Whether the menu offers it: a web page of the person's own that is open and whose engine answers scripts. */
-export function canTakeDates(tab: { url: string; agent?: boolean; private?: boolean } | null | undefined, page: PageInfo | undefined, engine: Parameters<typeof returnsEvalValues>[0]): boolean {
-  if (!tab || tab.agent || tab.private || !isWebUrl(tab.url) || !schedule.value.here || schedule.value.workspace !== workspaceNow()) return false;
-  return !(page?.failed || page?.elsewhere || page?.askEngine || page?.starting) && returnsEvalValues(engine);
-}
+type Tab = { url: string; agent?: boolean; private?: boolean } | null | undefined;
+type Engine = Parameters<typeof returnsEvalValues>[0];
+/** A web page of the person's own that is open and whose engine answers scripts. */
+const canRead = (tab: Tab, page: PageInfo | undefined, engine: Engine): boolean =>
+  !!tab && !tab.agent && !tab.private && isWebUrl(tab.url) && schedule.value.workspace === workspaceNow() && !(page?.failed || page?.elsewhere || page?.askEngine || page?.starting) && returnsEvalValues(engine);
+/** Whether the menu offers it. */
+export const canTakeDates = (tab: Tab, page: PageInfo | undefined, engine: Engine): boolean => schedule.value.here && canRead(tab, page, engine);
+/** The same for a booking, which Trips takes (pageBooking.ts). */
+export const canTakeBooking = (tab: Tab, page: PageInfo | undefined, engine: Engine): boolean => !!schedule.value.trips && canRead(tab, page, engine);
 
 // ---------------------------------------------------------------- read it and hand it over
 
