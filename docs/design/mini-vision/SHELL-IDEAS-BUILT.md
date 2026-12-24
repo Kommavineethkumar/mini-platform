@@ -129,6 +129,10 @@ shell test suite.
   "Back to <room>" (or "Back to the desk"; left out once that desk is gone) and "Close fork" while you are in a fork you
   have not kept. They run the same code as the buttons. Rewind's dialog sits above the command bar, so while it is open the
   row is reached by a shortcut or the menu; `rewindPick` in state/deskTapeStore.ts says where its scrubber stands.
+- Saved at once: making, keeping and closing a fork each write the rooms straight away (`flushRooms`), and a room change still waiting
+  for its autosave is written when the window is hidden or goes away (state/roomsStore.ts `saveRoomsNow`).
+- The same moment again: the second fork is "Fork of Research at 2:20 PM (2)" (no two rooms get one name), and Rewind the desk says
+  the moment was forked before and offers "Open that fork" beside "Fork from here".
 - Missing: the run and everything scopes (an agent-log prefix: CRITIQUE's "moment" needs an append-only agent log, which
   Mini does not keep), scroll and selection inside a pane, the address's query (the tape never keeps it), archived copies of
   pages, a "Fork from here" button on the Tape sidebar's own frames, and the command bar drawn above Rewind the desk.
