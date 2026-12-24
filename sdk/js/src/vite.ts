@@ -14,7 +14,7 @@
 // UI build, only the worker. Files under `static/` (skills/, extension/, artifacts) are copied into dist/ as they are, in any mode.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import preact from "@preact/preset-vite";
 import { mergeConfig, type Plugin, type UserConfig } from "vite";
@@ -234,6 +234,56 @@ function rootDir(root: string): string {
   return root.startsWith("file:") ? dirname(fileURLToPath(root)) : resolve(root);
 }
 
+/** Bundles one worker source into the single module `out`, and answers its table of actions. */
+async function bundleWorker(entry: string, out: string): Promise<Record<string, unknown>> {
+  // Bundle and minify the worker directly with esbuild (~15ms vs ~300ms for a nested Vite/Rollup build + re-minify).
+  const req = createRequire(import.meta.url);
+  const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
+  const built = await esbuild.build({
+    entryPoints: [entry],
+    bundle: true,
+    format: "esm",
+    target: "es2020",
+    minify: true,
+    charset: "utf8",
+    sourcemap: false,
+    metafile: true,
+    write: false,
+    logLevel: "warning",
+    define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [
+      {
+        name: "mini-worker-raw-query",
+        setup(b: {
+          onResolve: (
+            opts: { filter: RegExp },
+            cb: (args: { path: string; resolveDir: string }) => { path: string; namespace: string },
+          ) => void;
+          onLoad: (
+            opts: { filter: RegExp; namespace: string },
+            cb: (args: { path: string }) => { contents: string; loader: string },
+          ) => void;
+        }) {
+          b.onResolve({ filter: /\?raw$/ }, (args: { path: string; resolveDir: string }) => ({
+            path: resolve(args.resolveDir, args.path.slice(0, -4)),
+            namespace: "mini-raw",
+          }));
+          b.onLoad({ filter: /.*/, namespace: "mini-raw" }, (args: { path: string }) => ({
+            contents: readFileSync(args.path, "utf8"),
+            loader: "text",
+          }));
+        },
+      },
+    ],
+  });
+  // Sanity check: the worker must import nothing (the caller checks that it exports every action the manifest routes to it).
+  const outputs = Object.values(built.metafile.outputs) as Array<{ imports?: Array<{ path: string }> }>;
+  const imported = outputs.flatMap((o) => (o.imports ?? []).map((i) => i.path));
+  if (imported.length) throw new Error(`[mini] dist/${basename(out)} has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
+  writeFileSync(out, built.outputFiles[0].contents);
+  return (await import(pathToFileURL(out).href + `?t=${Date.now()}`)).default ?? {};
+}
+
 function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: boolean, workerOpt?: string): Plugin {
   return {
     name: "mini-app-package",
@@ -275,55 +325,20 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
         return;
       }
       if (!declared) console.warn('[mini] src/worker.ts exists but manifest.entry.worker is not set: add "worker": "worker.js"');
-      // Bundle and minify the worker directly with esbuild (~15ms vs ~300ms for a nested Vite/Rollup build + re-minify).
-      const req = createRequire(import.meta.url);
-      const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
-      const built = await esbuild.build({
-        entryPoints: [entry],
-        bundle: true,
-        format: "esm",
-        target: "es2020",
-        minify: true,
-        charset: "utf8",
-        sourcemap: false,
-        metafile: true,
-        write: false,
-        logLevel: "warning",
-        define: { "process.env.NODE_ENV": '"production"' },
-        plugins: [
-          {
-            name: "mini-worker-raw-query",
-            setup(b: {
-              onResolve: (
-                opts: { filter: RegExp },
-                cb: (args: { path: string; resolveDir: string }) => { path: string; namespace: string },
-              ) => void;
-              onLoad: (
-                opts: { filter: RegExp; namespace: string },
-                cb: (args: { path: string }) => { contents: string; loader: string },
-              ) => void;
-            }) {
-              b.onResolve({ filter: /\?raw$/ }, (args: { path: string; resolveDir: string }) => ({
-                path: resolve(args.resolveDir, args.path.slice(0, -4)),
-                namespace: "mini-raw",
-              }));
-              b.onLoad({ filter: /.*/, namespace: "mini-raw" }, (args: { path: string }) => ({
-                contents: readFileSync(args.path, "utf8"),
-                loader: "text",
-              }));
-            },
-          },
-        ],
-      });
-      // Sanity check: the worker must export every action the manifest routes to it, and import nothing.
-      const outputs = Object.values(built.metafile.outputs) as Array<{ imports?: Array<{ path: string }> }>;
-      const imported = outputs.flatMap((o) => (o.imports ?? []).map((i) => i.path));
-      if (imported.length) throw new Error(`[mini] dist/worker.js has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
-      writeFileSync(workerOut, built.outputFiles[0].contents);
-      const mod = await import(pathToFileURL(workerOut).href + `?t=${Date.now()}`);
-      const table = mod.default ?? {};
+      const table = await bundleWorker(entry, workerOut);
       const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
       if (missing.length) throw new Error(`[mini] worker.js does not implement: ${missing.join(", ")}`);
+
+      // The small worker the app's own widgets read from, when the manifest names one.
+      const small = manifest.entry?.widgetWorker as string | undefined;
+      if (!small) return;
+      if (small !== "widget-worker.js") throw new Error(`[mini] manifest.entry.widgetWorker must be "widget-worker.js", which is built from src/widget-worker.ts`);
+      const smallEntry = ["src/widget-worker.ts", "src/widget-worker.js"].map((f) => join(root, f)).find((f) => existsSync(f));
+      if (!smallEntry) throw new Error(`[mini] manifest.entry.widgetWorker is "${small}" but there is no src/widget-worker.ts`);
+      const smallTable = await bundleWorker(smallEntry, join(dist, small));
+      const read = ((manifest.widgets ?? []) as { action?: string; source?: { app?: string; action?: string } }[]).map((w) => (w.source ? (w.source.app ? undefined : w.source.action) : w.action));
+      const absent = [...new Set(read)].filter((id) => id && typeof smallTable[id] !== "function");
+      if (absent.length) throw new Error(`[mini] widget-worker.js does not implement: ${absent.join(", ")}`);
     },
     configResolved(c) {
       if (resolve(c.root, c.build.outDir) !== uiOutDir) {

@@ -366,6 +366,10 @@
           "description": "HTML entry of the views, for example ui/index.html.",
           "type": "string"
         },
+        "widgetWorker": {
+          "description": "A second, small ES module with only the actions the app's own widgets read, for example widget-worker.js: Mini then runs those there and does not load all of worker.js for them. worker.js has them too.",
+          "type": "string"
+        },
         "worker": {
           "description": "Headless ES module, for example worker.js. A pack has none.",
           "type": "string"
