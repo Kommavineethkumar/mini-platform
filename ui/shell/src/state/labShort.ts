@@ -299,6 +299,11 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
+  // Files
+  comparefiles: "See which of two files is newer and what differs between them.",
+  foldernote: "Shows a folder's README beside its files, or offers to start one.",
+  tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
+  filetree: "Opens folders in place, so you see the whole tree at once.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */
