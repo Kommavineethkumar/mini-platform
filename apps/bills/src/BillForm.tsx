@@ -99,6 +99,7 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
     : `${bill?.intoSpending ? `Since ${fullDate(bill.intoSpending)}` : "From today"}, on the day it is paid.${varies ? " The amount is an estimate until you type what it came to." : ""}`;
   return (
     <Dialog title={bill ? "Edit bill" : "Add bill"} width={440} onClose={onClose}
+      typed={[name, amount, varies, often, every, unit, next, lastDay, mine, chosenKind, paidWith, trial, days, ends, into, note, price, from]}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{bill ? "Save changes" : "Add bill"}</BusyButton></>}>
       <form ref={box} class="bi-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Name" value={name} onInput={put(setName)} placeholder="Rent, electricity, music" error={err("name")} autoFocus />

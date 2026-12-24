@@ -53,7 +53,7 @@ export function TeamDialog({ team, row, bill, currency: usual, today, onSave, on
     try { await onSave(told); } catch (e) { setWrong({ text: explain(e) }); setBusy(false); }
   }
   return (
-    <Dialog title={row ? `Change what ${team} sees` : bill ? `Share with ${team}` : "Add a subscription"} width={440} onClose={onClose}
+    <Dialog title={row ? `Change what ${team} sees` : bill ? `Share with ${team}` : "Add a subscription"} width={440} typed={[name, currency, amount, varies, often, next, last, days, about, price]} onClose={onClose}
       sub={bill ? `Everyone in ${team} sees only what is written here. How you pay it, your past payments and your note stay with you.` : row ? `Everyone in ${team} sees it.` : `Everyone in ${team} sees it. You look after it until someone else does.`}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row ? "Save changes" : bill ? "Share it" : "Add it"}</BusyButton></>}>
       <form ref={box} class="bi-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
