@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { Icon } from "./components";
-import { ADD_WAIT_MS, RedactedBody, Ring, WidgetBody, WidgetCard, WidgetDetail, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
+import { ADD_WAIT_MS, RedactedBody, Ring, Said, WidgetBody, WidgetCard, WidgetDetail, WidgetStateLine, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -562,4 +562,25 @@ it("a small world clock says its first city once, and the next one under it", ()
   expect(root.querySelector(".wv-first .wv-badge")?.textContent).toMatch(/\d:\d\d/);
   render(<WidgetBody data={{ ...d, items: d.items!.slice(0, 1) }} size="s" />, root);
   expect(root.querySelector(".wv-first .wv-title")?.textContent).toBe("Tokyo");
+});
+
+it("says a state line in the words it has room for, and keeps the whole for the tooltip and a screen reader", () => {
+  const text = "Couldn't refresh: the portal did not answer.";
+  render(<WidgetStateLine text={text} action={{ label: "Open Diagnostics", short: "Open", onClick: () => {} }} />, root);
+  // Nothing can be measured here, so the whole is drawn.
+  expect(root.querySelector(".wv-state .t")?.textContent).toBe(text);
+  expect(root.querySelector<HTMLElement>(".wv-state .t")?.title).toBe(text);
+  expect(root.querySelector("button")?.getAttribute("aria-label")).toBe("Open Diagnostics");
+  render(<Said text={text} said="Couldn't refresh" />, root);
+  expect(root.querySelector("[aria-hidden]")?.textContent).toBe("Couldn't refresh");
+  expect(root.querySelector(".sr-only")?.textContent).toBe(text);
+});
+
+it("does not say \"0 left\" of a ring that is full", () => {
+  const ring = (value: number): WgData => ({ kind: "progress", progress: { value, max: 8, label: value === 8 ? "All done today" : "glasses" } });
+  render(<WidgetDetail data={ring(8)} size="m" />, root);
+  expect(root.textContent).toContain("All done today");
+  expect(root.textContent).not.toContain("left");
+  render(<WidgetDetail data={ring(5)} size="m" />, root);
+  expect(root.textContent).toContain("3 left");
 });

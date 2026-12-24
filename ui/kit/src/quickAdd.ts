@@ -648,3 +648,20 @@ export function dayInLine(typed: string, r: Reading): { day: number; title: stri
   else if (w.part) title += w.part === "night" ? " at night" : ` in the ${w.part}`;
   return { day, title };
 }
+
+const LENGTH = new RegExp(`(?:(?<=^|\\s)(?:for|in)\\s+)?${BEFORE}${DURATION}`, "i");
+/**
+ * How long a line for a timer says, and what it is for: "Pasta 9 min", "9 min pasta", "Timer for 1 h 30 min", "25". The length is where the
+ * line starts or ends; one in the middle is part of the words. The words keep their letters, and are empty when there are none.
+ */
+export function lengthInLine(typed: string): { minutes: number; title: string } | null {
+  const line = spaced(typed.replace(PRIVATE, " ")).replace(/[.!]+$/, "").replace(/^(?:(?:set|start)\s+)?(?:an?\s+)?timer\b\s*:?\s*/i, "");
+  if (!line || line.length > QUICK_MAX) return null;
+  const bare = /^(?:(.*\D)\s+)?(\d{1,4})$/.exec(line), m = LENGTH.exec(line);
+  const minutes = m ? minutesOf(m.slice(1)) : bare ? Number(bare[2]) : null;
+  if (!minutes || minutes > DAY_MINUTES) return null;
+  if (!m) return { minutes, title: spaced(bare?.[1] ?? "") };
+  const before = line.slice(0, m.index).trim(), after = line.slice(m.index + m[0].length).trim();
+  if (before && after) return null;
+  return { minutes, title: before ? before.replace(/[\s,:–—-]+$/, "") : after.replace(/^(?:[,:–—-]\s*)?(?:(?:for|to|on)\s+|timer\b\s*(?:for\s+)?)?/i, "") };
+}
