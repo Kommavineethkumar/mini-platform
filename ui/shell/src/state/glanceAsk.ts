@@ -154,10 +154,10 @@ export function createAsker(d: AskDeps): Asker {
         return;
       }
       madeId = str(out.draftId);
-      const missed = Array.isArray(out.notMade) ? out.notMade.length : 0;
       d.made.value = {
         to, title: str(out.name) || firstLine(text),
-        line: missed ? `Draft ready. ${missed === 1 ? "One thing" : `${missed} things`} you asked for could not be made.` : "Draft ready in Builder",
+        // The words wait in Builder's box; what a plain template would have left out of them says nothing about the app that is built.
+        line: "In Builder. Open it, then press Make it.",
         ...(madeId ? { canOpen: true as const } : {}),
       };
     } catch (e) {
