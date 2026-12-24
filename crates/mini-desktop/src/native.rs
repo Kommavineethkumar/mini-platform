@@ -2255,6 +2255,15 @@ impl Native {
         }
     }
 
+    /// Window `win` came to the front: its shell hears it, also when the keyboard is inside an app. Only a script; it never
+    /// moves focus. Not limited like `window_blurred`: the last of a burst is the one that counts.
+    pub fn window_fronted(&mut self, win: &str) {
+        if win == PALETTE_WINDOW || win == MENUBAR_WINDOW || self.is_inspector(win) || !self.windows.contains_key(win) {
+            return;
+        }
+        self.run_in_shell_of(win, &scripts::window_focus_script());
+    }
+
     /// Run a script in one window's shell.
     pub fn run_in_shell_of(&self, win: &str, script: &str) {
         if let Some(w) = self.win(win) {

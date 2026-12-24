@@ -45,7 +45,7 @@ export interface Note { id: string; title: string; text: string; updatedAt: numb
 export interface Event { id: string; title: string; start: string; end: string; people: string[] }
 export interface Bill { id: string; name: string; amount: number; date: string; paid: boolean }
 export interface Entry { id: string; date: string; amount: number; what: string; category: string }
-export interface Task { id: string; title: string; column: string; due: string | null; assignee: string | null }
+export interface Task { id: string; title: string; column: string; due: string | null; assignee: string | null; notes?: string }
 /** Someone in Keep in touch, and on a card in People. `date` is the next birthday; `free` is what Schedule and their clock allow for a call. */
 export interface Known { id: string; name: string; company?: string; date?: string; gifts?: string[]; promises?: { id: string; text: string; by?: string; done?: string }[]; free?: string[] }
 export interface Page { url: string; title: string; text: string }
