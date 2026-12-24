@@ -254,6 +254,7 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `empty?` | `{ text: string; action?: WidgetAction; }` | The text (and optional button) of an `empty` card. |
 | `actions?` | `WidgetAction[]` | Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. |
 | `add?` | `WidgetAdd` | A box to type one line into, any kind. |
+| `chosen?` | `WidgetChosen` | For a widget with `options`: what was chosen, in words for its title, or which chosen thing is not there any more. Only ever shown where the widget shows in full. |
 | `private?` | `boolean` | `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). |
 | `glance?` | `{ text?: string; icon?: string; tint?: WidgetTint; }` | What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). |
 <!-- sdk:end -->

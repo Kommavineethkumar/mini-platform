@@ -102,6 +102,7 @@ import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
+import { HookActions } from "./controllerHooks";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
@@ -528,6 +529,8 @@ export class Controller {
   private readonly skillAdd: SkillAddActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
+  readonly hooks: HookActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -809,6 +812,11 @@ export class Controller {
       setModel: (model) => this.setModel(model),
       defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
       newId: () => partId("su"),
+    });
+    this.hooks = new HookActions({
+      kv: platform.store, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      setting: () => this.mini.settings?.hooks, saveSetting: (hooks) => this.mini.updateSettings({ hooks }),
+      scope: () => ({ workspace: this.state.conv?.projectWorkspace ?? this.mini.context?.workspace, project: this.state.conv?.projectId ?? this.mini.context?.project }),
     });
     const skillHost = {
       platform,

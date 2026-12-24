@@ -261,6 +261,10 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **Kept back means quiet, not read.** What is held is not on the bell's count, not read out, not on Home ("With your team") and not in a focus block's dot. It stays unread on the Portal, waits under **Muted** at the end of the list, where it can be opened, and is back in the list when the mute ends. An item's own discussion count is not changed.
 - **Where it is kept.** The core setting `inbox.mutes`, at most 200, on this computer: the Portal and the person's other devices do not know of it. Every window follows it.
 
+### What the bell counts
+
+The bell counts every unread row. **Settings › Notifications › Count only what waits on you** (off as Mini comes, `state/inboxBell.ts`, the core setting `inbox.bellWaiting`) makes it count the rows under "Waiting on you" alone. The rest still arrives in the inbox under New, but is not counted, read out or part of the catch-up (`counted` in `state/inbox.ts`). A row that is back from a snooze counts either way, and so does what an agent asks.
+
 ### Snoozing a row
 
 Added 2026-12-24. For something that matters, but not now (`ui/shell/src/state/inboxSnoozes.ts`, `inboxSnoozeLogic.ts`, `frame/InboxMore.tsx`, `InboxSnoozed.tsx`).
