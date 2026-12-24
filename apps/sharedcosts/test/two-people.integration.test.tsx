@@ -38,8 +38,9 @@ async function pageOf(mini: Mini): Promise<Page> {
   pages.push(page);
   return page;
 }
-const type = async (at: string, value: string): Promise<void> => {
-  const field = await until(at, () => document.querySelector<HTMLInputElement>(`.mini-dialog [data-at="${at}"] input`));
+const type = (at: string, value: string): Promise<void> => fill(`.mini-dialog [data-at="${at}"] input`, value);
+const fill = async (at: string, value: string): Promise<void> => {
+  const field = await until(at, () => document.querySelector<HTMLInputElement>(at));
   await act(async () => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 const closed = (): Promise<unknown> => until("no dialog", () => !document.querySelector(".mini-dialog"));
@@ -122,7 +123,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     // Asha writes down that she paid Ben, and Ben says that it came. Everyone reads both, and no balance waits for it.
     await pa.press("More");
     await pa.press("Record a payment");
-    await type("amount", "10");
+    await fill(".mini-dialog .fields .pair + .pair input", "10");
     await pa.press("Record payment");
     await closed();
     for (const p of [pa, pv]) await p.says("Payment, not confirmed by Ben yet");

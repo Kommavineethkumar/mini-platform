@@ -29,9 +29,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The one question to a teammate, above everything that waits for its answer. */
 .who { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
-/* In a narrow pane the buttons go under the words. */
-.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
-.who .pay-who { flex: 1 1 12em; }
 .who h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 
 /* ---------------------------------------------------------------- lists */
@@ -61,6 +58,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .pays { display: grid; gap: var(--sp-1); }
 .pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* In the question to whoever got one, a narrow pane puts the buttons under the words. */
+.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.who .pay-who { flex: 1 1 12em; }
 .all { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .balances { margin-inline: calc(-1 * var(--sp-2)); }
 .balance { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
