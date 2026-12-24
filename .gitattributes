@@ -8,6 +8,7 @@
 
 # Never touch binary files.
 *.png binary
+*.bmp binary
 *.jpg binary
 *.jpeg binary
 *.gif binary
