@@ -644,10 +644,56 @@ it("copies a login's username from its details", async () => {
   }
 });
 
-it("shows a quiet keyboard hint under the list", async () => {
+it("says how many items there are once, and keeps the / keycap in the search as the only hint", async () => {
   mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", hasTotp: false }];
   await act(async () => render(<App />, host)); await flush();
-  const hint = found("keyboard hint", host.querySelector(".key-hint"));
-  expect(hint.textContent).toContain("to search");
-  expect(hint.querySelectorAll(".kbd").length).toBe(2);
+  expect(host.querySelector("#library-title")?.textContent).toBe("Items 1");
+  expect(host.querySelectorAll(".kbd")).toHaveLength(1);
+  await act(() => render(null, host));
+  mock.items = [...mock.items, { id: "v2", name: "Weather", kind: "api_key", site: "OpenWeather", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  expect(host.querySelector("#library-title")?.textContent?.trim()).toBe("Items");
+  expect(host.querySelector(".mk-chips, [aria-label='Filter vault items']")?.textContent).toContain("All2");
+});
+
+it("shows an item's site by its name and an API key's provider as one", async () => {
+  mock.items = [{ id: "v1", name: "Bank", kind: "login", site: "https://www.bank.example/personal/sign-in", hasTotp: false, updatedAt: Date.now() }, { id: "v2", name: "Weather", kind: "api_key", site: "OpenWeather", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => { host.querySelectorAll<HTMLButtonElement>(".item")[0]?.click(); });
+  expect(host.querySelector(".fields .field-text")?.textContent).toBe("bank.example");
+  expect(host.querySelector(".fields .field-text")?.getAttribute("title")).toBe("https://www.bank.example/personal/sign-in");
+  expect(host.querySelector(".changed-note")?.textContent).toBe("Last changed today");
+  await act(async () => { host.querySelectorAll<HTMLButtonElement>(".item")[1]?.click(); });
+  expect(host.querySelector(".fields dt")?.textContent).toBe("Provider");
+});
+
+it("takes a site without https:// and says so in the form when it is no address, keeping what was typed", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => press("New item"));
+  await fill("Name", "GitHub"); await fill("Site", "not a site"); await fill("Password", "s3cret-s3cret");
+  await act(async () => { press("Save item"); }); await flush();
+  expect(host.querySelector(".create-card [role=alert]")?.textContent).toBe("Give the site as a web address, such as example.com.");
+  expect(mock.create).not.toHaveBeenCalled();
+  await fill("Site", "github.com/login");
+  await act(async () => { press("Save item"); }); await flush();
+  expect(mock.create).toHaveBeenCalledWith(expect.objectContaining({ name: "GitHub", site: "https://github.com/login", password: "s3cret-s3cret" }));
+});
+
+it("in a narrow pane an open item takes the list's place, with focus on it, and closing it goes back to its row", async () => {
+  mock.items = ["Amazon", "Bank", "Mail"].map((name, i) => ({ id: `v${i}`, name, kind: "login", site: `https://${name.toLowerCase()}.example`, hasTotp: false }));
+  await act(async () => render(<App />, host)); await flush();
+  const real = window.getComputedStyle.bind(window);
+  // happy-dom draws nothing: as the narrow rule in styles.css has it.
+  const style = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => el.classList.contains("item-list") ? { display: el.closest(".with-detail") ? "none" : "flex" } as CSSStyleDeclaration : real(el, pseudo));
+  const seen: string[] = [];
+  const into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { seen.push(this.querySelector("strong")?.textContent ?? this.getAttribute("aria-label") ?? ""); });
+  try {
+    const row = found("Mail's row", host.querySelectorAll<HTMLButtonElement>(".item")[2]);
+    row.focus();
+    await act(async () => { row.click(); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Close item details");
+    seen.length = 0;
+    await act(async () => { (document.activeElement as HTMLButtonElement).click(); });
+    expect(seen[0]).toBe("Mail");
+  } finally { style.mockRestore(); into.mockRestore(); }
 });
