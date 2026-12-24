@@ -19,6 +19,21 @@ const VERB: Record<string, string> = {
   publish: "Published", register: "Registered", reject: "Sent back", remove: "Removed", restore: "Restored", retire: "Retired",
   retract: "Took back", revise: "Revised", revoke: "Revoked", unblock: "Unblocked", update: "Updated", upload: "Uploaded", withdraw: "Withdrew",
 };
+/** More of what the portal records, by everything in the name before its verb ("compute.job"). Kept apart from `NOUN`: a
+ *  word there is sent to the portal as it is typed, and these are looked for in the words on the page instead. */
+const THING: Record<string, string> = {
+  "agent.action.fixture": "an example of an agent's work", "agent_service.stewardship": "a handover of an agent service", "board.template": "a board template",
+  boundary_release: "a release to another team", "bot.member": "a bot of their own", "compute.job": "a compute job", "compute.pool": "shared computers",
+  decision: "a decision", deliverable: "a deliverable", document_review: "a document review",
+  handoff: "a run handoff", kit: "a workspace kit", "knowledge.repo": "the knowledge source", milestone: "a milestone", partner_share: "a share with a partner",
+  playbook: "a playbook", portfolio: "a portfolio", "portfolio.goal": "a portfolio goal", release_record: "a release record",
+  review_source: "an outside review service", "task.review.coverage": "cover for a review", webhook: "a webhook", webhook_inbox: "an incoming webhook", work_order: "a work order",
+};
+const MORE_VERB: Record<string, string> = {
+  ...VERB, accept: "Accepted", agree: "Agreed to", complete: "Completed", connect: "Connected", decline: "Declined", deliver: "Delivered", disconnect: "Disconnected",
+  finish: "Finished", freeze: "Froze", offer: "Offered", open: "Opened", propose: "Proposed", read: "Read", refuse: "Refused",
+  reply: "Replied to", review: "Reviewed", share: "Shared", start: "Started", submit: "Submitted", test: "Tested", veto: "Stopped",
+};
 /** Actions whose noun and verb do not read as a sentence. */
 const WHOLE: Record<string, string> = {
   "agent_request.create": "Asked for approval", "board.template.apply": "Applied a board template", "invite.accept": "Accepted an invitation", "invite.create": "Invited someone",
@@ -27,16 +42,50 @@ const WHOLE: Record<string, string> = {
   "project.access_request": "Asked to join a project", "task.work": "Worked on a task", "task.reaction": "Reacted to a comment",
   "user.operator": "Changed a server operator", "workspace.members": "Changed workspace members",
   "workspace.access_request": "Asked to join a workspace",
+  "auth.login": "Signed in", "auth.logout": "Signed out", "auth.register": "Created an account", "auth.password_changed": "Changed their password",
+  "auth.recovery_issued": "Made a password reset link", "auth.recovery_completed": "Reset their password", "auth.sessions_revoked": "Signed out everywhere",
+  "sso.update": "Changed single sign-on",
+  "idp.mappings": "Changed the sign-in groups", "idp.grant": "Gave access through a sign-in group", "idp.revoke": "Took away access through a sign-in group", "idp.remove": "Removed a member through a sign-in group",
+  "project.access_change": "Changed access to a project", "project.access_request.decide": "Answered a request to join a project", "project.access_request.withdraw": "Withdrew a request to join a project",
+  "workspace.access_request.decide": "Answered a request to join a workspace", "workspace.access_request.withdraw": "Withdrew a request to join a workspace",
+  "project_check.publish": "Published a project check", "board.columns": "Changed a board's columns",
+  "task.dependency.add": "Linked a task to one it waits for", "task.dependency.remove": "Unlinked a task from one it waited for", "task.approval.request": "Asked for approval of a task", "task.approval.decide": "Answered an approval for a task",
+  "task.review.complete": "Finished a task's review", "task.review_link": "Linked a review to a task", "task.review_unlink": "Unlinked a review from a task", "task.proposals.apply": "Applied suggested tasks",
+  "task.dispatch_paused": "Paused agents on a task", "task.dispatch_resumed": "Let agents go on with a task", "task.assignedAgent.admit": "Let an agent start a task", "task.review.coverage.access_ended": "Ended cover for a review",
+  "listing.people": "Changed who has an app", "package.download": "Downloaded an app package", "appconfig.update": "Changed an app's settings", "kit.retract": "Took back a workspace kit",
+  "rollout.check": "Checked an app rollout", "rollout.promote": "Offered an app rollout to everyone", "rollout.pause": "Paused an app rollout", "rollout.resume": "Resumed an app rollout", "rollout.stop": "Stopped an app rollout", "rollout.rollback": "Went back to the earlier version of an app",
+  "agent.action.fixture.rehearse": "Tried an example of an agent's work", "agent_service.pilot_plan_shared": "Shared a trial plan for an agent service", "agent_service.pilot_plan_decision": "Answered a trial plan for an agent service",
+  "agent_service.rehearsal_publish": "Shared a practice run of an agent service", "agent_service.rehearsal_decision": "Answered a practice run of an agent service",
+  "bot.member.register": "Added a bot of their own", "bot.member.unregister": "Removed a bot of their own",
+  "gateway.usage_estimate_corrected": "Corrected an AI cost estimate", "gateway.usage_hold_charge_recorded": "Recorded an AI charge", "gateway.usage_hold_released": "Released money held for AI use", "gateway.usage_review_closed": "Closed a review of AI use",
+  "compute.grant.put": "Gave access to shared computers", "compute.grant.remove": "Took away access to shared computers", "compute.job.lease_expired": "A compute job stopped answering", "compute.pool.status": "Changed whether shared computers are on",
+  "compute.runner.register": "Added a shared computer", "compute.runner.drain": "Stopped new work on a shared computer",
+  "handoff.prepare": "Prepared a run handoff", "handoff.cancel_prepare": "Cancelled preparing a run handoff", "handoff.close_unconfirmed": "Closed a run handoff nobody confirmed", "handoff.expire": "A run handoff ran out of time",
+  "joint_run.propose": "Proposed a run with partners", "joint_run.decline": "Declined a run with partners", "joint_run.attempt": "Recorded a try of a run with partners", "joint_run.reconcile": "Settled the cost of a run with partners", "joint_run.capacity_blocked": "Found too little budget for a run with partners",
+  "conversation.join": "Joined a conversation", "conversation.members": "Changed who is in a conversation", "collab.room.delete": "Deleted an app's shared space",
+  "snapshot.pin": "Pinned a page", "snapshot.unpin": "Unpinned a page", "knowledge.entry.read": "Read a knowledge entry", "knowledge.update": "Brought the knowledge up to date",
+  "decision.registered": "Asked for a decision", "decision.resolved": "Settled a decision", "decision.suggest": "Suggested a change to a decision",
+  "escalation.created": "Passed a waiting decision on", "escalation.acknowledged": "Said they have seen a waiting decision", "escalation.owners_set": "Chose who decides", "escalation.primary_away": "Changed whether the person who decides is away", "escalation.rerouted": "Sent a waiting decision to someone else",
+  "evidence_grant.create": "Lent a run's evidence to another team", "evidence_grant.read": "Read a run's evidence", "evidence_grant.revoke": "Took back a run's evidence",
+  "deliverable.verification_propose": "Offered to check a deliverable", "deliverable.verification_review": "Reviewed the check of a deliverable", "deliverable.revise": "Asked for changes to a deliverable", "deliverable.reject": "Rejected a deliverable",
+  "work_order.assignment_transferred": "Gave a work order to someone else", "work_order.clarify": "Asked a question about a work order",
+  "release_record.decision": "Decided on a release", "release_record.items": "Changed what is in a release", "release_record.signoff": "Signed off a release", "release_record.sync": "Brought a release record up to date",
+  "research_packet.correction_requested": "Asked for a correction to a pack of pages", "research_packet.correction_responded": "Answered a correction to a pack of pages",
+  "playbook.successor.withdraw": "Withdrew a newer version of a playbook", "portfolio.dependency.add": "Linked two items in a portfolio", "portfolio.goal.acceptance_hold": "Held a portfolio goal before accepting it", "portfolio.goal.acceptance_hold_released": "Released the hold on a portfolio goal", "portfolio.goal.team_decision": "Answered a portfolio goal for a team",
+  "partner_share.open_refused": "Refused to open a share with a partner", "partner_share.pilot": "Changed whether sharing with partners is on", "federation.policy": "Changed the rules for partner organisations",
+  "policy.preview": "Looked at what a policy would change", "health.policy": "Changed how old a backup may be", "health.restore_proof": "Recorded a test of restoring a backup", "portal.settings": "Changed the server's settings",
 };
 
 const sentence = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-/** "task.create" reads "Created a task". An action without words of its own keeps its name, spaced out: "Compute job submit". */
+/** "task.create" reads "Created a task". An action without words of its own keeps its name, spaced out. */
 export function auditWords(action: string): string {
   const whole = WHOLE[action];
   if (whole) return whole;
   const [noun = "", verb = "", ...rest] = action.split(".");
   if (!rest.length && NOUN[noun] && VERB[verb]) return `${VERB[verb]} ${NOUN[noun]}`;
+  const cut = action.lastIndexOf("."), thing = THING[action.slice(0, cut)] ?? NOUN[action.slice(0, cut)], did = MORE_VERB[action.slice(cut + 1)];
+  if (thing && did) return `${did} ${thing}`;
   return sentence(action.replace(/[._]+/g, " ").trim());
 }
 
@@ -46,18 +95,34 @@ export const isAuditNoun = (word: string): boolean => Object.hasOwn(NOUN, word);
 /** The name this page knows for a recorded person ("user"), workspace or project, or "" when it knows none. */
 export type AuditNames = (kind: string, id: string) => string;
 
+/** Kinds of thing whose recorded word is not one people use. */
+const KIND: Record<string, string> = {
+  collab: "Shared space", snapshot: "Page", org: "Organisation", idp: "Sign-in groups", sso: "Single sign-on", appconfig: "App settings", blocked_decision: "Waiting decision",
+  boundary_release: "Release to another team", research_packet: "Pack of pages", kit: "Workspace kit", joint_run: "Run with partners", portal: "Server", bot_member: "Bot", gateway: "AI budgets", compute_pool: "Shared computers",
+};
+
+/** The app an activity row names by its package id alone, or "": what the catalog is asked the name of. */
+export function auditPackage(r: Pick<AuditRow, "targetKind" | "targetId" | "detail">): string {
+  const d = r.detail ?? {}, subject = d.subject as { kind?: unknown; id?: unknown } | null | undefined;
+  if (r.targetKind === "package") return r.targetId;
+  const id = d.packageId ?? d.appId ?? (subject?.kind === "app" ? subject.id : undefined);
+  return typeof id === "string" ? id : "";
+}
+
 /** What an activity row was about: its name, or the kind of thing when it was recorded without one. Never a record id;
  *  `appName` names an app by its package, `known` a person, workspace or project the portal recorded by id alone. */
 export function auditAbout(r: AuditRow, appName: (id: string) => string = (id) => id, known: AuditNames = () => ""): string {
   const d = r.detail ?? {};
-  const label = auditTargetLabel(r) || [typeof d.packageId === "string" ? appName(d.packageId) : "", d.version].filter((v) => typeof v === "string" && v).join(" ");
+  const app = auditPackage(r), called = app && appName(app);
+  // An app that only `appId` names may be one of Mini's own, which no catalog lists: its id is nobody's name for it.
+  const label = auditTargetLabel(r) || [called === d.appId ? "" : called, d.version ?? d.toVersion].filter((v) => typeof v === "string" && v).join(" ");
   if (label) return label;
   const name = known(r.targetKind, r.targetId);
   const person = r.targetKind !== "user" && typeof d.userId === "string" ? known("user", d.userId) : "";
   if (r.targetKind === "device" && person) return `${person}’s device`;
   // Adding someone to a workspace or project is about both of them.
   if (name) return person ? `${person} · ${name}` : name;
-  return sentence(r.targetKind.replace(/_/g, " "));
+  return KIND[r.targetKind] ?? sentence(r.targetKind.replace(/_/g, " "));
 }
 
 /** "12 min ago" on the day it happened, the date and time after that. */

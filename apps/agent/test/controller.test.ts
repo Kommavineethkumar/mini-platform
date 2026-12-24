@@ -2896,8 +2896,9 @@ describe("opening run history", () => {
       expect(await c.open(chat)).toBe(true);
       expect(c.state.conv?.id).toBe(chat);
       expect(c.state.runs.good?.id).toBe("good");
-      expect(toast).toHaveBeenCalledOnce();
-      expect(toast).toHaveBeenCalledWith(expect.stringContaining("Some run history could not be read"));
+      // The reply says so in the thread, with a way to try again (chat-reply-unread.ui.test.tsx): no message over the page.
+      expect(toast).not.toHaveBeenCalled();
+      expect(c.state.error).toBeUndefined();
     } finally { read.mockRestore(); await done(); }
   });
 

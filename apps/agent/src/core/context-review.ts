@@ -134,7 +134,7 @@ export function attachmentKey(a: Pick<ContextAttachment, "label">, index: number
 }
 
 function attachmentBody(a: ContextAttachment): string {
-  return [a.kind, a.label, a.text, a.data ?? "", a.url ?? "", a.excerpt ?? ""].join("\u0000");
+  return [a.kind, a.label, a.text, a.data ?? "", a.url ?? "", a.excerpt ?? "", ...(a.from ? [JSON.stringify(a.from)] : [])].join("\u0000");
 }
 
 /** sha-256 of the text (hex, first 32 characters). */

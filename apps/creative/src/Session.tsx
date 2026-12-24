@@ -39,6 +39,7 @@ import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
+import { unsentKey, type CardDraft } from "./unfinished";
 import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
@@ -100,9 +101,16 @@ const DELETE_FAILED = "The card was not deleted";
 const COPY_CARD_FAILED = "The card could not be copied";
 /** Undo of a move, when someone has moved or deleted the card meanwhile: their change stays. */
 export const MOVE_PASSED = "Someone changed this card after you moved it, so it stays where it is.";
+/** Undo of a pasted list, when cards of it have been changed or answered since: those stay. */
+export const listKept = (kept: number): string =>
+  kept === 1 ? "1 card was changed or voted on since you added it, so it stays." : `${kept} cards were changed or voted on since you added them, so they stay.`;
 const UNDO_FAILED = "The card was not moved back";
 const MOVE_FAILED = "The card was not moved";
+const LIST_UNDO_FAILED = "The cards were not taken off the board";
 const LABEL_FAILED = "The label was not changed";
+const LABEL_UNDO_FAILED = "The label was not put back";
+/** Undo of a label, when someone has changed the card's label or deleted the card meanwhile: their change stays. */
+export const LABEL_PASSED = "Someone changed this card after you labelled it, so it stays as it is.";
 const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
 /** Writing round (Labs): no card turning over. */
@@ -209,9 +217,6 @@ interface CardActions {
   kept(id: string): CardDraft | null;
   keep(id: string, draft: CardDraft | null): void;
 }
-
-/** A card's edit under way. `back`: it was left unfinished when the person went away from the session, and is open again. */
-export type CardDraft = { base: Card; text: string; back?: boolean };
 
 type LaneOption = { value: string; label: string };
 
@@ -822,6 +827,8 @@ interface LaneProps {
   turning?: ReadonlyMap<string, number>;
   view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions;
   onAdd: (lane: string, text: string, about?: CardAbout) => void;
+  /** A pasted list, as one step that Undo takes back; `undone` runs when it took back every card of it. */
+  onAddList: (lane: string, texts: readonly string[], about: CardAbout | undefined, undone: () => void) => void;
   /** The words typed here and not added yet, kept while the person is away from the session (SessionProps.unsent). */
   unsent?: Map<string, string>;
   session: string;
@@ -891,7 +898,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, onAddList, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, holdOver = false, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD, stacks, stackNames, openStacks = NONE, onStackToggle, onStackDrop, about, onAboutClear, pile, turning, unsent, session, every }: LaneProps) {
   const keptAt = unsentKey(session, view.lane.id);
   const [text, setText] = useState(() => unsent?.get(keptAt) ?? "");
   useLayoutEffect(() => {
@@ -973,6 +980,9 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   // rather than one card that stops mid-list. `more`: a group of this list is on the board already.
   const [offer, setOffer] = useState<{ lines: string[]; cut: boolean; more?: boolean } | null>(null);
   const pasting = useRef(false);
+  // What the field holds now, for an Undo pressed later; nothing once the lane has gone.
+  const textNow = useRef<{ text: string } | null>(null);
+  useLayoutEffect(() => { textNow.current = { text }; return () => { textNow.current = null; }; }, [text]);
   const onPaste = (e: ClipboardEvent) => {
     const input = field();
     const replacesDraft = input !== null && input.selectionStart === 0 && input.selectionEnd === input.value.length;
@@ -991,12 +1001,19 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     if (!offer) return;
     wrote.current = true;
     const n = pasteGroup(offer.lines.length), rest = offer.lines.slice(n);
-    for (const line of offer.lines.slice(0, n)) onAdd(lane.id, line, about?.about);
-    if (about) onAboutClear?.();
     // What is left of a long list stays in the field, and the offer goes on to its next group.
-    const left = rest.join("\n");
-    setOffer(rest.length > 0 ? { lines: rest, cut: left.length > LIMITS.text, more: true } : null);
-    setText(left.slice(0, LIMITS.text));
+    const all = rest.join("\n"), left = all.slice(0, LIMITS.text);
+    // Undo puts the list back in the field too, offered again, unless something else has been typed there since.
+    const back = () => {
+      if (!textNow.current || textNow.current.text !== left) return;
+      setOffer(offer);
+      setText(text);
+      field()?.focus();
+    };
+    onAddList(lane.id, offer.lines.slice(0, n), about?.about, back);
+    if (about) onAboutClear?.();
+    setOffer(rest.length > 0 ? { lines: rest, cut: all.length > LIMITS.text, more: true } : null);
+    setText(left);
     field()?.focus();
   };
   const add = () => {
@@ -1980,12 +1997,6 @@ interface SessionProps {
   unsaved?: Map<string, CardDraft>;
 }
 
-/** Where a lane's unsent words, or a card's unsaved edit, are kept (SessionProps.unsent, unsaved). */
-export const unsentKey = (session: string, laneOrCard: string): string => `${session}\u0001${laneOrCard}`;
-/** The sessions these hold something for. */
-export const unfinishedIn = (...kept: readonly ReadonlyMap<string, unknown>[]): ReadonlySet<string> =>
-  new Set(kept.flatMap((m) => [...m.keys()].map((k) => k.slice(0, k.indexOf("\u0001")))));
-
 export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
@@ -2387,6 +2398,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   /** A card the keyboard goes with once its lane is on screen: one just moved, if nothing else has taken the keyboard, or
    *  one moved back by Undo (`sure`), which takes it from wherever the notice left it. */
   const followFocus = useRef<{ id: string; sure?: boolean } | null>(null);
+  /** The labels being stepped through on one card, while their Undo is offered: the label it had before the first. */
+  const labelRun = useRef<{ id: string; from: Label | null; to: Label | null; offered: () => boolean } | null>(null);
   const laneTitles = useRef(laneOptions);
   laneTitles.current = laneOptions;
   // A vote pressed with none left says why near the cards, and once to a screen reader; the line goes quiet again.
@@ -2419,8 +2432,33 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if ((c.card.label ?? null) === label) return;
       const short = oneLine(c.card.text, 40);
       setSaid("");
+      const r = ctxRef.current.room;
+      // Labels stepped through on one card (L pressed again) are one step to take back: to the label before the first.
+      const last = labelRun.current, had = c.card.label ?? null;
+      const run = last?.id === c.id && last.to === had && last.offered() ? last : null;
+      const from = run ? run.from : had;
+      labelRun.current = null;
+      let offered: (() => boolean) | null = null;
+      if (from === label) dropUndo();
+      else if (r && !r.readOnly) {
+        offered = offerUndo(r, {
+          text: label ? `Labelled as ${LABEL_TEXT[label]}` : "Label taken off", items: [], said: true,
+          restore: async () => {
+            const now = r.get(c.id)?.value;
+            if (now?.t !== "card" || (now.label ?? null) !== label) { setNotice({ text: LABEL_PASSED, tone: "ok" }); return false; }
+            followFocus.current = { id: c.id, sure: true };
+            setSaid("");
+            const ok = await patchCard({ ...c, card: now }, { label: from }, LABEL_UNDO_FAILED);
+            if (ok) setSaid(from ? `Labelled ${short} as ${LABEL_TEXT[from]} again` : `Took the label off ${short} again`);
+            return ok;
+          },
+        });
+        labelRun.current = { id: c.id, from, to: label, offered };
+        setNotice((n) => (n?.tone === "ok" || (n?.what === LABEL_FAILED && n.of === c.id) ? null : n));
+      }
       void patchCard(c, { label }, LABEL_FAILED).then((ok) => {
         if (ok) setSaid(label ? `Labelled ${short} as ${LABEL_TEXT[label]}` : `Took the label off ${short}`);
+        else if (offered?.()) dropUndo();
       });
     },
     react(c, kind) {
@@ -2643,9 +2681,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // Cards added in the same moment (a pasted list) keep the order they were given in: each is written a little later.
   const lastAdd = useRef(0);
-  const add = useCallback((lane: string, text: string, about?: CardAbout) => {
+  // `quiet`: one of a list, whose notice says it. Gives the card as written, and whether it got to the board.
+  const add = useCallback((lane: string, text: string, about?: CardAbout, quiet = false): { id: string; card: Card; done: Promise<boolean> } | undefined => {
     const { room: r, me: self, session } = ctxRef.current;
-    if (!r) return;
+    if (!r) return undefined;
     const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
     // A card about a part keeps it only while a lab that offers it is on (the chip that offered it is gone otherwise): Trail's,
     // or in a build session Build an app together's, whose stage points at parts too.
@@ -2654,26 +2693,58 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     lastAdd.current = at;
     const card: Card = { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}) };
     // The field empties and keeps the focus, so nothing else tells a screen reader that the card is on the board.
-    void track(r.update(id, card)).then(() => { if (addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); }, (e: unknown) => {
+    const done = track(r.update(id, card)).then(() => { if (!quiet && addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); return true; }, (e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
-        (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return;
+        (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return false;
       if ((e instanceof MiniApiError && [403, 404, 410].includes(e.status)) ||
         r.unsent?.().some(w => w.id === id && (w.code === "room_changed" || w.code === "room_replaced"))) {
         setNotice({ tone: "error", text: "The card could not be confirmed. Check your access to this session." });
-        return;
+        return false;
       }
       const reason = e instanceof CollabError && e.collabCode === "collab_too_large"
         ? "This card was too large to add. Copy the draft before dismissing it."
         : "Could not confirm this card was added. Check the board before adding it again.";
       setDrafts(previous => [...previous, { id, text, reason }]);
+      return false;
     });
+    return { id, card, done };
   }, [track]);
   // A card written while another is being looked for always shows: if it does not match, the search lets go.
   const addHere = useCallback((lane: string, text: string, about?: CardAbout) => {
     setFind((f) => (finding(f) && !cardMatches({ text, by: ctxRef.current.me }, f) ? NO_FIND : f));
     add(lane, text, about);
   }, [add]);
+  // A pasted list is one step to take back. A card of it that was changed since, or that someone else voted on or answered, stays.
+  const addList = useCallback((lane: string, texts: readonly string[], about: CardAbout | undefined, undone: () => void) => {
+    const r = ctxRef.current.room;
+    if (!r) return;
+    setFind((f) => (finding(f) && !texts.every((text) => cardMatches({ text, by: ctxRef.current.me }, f)) ? NO_FIND : f));
+    setSaid("");
+    const made = texts.flatMap((text) => add(lane, text, about, true) ?? []);
+    if (made.length === 0) return;
+    const offered = r.readOnly ? null : offerUndo(r, {
+      text: made.length === 1 ? "1 card added" : `${made.length} cards added`, items: [], failed: LIST_UNDO_FAILED,
+      restore: async () => {
+        const entries = r.entries(), ops: { op: "del"; id: string }[] = [];
+        let kept = 0;
+        for (const { id, card } of made) {
+          const now = r.get(id)?.value;
+          if (now?.t !== "card") continue;
+          const gone = removalOf(entries, id);
+          const answered = gone.some((o) => { const v = r.get(o.id)?.value; return v !== undefined && v.t !== "card" && "by" in v && v.by?.id !== ctxRef.current.me.id; });
+          if (answered || now.text !== card.text || now.lane !== card.lane || (now.label ?? null) !== null) kept++;
+          else ops.push(...gone);
+        }
+        if (ops.length > 0) await r.batch(ops);
+        if (kept > 0) setNotice({ text: listKept(kept), tone: "ok" });
+        else { setSaid(made.length === 1 ? "The card was taken off the board" : "The cards were taken off the board"); undone(); }
+        return ops.length > 0;
+      },
+    });
+    if (offered) setNotice((n) => (n?.tone === "ok" ? null : n));
+    void Promise.all(made.map((m) => m.done)).then((ok) => { if (!ok.includes(true) && offered?.()) dropUndo(); });
+  }, [add, offerUndo, dropUndo]);
   // A card deleted by someone else while it was being edited here, or since it was left unfinished: what was written is kept
   // to copy, as a failed add is.
   useEffect(() => {
@@ -2818,11 +2889,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // person likes, and must not quietly take Undo away from every card deleted meanwhile.
   const undoShown = !!undoOffer && !rs.readOnly && notice?.tone !== "error";
   const undoRemoval = () => {
-    const back = undoOffer?.items[0]?.id;
+    const back = undoOffer?.items[0]?.id, why = undoOffer?.failed ?? "The card could not be put back";
     void track(undo()).then((ok) => {
       // The card comes back where it was, and the keyboard goes with it.
       if (ok && back) setTimeout(() => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(back)}"]`)?.focus(), 0);
-    }, failed("The card could not be put back"));
+    }, failed(why));
   };
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
@@ -3438,7 +3509,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             aria-busy={loading ? "true" : undefined}>
             {loading ? slowLoad && <BoardSkeleton /> : lanesFound.map((l, i) => (
               <LaneColumn
-                key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={addHere} unsent={unsent} session={opening.session}
+                key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={addHere} onAddList={addList} unsent={unsent} session={opening.session}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)} holdOver={hold.over === l.lane.id}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={most !== undefined ? hues : undefined}
