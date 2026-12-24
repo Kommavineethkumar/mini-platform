@@ -1,20 +1,24 @@
 import { cardWish, openTabOfSite } from "./core/cardWish";
 import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { owners, pages, takePageCommitted } from "./pages";
-import { activate, openTab, reopenClosedTab, switchableTabs } from "./tabActions";
+import { activate, isClosing, openTab, reopenClosedTab, switchableTabs } from "./tabActions";
 import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
-import { STORE_PREFIX, validKey } from "./core/identity";
+import { STORE_PREFIX, profileField, validKey, type Identity } from "./core/identity";
 import { ownerOf } from "./core/ownership";
 import { outsideTabOf } from "./core/outsideTab";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
 import { elementView, validSelector } from "./elementView";
 import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
-import { openedByOfParams } from "./core/kinOpened";
+import { openedByOfParams, type OpenedBy } from "./core/kinOpened";
+import { isPageOf, openPageOf } from "./core/sameTab";
+import { arriveAt } from "./sameTab";
+import { newTabIdentity } from "./profileState";
+import type { Tab } from "./core/types";
 import { APP_ID } from "./widgets";
-import { passageQuote, tabShowing } from "./core/openQuote";
+import { mayShowPage, passageQuote, tabShowing } from "./core/openQuote";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -23,8 +27,11 @@ import { passageQuote, tabShowing } from "./core/openQuote";
  * hand-offs with an id are skipped when this view's ledger (`appliedHandoffs`) has it.
  * `resume`: an earlier document of this view already applied these params.
  */
-/** `say`: how the Browser tells the person why a hand-off was not applied (main.tsx passes the shell's toast, linkNotice.ts). */
-export interface HandoffMeta { resume?: boolean; id?: string; redelivered?: boolean; say?: (text: string, action?: { label: string; run: () => void }) => void }
+/**
+ * `say`: how the Browser tells the person why a hand-off was not applied, or that it showed a tab they had open already (main.tsx
+ * passes the shell's toast, linkNotice.ts). `sameTab`: Labs, A link goes to the page you already have open, is on (sameTab.ts).
+ */
+export interface HandoffMeta { sameTab?: boolean; resume?: boolean; id?: string; redelivered?: boolean; say?: (text: string, action?: { label: string; run: () => void }) => void }
 
 /**
  * Initial and warm deliveries use the same path, including adoption of live pages. The promise settles once the
@@ -129,7 +136,28 @@ async function goToQuote(tabId: string | undefined, quote: string) {
   try { void (await import("./passageOpen")).showPassage(tabId, quote); } catch { /* the page is shown without them */ }
 }
 
-async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta) {
+/**
+ * Labs, A link goes to the page you already have open: the tab a link from another app should go to. `profile`: the one the link
+ * would open in. Read after `refreshTabs`, in the hand-offs' own queue.
+ */
+const openPageFor = (link: string, profile: string | null, openedBy?: OpenedBy): Tab | undefined =>
+  openPageOf(link, tabs.value.tabs.filter((t) => !isClosing(t.id)), { profile, activeId: tabs.value.activeId, ...(openedBy ? { openedBy } : {}) });
+
+/** The same for an `open.url` intent: shows the open tab and answers true, or false when no tab in that profile shows the page. */
+export function goToOpenPage(link: string, id: Identity, openedBy: OpenedBy | undefined, say: HandoffMeta["say"]): Promise<boolean> {
+  if (id.kind !== "personal" && id.kind !== "project") return Promise.resolve(false);
+  const run = queue.then(async () => {
+    await refreshTabs();
+    const tab = openPageFor(link, profileField(id) ?? null, openedBy);
+    if (tab) await showTab(tab, {}, { say }, { link, openedBy });
+    return !!tab;
+  });
+  queue = run.then(() => {}, () => {});
+  return run;
+}
+
+/** `asBefore`: match the address letter by letter, whatever the switch says. */
+async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta, asBefore = false) {
   await refreshTabs();
   let params = given;
   // A link from outside Mini names one tab (`tab`, core/outsideTab.ts). A refusal is an answer, not a failure: it is said once and
@@ -151,7 +179,8 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   const wish = cardWish(params);
   if (wish !== null && siteCardsOn.peek() && !opts.resume) {
     const { liveCard: _asked, ...page } = params, there = openTabOfSite(String(params.url), tabs.value.tabs);
-    await applyViewParams(there ? { tabId: there } : page, opts);
+    // The dialog opens on the tab in front, so the page has to come up in this pane: not the open tab another pane may hold.
+    await applyViewParams(there ? { tabId: there } : page, opts, true);
     const id = tabs.value.activeId;
     if (id) cardEditAsked.value = { tabId: id, ...(wish ? { want: wish } : {}) };
     return;
@@ -185,7 +214,14 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     && !(typeof profile === "string" && profile.startsWith(STORE_PREFIX) && validKey(profile.slice(STORE_PREFIX.length)))) return;
   // The words another app wants shown (`quote`, core/openQuote.ts). A later document of this view does not look for them again.
   const quote = opts.resume ? "" : passageQuote(params);
-  const tab = typeof params.tabId === "string"
+  // Labs, A link goes to the page you already have open. Not for the Browser's own links (`inside`; a visit from its history names its
+  // profile) nor for a move.
+  const pressed = !asBefore && opts.sameTab && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)
+    && profile === undefined && params.inside !== true && !params.moveTab && !params.adoptFrom ? params.url : undefined;
+  const from = pressed ? openedByOfParams(params, APP_ID) : undefined;
+  const own = profileField(newTabIdentity.peek()) ?? null; // where `openTab` below puts it
+  const tab = pressed ? openPageFor(pressed, own, from) ?? (quote ? tabShowing(pressed, tabs.value.tabs, own) : undefined)
+    : typeof params.tabId === "string"
     ? tabs.value.tabs.find((t) => t.id === params.tabId)
     : tabs.value.tabs.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent
       && (profile === undefined || (t.profile ?? null) === profile))
@@ -204,7 +240,17 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     }
     return;
   }
+  // Another pane was handed the link and found that this one shows the tab (`pageLink`, `routeToOwner` below).
+  const sent = opts.sameTab && typeof params.pageLink === "string" && isWebUrl(params.pageLink)
+    && mayShowPage(tab) && isPageOf(params.pageLink, tab.url) ? params.pageLink : undefined;
+  await showTab(tab, params, opts, { quote, profile, link: pressed ?? sent, openedBy: from });
+}
+
+/** Bring one open tab forward: in this view, or in the view that shows it. `link`: the link from another app it answers (sameTab.ts). */
+async function showTab(tab: Tab, params: Record<string, unknown>, opts: HandoffMeta, what: { quote?: string; profile?: unknown; link?: string; openedBy?: OpenedBy }) {
+  const { quote = "", profile, link, openedBy } = what;
   const owner = ownerOf(owners.value, tab.id, Date.now());
+  const inFront = tabs.value.activeId === tab.id, slept = !!tab.sleeping && !owner && !pages.value[tab.id]?.wvId;
   const me = typeof viewInstance === "function" ? viewInstance() : undefined;
   if (opts.resume) {
     if (owner && owner !== me) return;
@@ -240,14 +286,15 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   }
   const routeToOwner = () => {
     if (!owner || owner === me || pages.value[tab.id]?.wvId || params.routedTo === owner) return false;
-    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner, ...(quote ? { quote } : {}) }, instance: owner });
+    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner, ...(quote ? { quote } : {}), ...(link ? { pageLink: link } : {}) }, instance: owner });
     return true;
   };
   // Recent Pages forwards a URL and explicit visit profile. Do not select that other pane's tab here first.
   const recentPage = profile !== undefined && typeof params.url === "string" && isWebUrl(params.url)
     && params.tabId === undefined && params.kinFrom === undefined && !move
     && params.routedTo === undefined && params.routedFallback === undefined;
-  if (recentPage && routeToOwner()) return;
+  // Nor for a link from another app: the pane it reached first keeps what it shows.
+  if ((recentPage || link) && routeToOwner()) return;
 
   await activate(tab.id);
   const fallback = params.routedFallback === true;
@@ -256,6 +303,8 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     if (move) await placeInRow(tab.id, params, me);
   } else if (routeToOwner()) return; // the pane that shows the tab gets the words too
   await goToQuote(tab.id, quote);
+  // Not waited on, as for the words: the tab is up, and asking the page about its forms can take a moment.
+  if (link) void arriveAt(tab, { link, inFront, slept, toWords: !!quote, openedBy }, opts.say);
 }
 
 /**

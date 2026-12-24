@@ -48,8 +48,11 @@ it("offers a reply to words and I have this for what was given", () => {
   expect(answersFor(msg("hi"), undefined).reply).toBe(false);
   expect(answersFor(task("Can I have this back? @{me}"), "me")).toEqual({ reply: true, take: true, back: true });
   expect(answersFor(task("Can I have this back? @{zed}"), "me").back).toBe(false);
+  expect(answersFor(task("Ready for review. @{me}\nThe second page"), "me")).toEqual({ reply: true, take: false, back: false, good: true });
+  expect(answersFor(task("Ready for review. @{zed} and @{me}"), "zed").good).toBe(true);
+  expect(answersFor(task("Ready for review. @{zed}\ncc @{me}"), "me").good).toBeUndefined();
   const nod = (body: string) => answersFor(task(body), "me").nod;
-  expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed")]).toEqual(["Got it", "Thanks"]);
+  expect([nod("@{me} the room is booked"), nod("Finished. @{me}\nIt is printed"), nod("Looks good. @{me}")]).toEqual(["Got it", "Thanks", "Thanks"]);
   for (const asks of ["Can I have this back? @{me}", "Ready for review. @{me}", "Handed over to @{me}.", "I have this. @{me}", "Giving this back. @{me}"]) expect(nod(asks), asks).toBeUndefined();
   expect(nod("@{me} is it booked?")).toBeUndefined();
   expect([msg("hi"), msg("Is 3 fine? "), msg("hi", "canvas:r1"), msg("hi", "comments:dev.mini.canvas:c1")].map((n) => answersFor(n, "me").nod)).toEqual(["Got it", undefined, undefined, undefined]);

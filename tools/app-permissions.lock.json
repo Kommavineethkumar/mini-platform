@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.59.0",
+    "version": "1.61.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -60,7 +60,7 @@
     }
   },
   "dev.mini.belongings": {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.18.0",
+    "version": "0.19.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -85,7 +85,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.49.0",
+    "version": "1.50.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -132,7 +132,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -146,7 +146,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.12.0",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -155,7 +155,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.18.0",
+    "version": "0.19.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -165,7 +165,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.17.0",
+    "version": "0.19.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -219,7 +219,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.26.0",
+    "version": "1.27.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -250,11 +250,14 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "agent.ask.v1"
+          "agent.ask.v1",
+          "notes.search.v1",
+          "notes.update.v1",
+          "teamboard.work.tasks.v1"
         ]
       },
       "host.fs": {
@@ -277,7 +280,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.17.1",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -288,7 +291,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -345,7 +348,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.50.0",
+    "version": "1.52.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -406,7 +409,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.30.0",
+    "version": "1.31.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -466,7 +469,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.19.0",
+    "version": "1.20.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -537,7 +540,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.16.0",
+    "version": "1.18.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -547,7 +550,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.57.0",
+    "version": "0.58.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -557,7 +560,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.15.0",
+    "version": "0.15.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -584,7 +587,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.5.1",
+    "version": "0.6.0",
     "permissions": {
       "host.fs": {
         "mode": "rw",
@@ -601,7 +604,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.34.0",
+    "version": "1.36.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -635,7 +638,7 @@
     }
   },
   "dev.mini.testing": {
-    "version": "1.2.0",
+    "version": "1.3.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -664,7 +667,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.14.0",
+    "version": "0.15.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
