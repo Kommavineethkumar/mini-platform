@@ -604,6 +604,12 @@ export function App() {
   useEffect(() => {
     const el = document.querySelector<HTMLElement>(".ed .tabs .tab[data-on=\"true\"]");
     el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    // Nor when the window or the pane gets narrower under it.
+    const strip = el?.closest(".tabs");
+    if (!el || !strip || typeof ResizeObserver === "undefined") return;
+    const keep = new ResizeObserver(() => el.scrollIntoView({ inline: "nearest", block: "nearest" }));
+    keep.observe(strip);
+    return () => keep.disconnect();
   }, [active, tabs.length]);
   useScrollEdges(tabStrip, tabs.length, "x");
   useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); clearTimeout(placeTimer.current); keepPlace(); void left.flush(); lastWork.flush(); stash(); view.current?.destroy(); view.current = null; }, []);
@@ -1876,7 +1882,7 @@ export function App() {
   /** The place actions on a pinned file's row (CONTRACT § 3.4), each the person's press in the sidebar. */
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     const seq = contextSeq.current, ws = wsRef.current, name = basename(id);
-    if (action === CLOSE_FILE) {
+    if (action === CLOSE_FILE || action === "closeFile") { // the second is what rows published before 24 Dec 2026 say
       const t = tabsRef.current.find((x) => x.path === id);
       if (!t) return { done: false };
       // Closing from the sidebar never gives edits up, and the Editor may be out of sight, so its own question would not be seen.
@@ -2324,6 +2330,10 @@ export function App() {
     // Pinned files in Mini's sidebar (Pins as places): a press opens the file, the menu goes back to the spot, keeps or forgets one, or unpins.
     const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await act.current.openPlace(id) })) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", ({ id, action }) => act.current.placeAction(id, action)) ?? (() => {});
+    const offSbClose = mini.sidebar?.on("close", async ({ id }) => {
+      await tabsBack; // asked of an Editor that is only starting
+      return { closed: (await act.current.placeAction(id, CLOSE_FILE) as { done?: boolean }).done === true };
+    }) ?? (() => {});
     const ro = new ResizeObserver(([e]) => { if (e) setCompact(e.contentRect.width < 640); });
     if (rootRef.current) ro.observe(rootRef.current);
     const key = (e: KeyboardEvent) => {
@@ -2348,7 +2358,7 @@ export function App() {
       else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
     window.addEventListener("keydown", key);
-    return () => { autosaver.clear(); saver.flush(); openTabs.flush(); offCheckpoint(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offIntent(); offShared(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
+    return () => { autosaver.clear(); saver.flush(); openTabs.flush(); offCheckpoint(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offSbClose(); offIntent(); offShared(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);

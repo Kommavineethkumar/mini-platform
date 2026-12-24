@@ -1886,7 +1886,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
       if (pics.length) live.current.takeImages(pics, "Dropped image");
       if (docs.length) live.current.takeDocuments(docs);
-      // A skill file, or the folder it is in: shown in the Skills sheet to read, and saved only from there.
+      // A skill file, the folder it is in, or a package of skills: shown in the Skills sheet to read, and saved only from there.
       const skill = !pics.length && !docs.length ? takeSkillDrop(e.dataTransfer) : undefined;
       if (skill && live.current.c.addSkillFile) void live.current.c.addSkillFile(skill);
       else if (!pics.length && !docs.length) {

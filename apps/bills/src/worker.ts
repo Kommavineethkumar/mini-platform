@@ -13,7 +13,8 @@ import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
 import { remind } from "./remind";
-import { readCopies } from "./teamCopy";
+import { readCopies, readHere } from "./teamCopy";
+import { type TeamCopy, teamList, type TeamSubs } from "./teamGlance";
 import { entryProblem, ROOM, type Value, waiting } from "./teamSubs";
 import { follow, putThere, readSpent, SPENT, type SpendingState, stateOf, takeAway, takeOut, writeDue, written } from "./spending";
 
@@ -43,6 +44,7 @@ export type Actions = {
   "bills.spending.write.v1": { input: Record<string, never>; output: { written: number; message: string; more: boolean } };
   "bills.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "bills.launcher.upcoming.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "bills.team.v1": { input: Record<string, never>; output: TeamSubs };
   "bills.widget.upcoming.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -102,6 +104,10 @@ const undoOf = (id: string, rev: number) => (title: string): Undo => ({ action: 
 // ---------------------------------------------------------------- words
 
 const sayIn = (cash: Cash): Say => (amount, estimated) => `${estimated ? "about " : ""}${plainMoney(Math.round(amount * 10 ** cash.scale), cash)}`;
+/** The list of the team in front, as this device last read it. */
+const teamHere = (ctx: WorkerCtx, day: string) => readHere<Value>(ctx, ROOM, entryProblem, day);
+/** Beside the person's own bills. A copy that can not be read must not take those away. */
+const besides = async (ctx: WorkerCtx, day: string): Promise<TeamCopy | null> => { const c = await teamHere(ctx, day).catch(() => null); return c === "none" ? null : c; };
 /** "₹499 every month, next in 3 days, 27 Dec." */
 function sentence(b: BillOut, cash: Cash): string {
   const stands = b.waiting ? b.when : b.next ? `next ${b.when}` : b.when;
@@ -271,12 +277,17 @@ export default defineWorker<Actions>({
   },
 
   async "bills.launcher.upcoming.v1"(_input, ctx) {
-    const { bills, cash, decided } = await readAll(ctx);
-    return upcomingScreen(overview(bills, cash, decided, today()), sayIn(cash));
+    const day = today(), [{ bills, cash, decided }, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    return upcomingScreen(overview(bills, cash, decided, day), sayIn(cash), team);
+  },
+
+  async "bills.team.v1"(_input, ctx) {
+    const day = today();
+    return teamList(await teamHere(ctx, day), day);
   },
 
   async "bills.widget.upcoming.v1"(_input, ctx) {
-    const { bills, cash, decided } = await readAll(ctx);
-    return upcomingWidget(overview(bills, cash, decided, today()), sayIn(cash));
+    const day = today(), [{ bills, cash, decided }, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    return upcomingWidget(overview(bills, cash, decided, day), sayIn(cash), team);
   },
 });

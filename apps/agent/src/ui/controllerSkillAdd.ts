@@ -1,18 +1,19 @@
 // Adding a skill from a file (dropped on the message box or on the Skills sheet, or picked there): read it, show what it says
-// in the sheet, and save it only on the person's press. Nothing in the file runs, and it is not in the "/" list, before that.
+// in the sheet, and save it only on the person's press. A package with several skills lists them first, and one is picked. Nothing in the file runs, and it is not in the "/" list, before that.
 // A name the person already uses is asked about, never overwritten. Every method is guarded like `controllerSkillEdit.ts`:
 // a failure shows its reason in the sheet and never throws. The host does the writing (`skills.write` `save` and `update`).
 import { editOrigin, usable } from "../core/skills";
 import { checkSteps, saveRefusal, skillName } from "../core/skillDraft";
 import { SKILL_FILE_BODY_CHARS } from "../core/skillFile";
 import type { SkillEditHost } from "./controllerSkillEdit";
-import { readSkillFile, type FoundSkill } from "./skillDrop";
-import type { SkillsSheetState } from "./uiState";
+import { isSkillPackageName, type PackedSkill } from "../core/skillPackage";
+import { readFoundSkill, type FoundSkill } from "./skillDrop";
+import type { SkillAddState, SkillsSheetState } from "./uiState";
 
 export const SKILL_ADD_WORDS = {
   here: "Skills cannot be saved here.",
   org: "Skills are saved in your personal workspace. Switch to it, then add this file again.",
-  noFile: "No skill was found there. Drop a SKILL.md file, or the folder it is in.",
+  noFile: "No skill was found there. Drop a SKILL.md file, the folder it is in, or a .skill package.",
   name: "Use lowercase letters, digits and hyphens for the name.",
 } as const;
 
@@ -53,7 +54,7 @@ export class SkillAddActions {
     };
     const found = await finding;
     if (!found) return fail(SKILL_ADD_WORDS.noFile);
-    const read = await readSkillFile(found);
+    const read = await readFoundSkill(found);
     if (!read.ok) return fail(read.message);
     const can = await (this.host.platform.canSaveSkills?.() ?? Promise.resolve(false)).catch(() => false);
     if (!can) return fail(this.host.inOrg() ? SKILL_ADD_WORDS.org : SKILL_ADD_WORDS.here);
@@ -62,14 +63,30 @@ export class SkillAddActions {
     if (!was.open) void this.host.openSkills();
     if (!this.host.getState().skills?.length) await this.host.loadSkills().catch(() => undefined);
     if (!current() || !this.sheet().open) return;
-    this.patch({ add: { phase: "preview", draft: read.draft, ignored: read.ignored, ...(found.others ? { others: true } : {}) } });
+    const from = { ...(read.others ? { others: true } : {}), ...(isSkillPackageName(found.file.name) ? { packed: true } : {}) };
+    const [first, ...more] = read.skills;
+    if (more.length) this.patch({ add: { phase: "choose", choices: read.skills, ...from } });
+    else if (first) this.show(first, from);
   }
 
+  private show(skill: PackedSkill, from: Pick<SkillAddState, "others" | "packed" | "choices">): void {
+    if (skill.read.ok) this.patch({ add: { ...from, phase: "preview", draft: skill.read.draft, ignored: skill.read.ignored } });
+  }
+
+  /** The skill of a package to read next. It is only shown: saving is still its own press. */
+  pick(index: number): void {
+    const add = this.sheet().add;
+    const skill = add?.phase === "choose" ? add.choices?.[index] : undefined;
+    if (add && skill) this.show(skill, { others: add.others, packed: add.packed, choices: add.choices });
+  }
+
+  /** One step back: from a skill picked out of a package to the package's list, and from anything else out. */
   cancel(): void {
     const add = this.sheet().add;
     if (!add || add.phase === "saving") return;
     this.seq++;
-    this.patch({ add: undefined });
+    const { choices, others, packed } = add;
+    this.patch({ add: add.phase === "preview" && choices ? { phase: "choose", choices, others, packed } : undefined });
   }
 
   /** The sheet closed: whatever was being read is no longer wanted. */
