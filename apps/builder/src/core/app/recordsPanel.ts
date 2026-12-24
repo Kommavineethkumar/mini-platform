@@ -141,7 +141,10 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
   button.addEventListener("click", () =>
     load(() => {
       const make = made();
-      if (!make) return void (words.textContent = "This could not be opened. Try again.");
+      if (!make) {
+        words.textContent = "This could not be opened. Try again.";
+        return;
+      }
       say();
       panel ??= make({ ...io, back: () => button.focus() });
       panel.open();
