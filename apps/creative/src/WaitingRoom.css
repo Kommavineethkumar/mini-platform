@@ -7,7 +7,7 @@
   --seat: 34px; --r-in: 58px; --r-out: 92px; --table: 220px;
   flex: none; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4);
   margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--card-shadow);
+  border: 1px solid transparent; border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--card-shadow);
   overflow: hidden; isolation: isolate;
   animation: lobby-in var(--dur-enter) var(--ease) both;
 }

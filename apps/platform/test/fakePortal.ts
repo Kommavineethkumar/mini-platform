@@ -5,7 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 type Args = { account?: string; method: string; path: string; body?: any };
 type Refusal = { status: number; code: string; message: string; reason?: string };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-export interface Channel { id: string; /** A channel when left out. */ kind?: "dm" | "mail"; /** What Asha has read of it. */ read?: number; /** Members from outside the organisation. */ outside?: string[]; title: string; members: string[]; messages: Record<string, unknown>[] }
+export interface Channel { /** Not said: the project. */ scope?: Record<string, string>; id: string; /** A channel when left out. */ kind?: "dm" | "mail"; /** What Asha has read of it. */ read?: number; /** What is pinned, as the Portal lists it. */ pins?: unknown[]; /** Members from outside the organisation. */ outside?: string[]; title: string; members: string[]; messages: Record<string, unknown>[] }
 export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
@@ -16,7 +16,7 @@ export function fakePortal(init: { /** As the Portal does: a conversation names 
   const channels: Channel[] = [];
   const sent: Args[] = [], read: string[] = [];
   let seq = 100;
-  const wire = (c: Channel) => ({ id: c.id, org: "o1", kind: c.kind ?? "channel", ...(c.kind === "dm" ? { scope: { kind: "org", id: "o1" } } : { title: c.title, open: true, scope: { kind: "project", id: "p1", workspaceId: "w1" } }), createdBy: "user:u_ben", createdAt: 1, lastAt: 1, head: c.messages.length, members: c.members.map((m) => `user:${m}`), mine: c.members.includes("u_asha") ? [{ address: "user:u_asha", readSeq: c.read ?? 0, unread: c.messages.length - (c.read ?? 0) }] : [], origins: Object.fromEntries(c.members.map((m) => [`user:${m}`, c.outside?.includes(m) ? "local" : "org"])), names: Object.fromEntries(Object.entries(PEOPLE).filter(([id]) => !init.namesOfMembers || c.members.includes(id)).map(([id, n]) => [`user:${id}`, n])) });
+  const wire = (c: Channel) => ({ id: c.id, org: "o1", kind: c.kind ?? "channel", ...(c.kind === "dm" ? { scope: { kind: "org", id: "o1" } } : { title: c.title, open: true, scope: c.scope ?? { kind: "project", id: "p1", workspaceId: "w1" } }), createdBy: "user:u_ben", createdAt: 1, lastAt: 1, head: c.messages.length, members: c.members.map((m) => `user:${m}`), mine: c.members.includes("u_asha") ? [{ address: "user:u_asha", readSeq: c.read ?? 0, unread: c.messages.length - (c.read ?? 0) }] : [], origins: Object.fromEntries(c.members.map((m) => [`user:${m}`, c.outside?.includes(m) ? "local" : "org"])), names: Object.fromEntries(Object.entries(PEOPLE).filter(([id]) => !init.namesOfMembers || c.members.includes(id)).map(([id, n]) => [`user:${id}`, n])) });
   const channel = (title: string, members: string[]): Channel => { const c = { id: `c_${channels.length + 1}`, title, members, messages: [] }; channels.push(c); return c; };
   const say = (c: Channel, from: string, body: string, over: Record<string, unknown> = {}) => {
     const m = { id: `m_${c.id}_${c.messages.length + 1}`, conversation: c.id, seq: c.messages.length + 1, from: `user:${from}`, body, mentions: [], hops: 0, at: 1, ...over };
@@ -83,10 +83,18 @@ export function fakePortal(init: { /** As the Portal does: a conversation names 
         const hits = channels.filter((c) => c.members.includes("u_asha")).flatMap((c) => c.messages.filter((m) => (!q.by || m.from === `user:${q.by}`) && q.q.toLowerCase().split(" ").every((w) => String(m.body).toLowerCase().includes(w))).map((m) => ({ conversation: c.id, title: c.title, id: m.id, seq: m.seq, from: m.from, at: m.at, text: m.body, ...(m.via ? { via: m.via } : {}) }))).sort((a, b) => Number(b.at) - Number(a.at));
         return ok({ org: "o1", matches: hits.slice(0, Number(q.limit)), names: Object.fromEntries(Object.entries(PEOPLE).map(([id, n]) => [`user:${id}`, n])), more: hits.length > Number(q.limit), partial: init.partial === true });
       }
-      const [, id, what] = at.split("/");
+      const [, id, what, message] = at.split("/");
       const c = channels.find((x) => x.id === id);
       if (!c) return no({ status: 404, code: "not_found", message: "There is no such conversation." });
       if (!c.members.includes("u_asha")) return no({ status: 403, code: "forbidden", message: "You are not in this conversation.", reason: "not_a_member" });
+      if (what === "pins" && !init.oldPortal) return ok({ conversation: c.id, canPin: true, pins: c.pins ?? [] });
+      if (what === "pins" || (message && init.oldPortal)) return no({ status: 404, code: "not_found", message: "Not found." });
+      if (message) {
+        const m = c.messages.find((x) => x.id === message);
+        if (!m || m.from !== "user:u_asha") return no({ status: 403, code: "forbidden", message: "Only the person who wrote a message can change it." });
+        Object.assign(m, method === "DELETE" ? { body: "This message was taken back.", removed: 2, edited: undefined } : { body: body.body, edited: 2 });
+        return ok({ message: m });
+      }
       if (what !== "messages") return ok({ conversation: wire(c) });
       if (method === "GET") {
         const q = Object.fromEntries(query.split("&").map((x) => x.split("="))) as { since?: string; limit?: string };

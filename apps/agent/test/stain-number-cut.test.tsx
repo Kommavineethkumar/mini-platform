@@ -23,7 +23,7 @@ function must<T>(v: T | null | undefined, what = "value"): T {
 }
 
 /** The titles as the engine writes them (core/loop.ts `execDelegate`, `execDelegateParallel`, the hand-off). */
-const delegated = (task: string, label = "Sub-agent") => `${label} · ${task.replace(/\s+/g, " ").slice(0, 70)}`;
+const delegated = (task: string, label = "Helper") => `${label} · ${task.replace(/\s+/g, " ").slice(0, 70)}`;
 const parallel = (task: string) => task.replace(/\s+/g, " ").slice(0, 70);
 const handedTo = (task: string) => `Handed to Ops bot · ${task.replace(/\s+/g, " ").slice(0, 60)}`;
 
@@ -56,7 +56,7 @@ const delegateStep = (task: string, o: Partial<Step> = {}): Step => ({
 
 describe("the engine's cut", () => {
   it("leaves the first part of a number the shared rule no longer finds", () => {
-    expect(delegated(CARD)).toBe("Sub-agent · Book the ferry for the two of us on Saturday, paying by card 4242 4242");
+    expect(delegated(CARD)).toBe("Helper · Book the ferry for the two of us on Saturday, paying by card 4242 4242");
     expect(shownMasked(delegated(CARD))).toBe(delegated(CARD));
     expect(delegated(ROUTING)).toMatch(/routing 02100002$/);
   });
@@ -66,12 +66,12 @@ describe("cutNumberAt and titleMasked", () => {
   it("hide the digits a cut card number left and close the title", () => {
     const title = delegated(CARD);
     expect(cutNumberAt(title, CARD)).toBe(title.indexOf("4242"));
-    expect(titleMasked(title, CARD)).toBe("Sub-agent · Book the ferry for the two of us on Saturday, paying by card •••• ••••…");
-    expect(titleMasked(delegated(DOTTED), DOTTED)).toBe("Sub-agent · Book the ferry for the two of us on Saturday, paying by card ••••.••••…");
+    expect(titleMasked(title, CARD)).toBe("Helper · Book the ferry for the two of us on Saturday, paying by card •••• ••••…");
+    expect(titleMasked(delegated(DOTTED), DOTTED)).toBe("Helper · Book the ferry for the two of us on Saturday, paying by card ••••.••••…");
   });
 
   it("hide a labelled routing number the cut ran through", () => {
-    expect(titleMasked(delegated(ROUTING), ROUTING)).toBe("Sub-agent · Wire the deposit for the cabin to the bank account at routing ••••••••…");
+    expect(titleMasked(delegated(ROUTING), ROUTING)).toBe("Helper · Wire the deposit for the cabin to the bank account at routing ••••••••…");
   });
 
   it("read a role's label, a parallel task with no label and a hand-off the same way", () => {
@@ -93,13 +93,13 @@ describe("cutNumberAt and titleMasked", () => {
   it("leave a date, an order number, a title that was not cut and a number the cut left whole as before", () => {
     expect(cutNumberAt(delegated(DATE), DATE)).toBe(-1);
     expect(titleMasked(delegated(DATE), DATE)).toBe(delegated(DATE));
-    expect(titleMasked(delegated(WHOLE), WHOLE)).toBe("Sub-agent · Pay card •••• 4242 for the ferry on Saturday and then send m");
+    expect(titleMasked(delegated(WHOLE), WHOLE)).toBe("Helper · Pay card •••• 4242 for the ferry on Saturday and then send m");
     const short = "Pay card 4242 4242 4242 4242";
-    expect(titleMasked(delegated(short), short)).toBe("Sub-agent · Pay card •••• 4242");
+    expect(titleMasked(delegated(short), short)).toBe("Helper · Pay card •••• 4242");
     // Cut right after a whole number: the rule finds it in the title, as before.
     const exact = "Book the ferry for us on Saturday and pay by card: 4242 4242 4242 4242 and send the receipt";
     expect(delegated(exact)).toMatch(/card: 4242 4242 4242 4242$/);
-    expect(titleMasked(delegated(exact), exact)).toBe("Sub-agent · Book the ferry for us on Saturday and pay by card: •••• 4242");
+    expect(titleMasked(delegated(exact), exact)).toBe("Helper · Book the ferry for us on Saturday and pay by card: •••• 4242");
     expect(titleMasked("Pay card 4242 4242", undefined)).toBe("Pay card 4242 4242");
     expect(titleMasked("Read the notes", CARD)).toBe("Read the notes");
   });
@@ -117,7 +117,7 @@ describe("cutNumberAt and titleMasked", () => {
     expect(stepTitleMasked(other)).toBe(delegated(CARD));
     expect(stepTitleMasked({ ...other, subRunId: "sub_1" })).toMatch(/•••• ••••…$/);
     expect(stepTitleMasked({ ...other, virtual: "handoff" })).toMatch(/•••• ••••…$/);
-    expect(stepTitleMasked(delegateStep(CARD), (t) => t.toUpperCase())).toBe("SUB-AGENT · BOOK THE FERRY FOR THE TWO OF US ON SATURDAY, PAYING BY CARD •••• ••••…");
+    expect(stepTitleMasked(delegateStep(CARD), (t) => t.toUpperCase())).toBe("HELPER · BOOK THE FERRY FOR THE TWO OF US ON SATURDAY, PAYING BY CARD •••• ••••…");
   });
 });
 
@@ -176,7 +176,7 @@ describe("the thread", () => {
     const step = delegateStep(task, { subRunId: "sub_1" });
     const sub = { id: "sub_1", title: titleFrom(task), steps: [], status: "done", startedAt: 1 } as unknown as Run;
     await act(() => render(<NumbersMasked.Provider value={true}><SubagentCard step={structuredClone(step)} sub={sub} /></NumbersMasked.Provider>, root));
-    expect(must(root.querySelector(".sub-card")).getAttribute("aria-label")).toBe("Sub-task: Pay the ferry for Saturday with the company card ••••…");
+    expect(must(root.querySelector(".sub-card")).getAttribute("aria-label")).toBe("Helper: Pay the ferry for Saturday with the company card ••••…");
     noneShown(everything(root), "card by its run");
     await act(() => render(null, root));
     await act(() => render(<NumbersMasked.Provider value={true}><SubagentCard step={delegateStep(CARD, { subRunId: "sub_2" })} /></NumbersMasked.Provider>, root));
@@ -184,11 +184,11 @@ describe("the thread", () => {
     noneShown(everything(root), "card by its step");
     await act(() => render(null, root));
     await act(() => render(<SubagentCard step={structuredClone(step)} sub={sub} />, root));
-    expect(must(root.querySelector(".sub-card")).getAttribute("aria-label")).toBe(`Sub-task: ${titleFrom(task)}`);
+    expect(must(root.querySelector(".sub-card")).getAttribute("aria-label")).toBe(`Helper: ${titleFrom(task)}`);
   });
 
   it("names it so in the side panel's live line", () => {
-    expect(liveLine({ status: "running" }, [delegateStep(CARD, { status: "running" })])).toBe("Sub-agent · Book the ferry for the two of us on Saturday, paying by card •••• ••••…");
+    expect(liveLine({ status: "running" }, [delegateStep(CARD, { status: "running" })])).toBe("Helper · Book the ferry for the two of us on Saturday, paying by card •••• ••••…");
     expect(liveLine({ status: "running" }, [{ status: "running", title: "Pay card 4242 4242 4242 4242" }])).toBe("Pay card •••• 4242");
   });
 });
@@ -201,11 +201,11 @@ describe("the halted card", () => {
     } as unknown as Run;
     const before = structuredClone(run);
     const h = must(haltedSummary(run, 3, shownMasked));
-    // The card's quote cuts a long title again, after the digits are hidden.
-    expect(h.where).toContain("at routing •••••…”");
-    expect(h.where).toContain("paying by card •••• •…”");
+    // Each quote ends at the digits the cut left, all of them hidden.
+    expect(h.where).toContain("at routing ••••••••…”");
+    expect(h.where).toContain("paying by card •••• ••••…”");
     noneShown(h.where, "halted");
-    expect(must(haltedSummary(run)).where).toContain("paying by card 4242 4…”");
+    expect(must(haltedSummary(run)).where).toContain("paying by card 4242 4242”");
     expect(run).toEqual(before);
   });
 });

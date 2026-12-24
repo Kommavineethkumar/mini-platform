@@ -81,7 +81,11 @@
 
 /* The Actions menu sits over the list, at the foot's end, where its button is. */
 .lp-actions-away { position: absolute; inset: 0; z-index: 1; /* style-ok: over the list inside the launcher only */ }
-.lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ inset-inline-end: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
+.lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ inset-inline-end: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
+/* Its edge is the shadow's ring; the settings that draw no ring, or a faint one, get a line of their own. */
+:root[data-contrast="more"] .lp-actions { border: 1px solid var(--hair); }
+@media (prefers-contrast: more) { .lp-actions { border: 1px solid var(--hair); } }
+@media (forced-colors: active) { .lp-actions { border: 1px solid CanvasText; } }
 .lp-actions.top { bottom: auto; top: var(--sp-2); }
 .lp-actions-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
 .lp-actions-head input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-body)); }

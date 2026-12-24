@@ -58,7 +58,8 @@ function instant(x: unknown): number | null {
   const at = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
   return at.getMonth() === Number(m[2]) - 1 && at.getDate() === Number(m[3]) ? at.getTime() : null;
 }
-function slotOf(x: unknown): Slot | null {
+/** The time in one row of an answer of Schedule's, or null when it is not one. */
+export function slotOf(x: unknown): Slot | null {
   const { start: from, end: to } = rec(x);
   const start = instant(from), end = instant(to);
   return start !== null && end !== null && end > start ? { day: dayString(new Date(start)), stamp: from as string, start, end } : null;

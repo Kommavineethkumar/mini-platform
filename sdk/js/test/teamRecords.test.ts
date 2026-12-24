@@ -48,6 +48,8 @@ function office() {
         room.reject = (op) => state.refuse?.(name, op) ?? null;
         if (method === "DELETE") { room.drop(); announce(name, { deleted: true, head: 0, roomGeneration: room.roomGeneration }); return { ok: true, deleted: true }; }
         room.who = id;
+        // The Portal has one clock for all its rooms.
+        room.clock = Math.max(...[...rooms.values()].map((r) => r.clock));
         const res = await room.request(method, path, body);
         if (path.includes("/presence")) for (const p of people) p.host.hostEmit("portal.collab.presence", { orgId: "org_1", account: "acc_1", scope: { kind: "workspace", workspaceId: "ws_1" }, target: { kind: "collab", id: `dev.test.app/${name}` }, data: { peer: body } });
         if (method === "POST" && path.includes("/ops")) announce(name, { head: room.head, roomGeneration: room.roomGeneration, session: (body as { session?: string }).session });
@@ -371,11 +373,86 @@ describe("what is new since this person was last here", () => {
     await k.join(); await l.join(); await pass(5000);
     await s.store("deals").remove("a"); await pass(1000);
     await l.putBack("deals", "a"); await pass(10);
+    expect(k.news()).toMatchObject([{ by: "Lee", back: true, added: false }]);
     await l.store("deals").set("a", { name: "Acme, again", createdAt: 1 }); await pass(10);
     await k.putBack("deals", "a"); await pass(10);
     expect(await rowsOf(k)).toMatchObject([{ value: { name: "Acme, again" } }]);
-    expect(k.news()).toMatchObject([{ by: "Lee", back: true, added: false }]);
+    // Changed since: that is what is new, and what the record was before it.
+    expect(k.news()).toMatchObject([{ by: "Lee", added: false, was: { name: "Acme" }, value: { name: "Acme, again" } }]);
     expect(k.news()[0]).not.toHaveProperty("gone");
+    expect(k.news()[0]).not.toHaveProperty("back");
+  });
+  it("whoever removed a record hears that it was put back, and never of the removal", async () => {
+    const { kim, s, k } = await two();
+    await k.store("deals").remove("a"); await pass(5000);
+    expect(k.news()).toEqual([]);
+    k.close();
+    await s.putBack("deals", "a"); await pass(MIN);
+    const again = await kim.open(); await pass(1000);
+    expect(again.news()).toMatchObject([{ by: "Sam", back: true, value: { name: "Acme" } }]);
+  });
+  it("says who added a record and who else changed it, and calls one's own record changed, not added", async () => {
+    const o = office(), sam = o.person("sam"), kim = o.person("kim"), lee = o.person("lee");
+    const s = await sam.open(), k = await kim.open(), l = await lee.open();
+    await s.share({ copy: false });
+    await s.store("deals").set("a", { name: "Acme", createdAt: 1, addedById: "sam" }); await pass(10);
+    await k.join(); await l.join(); await pass(5000);
+    await k.store("deals").set("m", { name: "Mine", createdAt: Date.now(), addedById: "kim" }); await pass(10);
+    await s.store("deals").set("m", { name: "Mine", stage: "Won", createdAt: Date.now(), addedById: "kim" }); await pass(10);
+    expect(k.news()).toMatchObject([{ id: "m", by: "Sam", added: false, was: { name: "Mine" } }]);
+    await k.readNews();
+    const made = Date.now();
+    await s.store("deals").set("b", { name: "Beta", createdAt: made, addedById: "sam" }); await pass(10);
+    await l.store("deals").set("b", { name: "Beta", stage: "Won", createdAt: made, addedById: "sam" }); await pass(10);
+    await s.store("deals").set("a", { name: "Acme", stage: "Won", createdAt: 1, addedById: "sam" }); await pass(10);
+    await l.store("deals").set("a", { name: "Acme", stage: "Won", owner: "Kim", createdAt: 1, addedById: "sam" }); await pass(10);
+    expect(k.news().map((c) => [c.id, c.by, c.also, c.added])).toEqual([["a", "Lee", ["Sam"], false], ["b", "Sam", ["Lee"], true]]);
+    expect(k.news()[0]).toMatchObject({ was: { name: "Acme" } });
+  });
+  it("a record made earlier on a device that was offline is added, not changed", async () => {
+    const { kim, s, k } = await two();
+    await pass(5 * MIN);
+    await s.store("deals").set("a", { name: "Acme Ltd", createdAt: 1 }); await pass(5000);
+    await k.readNews();
+    await s.store("deals").set("old", { name: "From the train", createdAt: 5, addedById: "sam" }); await pass(1000);
+    expect(said(k)).toEqual(["Sam added From the train"]);
+    k.close();
+    const again = await kim.open(); await pass(1000);
+    expect(said(again)).toEqual(["Sam added From the train"]);
+    expect(again.news()[0]).not.toHaveProperty("was");
+  });
+  it("a device whose clock runs ahead misses nothing of what others do after its own change", async () => {
+    const { kim, s, k } = await two();
+    const last = kim.kv.store;
+    await k.store("deals").set("mine", { name: "Mine", createdAt: Date.now() + 9 * MIN, addedById: "kim" });
+    await pass(5000);
+    const seen = [...last].find(([key]) => key.endsWith("/visit"))?.[1] as { seen: number };
+    const there = await rowsOf(s);
+    expect(seen.seen).toBe(there.find((r) => r.id === "a")?.at);
+  });
+  it("an app that stays open with nothing new hardly writes, and its other window hears that the list was read", async () => {
+    const { kim, s, k } = await two();
+    const set = kim.host.host.kv.set;
+    let writes = 0;
+    kim.host.host.kv.set = (async (...a: Parameters<typeof set>) => { if (String(a[0]).startsWith("team/v1/")) writes++; return set(...a); }) as typeof set;
+    const other = await kim.open(); await pass(5000);
+    writes = 0;
+    await pass(25 * MIN);
+    expect(writes).toBeLessThan(6);
+    await s.store("deals").set("a", { name: "Acme Ltd", createdAt: 1 }); await pass(1000);
+    expect([k.state().news, other.state().news]).toEqual([1, 1]);
+    kim.host.host.post = (type, payload) => { const m = payload as { room: string; scopeKey: string; payload: unknown }; if (type === "collab.local") kim.host.local(m.room, m.scopeKey, m.payload); };
+    await k.readNews(); await pass(10);
+    expect([k.state().news, other.state().news]).toEqual([0, 0]);
+  });
+  it("what a person chose is not undone by a window that was only looking", async () => {
+    const { kim, k } = await two();
+    const other = await kim.open(); await pass(5000);
+    const set = kim.host.host.kv.set;
+    // A slow disk: whatever is written lands late.
+    kim.host.host.kv.set = (async (...a: Parameters<typeof set>) => { await new Promise((r) => setTimeout(r, 400)); return set(...a); }) as typeof set;
+    const left = k.leave(); await pass(6000); await left; await pass(20 * MIN);
+    expect([k.state().using, other.state().using]).toEqual(["mine", "mine"]);
   });
   it("a viewer sees what was removed and cannot put it back; a whole table that was deleted is not a list of removed records", async () => {
     const o = office(), sam = o.person("sam", "owner"), vic = o.person("vic", "viewer");
@@ -630,6 +707,98 @@ describe("working together", () => {
     await tick(60);
     expect(kim.state()).toMatchObject({ using: "mine", removed: true });
     expect(await rowsOf(kim)).toEqual([]);
+  });
+});
+
+describe("what people say about a record", () => {
+  const both = async (roleB: CollabRole = "member") => {
+    const o = office(), samP = o.person("sam"), sam = await samP.open(), kimP = o.person("kim", roleB), kim = await kimP.open();
+    await sam.share({ copy: false });
+    await sam.store("deals").set("a", { name: "Acme", createdAt: 1 });
+    await settle(); await kim.join(); await settle();
+    return { o, sam, samP, kim, kimP };
+  };
+  const lines = (t: TeamRecords, id = "a") => t.comments("deals", id).map((c) => `${c.mine ? "me" : c.by}: ${c.text}`);
+
+  it("reaches everyone who uses the records, oldest first, and only its writer can take it back", async () => {
+    const { sam, kim } = await both();
+    expect(kim.state().talk).toBe(true);
+    await sam.comment("deals", "a", "  Who calls them?  "); await settle();
+    await kim.comment("deals", "a", "I do."); await settle();
+    expect(lines(sam)).toEqual(["me: Who calls them?", "Kim: I do."]);
+    expect(lines(kim)).toEqual(["Sam: Who calls them?", "me: I do."]);
+    const [first] = kim.comments();
+    await expect(kim.uncomment(first?.key ?? "")).rejects.toThrow(/person who said it/);
+    await sam.uncomment(first?.key ?? ""); await settle();
+    expect(lines(kim)).toEqual(["me: I do."]);
+    // The record itself is as it was.
+    expect(await rowsOf(kim)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+  });
+
+  it("goes out of sight with its record, and comes back with it", async () => {
+    const { sam, kim } = await both();
+    await kim.comment("deals", "a", "Keep this one"); await settle();
+    await sam.store("deals").remove("a"); await settle();
+    expect([lines(sam), lines(kim)]).toEqual([[], []]);
+    await expect(kim.comment("deals", "a", "Why?")).rejects.toThrow("Someone removed this record.");
+    await kim.store("deals").set("a", { name: "Acme" }); await settle();
+    expect(lines(sam)).toEqual(["Kim: Keep this one"]);
+  });
+
+  it("nothing empty, too long, by a viewer, or while offline", async () => {
+    const { o, sam, kim } = await both("viewer");
+    await sam.comment("deals", "a", "Look"); await settle();
+    expect(lines(kim)).toEqual(["Sam: Look"]);
+    await expect(kim.comment("deals", "a", "Hi")).rejects.toThrow(/look at these records/);
+    await expect(sam.comment("deals", "a", "  ")).rejects.toThrow("Write your comment first.");
+    await expect(sam.comment("deals", "a", "x".repeat(1001))).rejects.toThrow(/1,000 letters, and this one has 1,001/);
+    o.state.up = false;
+    // The connection goes at that very moment: it waits, and says so. From then on it is known.
+    await sam.comment("deals", "a", "Just now"); await settle();
+    expect(sam.comments().at(-1)).toMatchObject({ text: "Just now", mine: true, waiting: true });
+    await expect(sam.comment("deals", "a", "Later")).rejects.toThrow(/offline/i);
+    o.state.up = true;
+    expect(JSON.stringify(o.room("comments")?.entries)).not.toContain("Later");
+  });
+
+  it("what is not a comment is not shown, and a Portal without that room leaves the records alone", async () => {
+    const { o, sam } = await both();
+    for (const [i, v] of [null, { t: "deals", r: "a" }, { t: "deals", r: "a", text: 4 }, { t: "deals", r: "a", text: "   " }, { t: "nowhere", r: "a", text: "Lost" }].entries()) o.room("comments")?.set(`x${i}`, v);
+    await sam.comment("deals", "a", "Fine"); await settle();
+    expect(sam.comments().map((c) => c.text)).toEqual(["Fine"]);
+  });
+
+  it("is deleted with the shared records, and leaves the device when sharing stops", async () => {
+    const { o, sam, kim, kimP } = await both();
+    await sam.comment("deals", "a", "Private to Design"); await settle();
+    expect(JSON.stringify([...kimP.kv.store])).toContain("Private to Design");
+    await sam.stop({}); await settle();
+    expect(kim.state()).toMatchObject({ using: "mine", talk: false });
+    expect(kim.comments()).toEqual([]);
+    expect(JSON.stringify([...kimP.kv.store])).not.toContain("Private to Design");
+    // Kept with the records, until an admin deletes them.
+    const boss = await o.person("bo", "admin").open();
+    await boss.deleteKept();
+    expect(JSON.stringify(o.room("comments")?.entries)).not.toContain("Private to Design");
+  });
+
+  it("is new to the others until they have read it, and never to its writer", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms), o = office(), samP = o.person("sam"), kimP = o.person("kim");
+      const sam = await samP.open(), kim = await kimP.open();
+      await sam.share({ copy: false }); await sam.store("deals").set("a", { name: "Acme", createdAt: 1 }); await pass(10);
+      await kim.join(); await pass(5000);
+      await sam.comment("deals", "a", "Can you call them, @Kim?"); await pass(10);
+      // One clock for every room, as on a real Portal.
+      expect(kim.news()).toMatchObject([{ table: "deals", id: "a", by: "Sam", added: false, value: { name: "Acme" }, said: { text: "Can you call them, @Kim?" } }]);
+      expect([kim.state().news, sam.state().news]).toEqual([1, 0]);
+      kim.close();
+      const again = await kimP.open(); await pass(5000);
+      expect(again.state().news).toBe(1);
+      await again.readNews();
+      expect(again.state().news).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 });
 

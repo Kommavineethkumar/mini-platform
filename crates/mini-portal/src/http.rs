@@ -57,6 +57,8 @@ pub(crate) struct Inner {
     pub knowledge: Arc<crate::knowledge::jobs::Jobs>,
     /// Webhook inboxes: their bounds, and which have a drain waiting (`/me/webhook-inboxes`, `/hooks/{key}`).
     pub webhook_inbox: crate::service::webhook_inbox::Hub,
+    /// Apps' own servers that run here for a whole workspace; off until started with `MINI_PORTAL_APP_SERVERS=1`.
+    pub app_servers: Arc<crate::app_servers::AppServers>,
 }
 
 impl PortalState {
@@ -97,6 +99,10 @@ impl PortalState {
         self.inner.review_provider.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    pub fn app_servers(&self) -> &Arc<crate::app_servers::AppServers> {
+        &self.inner.app_servers
+    }
+
     /// Federation's settings, keys, peer cache and outbox wake-up.
     pub fn federation(&self) -> &crate::federation::Federation {
         &self.inner.federation
@@ -126,6 +132,7 @@ impl PortalState {
             review_provider: Default::default(),
             knowledge: Arc::new(crate::knowledge::jobs::Jobs::new(knowledge_root)),
             webhook_inbox: Default::default(),
+            app_servers: Default::default(),
         };
         Self {
             store,
@@ -783,6 +790,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/projects/{pid}/research-packets/{packet}/reservations/{prepare}", get(read_packet_preparation))
         .merge(agent_progress_routes())
+        .merge(crate::app_servers::routes())
         .route("/projects/{pid}/research-packets/{packet}/corrections",
             get(list_packet_corrections).post(create_packet_correction).layer(DefaultBodyLimit::max(4096)))
         .route("/projects/{pid}/research-packets/{packet}/correction-requests/{request}",
@@ -984,6 +992,7 @@ pub fn router(state: PortalState) -> Router {
             "/tasks/{id}/comments",
             get(list_task_comments).post(add_task_comment),
         )
+        .route("/tasks/{id}/comments/read", post(read_task_comments))
         .route("/tasks/{id}/comments/{comment}/reactions", post(task_reaction))
         .route("/orgs/{org}/notifications", get(org_notifications))
         .route("/orgs/{org}/notifications/{id}/read", post(read_notification))
@@ -2858,6 +2867,7 @@ tx_handlers! {
     /// The snapshot must belong to the org in the path; anything else is not found.
     read snapshot_decisions(Path((org, id)): Path<(String, String)>) |tx, u| { let o = service::find_org(tx, &org)?; match tx.snapshot_by_id(&id)? { Some(sn) if sn.org_id == o.id => service::decisions::for_work(tx, u, DecisionLinkKind::Snapshot, &id), _ => Err(MiniError::not_found("Not found.")), } };
     read list_task_comments(Path(id): Path<String>) |tx, u| tasks::list_comments(tx, u, &id);
+    write read_task_comments(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReadIn>) |tx, u| tasks::read_comments(tx, u, &id, b);
     write add_task_comment(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::discussion::CommentInput>) |tx, u| tasks::discussion::add(tx, u, &id, b);
     write task_reaction(Path((id,comment)): Path<(String,String)>, JsonIn(b): JsonIn<tasks::discussion::ReactionInput>) |tx, u| tasks::discussion::react(tx,u,&id,&comment,b);
     read org_notifications(Path(org): Path<String>, Q(q): Q<InboxQ>) |tx, u| tasks::discussion::inbox(tx,u,&org,q.apps.as_deref() == Some("1"));

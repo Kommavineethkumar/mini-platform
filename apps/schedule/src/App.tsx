@@ -98,7 +98,7 @@ import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
-import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
+import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, bareId, sharedOrigin, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
 import { eventBack, eventText, eventToTask, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
@@ -140,6 +140,7 @@ import { comingSaid, leadSaid, talkSaid } from "./foldSaid";
 import { othersWith } from "./openWith";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
+import { eventSeed } from "./makeAppFrom";
 import { bindNoter, type Noter } from "./aroundPress";
 import { bindOpener, type Opener } from "./readyPress";
 import { openAll } from "./bringOpen";
@@ -203,11 +204,13 @@ const openMeetingLinks: NonNullable<EventDialogProps["openLinks"]> = (urls, name
 
 /** A line at the foot of the screen, where a dialog does not cover it. */
 const toast = (text: string, failed = false): void => { try { if (failed) mini.ui.toastError(text); else mini.ui.toast(text); } catch { /* not hosted */ } };
-/** What a room may hold of an event: a shared schedule never holds what the person set the time aside for, nor where they made it from. */
+/** What a room may hold of an event: a shared schedule never holds what the person set the time aside for, nor where they made it from,
+ *  unless that is a shape on this place's own board, which everyone there can open. */
 const keptIn = (target: Room, value: ScheduleEvent): ScheduleEvent => {
   if (target.scope.kind === "personal") return value;
-  const { from: _from, ...rest } = withoutAbout(value);
-  return rest;
+  const { from, ...rest } = withoutAbout(value), { workspaceId, projectId } = target.scope;
+  const shown = sharedOrigin(from, { workspace: bareId(workspaceId), project: projectId });
+  return shown ? { ...rest, from: shown } : rest;
 };
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -1294,6 +1297,12 @@ export function App() {
       }
       return;
     }
+    if (arrival.sent.everyone && rs.readOnly) {
+      taken();
+      settleArrival(arrival.key);
+      setNotice("Your role cannot add events for everyone here, so nothing was added.");
+      return;
+    }
     if (!canCreate) {
       if (!privateSettled) return;
       taken();
@@ -1312,6 +1321,9 @@ export function App() {
   /** The New event form for what was sent. With `whole`, all of it is one event, named as it was sent. */
   const openSent = (key: string, sent: Sent, many: Many, whole = false) => {
     const t = Date.now(), filled = sentDraft(whole ? { ...sent, words: false } : sent, { base: newDraft(t, undefined, defaultVisibility), now: t, weekStart });
+    // Said to be for everyone, but it is no place that everyone here can open: then it is this device's to remember, like any other.
+    const { from } = filled.draft;
+    if (from?.everyone && !sharedOrigin(from, { workspace: scope.workspaceId, project: scope.projectId })) { const { everyone: _all, ...mine } = from; filled.draft = { ...filled.draft, from: mine }; }
     // The week behind the form is the one the event would land in.
     setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));
     setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key, said: filled.said, from: sent, ...(isMany(many) ? { many } : {}) } });
@@ -1351,9 +1363,10 @@ export function App() {
   };
   const closeNew = (request: NewEvent) => { if (request.sent) settleArrival(request.sent.key); setOpen(null); };
 
-  /** The event with where it was made from: on it when nobody else can write there, else what this device kept, never what a shared one says. */
+  /** The event with where it was made from: on it when nobody else can write there or when everyone can go there, else what this device kept. */
   const withFrom = (s: Stored): ScheduleEvent => {
-    const own = s.private || scope.kind === "personal", from = own ? s.value.from : originOf(s.id), { from: _said, ...value } = s.value;
+    const own = s.private || scope.kind === "personal", told = own ? null : sharedOrigin(s.value.from, { workspace: scope.workspaceId, project: scope.projectId });
+    const from = own ? s.value.from : told ? { ...told, title: s.value.title } : originOf(s.id), { from: _said, ...value } = s.value;
     return from ? { ...value, from } : own ? s.value : value;
   };
 
@@ -1533,7 +1546,8 @@ export function App() {
   /** Remember, or forget, on this device where an event others see was made from. */
   const keepOrigin = (id: string, from: Origin | undefined) => keepOrigins([[id, from]]);
   const keepOrigins = (asked: [id: string, from: Origin | undefined][]) => {
-    const told = asked.filter(([id, from]) => from || origins.some(([k]) => k === id));
+    // What the event itself tells everyone is not remembered a second time.
+    const told = asked.map(([id, from]): [string, Origin | undefined] => [id, from?.everyone ? undefined : from]).filter(([id, from]) => from || origins.some(([k]) => k === id));
     if (told.length === 0) return;
     const add = (list: Origins) => told.reduce((l, [id, from]) => withOrigin(l, id, from), list);
     setOrigins(add);
@@ -2298,6 +2312,7 @@ export function App() {
     const team = scope.kind !== "personal", mine = s.private || !team, own = mine && !!s.value.about && s.value.attendees.length === 0, others = mine && s.value.about ? [] : othersWith(s.value, me);
     return use ? {
       use, own, shared: !s.private && team, recipe: { title: s.value.title, onlyMe: mine },
+      seed: () => (use.current() ? eventSeed(s.id, (s.private ? privateRoom : room)?.get(s.id)?.value ?? s.value, day, me, hour12) : null),
       topics: s.private ? null : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text),
       openWith: others.length > 0 ? { id: use.meeting.key, people: others, me, team, shared: !s.private && team, facts: use.facts, current: use.current } : null,
     } : null;
