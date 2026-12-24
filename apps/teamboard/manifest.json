@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1210,12 +1210,12 @@
     {
       "intent": "share.url",
       "title": "Add as a task",
-      "action": "teamboard.task.create.v1",
-      "map": {
-        "title": "$.title",
-        "notes": "{$.url}\n\n{$.excerpt}"
-      },
-      "result": { "view": "main", "params": { "task": "$.task.id" } }
+      "view": "main"
+    },
+    {
+      "intent": "share.text",
+      "title": "Add as tasks",
+      "view": "main"
     }
   ],
   "settings": [
