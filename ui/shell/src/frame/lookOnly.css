@@ -1,0 +1,6 @@
+/* What somebody who can only look reads in place of the controls (frame/LookOnly.tsx). */
+.look-only { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.look-only > p { flex: 1 1 12rem; min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.look-only > .btn { flex: none; }
+.look-only.on-shelf { padding: var(--sp-1) var(--sp-3) var(--sp-2); }
+.look-only.idisc-foot { flex-direction: row; }

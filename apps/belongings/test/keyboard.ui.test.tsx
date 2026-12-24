@@ -114,7 +114,7 @@ describe("the list of things", () => {
 describe("Enter in the forms", () => {
   it("adds a thing from the box for the day it was bought", async () => {
     await mount();
-    await press("Add thing");
+    await press("More details");
     await type("What is it", "Kettle");
     await key(field("Bought on"), "Enter");
     expect(top()).toBeNull();
@@ -134,7 +134,7 @@ describe("a button that takes itself away", () => {
   it("hands the keyboard to the next photo left out, not to nothing", async () => {
     drawing();
     await mount();
-    await press("Add thing");
+    await press("More details");
     await paste(png("good1.png"), png("good2.png"));
     await settle(20);
     await press("Leave out photo 2");

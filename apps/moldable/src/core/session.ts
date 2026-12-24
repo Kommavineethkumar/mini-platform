@@ -33,6 +33,8 @@ export interface Outcome { result: RunResult; printed: string[]; inspected: unkn
 export const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
 
 const builders = { text, code, list, table, tree, graph, bars, line, treemap, preview, typeName };
+// One and the same for every script, like the built-ins (lang/builtins.ts).
+for (const f of Object.values(builders)) Object.freeze(f);
 
 interface ViewArgs { title: string; priority: number; when?: (v: unknown) => unknown; build: (v: unknown) => unknown; together?: Together }
 

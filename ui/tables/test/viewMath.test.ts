@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { axisMarks, scaleOf, share, shortNumber, splitTime } from "../src/view/chartMath";
-import { colAt, edgesOf, fitWidths, forms, oneLine, pasted, sampleRows, sortWords, tallPlace, tallScroll, wordsPattern } from "../src/view/gridMath";
+import { colAt, edgesOf, fitWidths, forms, oneLine, pasted, sampleRows, sortWords, tallPlace, tallScroll, wantWidth, wordsPattern } from "../src/view/gridMath";
 
 describe("a table taller than a browser will draw", () => {
   const real = 56_000_000, most = 15_000_000, view = 600;
@@ -32,6 +32,10 @@ describe("columns", () => {
     expect(fitWidths([120, 900], [], 2_000)).toEqual([120, 560]);
     expect(fitWidths([120, 900], [undefined, 90], 2_000)).toEqual([120, 90]);
     expect(fitWidths([120, 900], [], 300)[1]).toBeLessThanOrEqual(186);
+  });
+  it("counts a hyphen as wide as a figure, as it is among figures of one width, so a date keeps its time", () => {
+    const pen = { cell: (t: string) => [...t].reduce((w, c) => w + (c === "0" ? 8 : 4), 0), head: () => 0 }, sheet = (text: string) => ({ rows: 1, columns: [{ name: "" }], text: () => text }) as unknown as Parameters<typeof wantWidth>[0];
+    expect(wantWidth(sheet("2026-12-24 09:00"), 0, pen)).toBe(14 * 8 + 2 * 4 + 26);
   });
   it("judges a column from rows all over the sheet", () => {
     const some = sampleRows(200_000);

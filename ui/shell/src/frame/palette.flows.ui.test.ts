@@ -18,6 +18,7 @@ import { usageInfo } from "../state/usage";
 import { formatShortcut } from "@mini/kit";
 import { PINS_KEY, PIN_KEY, palettePins } from "./palette/pins";
 import { tapActionsSeen } from "../state/recdoStore";
+import { PAGE_ROWS } from "./picker/keys";
 import { Palette } from "./Palette";
 
 const NOTES = "dev.mini.notes", BOARD = "dev.mini.teamboard", AGENT = "dev.mini.agent", MAIL = "dev.mini.mail";
@@ -179,11 +180,11 @@ describe("SRC-18: nothing matches", () => {
     await mount();
     await type("zzqx flurble");
     // The other apps are still being asked: nothing is said to be missing yet.
-    expect(root.querySelector(".pal-nomatch")?.textContent).toBe('Looking for "zzqx flurble" in your apps…');
-    await vi.waitFor(() => expect(root.querySelector(".pal-nomatch")?.textContent).toBe('Nothing in Mini matches "zzqx flurble".'));
+    expect(root.querySelector(".pal-nomatch")?.textContent).toBe('Looking for “zzqx flurble” in your apps…');
+    await vi.waitFor(() => expect(root.querySelector(".pal-nomatch")?.textContent).toBe('Nothing in Mini matches “zzqx flurble”.'));
     expect(sections().slice(0, 2)).toEqual(["Agent", "Web"]);
-    expect(rows().slice(0, 2)).toEqual(['Ask the agent: "zzqx flurble"', 'Search the web for "zzqx flurble"']);
-    await arrowTo('Search the web for "zzqx flurble"');
+    expect(rows().slice(0, 2)).toEqual(['Ask the agent: “zzqx flurble”', 'Search the web for “zzqx flurble”']);
+    await arrowTo('Search the web for “zzqx flurble”');
     await press("Enter");
     expect(open).toHaveBeenCalledWith("https://duckduckgo.com/?q=zzqx%20flurble", "_blank", "noopener,noreferrer");
     expect(paletteOpen.value).toBe(false);
@@ -193,7 +194,7 @@ describe("SRC-18: nothing matches", () => {
     apps.value = apps.value.filter((a) => (a as { id: string }).id !== AGENT);
     await mount();
     await type("zzqx");
-    expect(rows()).toContain('Search the web for "zzqx"');
+    expect(rows()).toContain('Search the web for “zzqx”');
     await type("archive");
     expect(root.querySelector(".pal-nomatch")).toBeNull();
     expect(rows().some((r) => r?.startsWith("Search the web"))).toBe(false);
@@ -527,8 +528,8 @@ describe("SRC-16: seed the bar from a selection", () => {
     select();
     await mount();
     await type("what day");
-    expect(rows()).not.toContain('Ask the agent: "what day"');
-    await arrowTo('Ask the agent: "what day", with the selected text');
+    expect(rows()).not.toContain('Ask the agent: “what day”');
+    await arrowTo('Ask the agent: “what day”, with the selected text');
     await press("Enter");
     await flush();
     const agent = layout.value.items.find((i) => i.appId === AGENT);
@@ -591,4 +592,15 @@ it("a typed web address leads with a row that opens it", async () => {
   expect(sections()[0]).toBe("Address");
   expect(rows()[0]).toBe("Open example.com/plans");
   expect(root.querySelector(".pal-nomatch")).toBeNull();
+});
+
+it("Page Down and Page Up go a screenful and stop at either end", async () => {
+  await mount();
+  const first = selected(), all = rows();
+  await press("PageDown");
+  expect(selected()).toBe(all[Math.min(PAGE_ROWS, all.length - 1)]);
+  await press("PageUp");
+  expect(selected()).toBe(first);
+  await press("PageUp");
+  expect(selected()).toBe(first);
 });

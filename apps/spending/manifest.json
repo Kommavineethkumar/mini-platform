@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.spending",
   "name": "Spending",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -34,6 +34,16 @@
     {
       "id": "storage.kv",
       "reason": "Keep what you write down, on this computer"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Read your bills and your part of shared costs, to say what is left of the month. It changes nothing there",
+      "actions": [
+        "bills.payments.v1",
+        "sharedcosts.mine.v1",
+        "sharedcosts.owed.v1",
+        "sharedcosts.groups.list.v1"
+      ]
     }
   ],
   "actions": [
@@ -181,7 +191,7 @@
     {
       "id": "spending.month.v1",
       "title": "See a month's spending",
-      "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent.",
+      "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent. With bills and shared costs counted too, use spending.overview.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -363,6 +373,515 @@
           "byCategory",
           "entries",
           "more",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.overview.v1",
+      "title": "See what is left, with bills and shared costs",
+      "description": "Answers money questions that need more than one app: what is left this month or of a budget, whether something still fits in it, what was spent in all, what is still to pay, and who owes what. Joins Spending, Bills and Shared costs, counts a payment that stands in two of them once, takes only the person's own part of a shared cost, and keeps each currency apart. The sums are worked out here: give them as they are with their parts from “text”, never add or convert yourself, and say what is in “notIncluded” and “maybeSame”. It only reads. It gives no advice about saving or investing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "Like 2026-12. Without it, this month."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The monthly limit set in Spending"
+          },
+          "left": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "limit - spent - billsToCome. Null without a limit"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of every amount beside it"
+          },
+          "inSpending": {
+            "type": "number",
+            "description": "The month's entries in Spending"
+          },
+          "entries": {
+            "type": "integer"
+          },
+          "paidBills": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "what": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "estimated": {
+                      "type": "boolean",
+                      "description": "An estimate, because the bill changes each time"
+                    }
+                  },
+                  "required": [
+                    "what",
+                    "amount"
+                  ]
+                },
+                "description": "The largest"
+              },
+              "more": {
+                "type": "integer",
+                "description": "Left out of items"
+              }
+            },
+            "required": [
+              "total",
+              "items",
+              "more"
+            ],
+            "description": "Paid, and not in Spending"
+          },
+          "sharedParts": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "what": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "estimated": {
+                      "type": "boolean",
+                      "description": "An estimate, because the bill changes each time"
+                    }
+                  },
+                  "required": [
+                    "what",
+                    "amount"
+                  ]
+                },
+                "description": "The largest"
+              },
+              "more": {
+                "type": "integer",
+                "description": "Left out of items"
+              }
+            },
+            "required": [
+              "total",
+              "items",
+              "more"
+            ],
+            "description": "The person's own part of shared costs, where it is not in Spending"
+          },
+          "countedOnce": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number",
+                "description": "Taken off the sum"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "amount"
+                  ]
+                },
+                "description": "What stood in two places. amount was taken off; 0 when it had not been added twice"
+              },
+              "more": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total",
+              "items",
+              "more"
+            ]
+          },
+          "spent": {
+            "type": "number",
+            "description": "inSpending + paidBills + sharedParts - countedOnce"
+          },
+          "billsToCome": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "what": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "estimated": {
+                      "type": "boolean",
+                      "description": "An estimate, because the bill changes each time"
+                    }
+                  },
+                  "required": [
+                    "what",
+                    "amount"
+                  ]
+                },
+                "description": "The largest"
+              },
+              "more": {
+                "type": "integer",
+                "description": "Left out of items"
+              }
+            },
+            "required": [
+              "total",
+              "items",
+              "more"
+            ]
+          },
+          "maybeSame": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text",
+                "amount"
+              ]
+            },
+            "description": "Two that may be the same payment. Counted as two: ask the person"
+          },
+          "otherCurrencies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "currency": {
+                  "type": "string",
+                  "description": "ISO 4217 code of every amount beside it"
+                },
+                "inSpending": {
+                  "type": "number",
+                  "description": "The month's entries in Spending"
+                },
+                "entries": {
+                  "type": "integer"
+                },
+                "paidBills": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "number"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "what": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "estimated": {
+                            "type": "boolean",
+                            "description": "An estimate, because the bill changes each time"
+                          }
+                        },
+                        "required": [
+                          "what",
+                          "amount"
+                        ]
+                      },
+                      "description": "The largest"
+                    },
+                    "more": {
+                      "type": "integer",
+                      "description": "Left out of items"
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "items",
+                    "more"
+                  ],
+                  "description": "Paid, and not in Spending"
+                },
+                "sharedParts": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "number"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "what": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "estimated": {
+                            "type": "boolean",
+                            "description": "An estimate, because the bill changes each time"
+                          }
+                        },
+                        "required": [
+                          "what",
+                          "amount"
+                        ]
+                      },
+                      "description": "The largest"
+                    },
+                    "more": {
+                      "type": "integer",
+                      "description": "Left out of items"
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "items",
+                    "more"
+                  ],
+                  "description": "The person's own part of shared costs, where it is not in Spending"
+                },
+                "countedOnce": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "number",
+                      "description": "Taken off the sum"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "amount"
+                        ]
+                      },
+                      "description": "What stood in two places. amount was taken off; 0 when it had not been added twice"
+                    },
+                    "more": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "items",
+                    "more"
+                  ]
+                },
+                "spent": {
+                  "type": "number",
+                  "description": "inSpending + paidBills + sharedParts - countedOnce"
+                },
+                "billsToCome": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "number"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "what": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "estimated": {
+                            "type": "boolean",
+                            "description": "An estimate, because the bill changes each time"
+                          }
+                        },
+                        "required": [
+                          "what",
+                          "amount"
+                        ]
+                      },
+                      "description": "The largest"
+                    },
+                    "more": {
+                      "type": "integer",
+                      "description": "Left out of items"
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "items",
+                    "more"
+                  ]
+                },
+                "maybeSame": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "amount"
+                    ]
+                  },
+                  "description": "Two that may be the same payment. Counted as two: ask the person"
+                }
+              },
+              "required": [
+                "currency",
+                "inSpending",
+                "entries",
+                "paidBills",
+                "sharedParts",
+                "countedOnce",
+                "spent",
+                "billsToCome",
+                "maybeSame"
+              ]
+            },
+            "description": "The same for amounts in other currencies. They are in none of the sums above"
+          },
+          "owed": {
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Who pays whom, as it stands today"
+              },
+              "balances": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string"
+                    },
+                    "youOwe": {
+                      "type": "number"
+                    },
+                    "owedToYou": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "youOwe",
+                    "owedToYou"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "lines",
+              "balances"
+            ]
+          },
+          "notIncluded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Apps and groups that could not be read, and why"
+          },
+          "text": {
+            "type": "string",
+            "description": "The whole answer in words: the sum, its parts, what was counted once and who owes what"
+          }
+        },
+        "required": [
+          "month",
+          "limit",
+          "left",
+          "currency",
+          "inSpending",
+          "entries",
+          "paidBills",
+          "sharedParts",
+          "countedOnce",
+          "spent",
+          "billsToCome",
+          "maybeSame",
+          "otherCurrencies",
+          "owed",
+          "notIncluded",
           "text"
         ]
       },

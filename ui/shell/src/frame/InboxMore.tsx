@@ -20,7 +20,7 @@ export const toggleMore = (key: string): void => { choosing.value = choosing.pee
 
 interface Choice { m: Mute; on: boolean; words: string }
 /** What can be muted from a row, and what of it is muted already. */
-function mutesOf(it: InboxItem): Choice[] {
+export function mutesOf(it: InboxItem): Choice[] {
   const thing = thingOf(it, noteWords, Date.now()), place = placeOf(contexts.value, it, Date.now());
   return [...(thing ? [{ m: thing, on: isMuted(thing), words: thingWords(it.note) }] : []), ...(place ? [{ m: place, on: isMuted(place), words: `all in ${place.title}` }] : [])];
 }

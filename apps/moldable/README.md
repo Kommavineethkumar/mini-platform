@@ -39,8 +39,8 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   view (`src/core/dataFile.ts`), opens in the inspector and becomes a variable named after the file until Moldable closes. A CSV
   cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text.
 - **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
-  a script cannot change what host code sees. A function it did not make itself (`[].slice`) cannot be given properties either:
-  host code calls `slice.call(...)` on its own objects.
+  a script cannot change what host code sees. A function it did not make itself (`[].slice`) takes no properties either, whichever way
+  they are put there: host code calls `slice.call(...)` on its own objects, and every script shares them.
 - **A script's output is words.** Every drawing is copied part by part with each word made a string (`asSpec` in
   `src/core/views.ts`), and so are error messages and example names. An object shaped like an element of the page would
   otherwise be drawn as one and hand the script the window.

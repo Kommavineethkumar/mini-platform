@@ -2,7 +2,7 @@
 // "Add to project…" from an app: what the app says to Mini's window, and only while Mini said it may.
 import { CARRY_MARK, PICK_LAB } from "@mini/types/projectPick";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { addToProject, carryToProject, endCarry, setCanAddToProject, watchProjectPick } from "../src/projectPick";
+import { addToProject, carryToProject, endCarry, putInProjectHere, setCanAddToProject, watchProjectPick } from "../src/projectPick";
 
 const said = vi.fn();
 const real = Object.getOwnPropertyDescriptor(window, "parent");
@@ -23,6 +23,15 @@ it("asks only while Mini offers it, and stops when it is taken back", () => {
   say({ name: PICK_LAB, args: { on: false } });
   addToProject([A]);
   expect(said).toHaveBeenCalledTimes(1);
+});
+
+it("puts one just made in the project the window is in, only while Mini offers it", () => {
+  putInProjectHere(A);
+  expect(said).not.toHaveBeenCalled();
+  setCanAddToProject(true);
+  putInProjectHere(LONG);
+  putInProjectHere({ ...A, more: 1 } as never);
+  expect(said).toHaveBeenCalledExactlyOnceWith({ mini: 1, type: "project.pick", items: [A], here: true }, "*");
 });
 
 it("says where the menu it was pressed in is, so the picker takes its place", () => {

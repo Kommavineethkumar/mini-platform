@@ -92,7 +92,8 @@ describe("which addresses", () => {
 
 describe("whether it is the page at all", () => {
   it("knows a robot check, a sign-in, a shell and a page that moved", () => {
-    expect(readingProblem(page(["Just a moment...", "Checking if the site connection is secure"]))).toBe("refused");
+    expect(readingProblem(page(["Just a moment...", "Checking if the site connection is secure"]))).toBe("human_check");
+    expect(readingProblem(page(["Access denied"]))).toBe("refused");
     expect(readingProblem(page(["Sign in to go on"], { password: true }))).toBe("sign_in");
     expect(readingProblem(page(["You need to enable JavaScript to run this app."]))).toBe("empty");
     expect(readingProblem(page([]))).toBe("empty");
@@ -122,7 +123,9 @@ describe("the schedule", () => {
   it("tries again sooner after a failure, then less and less, and does what the site asks", () => {
     const w = { every: 60 };
     expect([1, 2, 3, 4, 9].map((n) => nextAfterFail(w, n, "offline", 0) / MINUTE)).toEqual([20, 40, 120, 240, 1440]);
-    expect(nextAfterFail(w, 1, "gone", 0)).toBe(DAY);
+    expect([1, 2, 3].map((n) => nextAfterFail(w, n, "gone", 0) / MINUTE)).toEqual([20, 1440, 1440]); // once more to be sure, then once a day
+    expect(nextAfterFail(w, 7, "gone", 0, 0, 1)).toBe(20 * MINUTE); // sure of this one, not of what came before it
+    expect([nextAfterFail(w, 9, "no_connection", 0), nextAfterFail(w, 9, "blocked", 0)]).toEqual([15 * MINUTE, HOUR]);
     expect(nextAfterFail(w, 1, "slow_down", 0, 3 * DAY)).toBe(3 * DAY);
     expect(nextAfterFail({ every: 10080 }, 9, "offline", 0)).toBe(7 * DAY);
     expect([retryAfterMs("120", 0), retryAfterMs(undefined, 0), retryAfterMs("nonsense", 0)]).toEqual([120_000, 0, 0]);

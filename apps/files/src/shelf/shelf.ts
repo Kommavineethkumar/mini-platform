@@ -155,8 +155,8 @@ export function commentRows(rows: readonly Row[]): (Comment & { sending: boolean
 const fold = (text: string) => text.normalize("NFKC").toLocaleLowerCase();
 /** Whether `text` holds every word typed. */
 export const holdsWords = (text: string, query: string): boolean => { const all = fold(text); return fold(query).split(/\s+/).filter(Boolean).every((w) => all.includes(w)); };
-/** Files whose name, sharer or why holds every word typed. */
-export const filterRows = (rows: readonly SharedFile[], query: string): SharedFile[] => rows.filter((f) => holdsWords(`${f.name}\n${f.by.name}\n${f.why ?? ""}`, query));
+/** Files whose name, sharer, why or group holds every word typed. */
+export const filterRows = (rows: readonly SharedFile[], query: string, group?: (id: string) => string | undefined): SharedFile[] => rows.filter((f) => holdsWords(`${f.name}\n${f.by.name}\n${f.why ?? ""}\n${group?.(f.id) ?? ""}`, query));
 
 // ------------------------------------------------------------------ bytes
 

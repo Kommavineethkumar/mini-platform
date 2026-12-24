@@ -41,7 +41,7 @@ class Mini {
   }
   /** The same action as the open app runs it. */
   here<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
-    return (worker[action] as (i: unknown, c: unknown) => Promise<Actions[K]["output"]>)(input, this.groups.ctx(made));
+    return this.groups.run((ctx) => (worker[action] as (i: unknown, c: unknown) => Promise<Actions[K]["output"]>)(input, ctx), made, input as object);
   }
   undo(u: Undo): Promise<unknown> { return this.here(u.action as keyof Actions, u.input as never, { undo: true }); }
   async rows(): Promise<GroupRow[]> { return (await this.run("sharedcosts.groups.list.v1", { archived: true })).groups; }
@@ -249,6 +249,33 @@ describe("changes", () => {
     expect(await until(async () => (await cara.rows())[0])).toMatchObject({ trip: "trip1" });
     await asha.undo(linked.undo);
     await until(async () => (await ben.rows()).every((g) => !g.trip));
+  });
+  it("are not taken back by an undo from before a teammate's change, whatever this person did after it", async () => {
+    const mine = await asha.here("sharedcosts.group.update.v1", { group: flat, budget: 800 });
+    await until(async () => (await ben.rows()).some((g) => g.budget?.amount === 800));
+    const theirs = await ben.here("sharedcosts.group.update.v1", { group: flat, budget: 1500 });
+    await until(async () => (await asha.rows()).some((g) => g.budget?.amount === 1500));
+    const name = await asha.here("sharedcosts.group.update.v1", { group: flat, name: "Our flat" });
+    expect(await said(asha.undo(mine.undo as Undo))).toBe("A teammate changed this since, so it was not undone.");
+    expect((await asha.rows())[0]).toMatchObject({ name: "Our flat", budget: { amount: 1500 } });
+    // The last thing they did themselves can still be taken back.
+    await asha.undo(name.undo as Undo);
+    await until(async () => (await ben.rows()).some((g) => g.name === "Flat"));
+    // The group reads as Ben left it, so what he did can be taken back too.
+    await ben.undo(theirs.undo as Undo);
+    await until(async () => (await asha.rows()).some((g) => g.budget?.amount === 800));
+  });
+  it("to the budget reach everyone, and what was done names no amount", async () => {
+    ben.did.length = 0;
+    await ben.here("sharedcosts.group.update.v1", { group: flat, budget: "90,000" });
+    expect(await until(async () => (await asha.rows()).find((g) => g.budget))).toMatchObject({ id: flat, budget: { amount: 90_000 } });
+    const less = await asha.here("sharedcosts.group.update.v1", { group: flat, budget: 80_000 });
+    await until(async () => (await ben.rows()).some((g) => g.budget?.amount === 80_000));
+    await asha.undo(less.undo as Undo);
+    await until(async () => (await ben.rows()).some((g) => g.budget?.amount === 90_000));
+    await ben.here("sharedcosts.group.update.v1", { group: flat, budget: "" });
+    await until(async () => (await asha.rows()).every((g) => !g.budget));
+    expect(ben.did.map((d) => d.replace(`${flat} `, ""))).toEqual(["set a budget", "took away the budget"]);
   });
   it("to the day to settle up by reach everyone, and it is in the Schedule of who still owes", async () => {
     const ben_ = (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "";

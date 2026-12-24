@@ -66,7 +66,7 @@
 .wg-hd { display: flex; align-items: center; min-width: 0; flex: none; margin: 0 0 var(--sp-2); }
 /* The tools show while the card is pointed at or holds focus, so only then does the title leave them room. */
 .wg:not([data-split]):has(> .wg-tools):is(:hover, :focus-within) .wg-hd { padding-right: 52px; }
-.wg-chip { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-width: 0; height: 24px; padding: 0 var(--sp-25) 0 3px; border-radius: var(--r-pill); background: var(--wg-chip); box-shadow: var(--wg-pane-rim); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--wg-ink); }
+.wg-chip { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-width: 0; height: calc(24px * var(--text-scale, 1)); padding: 0 var(--sp-25) 0 3px; border-radius: var(--r-pill); background: var(--wg-chip); box-shadow: var(--wg-pane-rim); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--wg-ink); }
 /* A title with no icon before it keeps the same room on both sides. */
 .wg-chip > .wg-chip-t:first-child { padding-left: var(--sp-2); }
 .wg-chip-ic { width: 18px; height: 18px; flex: none; border-radius: var(--r-round); display: grid; place-items: center; overflow: hidden; color: var(--wg-ink-2); }
@@ -102,7 +102,8 @@
 .wv-cap { font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 .wv-list:not(.wv) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
-.wv-li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; border-bottom: .5px solid var(--wv-hair); }
+/* As faint as the lines between rows of a list in a card (--hair-0), in the colours of the widget it is on. */
+.wv-li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; border-bottom: .5px solid color-mix(in srgb, var(--wv-hair) 55%, transparent); }
 .wv-li:last-child { border-bottom: 0; }
 .wv-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 30px; padding: var(--sp-1) var(--sp-15); margin: 0 -6px; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; text-align: left; font: inherit; }
 button.wv-row { transition: background-color var(--dur-fast) var(--ease); }

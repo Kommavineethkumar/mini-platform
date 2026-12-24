@@ -31,6 +31,7 @@
 // Artifacts in --out: metrics.json, checks.json, summary.txt, portal-*.log, host-*.log, *.file.log (scrubbed). Credentials (setup code,
 // passwords, invite, shell, app and portal tokens) are never printed or written: redact() scrubs every value the harness saw,
 // and a last check greps --out for each one.
+import { browserMenuRow } from "./lib.mjs";
 import { measurePortalLoad, portalLoadPlan } from "./collab-load.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from "node:crypto";
@@ -3186,8 +3187,8 @@ async function browserWalkthrough() {
     const openDialog = async (v) => {
       await until("the Live walkthrough menu item", async () => {
         await v.page.getByTestId("band-more").click();
-        const item = v.page.getByRole("menuitem", { name: /Live walkthrough/ });
-        if (await item.count()) { await item.first().click(); return true; }
+        const item = await browserMenuRow(v.page, /Live walkthrough/);
+        if (item) { await item.click(); return true; }
         await v.page.keyboard.press("Escape");
         return false;
       }, 20000, 500);

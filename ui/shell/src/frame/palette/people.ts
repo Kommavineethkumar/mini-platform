@@ -44,19 +44,19 @@ export const callNow = (t: Together | null, now: number): CrossHit | undefined =
 
 /** Everything that can be done with someone, what Return does first. Only what works here: an app that is missing offers nothing. */
 export function personVerbs(r: PersonRow, t: Together | null, h: PeopleHave): PersonVerb[] {
-  const { person: p, want } = r, team = p.from === "team", kept = p.from === "kept", card = has(h, CARD_REACH) ? p.card : undefined, out: PersonVerb[] = [];
+  const { person: p, want } = r, team = p.from === "team", kept = p.from === "kept" ? p.id : p.kept, card = has(h, CARD_REACH) ? p.card : undefined, out: PersonVerb[] = [];
   const call = callNow(t, h.now);
   if (call) out.push({ id: "join", title: `Join “${call.title}” with them`, icon: "present", short: "join the call", does: { do: "join", hit: call } });
   if (team && h.portal) out.push({ id: "message", title: `Message ${first(p.name)}`, icon: "chat", short: "message them", does: { do: "open", app: "portal", params: { section: "messages", ...(t?.thread ? { conversation: t.thread.id } : { to: p.email ?? p.name }) } } });
-  if (kept) out.push({ id: "open", title: "Open in Keep in touch", icon: "user", short: "open", does: { do: "open", app: "kept", params: { person: p.id } } });
+  if (kept) out.push({ id: "open", title: "Open in Keep in touch", icon: "user", short: "open", does: { do: "open", app: "kept", params: { person: kept } } });
   if (p.card) out.push({ id: "card", title: "Open their contact card", icon: "user", short: "open", does: { do: "open", app: "contacts", params: { person: p.card.id } } });
   if (team && has(h, TASKS_LIST)) out.push({ id: "tasks", title: "See their tasks", icon: "kanban", short: "see their tasks", does: { do: "fill", text: `tasks for ${p.name}` } });
   if (team && has(h, TASK_CREATE)) out.push({ id: "assign", title: `Give ${first(p.name)} a task`, icon: "plus", short: "write the task", does: { do: "fill", text: `task for ${p.name}: ` } });
   if (has(h, EVENT_CREATE)) out.push({ id: "plan", title: "Plan a call with them", icon: "cal", short: "plan a call", does: { do: "fill", text: `call with ${p.name} ` } });
   if (!h.standalone && p.at) out.push({ id: "goto", title: `Go to ${p.at}`, icon: "right", short: "go to it", does: { do: "goto", id: p.id } }, { id: "follow", title: `Follow ${first(p.name)}`, icon: "users", short: "follow them", does: { do: "follow", id: p.id } });
   if (p.email) out.push({ id: "email", title: "Copy their email", icon: "copy", short: "copy it", does: { do: "copy", text: p.email, said: `Copied ${first(p.name)}’s email.` } });
-  if (kept && t?.phone) out.push({ id: "phone", title: "Copy their phone number", icon: "copy", short: "copy the number", does: { do: "contact", field: "phone", id: p.id } });
-  if (kept && t?.email) out.push({ id: "email", title: "Copy their email", icon: "copy", short: "copy the email", does: { do: "contact", field: "email", id: p.id } });
+  if (kept && t?.phone) out.push({ id: "phone", title: "Copy their phone number", icon: "copy", short: "copy the number", does: { do: "contact", field: "phone", id: kept } });
+  if (kept && t?.email && !p.email) out.push({ id: "email", title: "Copy their email", icon: "copy", short: "copy the email", does: { do: "contact", field: "email", id: kept } });
   // One way to do each thing: what the team lists or Keep in touch holds comes before the card.
   const lacks = (id: string): boolean => !out.some((v) => v.id === id);
   if (card?.phone && lacks("phone")) out.push({ id: "phone", title: "Copy their phone number", icon: "copy", short: "copy the number", does: { do: "reach", field: "phone", id: card.id } });
@@ -102,7 +102,7 @@ export function taskFor(m: Named | null, actions: readonly ActionInfo[], now: nu
 
 /** The apps that hold people, and the rows of the same person among the things found in those apps. */
 export const KEPT_APP = "dev.mini.keepintouch", CONTACTS_APP = "dev.mini.people";
-const inTheirApp = (p: FoundPerson): string[] => [...(p.from === "kept" ? [`thing:${KEPT_APP}:${p.id}`] : []), ...(p.card ? [`thing:${CONTACTS_APP}:${p.card.id}`] : [])];
+const inTheirApp = (p: FoundPerson): string[] => [...(p.from === "kept" || p.kept ? [`thing:${KEPT_APP}:${p.kept ?? p.id}`] : []), ...(p.card ? [`thing:${CONTACTS_APP}:${p.card.id}`] : [])];
 
 const taskItem = (h: CrossHit): PaletteItem => ({ id: h.id, kind: "task", title: h.title, sub: h.sub, icon: "kanban", data: h });
 const LEADING: ReadonlySet<string> = new Set(["calc", "quicklink"]);

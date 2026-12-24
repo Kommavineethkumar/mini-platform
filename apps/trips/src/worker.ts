@@ -4,7 +4,7 @@ import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { nextWidget, openScreen, tripChoices, type Glimpse } from "./cards";
 import {
-  compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, NAME_MAX, parseDay, parsePackLine, parsePlanLine, pickByName, plural, problem, putBack, rowOf, setAside, takeOut, TRIPS_MAX, withBooking, withPack, withPlan, withTrip, written,
+  compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, NAME_MAX, parseDay, parsePackLine, parsePlanLine, noteChanged, pickByName, plural, problem, putBack, rowOf, setAside, takeOut, TRIPS_MAX, withBooking, withPack, withPlan, withTrip, written,
   bringsOf, FOR_MAX, forSelf, isFor, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Teammate, type Trip, type TripFields, type TripRow, type TripTeam, type Todo,
 } from "./core";
 import { addDays, dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
@@ -107,7 +107,7 @@ function named(ctx: WorkerCtx, ref: unknown): Promise<TripRow> {
 /** Changes what is in a trip. What `ids` names is kept as it was, and the undo brings it back. */
 async function edit<T>(ctx: WorkerCtx, ref: unknown, title: string, work: (c: Contents, trip: Trip, keep: (ids: readonly string[]) => Contents) => { contents: Contents; out: T }): Promise<T & { undo: Undo }> {
   const { id } = await which(ctx, ref), key = newId(), day = today();
-  const out = await change(ctx, id, (trip, c) => { const r = work(c, trip, (ids) => setAside(c, ids, key, day)); return { contents: full(r.contents), out: r.out }; });
+  const out = await change(ctx, id, (trip, c) => { const r = work(c, trip, (ids) => setAside(c, ids, key, day)); return { contents: noteChanged(full(r.contents), key), out: r.out }; });
   return { ...out, undo: { action: "trips.putback.v1", input: { trip: id, key }, title } };
 }
 const undoAdded = (trip: string, items: readonly string[], title: string): Undo => ({ action: "trips.remove.v1", input: { trip, items }, title });
@@ -262,8 +262,10 @@ export default defineWorker<Actions>({
     if (moveOnly !== undefined && !Array.isArray(moveOnly)) throw problem("Give what to move as a list of ids.");
     const { before, after, moved } = await change(ctx, id, (trip, c) => {
       const next = withTrip(trip, fields), days = movePlan === true && trip.from && next.from ? daysBetween(trip.from, next.from) : 0;
-      const moved = days ? c.plan.filter((p) => p.day && (moveOnly?.includes(p.id) ?? true)).map((p) => p.id) : [];
-      return { trip: next, ...(moved.length ? { contents: { ...c, plan: c.plan.map((p) => (p.day && moved.includes(p.id) ? { ...p, day: addDays(p.day, days) } : p)) } } : {}), out: { before: trip, after: next, moved } };
+      // What is done already keeps the day it was due.
+      const moved = days ? [...c.plan.filter((p) => p.day), ...c.todo.filter((t) => t.day && (moveOnly || !t.done))].map((x) => x.id).filter((x) => moveOnly?.includes(x) ?? true) : [];
+      const shift = <T extends { id: string; day?: string }>(all: T[]): T[] => all.map((x) => (x.day && moved.includes(x.id) ? { ...x, day: addDays(x.day, days) } : x));
+      return { trip: next, ...(moved.length ? { contents: { ...c, plan: shift(c.plan), todo: shift(c.todo) } } : {}), out: { before: trip, after: next, moved } };
     });
     const was = { name: before.name, from: before.from ?? "", to: before.to ?? "", when: before.when ?? "", places: before.places ?? "", note: before.note ?? "" };
     return { trip: rowOf(after, today()), undo: { action: "trips.update.v1", input: { trip: id, ...was, ...(moved.length ? { movePlan: true, moveOnly: moved } : {}) }, title: `Change “${before.name}” back` } };
@@ -337,7 +339,7 @@ export default defineWorker<Actions>({
       if (same(old, next)) return { out: { out: todoOut(old, team) } };
       return {
         // A tick is its own way back, so a list ticked quickly does not push out what else can be brought back.
-        contents: { ...(ticked ? c : setAside(c, [old.id], key, day)), todo: swap(c.todo, next) },
+        contents: ticked ? { ...c, todo: swap(c.todo, next) } : noteChanged({ ...setAside(c, [old.id], key, day), todo: swap(c.todo, next) }, key),
         out: { out: todoOut(next, team), undo: ticked ? { action: "trips.todo.update.v1", input: { trip: id, item: old.id, done: !done }, title: done ? "Untick again" : "Tick again" } : { action: "trips.putback.v1", input: { trip: id, key }, title: "Change it back" } },
       };
     });

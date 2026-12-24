@@ -710,6 +710,9 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 /* Wrap up the day (Labs, ui/WrapUpCard.tsx): one card above the grid in the late afternoon, and what it leaves for the next day.
    The light in its corner is low sun: it is there while something is left to settle and goes down when nothing is. */
 .wu { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); max-width: 1400px; margin: 0 auto var(--sp-3); }
+/* While both this and Team today are folded to a button, the two share one line. */
+.wu:has(> .btn:only-child):has(+ .setup-wrap), .wu:has(> .btn:only-child) + .setup-wrap { display: inline-flex; margin-inline: 0 var(--sp-1); }
+.wu:has(> .btn:only-child):has(+ .setup-wrap) { margin-inline-start: max(0px, calc((100% - 1400px) / 2)); }
 .wu:empty { display: none; }
 .wu-card { position: relative; overflow: clip; box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5) var(--sp-5); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: mini-fade var(--dur-enter) var(--ease) both; }
 .wu-card::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(75% 130% at 100% 0, color-mix(in srgb, var(--warn) 13%, transparent), transparent 72%); transition: opacity var(--dur-slow) var(--ease); }

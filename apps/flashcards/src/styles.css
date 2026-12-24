@@ -103,6 +103,13 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .check .do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .checked { font-size: var(--fs-sm); }
 .asked-card { display: grid; gap: var(--sp-1); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
+/* The deck has a card for what is being written. */
+.twins { display: grid; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
+.twins > p { font-size: var(--fs-sm); color: var(--muted); }
+.twins li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-3); }
+.twins li + li { padding-top: var(--sp-1); }
+.twins li .muted { font-size: var(--fs-sm); }
+.twins li > div { min-width: 0; }
 /* What a card said before, and the cards that were taken out. */
 .before { display: grid; gap: var(--sp-1); }
 .before h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
@@ -177,3 +184,9 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
   .side { font-size: calc(var(--fs-head) * 1.4); }
 }
 @media (hover: none) { :is(.answers, .choices) .kbd, .hint-keys { display: none; } }
+
+/* A card to try, before there is a deck: the look of one in a review, and smaller. */
+.try { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); box-sizing: border-box; width: min(400px, 100%); min-height: calc(236px * var(--text-scale)); margin: var(--sp-6) auto 0; padding: var(--sp-5); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); text-align: center; }
+.try > .muted { font-size: var(--fs-sm); }
+.try .answer { padding-top: var(--sp-3); }
+.try .do { justify-content: center; }

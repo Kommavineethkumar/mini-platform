@@ -297,7 +297,7 @@ export async function answerThread(item: DiscussedItem, text: string, clientId: 
 /** Resolve, reopen, or take back who it is with. Null when done, else why not. */
 export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Promise<string | null> {
   if (!t.conversation) return null;
-  try { await changeEntry(t.item, t.conversation, kind === "resolve" ? { kind, at: Date.now(), by: meIn(t.item.scope) } : { kind }); }
+  try { await changeEntry(t.item, t.conversation, kind === "reopen" ? { kind } : { kind, at: Date.now(), by: meIn(t.item.scope) }); }
   catch (e) { return explain(e); }
   // Settled by this person themselves: no news when they are back.
   if (kind !== "reopen") forgetHanded(t.item);

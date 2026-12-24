@@ -34,11 +34,11 @@ it("looks a dropped file over first, follows what is left out, writes once, and 
 
 it("says when a file cannot be read, and offers another", async () => {
   await mount(App, []);
-  await drop("picture.png", "%PNG\u0000\u0001");
+  await drop("contacts.vcf", "%PNG\u0000\u0001");
   expect(says()).toContain("This file could not be read");
   expect(button("Choose another file…")).toBeTruthy();
   await press("Close");
-  expect(button("Add someone")).toBeTruthy();
+  expect(button("Import a contacts file")).toBeTruthy();
 });
 
 const pair = () => [

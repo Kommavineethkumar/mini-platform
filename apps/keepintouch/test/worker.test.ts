@@ -137,6 +137,14 @@ describe("notes and gift ideas", () => {
     await expect(run("keepintouch.note.add.v1", { id, text: "  " })).rejects.toThrow("Write what is worth remembering");
     await expect(run("keepintouch.gift.add.v1", { id, idea: "" })).rejects.toThrow("Write the gift idea");
   });
+  it("say whose address is one that was asked for, and no other address", async () => {
+    const { id } = await add("Sam Lee", { email: "Sam@Acme.test" });
+    await add("Sam Ortiz", { email: "ortiz@home.test" });
+    const { people } = await run("keepintouch.people.search.v1", { query: "sam", emails: ["sam@acme.test", "nobody@acme.test"] });
+    expect(people.map((p) => [p.name, p.is])).toEqual([["Sam Lee", "sam@acme.test"], ["Sam Ortiz", undefined]]);
+    expect(people[0]?.id).toBe(id);
+    expect(JSON.stringify(people)).not.toContain("ortiz@");
+  });
   it("are found by a word in them", async () => {
     const { id } = await add("Priya", { note: "Moving in March" });
     await add("March Adams");

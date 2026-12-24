@@ -76,7 +76,7 @@ describe("Dashboard Ask the Agent", () => {
     try {
       await type("My first question");
       await act(() => { submit(); submit(); });
-      expect(ask.mock.calls).toEqual([["My first question"]]);
+      expect(ask.mock.calls).toEqual([["My first question", undefined, true]]);
       await type("My next private question");
       await act(async () => { finish("cancelled"); await Promise.resolve(); });
       expect(input().value).toBe("My next private question");
@@ -100,7 +100,7 @@ describe("Dashboard Ask the Agent", () => {
         input().dispatchEvent(permitted);
         expect(permitted.defaultPrevented).toBe(false);
       }
-      expect(ask.mock.calls).toEqual([["Keep the original after cancel"]]);
+      expect(ask.mock.calls).toEqual([["Keep the original after cancel", undefined, true]]);
       await act(async () => { input().dispatchEvent(key("Enter")); await Promise.resolve(); });
       expect(ask).toHaveBeenCalledTimes(2);
       const newline = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
@@ -120,7 +120,7 @@ describe("Dashboard Ask the Agent", () => {
         field.dispatchEvent(new Event("input", { bubbles: true }));
         submit(); submit();
       });
-      expect(ask.mock.calls).toEqual([["Final question"]]);
+      expect(ask.mock.calls).toEqual([["Final question", undefined, true]]);
       expect(input().value).toBe("Final question");
     } finally { s.dispose(); }
   });
@@ -130,7 +130,7 @@ describe("Dashboard Ask the Agent", () => {
     const s = await mountAsk(ask);
     try {
       await act(() => button(/^What needs my attention today/)?.click());
-      expect(ask.mock.calls).toEqual([["What needs my attention today?"]]);
+      expect(ask.mock.calls).toEqual([["What needs my attention today?", undefined, true]]);
       await type("Leave this draft here");
       expect(button(/^What needs my attention today/)).toBeUndefined();
       expect(button(/^Note$/)).toBeDefined();

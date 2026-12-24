@@ -1,8 +1,9 @@
-import { Button, Dialog, Icon, ToastStack, type StackToast } from "@mini/kit";
+import { Button, Dialog, Icon, TextArea, ToastStack, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
 import { keepAsk, type Loss } from "../core/app/keeps";
-import { lossesIn } from "../core/published";
+import { MAX_NEWS } from "../core/app/news";
+import { lossesIn, newsToTell } from "../core/published";
 import type { Draft } from "../core/types";
 import { LossNote } from "./LossNote";
 import { forLocalInstall, randomHex } from "./PublishMenu";
@@ -32,12 +33,13 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function ShareButton(p: ShareButtonProps) {
   const [working, setWorking] = useState(false);
   const [toast, setToast] = useState<StackToast | null>(null);
-  /** The people it is shared with would stop seeing these: asked about before anything is packed. */
-  const [losses, setLosses] = useState<Loss[] | null>(null);
+  /** People have an earlier version: what is new in this one, and what they would stop seeing, before anything is packed. */
+  const [next, setNext] = useState<{ losses: Loss[]; asked: string[] } | null>(null);
+  const [text, setText] = useState("");
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // The check reads one version of one app: when that changes, what it was going to share is no longer what is on screen.
-  useEffect(() => { run.current?.abort(); setWorking(false); setLosses(null); }, [p.draft.projectId, p.draft.app?.html]);
+  useEffect(() => { run.current?.abort(); setWorking(false); setNext(null); }, [p.draft.projectId, p.draft.app?.html]);
 
   // Mini's window takes the keyboard out of this frame, and WebKit then forgets which button had it. When the frame has it
   // again and nothing here does, it goes back to Share.
@@ -58,9 +60,9 @@ export function ShareButton(p: ShareButtonProps) {
   const theirs = p.draft.sent?.find((x) => x.out?.includes("shared") || x.out?.includes("file"));
   const start = async (sure = false) => {
     if (working) return;
-    const lost = sure ? [] : lossesIn(p.draft, theirs);
-    if (lost.length > 0) { setLosses(lost); return; }
-    setLosses(null);
+    const news = newsToTell(p.draft, theirs);
+    if (news && !sure) { setText(news.text); setNext({ losses: lossesIn(p.draft, theirs), asked: news.asked }); return; }
+    setNext(null);
     run.current?.abort();
     const ctl = new AbortController();
     run.current = ctl;
@@ -77,7 +79,7 @@ export function ShareButton(p: ShareButtonProps) {
         }
       }
       const { sendingOf } = await import("../core/sending");
-      const out = await sendingOf(d, forLocalInstall(d, (p.hex ?? randomHex)()));
+      const out = await sendingOf(d, forLocalInstall(d, (p.hex ?? randomHex)()), true, news ? { text, before: news.before } : undefined);
       if (ctl.signal.aborted) return;
       p.keep(out.draft);
       away.current = true;
@@ -95,13 +97,21 @@ export function ShareButton(p: ShareButtonProps) {
       <Button size="sm" class="bd-work-share" label="Share" title="Give this app to other people" haspopup="dialog" busy={working} disabled={p.busy} onClick={(e) => { button.current = e.currentTarget as HTMLButtonElement; void start(); }}>
         <Icon name="share" size={14} /><span class="bd-work-share-word">{working ? "Checking…" : "Share"}</span>
       </Button>
-      {losses && (
-        <Dialog title="Share this version?" width={440} onClose={() => setLosses(null)}
-          footer={<>
+      {next && (
+        <Dialog title="Share this version?" width={460} onClose={() => setNext(null)}
+          footer={next.losses.length > 0 ? <>
             <Button onClick={() => { void start(true); }}>Share anyway</Button>
-            {p.onAsk && <Button kind="primary" onClick={() => { const l = losses; setLosses(null); p.onAsk?.(keepAsk(l)); }}>Ask Builder to keep it</Button>}
+            {p.onAsk && <Button kind="primary" onClick={() => { const l = next.losses; setNext(null); p.onAsk?.(keepAsk(l)); }}>Ask Builder to keep it</Button>}
+          </> : <>
+            <Button onClick={() => setNext(null)}>Cancel</Button>
+            <Button kind="primary" onClick={() => { void start(true); }}>Share</Button>
           </>}>
-          <LossNote losses={losses} />
+          <div class="bd-share-next">
+            {next.losses.length > 0 && <LossNote losses={next.losses} />}
+            <TextArea label="What is new in it? (optional)" value={text} rows={3} maxLength={MAX_NEWS} onInput={setText} placeholder="For example: you can give each task a due date"
+              hint="People who have the app read this once at its top, after they update." />
+            {next.asked.length > 0 && <div class="muted small"><p>What you asked for since the version they have. Only you see this:</p><ul>{next.asked.map((a, i) => <li key={i}>{a}</li>)}</ul></div>}
+          </div>
         </Dialog>
       )}
       {toast && <ToastStack items={[toast]} label="Share" onDismiss={() => setToast(null)} />}

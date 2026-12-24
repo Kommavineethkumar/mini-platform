@@ -20,6 +20,7 @@ import { AGENT_REFUSED, collecting, collectPage, collectPicture, collectWords, P
 import { addToCollection, collections, collectionsStatus, lastCollection, loadCollections, openedCollection } from "./collections";
 import { COLLECTIONS_MAX, newCollection, PICTURES_TOTAL_MAX, PICTURE_SIZE_MAX, type Collection } from "./core/collections";
 import { KV } from "./core/types";
+import { openMenuGroup } from "./test-support/moreMenu";
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const need = <T>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`Expected ${what} to exist.`); return v; };
@@ -353,8 +354,8 @@ describe("the Collections page", () => {
     const menu = () => [...document.querySelectorAll<HTMLElement>('[aria-label="More"] [role="menuitem"]')].map((e) => e.querySelector(".t")?.textContent);
     expect(menu()).not.toContain("Collections");
     await tap("More…");
-    const all = menu();
-    expect(all).toContain("Add to collection…");
+    await openMenuGroup("Save from this page");
+    expect(menu()).toContain("Add to collection…");
     await tap("Collections");
     expect(tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId)?.url).toBe("mini://collections");
     expect(collectionsStatus.value).toBe("ready");

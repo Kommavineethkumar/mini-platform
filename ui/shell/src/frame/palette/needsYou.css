@@ -1,0 +1,2 @@
+/* What a teammate wrote, beside the list: a few lines of it. */
+.pal-need-said { max-height: 9lh; overflow-y: auto; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }

@@ -1,7 +1,7 @@
 // The page script behind a price in an open tab: the words the page shows, line by line, which amounts are struck through, the sizes it
 // draws, and what the shop states in its own data. It only reads: nothing is pressed, chosen, sent or changed, and nothing a person
 // typed is read (`COMMON`, the live cards' own rules). What it answers is checked again by `shopPage` below.
-import { PATH_FN, validSelector } from "../../elementView";
+import { PATH_FN, validSelector } from "../../core/elementPath";
 import { COMMON } from "../../core/siteCardScript";
 import type { ShopPage } from "./read";
 

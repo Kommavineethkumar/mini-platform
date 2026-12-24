@@ -50,7 +50,7 @@ Mini comes with a made-up company, Acme, so you can see an organisation workspac
    ```sh
    target/release/mini
    ```
-3. In Mini, open **Settings › Accounts › Connect a portal**. Enter `http://127.0.0.1:7421`, `admin@acme.test` and the password from step 1.
+3. In Mini, open **Settings › Accounts › Join an organisation**. Enter `http://127.0.0.1:7421`, `admin@acme.test` and the password from step 1.
 4. Use the workspace switcher in the sidebar to move between **Personal** and **Acme › Engineering › Mini 1.4**. ("Mini 1.4" is a demo project name, not the app version.)
 
 When you are done, press Ctrl-C in the portal terminal to stop it.

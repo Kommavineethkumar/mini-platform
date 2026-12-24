@@ -12,6 +12,9 @@ describe("the checks (shared with the shell)", () => {
   });
   it("makes a title one line of plain text, cuts it, and drops other fields", () => {
     expect(parseSharedItem({ key: "b1", title: "  Launch\n plan\u202e ", params: { path: "/etc" } })).toEqual({ key: "b1", title: "Launch plan" });
+    // The other marks that turn or hide text, and the blank letters that make a title of nothing.
+    expect(parseSharedItem({ key: "b1", title: "La\u061cun\u00adch\u180e" })?.title).toBe("Launch");
+    expect(parseSharedItem({ key: "b1", title: "\u3164\u115f\u1160\uffa0\u2800" })).toBeNull();
     expect(parseSharedItem({ key: "b1", title: "é".repeat(400) })?.title).toHaveLength(SHARED_TITLE_MAX);
     for (const bad of [null, "b1", { key: "b1" }, { key: "b1", title: " \n " }, { title: "x" }]) expect(parseSharedItem(bad)).toBeNull();
   });

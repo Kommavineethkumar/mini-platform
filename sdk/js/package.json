@@ -18,7 +18,6 @@
     "@mini/types": "workspace:*"
   },
   "devDependencies": {
-    "@preact/preset-vite": "2.10.6",
     "@types/node": "^26.6.6",
     "@types/ws": "^8.18.2",
     "fflate": "^0.8.3",
@@ -92,6 +91,10 @@
     "./broughtFile": {
       "types": "./src/broughtFile.ts",
       "default": "./src/broughtFile.ts"
+    },
+    "./startWith": {
+      "types": "./src/startWith.ts",
+      "default": "./src/startWith.ts"
     },
     "./kept": {
       "types": "./src/kept.ts",
@@ -230,7 +233,6 @@
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",
   "peerDependencies": {
-    "@preact/preset-vite": "^2",
     "vite": "^7"
   }
 }

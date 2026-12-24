@@ -62,6 +62,26 @@ describe("adding a habit", () => {
 });
 
 describe("ticking", () => {
+  it("answers with what takes the tick back, by as much as it changed", async () => {
+    const { id } = await add({ name: "Read" });
+    const { undo } = await run("habits.tick.v1", { id });
+    expect(undo).toEqual({ action: "habits.tick.v1", input: { id, date: "2026-12-24", add: -1 }, title: "Take back “Read” today" });
+    expect((await run("habits.tick.v1", { id })).undo).toBeUndefined();
+    expect((await run("habits.tick.v1", undo?.input as never)).habit.today.state).toBe("open");
+
+    const water = await add({ name: "Drink water", amount: 8 });
+    const first = await run("habits.tick.v1", { id: water.id, add: 3 });
+    await run("habits.tick.v1", { id: water.id, add: 1 });
+    expect((await run("habits.tick.v1", first.undo?.input as never)).habit.today.amount).toBe(1);
+    expect((await run("habits.tick.v1", { id: water.id, done: false })).undo).toMatchObject({ input: { add: 1 }, title: "Tick “Drink water” today again" });
+  });
+  it("skips the day again when the tick took the place of a skip", async () => {
+    const { id } = await add({ name: "Read" });
+    await run("habits.skip.v1", { id });
+    const { undo } = await run("habits.tick.v1", { id });
+    expect(undo).toEqual({ action: "habits.skip.v1", input: { id, date: "2026-12-24" }, title: "Skip “Read” today again" });
+    expect((await run("habits.skip.v1", undo?.input as never)).habit.today.state).toBe("skipped");
+  });
   it("marks today done by name, once however often it is asked, and unticks", async () => {
     await add({ name: "Read" });
     for (let i = 0; i < 2; i++) expect((await run("habits.tick.v1", { name: "read" })).habit).toMatchObject({ today: { state: "done", amount: 1 }, run: { count: 1, unit: "days", text: "1 day" } });

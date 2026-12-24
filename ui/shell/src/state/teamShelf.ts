@@ -128,7 +128,7 @@ const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.t
 
 /** Whether the Portal of this scope can be asked, as far as this window knows. */
 export const reachable = (scope: Pick<CollabScope, "account">): boolean =>
-  connection.value === "online" && contexts.value?.accounts.find((a) => a.id === scope.account)?.status !== "offline";
+  connection.value === "online" && !["offline", "signed_out"].includes(contexts.value?.accounts.find((a) => a.id === scope.account)?.status ?? "");
 /** Shown from memory: a teammate may have changed it since. */
 export const shelfIsOld = (scope: CollabScope): boolean => shelfOf(scope)?.status === "failed" || !reachable(scope);
 

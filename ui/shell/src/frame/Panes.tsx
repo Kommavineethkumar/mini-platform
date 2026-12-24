@@ -183,8 +183,8 @@ const STATE_WORD: Record<string, string> = { working: "Working", needs: "Needs y
 
 /** What an app's subtitle adds to the names already beside it: "Editor · README.md" after "Editor / README.md" adds nothing. A
  *  title's "not saved" dot does not make it another name. */
-export function besideTitle(subtitle: string | undefined, t: { app: string; title: string }): string {
-  const title = t.title.replace(/ •$/, "");
+export function besideTitle(subtitle: string | undefined, t: { app: string; title?: string }): string {
+  const title = t.title?.replace(/ •$/, "");
   return subtitle?.split(" · ").filter((part) => part && part !== t.app && part !== title).join(" · ") ?? "";
 }
 

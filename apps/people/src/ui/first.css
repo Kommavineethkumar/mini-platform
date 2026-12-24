@@ -1,0 +1,5 @@
+/* The first page: the words, the box and its card in the middle of the room there is. */
+.pp-page:has(> .pp-first) { justify-content: center; }
+.pp-first { display: flex; flex-direction: column; gap: var(--sp-1); }
+.pp-first h1 { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+.pp-first p { margin: 0; color: var(--muted); }

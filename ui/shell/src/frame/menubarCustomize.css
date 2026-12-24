@@ -11,6 +11,8 @@
 .mbc-from { margin-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 /* Under the item's name, past the box in front of it. */
 .mbc-note { margin: 0 0 var(--sp-1); padding-left: calc(16px + var(--sp-2)); font-size: var(--fs-sm); color: var(--muted); text-wrap: wrap; } /* style-ok: the checkbox is 16px */
+/* A name with no spaces breaks inside its row; left whole it made all of Settings scroll sideways on a phone. */
+.mbc-sec :is(.tb-cust-t, .mini-check) { min-width: 0; overflow-wrap: anywhere; }
 .mbc-app { gap: var(--sp-4); }
 .mbc-ico { width: 15px; flex: none; display: inline-flex; } /* style-ok: as wide as the 15px action icon in the list below */
 /* With a line under the name, the picture stays beside the name. */

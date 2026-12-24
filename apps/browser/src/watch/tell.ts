@@ -4,7 +4,9 @@
 // `browser.watch.events.v1` still finds it. To make something else happen on a match (a recipe, a row in a table, a tab that comes
 // back), add a sink here, in a file of its own. A sink gets the page's own words as data and must treat them so.
 import { cut, hostName } from "./core/page";
+import { troubleNotice } from "./core/trouble";
 import type { Watch, WatchEvent } from "./core/types";
+import { startRecipes } from "./recipes";
 
 export interface TellCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
@@ -33,6 +35,13 @@ export async function notify(ctx: TellCtx, matched: readonly { event: WatchEvent
   await ctx.cap("notify", "toast", { text, action: "Open", view: { appId: BROWSER, viewId: "main", params }, deliver: true });
 }
 
+/** One notice for every page that cannot be checked. It opens the page when it is about one. */
+export async function notifyTrouble(ctx: TellCtx, watches: readonly Watch[]): Promise<void> {
+  const first = watches[0];
+  if (!first) return;
+  await ctx.cap("notify", "toast", { text: troubleNotice(watches), action: "Open", view: { appId: BROWSER, viewId: "main", params: watches.length === 1 ? { url: first.url } : {} }, deliver: true });
+}
+
 /**
  * The app that made the watch runs its own action (`call`). Only one of its own: the host's list says whose an action is, so an app
  * cannot have the Browser run somebody else's.
@@ -46,7 +55,7 @@ export async function isActionOf(ctx: TellCtx, action: string, appId: string): P
   return !!list?.some((a) => a.id === action && a.appId === appId);
 }
 
-export const SINKS: readonly Sink[] = [callMaker];
+export const SINKS: readonly Sink[] = [callMaker, startRecipes];
 
 export async function tellSinks(ctx: TellCtx, events: readonly WatchEvent[], watch: Watch, sinks: readonly Sink[] = SINKS): Promise<void> {
   for (const event of events) for (const sink of sinks) {

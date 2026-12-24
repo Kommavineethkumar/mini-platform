@@ -19,7 +19,7 @@ export interface Desk {
   money: Money;
   today: string;
   /** Says what was done, with a way back. */
-  tell: (message: string, undo?: Undo, show?: { label: string; run: () => void }) => void;
+  tell: (message: string, undo?: Undo | Undo[], show?: { label: string; run: () => void }) => void;
   /** The same for a screen reader alone, where the page shows it already. */
   say: (message: string) => void;
   /** Says what went wrong. */

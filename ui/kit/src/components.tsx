@@ -3,12 +3,13 @@
 import type { ComponentChildren, JSX, RefObject, VNode } from "preact";
 import { h, Fragment, isValidElement, render, toChildArray } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ICONS, type IconName } from "./icons";
+import { ICONS, type IconName, type IconOf } from "./icons";
 import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
 import { useFreeOfArrivals } from "./freeOverlay";
+import { useFootClear } from "./keepClear";
 import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
@@ -70,7 +71,7 @@ function iconNodes(markup: string): ComponentChildren | null {
  * 16-unit space (the line is stroke x 1.5 units on the grid, so a given stroke renders as the same pixels as before) and
  * is floored at 1.25 rendered pixels.
  */
-export function Icon({ name, size = 16, color = "currentColor", stroke = DEFAULT_STROKE, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
+export function Icon<N extends string>({ name, size = 16, color = "currentColor", stroke = DEFAULT_STROKE, style }: { name: IconOf<N>; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
   const d = ICONS[name as IconName] ?? ICONS["box"];
   const width = Math.round(Math.max(stroke * 1.5, (MIN_STROKE_PX * 24) / size) * 100) / 100;
   const nodes = iconNodes(d);
@@ -99,7 +100,7 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
  * roving grid's inactive cell, grid.ts). `busy` says its work is running (`aria-busy`) and changes nothing else:
  * `BusyButton` (pending.tsx) adds the look, by how long the work has run.
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; /** The key that presses it or brings the keyboard to it ("⇧⌘P", "Ctrl+Shift+P"), told to a screen reader. */ shortcut?: string }) {
+export function Button<N extends string>(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconOf<N>; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; /** The key that presses it or brings the keyboard to it ("⇧⌘P", "Ctrl+Shift+P"), told to a screen reader. */ shortcut?: string }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
     <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
@@ -110,7 +111,7 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
   );
 }
 
-type IconButtonProps = { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string };
+type IconButtonProps<N extends string = string> = { icon: IconOf<N>; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string };
 
 function KitIconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: IconButtonProps) {
   const { anchor, tip } = useTooltip({ label: title ?? label, shortcut, disabled });
@@ -130,8 +131,8 @@ function KitIconButton({ icon, label, onClick, active, color, size = 16, disable
 /** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected.
  *  `shortcut` ("Mod+K") is shown after the label as keycaps. The tooltip is the kit's (tooltip.tsx) where the page has switched
  *  it on, else the OS `title`; a disabled button always keeps the `title`. */
-export function IconButton(props: IconButtonProps) {
-  if (getTooltipMode() === "kit") return <KitIconButton {...props} />;
+export function IconButton<N extends string>(props: IconButtonProps<N>) {
+  if (getTooltipMode() === "kit") return <KitIconButton {...(props as unknown as IconButtonProps)} />;
   const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
   const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
   return (
@@ -145,12 +146,12 @@ export function IconButton(props: IconButtonProps) {
 /** A pill longer than its place ends in an ellipsis. The padding (taken back by the margin) keeps the tails of g and y, which a line this tight would clip. */
 const PILL_WORDS: JSX.CSSProperties = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", paddingBlock: "var(--sp-05)", marginBlock: "calc(-1 * var(--sp-05))" };
 
-export function Pill({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconName | string }) {
+export function Pill<N extends string>({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconOf<N> }) {
   const [bg, fg] = KIND[kind];
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", maxWidth: "100%", boxSizing: "border-box", fontWeight: "var(--fw-semibold)" }}>
       {dot && <span style={{ width: 6, height: 6, flex: "none", borderRadius: "var(--r-round)", background: fg }} />}
-      {icon && <Icon name={icon} size={11} />}
+      {icon && <Icon name={icon} size={12} />}
       {typeof children === "string" ? <span style={PILL_WORDS}>{children}</span> : children}
     </span>
   );
@@ -367,14 +368,14 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
     const input = el?.parentElement?.querySelector<HTMLInputElement>(":scope > .inp");
     if (!on || !el || !input || typeof ResizeObserver === "undefined") return;
     const fit = () => {
-      input.style.paddingRight = "";
+      input.style.paddingInlineEnd = "";
       const room = el.offsetWidth + 12;
-      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingRight) || 0)) input.style.paddingRight = `${room}px`;
+      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingInlineEnd) || 0)) input.style.paddingInlineEnd = `${room}px`;
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    return () => { ro.disconnect(); input.style.paddingRight = ""; };
+    return () => { ro.disconnect(); input.style.paddingInlineEnd = ""; };
   }, [on]);
 }
 
@@ -383,7 +384,7 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
 const FIT_WIDTH: Record<string, string> = Object.fromEntries(([["date", 10], ["month", 10], ["week", 10], ["time", 9], ["datetime-local", 18]] as const)
   .map(([type, ch]) => [type, `calc(var(--picker-room) + var(--sp-25) + ${ch}ch)`]));
 
-export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
+export function Field<N extends string>(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconOf<N>; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
   const id = useFieldId();
   const end = useRef<HTMLSpanElement>(null);
   useTrailingRoom(end, !!props.trailing);
@@ -391,7 +392,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
     <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
-        {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
+        {props.icon && <span style={{ position: "absolute", insetInlineStart: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
         <input id={id} name={props.name} class="inp" type={props.type ?? "text"} spellcheck={fieldSpellcheck(props.type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
@@ -402,12 +403,18 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
             e.preventDefault();
             if (!e.repeat) props.onEnter();
           }}
-          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
-        {props.trailing && <span ref={end} style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
+          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingInlineStart: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+        {props.trailing && <span ref={end} style={{ position: "absolute", insetInlineEnd: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
+}
+
+/** A group of fields under one name: a `<fieldset>` with its `<legend>` and no box. In a flex column WebKit counts a plain legend's height twice
+ *  and leaves that much empty room under the group; `.mini-fieldset` (controls.css) takes the legend out of that sum. */
+export function Fieldset({ legend, children, disabled, class: extra }: { legend: ComponentChildren; children?: ComponentChildren; disabled?: boolean; class?: string }) {
+  return <fieldset class={extra ? `mini-fieldset ${extra}` : "mini-fieldset"} disabled={disabled}><legend class="lbl">{legend}</legend><div class="mini-fieldset-in">{children}</div></fieldset>;
 }
 
 export function TextArea(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean; hint?: ComponentChildren; maxLength?: number; disabled?: boolean; invalid?: boolean; resizable?: boolean; error?: string; describedBy?: string; required?: boolean }) {
@@ -528,11 +535,11 @@ export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChi
   return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25, minWidth: 0, overflowWrap: "break-word" }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
-export function Tile({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
+export function Tile<N extends string>({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconOf<N>; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
   // color, bg and radius are the caller's choice and inline only when given; otherwise the class (and the look) draws the tile.
   return (
     <span class="mini-tile" data-tone={tone} style={{ width: size, height: size, flex: "none", borderRadius: radius, background: bg, color }}>
-      {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={icon ?? "box"} size={Math.round(size * 0.52)} />}
+      {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={(icon ?? "box") as string} size={Math.round(size * 0.52)} />}
     </span>
   );
 }
@@ -667,7 +674,7 @@ export function SettingRow({ title, sub, control, first }: { title: ComponentChi
 
 /** A page's title row. In a narrow pane `right` (its buttons) wraps under the title instead of squeezing the title and
  *  subtitle to a word per line: the title block asks for at least about 16 characters' room before it shares the row. */
-export function PageHead({ title, sub, right, icon, count }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; icon?: IconName | string; count?: ComponentChildren }) {
+export function PageHead<N extends string>({ title, sub, right, icon, count }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; icon?: IconOf<N>; count?: ComponentChildren }) {
   return (
     <div class="mini-pagehead" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-3)" }}>
       {icon && <Tile icon={icon} size={34} radius={10} />}
@@ -845,7 +852,7 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
 }
 
 /** `level` makes the title a heading that looks the same: for an empty state that is the whole page, so there is a heading to jump to. */
-export function Empty({ icon, title, sub, action, level }: { icon: IconName | string; title: ComponentChildren; sub?: ComponentChildren; action?: ComponentChildren; level?: 1 | 2 | 3 }) {
+export function Empty<N extends string>({ icon, title, sub, action, level }: { icon: IconOf<N>; title: ComponentChildren; sub?: ComponentChildren; action?: ComponentChildren; level?: 1 | 2 | 3 }) {
   const Title = level ? (`h${level}` as "h1" | "h2" | "h3") : "div";
   return (
     <div class="mini-empty">
@@ -1162,6 +1169,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, typ
   const { leave, question } = useLeave(typed, onClose);
   useFocusScope(ref, { onEscape: leave, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
   const body = useRef<HTMLDivElement>(null);
@@ -1239,6 +1247,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   useFreeOfArrivals(ref);
   useExit(ref);
   useExit(scrimRef);
@@ -1484,7 +1493,7 @@ export function longTip(text: string | undefined | null, from = 24): string | un
  * "Ctrl+Shift+P", "K") is drawn at the end as before and told to assistive technology as `aria-keyshortcuts` ("Meta+K"),
  * not read into the name; a hint that is not a key (a time, a count, "50%") stays words, after a comma, as `sub` does.
  */
-export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
+export function MenuItem<N extends string>({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconOf<N>; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
   // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
   const tip = longTip(plainLabel(children));
@@ -1496,7 +1505,7 @@ export function MenuItem({ icon, children, shortcut, onClick, danger, agent, sel
       aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
       <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
-      {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
+      {check && <span class="mi-ic"><Icon name="check" size={14} /></span>}
       {shortcut && (keys ? <span class="mi-k" aria-hidden="true">{shortcut}</span> : <span class="mi-k"><span class="sr-only">, </span>{shortcut}</span>)}
     </button>
   );
@@ -1505,10 +1514,10 @@ export function MenuItem({ icon, children, shortcut, onClick, danger, agent, sel
 export const MenuSep = () => <div role="separator" class="mi-sep" />;
 
 /** One toast (the stack lives in toasts.tsx). */
-export function Toast({ text, action, onAction, icon = "check", sub, onDismiss }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconName | string; sub?: ComponentChildren; onDismiss?: () => void }) {
+export function Toast<N extends string>({ text, action, onAction, icon, sub, onDismiss }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconOf<N>; sub?: ComponentChildren; onDismiss?: () => void }) {
   return (
     <div role="status" class="mini-toast" style={{ minWidth: "min(300px, 100vw - 32px)", maxWidth: 480 }}>
-      <span class="ti"><Icon name={icon} size={15} /></span>
+      <span class="ti"><Icon name={(icon ?? "check") as string} size={15} /></span>
       <span class="tt">{sub ? <><span class="tl">{text}</span><span class="ts">{sub}</span></> : text}</span>
       {action && <span class="ta"><Button size="sm" onClick={onAction}>{action}</Button></span>}
       {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
@@ -1536,4 +1545,9 @@ export function ago(ms: number, now = Date.now()): string {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   if (s < 172800) return "Yesterday";
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+/** `ago` in the middle of a sentence ("Saved just now", "edited Dec 3"): only the words that open a sentence lose their capital, a month never does. */
+export function agoInline(ms: number, now = Date.now()): string {
+  const s = ago(ms, now);
+  return s === "Just now" || s === "Yesterday" ? s.toLowerCase() : s;
 }

@@ -128,7 +128,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev.runs-on .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Three at the same hour leave each about 40px: the title takes it, and the marks wait for a wider day (they are in the tooltip and the event). */
 .schedule-app .ev { container: sched-ev / inline-size; }
-@container sched-ev (max-width: 72px) { .schedule-app .ev-title > svg, .schedule-app .ev-title > :not(.t) { display: none; } .schedule-app .ev-body { padding-inline: var(--sp-1) 0; } .schedule-app .ev-title > .t { text-overflow: clip; } }
+@container sched-ev (max-width: 72px) { .schedule-app .ev-title > svg, .schedule-app .ev-title > :not(.t, .marks:has(.clash-mark)), .schedule-app .ev-title > .marks > :not(.clash-mark) { display: none; } .schedule-app .ev-body { padding-inline: var(--sp-1) 0; } .schedule-app .ev-title > .t { text-overflow: clip; } }
 .schedule-app .ev-grip { position: absolute; left: 4px; right: 4px; bottom: 0; height: 7px; cursor: ns-resize; touch-action: none; }
 .schedule-app .ev.ghost { z-index: 2; padding: 3px var(--sp-15); border: 1px dashed var(--accent); border-radius: var(--r-sm); background: var(--sel-strong, var(--sel)); color: var(--ink); pointer-events: none; }
 .schedule-app .ev.ghost { overflow: hidden; }
@@ -839,6 +839,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .du-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: calc(-1 * var(--sp-2)); }
 /* "Catch up on meetings" (CatchUpDialog.tsx): each meeting is a small heading with its lines under it. */
 .catch-up { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+.catch-up > .mini-empty-panel { align-self: stretch; }
 .cu-list { align-self: stretch; margin: 0; padding: 0; list-style: none; }
 .cu-meeting { padding: var(--sp-3) 0; }
 .cu-meeting + .cu-meeting { border-top: 1px solid var(--hair-0); }
@@ -1116,9 +1117,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- dates from your apps (Labs: labsAppDates) */
 .ad-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 52px; padding: var(--sp-2) 0; }
+.ad-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-1) 0; }
 .ad-row + .ad-row { border-top: 1px solid var(--hair); }
-.ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); }
+.ad-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; color: var(--muted); }
 .ad-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .ad-name { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .ad-said { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

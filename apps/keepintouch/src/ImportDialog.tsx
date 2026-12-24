@@ -1,5 +1,7 @@
 // Bringing people in from a contact file or a table: choose it, see who is in it, tick who matters. Nothing is added before that.
 import { BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, FilePicker, LinkButton, Segmented, Select, useAutoChunk } from "@mini/kit";
+import { useGiven } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { useMemo, useState } from "preact/hooks";
 import { fold, STARTER_CIRCLES, wordsOf } from "./core";
 import { readTable, type Table } from "./csv";
@@ -26,8 +28,8 @@ function readFile(text: string, today: string, names: ReadonlySet<string>, dayFi
 const usual = (r: Read): Set<number> => new Set(r.people.filter((p) => p.birthday && !p.here).map((p) => p.key));
 const has = (p: Contact): string => [p.birthday && fullDate(p.birthday), p.phone && "phone", p.email && "email", p.address && "address"].filter(Boolean).join(", ");
 
-interface ImportDialogProps { names: ReadonlySet<string>; circles: readonly string[]; today: string; onAdd: (people: Contact[], step: (done: number) => void) => Promise<void>; onClose: () => void }
-export function ImportDialog({ names, circles, today, onAdd, onClose }: ImportDialogProps) {
+interface ImportDialogProps { names: ReadonlySet<string>; circles: readonly string[]; today: string; onAdd: (people: Contact[], step: (done: number) => void) => Promise<void>; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; onClose: () => void }
+export function ImportDialog({ names, circles, today, onAdd, brought, onClose }: ImportDialogProps) {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [read, setRead] = useState<Read | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
@@ -44,6 +46,7 @@ export function ImportDialog({ names, circles, today, onAdd, onClose }: ImportDi
     if (!f) return;
     try { look({ name: f.name, text: bytesToText(new Uint8Array(await f.arrayBuffer())) }); } catch { setError("This file could not be read. Choose it again, or another one."); }
   }
+  useGiven(brought, (files) => choose(files.map((f) => f.file)));
   const people = read?.people ?? [];
   const shown = useMemo(() => { const words = wordsOf(query); return words.length ? people.filter((p) => { const n = fold(p.name); return words.every((w) => n.includes(w)); }) : people; }, [people, query]);
   const chunk = useAutoChunk(shown.length, { resetKey: `${file?.name}|${query}` });

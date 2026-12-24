@@ -236,6 +236,8 @@ export interface CollabStatusPillProps {
   onFork?: () => void;
   /** For read-only roles: who can grant edit access. */
   askWhom?: string;
+  /** Show who can see and change what is here. For read-only roles it stands in place of `askWhom`: it says why, and whom to ask. */
+  onWho?: () => void;
   /** A readable name for what a peer is editing (`peer.editing` is an id). */
   editingLabel?: (id: string, peer: CollabPeerLike) => string | undefined;
   /** Controlled popover (e.g. opened by a `PresenceStack` overflow button). Uncontrolled when left out. */
@@ -343,7 +345,7 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
         : <p>{collabRoleWords(scope.role)} {collabCapabilityWords(scope.capabilities)}</p>}
       {state === "copy" && <p>You are working in your personal copy. Your changes stay with you until you go back to the team.</p>}
       {offline && <p>You are offline. Changes are kept here and sent when the connection is back.</p>}
-      {readOnly && <p class="collab-pop-ask">{ask}</p>}
+      {readOnly && !p.onWho && <p class="collab-pop-ask">{ask}</p>}
       {state !== "personal" && (
         <>
           <div class="collab-pop-head">People here</div>
@@ -365,8 +367,9 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
             : <p class="collab-pop-none">No one else has this open.</p>}
         </>
       )}
-      {state !== "personal" && (p.onPersonalCopy || p.onFork) && (
+      {state !== "personal" && (p.onWho || p.onPersonalCopy || p.onFork) && (
         <div class="collab-pop-actions">
+          {p.onWho && <button type="button" class="btn" onClick={act(p.onWho)}>{readOnly ? "Who can change this…" : "Who can see this…"}</button>}
           {p.onPersonalCopy && (
             <button type="button" class="btn" onClick={act(() => p.onPersonalCopy!(state !== "copy"))}>
               {state === "copy" ? "Back to team" : "Switch to my personal copy"}

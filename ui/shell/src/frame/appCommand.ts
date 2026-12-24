@@ -1,19 +1,23 @@
 // Send a shell → app `command` to an app's best open frame (CONTRACT § 5), for things the person does in core UI
 // that belong to an app: top-bar status items (`status.click`, `status.menu {id}`). Frames are tried best-first
-// (state/uiFrames.ts: main view first, sidebar-panel last); a frame that answers `not_found` or does not answer
+// (state/uiFrames.ts: one on screen before one out of sight, the one used last before the others, main view first,
+// sidebar-panel last); a frame that answers `not_found` or does not answer
 // passes it on. With no frame open, the app's main view is opened first (the person clicked its item).
 import { callFrame, frameById, framesOf, post, waitReady, type FrameCtx } from "./bridge";
 import { sameContext } from "../state/contextSwitch";
+import { parked } from "../state/frames";
 import { activeContext, appById, focused, hiddenFrames, layout, openView, toast } from "../state/store";
 import { isNoHandler, orderFrames } from "../state/uiFrames";
+import { onScreen, usedRank } from "../state/viewsUsed";
 
 function locate(appId: string) {
   // Only frames of the workspace in front: one kept warm from another, or shown beside it (D103), has other rows and other data.
   return framesOf(appId).filter((ctx) => !ctx.context || !activeContext.value || sameContext(ctx.context, activeContext.value)).map((ctx) => {
     const item = layout.value.items.find((i) => i.id === ctx.itemId);
-    if (item) return { ctx, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
-    const h = hiddenFrames.value.find((x) => x.id === ctx.itemId);
-    return { ctx, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
+    const used = usedRank(ctx.itemId);
+    if (item) return { ctx, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready, seen: onScreen(ctx.itemId), used };
+    const viewId = hiddenFrames.value.find((x) => x.id === ctx.itemId)?.viewId ?? parked.value.find((p) => p.item.id === ctx.itemId)?.item.viewId ?? "";
+    return { ctx, viewId, slot: "hidden", ready: ctx.ready, used };
   });
 }
 

@@ -47,6 +47,7 @@ import { useMarks } from "../useMarks";
 import { usePins } from "../usePins";
 import { NOTHING, unsentBook, unsentWords, useUnsent, type UnsentBook, type Written } from "../unsent";
 import { PinnedMessages } from "./PinnedMessages";
+import { EveryoneHere, groupOf } from "./EveryoneHere";
 import { newestOf } from "../fromMessage";
 import type { FoundMessage } from "../foundMessages";
 import { useFoundMessages } from "../useFoundMessages";
@@ -1615,8 +1616,9 @@ function useRecipients(people: Person[], o: { outside: boolean; remote: boolean;
     setChips(next); setText(""); setError("");
     return next;
   };
+  const addMany = (list: readonly Chip[]) => setChips((x) => [...x, ...list.filter((c) => !x.some((y) => y.address === c.address))]);
   const reset = (next = "") => { setChips([]); setText(next); setError(""); };
-  return { chips, text, error, reset, setText: (t: string) => { setText(t); setError(""); }, add, commit, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
+  return { chips, text, error, reset, setText: (t: string) => { setText(t); setError(""); }, add, addMany, commit, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
 }
 type Recipients = ReturnType<typeof useRecipients>;
 
@@ -1876,10 +1878,13 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
     // The dialog's capture listener runs before the focused recipient picker can dismiss its suggestions.
     return !active || !fields?.contains(active) || !active.matches('.msg-chips input[aria-expanded="true"]');
   };
+  const [scopeKind = "", scopeId = ""] = scope.split(":"), group = groupOf(s, { kind: scopeKind, id: scopeId });
+  /** The people of the place are on their way into the field: a channel made now would be without them. */
+  const [gathering, setGathering] = useState(false);
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
     <Dialog title="New conversation" width={520} canEscape={canEscape} onClose={close}
-      footer={<><Button onClick={close} disabled={busy || !!target}>Cancel</Button><Button kind="primary" disabled={busy || !!target || unfinishedMail} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+      footer={<><Button onClick={close} disabled={busy || !!target}>Cancel</Button><Button kind="primary" disabled={busy || !!target || unfinishedMail || gathering} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
       {target && <div role="status">
         <p>A link to message {target} arrived. Your draft still has its original recipients.</p>
         <Button disabled={busy} onClick={() => { if (pendingTarget.current === target) setTarget(""); }}>Keep editing draft</Button>
@@ -1896,6 +1901,8 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
             ? <Select label="Belongs to" value={scope} options={scopes} onChange={(value) => changeDestination(setScope, value)} hint="Members of that workspace or project can be added. Channels stay inside the organisation." />
             : <p class="hint">You are in no workspace or project yet, so you cannot start a channel.</p>}
           <RecipientPicker r={channelMembers} id="msg-new-members" onEdit={() => { destinationRevision.current++; }} label="Members" hint="You are a member too. Add more later from the channel's members." />
+          {group && <EveryoneHere key={scope} group={group} has={[me, ...channelMembers.chips.map((c) => c.address)]} onBusy={setGathering}
+            onAdd={(list) => { destinationRevision.current++; channelMembers.addMany(list); }} />}
         </>
       )}
       {kind === "mail" && (
@@ -1928,6 +1935,7 @@ function MembersPanel({ conv, item, msgs, me, names, directory, onClose, onChang
   const manage = conv.kind === "channel" && (conv.createdBy === s.me.user.id || s.isAdmin);
   const candidates = useMemo(() => directory.filter((p) => !conv.members.includes(p.address)), [directory, conv.members]);
   const add = useRecipients(candidates, { outside: false, remote: false, orgName: s.org.name });
+  const [gathering, setGathering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const change = async (o: { add?: Address[]; remove?: Address[] }) => {
@@ -1951,6 +1959,7 @@ function MembersPanel({ conv, item, msgs, me, names, directory, onClose, onChang
     if (!ok) return;
     if (await change({ remove: mine.length ? mine : [me] })) onLeft();
   };
+  const group = groupOf(s, conv.scope);
   const emailOf = useMemo(() => new Map(directory.map((p) => [p.address, p.email])), [directory]);
   const ordered = [...conv.members].sort((a, b) => (a === me ? -1 : b === me ? 1 : whoText(a, names).localeCompare(whoText(b, names))));
   return (
@@ -1974,7 +1983,8 @@ function MembersPanel({ conv, item, msgs, me, names, directory, onClose, onChang
       {manage && (
         <div class="msg-members-add">
           <RecipientPicker r={add} id="msg-add-member" label="Add people" hint={`People in this ${word}'s workspace or project.`} />
-          <Button disabled={busy || (!add.chips.length && !add.text.trim())} onClick={() => void addAll()}>{`Add to ${word}`}</Button>
+          {group && <EveryoneHere group={group} has={[...conv.members, ...add.chips.map((c) => c.address)]} disabled={busy} onBusy={setGathering} onAdd={add.addMany} />}
+          <Button disabled={busy || gathering || (!add.chips.length && !add.text.trim())} onClick={() => void addAll()}>{`Add to ${word}`}</Button>
         </div>
       )}
       {!manage && conv.kind === "channel" && <p class="hint">Only whoever started the {word}, or an organisation admin, adds and removes people.</p>}

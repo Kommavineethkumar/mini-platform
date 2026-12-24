@@ -22,7 +22,7 @@ import { FindAll } from "./findall/FindAll";
 import { useFindAll, type FindAllApi } from "./findall/useFindAll";
 import { ProjectShelf } from "./shelf/Shelf";
 import { markCurrent, Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
-import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
+import { ariaKeys, matchCommentKey, matchKey, shownKeys, type CommandId } from "./keys";
 import { CopySourceError, ReaderSession, type DocState } from "./session";
 import { copyHeld, libraryTarget } from "./accessTaken";
 import { TakenNote } from "./Taken";
@@ -651,14 +651,14 @@ export function App() {
     leaving: (page: number) => jump.leave(page),
     view: () => (fill.isOn() || cover.isOn() ? "page" as const : effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state))),
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
-    reviewComments: async (ask: { from?: unknown; limit?: unknown }) => {
+    reviewComments: async (ask: { from?: unknown; limit?: unknown; open?: unknown }) => {
       const { commentsForAgent, nothingForAgent } = await import("./tasks/model");
       const at = agentReview.current?.();
-      return at ? commentsForAgent(at.view, at.revision, at.me, at.marks, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Labs. Reader lists the comments of a review the person has open.");
+      return at ? commentsForAgent(at.view, at.revision, at.me, at.known, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Labs. Reader lists the comments of a review the person has open.");
     },
   });
   /** What an agent may read of the review in front: only what the panel shows (tasks/). Null when that is nothing. */
-  const agentReview = useRef<() => { view: ReviewView; revision: number; me?: string; marks?: TasksApi["marks"] } | null>();
+  const agentReview = useRef<() => { view: ReviewView; revision: number; me?: string; known?: TasksApi["known"] } | null>();
   const widthRef = useRef(width); widthRef.current = width;
   const heightRef = useRef(height); heightRef.current = height;
   const miniThemeRef = useRef(miniTheme); miniThemeRef.current = miniTheme;
@@ -1119,7 +1119,10 @@ export function App() {
   });
 
   // Review notes on the page (Labs: the Reader's `labsReviewMarks`; reviewMarks/). Never for someone the panel hides them from.
+  const [tasks, setTasks] = useState<TasksApi | null>(null);
+  const commentsNow = tasks?.progress;
   const marks = useReviewMarks({
+    resolved: commentsNow && activeReview ? activeReview.view.comments.filter((n) => commentsNow.resolved(n.id)).map((n) => n.id).join(" ") : "", showResolved: !!commentsNow && (commentsNow.unfolded || commentsNow.show === "all"),
     on: labs.on.reviewMarks && !presenting && !live.denied && review?.account === mini.context?.account && review?.workspace === mini.context?.workspace,
     active: activeReview, pages: s.pages, model: view === "reflow" ? model : null, scroller: pagesHandle, view: () => ui.current.view(),
     openPanel: () => { const visit = commentsContextVisit.current; openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === visit); },
@@ -1127,8 +1130,8 @@ export function App() {
   });
   // Tasks made from comments (Labs, the same switch; tasks/), and what an agent may read of a review: only for one of the project in front.
   const reviewTeam = labs.on.reviewMarks && !presenting && !live.denied && commentRefresh ? activeReview : null;
-  const [tasks, setTasks] = useState<TasksApi | null>(null), tasksOf = reviewTeam?.view ?? workOn;
-  agentReview.current = () => (reviewTeam && commentRefresh?.current() ? { view: reviewTeam.view, revision: reviewTeam.revision, me: mini.collab?.scope()?.self?.id, marks: tasks?.marks } : null);
+  const tasksOf = reviewTeam?.view ?? workOn;
+  agentReview.current = () => (reviewTeam && commentRefresh?.current() ? { view: reviewTeam.view, revision: reviewTeam.revision, me: mini.collab?.scope()?.self?.id, known: tasks?.known } : null);
   const overDrawn = withLines(labs.learn, marks ? (d: DrawnPage) => {
     const here = marks.index.page(d.page);
     return here.length ? <PageMarks key={d.page} drawn={d} marks={here} current={marks.current} onPick={marks.pick} /> : null;
@@ -1254,6 +1257,17 @@ export function App() {
       marks?.show(n);
     } else void openReview(n.reference);
   };
+  // From one open comment to the next by key, wherever the keyboard is in Reader: the panel opens there, and the page goes along.
+  const stepComment = useRef<(back: boolean) => void>();
+  stepComment.current = reviewTeam && commentsNow && reviewTeam.view.comments.length ? (back) => {
+    const note = commentsNow.step(reviewTeam.revision, back);
+    if (!note) { say(commentsNow.open ? "Every open comment has a task." : "No open comments."); return; }
+    const generation = session.state.generation;
+    commentsNow.setAt(note.id);
+    openReviewTools("document", () => session.state.generation === generation);
+    setLinkedRow({ review: reviewTeam.view.review.id, id: note.id });
+    if (note.revision === reviewTeam.revision) gotoNote(note);
+  } : undefined;
   const reviewChanged = (view: ReviewView) => {
     if (commentRefresh) {
       // The GET after a send must not replace a verified review with an older or out-of-scope snapshot.
@@ -1721,7 +1735,12 @@ export function App() {
       }
       if (layers.current.properties || layers.current.shortcuts) return;
       const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting });
-      if (!id || (id === "escape" && e.repeat)) return;
+      if (!id) {
+        const step = stepComment.current && matchCommentKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting });
+        if (step) { e.preventDefault(); stepComment.current?.(step === "prevComment"); }
+        return;
+      }
+      if (id === "escape" && e.repeat) return;
       if (id !== "escape") e.preventDefault();
       keyCommands.current[id]();
     };
@@ -2086,7 +2105,7 @@ export function App() {
       {ready && teamScope && <TeamMarks key={teamScope.key} scope={teamScope} session={session} s={s} study={study} quiet={presenting || !!follow.on || !!recall.round}
         openStudy={() => { if (visibleReviewTools) closeReviewTools(visibleReviewTools); allExcerpts.setScope("this"); study.setOpen(true); }} refocus={() => scroller.current?.focus({ preventScroll: true })}
         tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} onApi={setTeam} onLoadFailed={() => setNotice("Couldn’t load team highlights. Your PDF is still open.")} />}
-      {tasksOf && <ReviewTasks key={tasksOf.review.id} view={tasksOf} life={work.api?.life} say={(t) => say(t)} onApi={setTasks} />}
+      {tasksOf && <ReviewTasks key={tasksOf.review.id} view={tasksOf} resolves={!!reviewTeam} life={work.api?.life} say={(t) => say(t)} onApi={setTasks} />}
       {work.draw(tasksOf ? tasks : null)}
       {home.hunt && <FindPdf home={finder} excerpts={allExcerpts.countOf(home.hunt.path)} />}
       {labs.on.dates && <KeptDates session={session} s={s} moves={home.moves} asked={dateAsked} task={pass?.task ?? null} openList={() => labs.open("facts")} seek={(quote, page, path, opening) => void arrivalRef.current?.seek(quote, page, path, opening)}
@@ -2120,7 +2139,7 @@ export function App() {
             setNoticeEntry({ text: "Couldn’t open Properties. Your PDF is still open.", propertiesGeneration: propertiesFor.generation });
           }} />
       )}
-      {shortcutsOpen && <Shortcuts onClose={closeShortcuts} black={labs.on.phonePresent} cut={cutLab} />}
+      {shortcutsOpen && <Shortcuts onClose={closeShortcuts} black={labs.on.phonePresent} cut={cutLab} comments={!!stepComment.current} />}
       {printOpen && printFor && <PrintDialog key={printFor.visit} page={s.page} pages={s.pages} state={print.state}
         onPrint={(pages) => { if (currentPrintOpening()) print.start(pages); }} onCancel={closePrint} onClose={closePrint}
         onSaveCopy={() => { if (currentPrintOpening()) { closePrint(); copy.start(); } }} onRetry={print.reset}

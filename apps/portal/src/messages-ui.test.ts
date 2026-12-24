@@ -34,6 +34,8 @@ const world = vi.hoisted(() => ({
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
+  /** Answers a read of who is on a project or workspace. */
+  onPlace: null as null | ((kind: string, id: string) => Promise<Awaited<ReturnType<typeof import("./portal").scopeMembers>>>),
 }));
 
 vi.mock("./portal", async (orig) => ({
@@ -46,6 +48,7 @@ vi.mock("./portal", async (orig) => ({
     ...(world.equalNames ? [{ userId: "dana-first", name: "Dana", email: "dana.first@acme.test" },
       { userId: "dana-second", name: "Dana", email: "dana.second@acme.test" }] : []),
   ],
+  scopeMembers: async (kind: string, id: string) => (world.onPlace ?? (async () => []))(kind, id),
   orgFederation: async () => ({ portal: { enabled: world.outside, host: "acme.example" }, policy: { enabled: world.outside, allow: world.outside ? ["*"] : [], deny: [] }, canEdit: false }),
 }));
 
@@ -133,7 +136,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 function reset() {
   world.similarNames = false;
   world.equalNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null; world.onPlace = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -1477,6 +1480,72 @@ describe("members and links", () => {
     await act(async () => button(/^Add to channel$/).click());
     await settle();
     expect(world.calls).toContainEqual(["members", "c1", { add: ["user:cal"] }]);
+  });
+
+  const on = (...ids: string[]) => ids.map((userId) => ({ userId, name: { amy: "Amy", bea: "Bea Lund", cal: "Cal" }[userId]!, email: `${userId}@acme.test`, role: "member" }));
+  const everyone = async (name = /^Add everyone on Studio$/) => { await act(async () => button(name).click()); await settle(); };
+  const said = () => document.querySelector(".msg-everyone [role='status']")!.textContent;
+  const chips = () => [...document.querySelectorAll(".msg-chip")].map((c) => c.textContent);
+
+  it("puts everyone on the workspace who is not in the channel in the field, and adds them only when told to", async () => {
+    world.onPlace = async () => on("amy", "bea", "cal");
+    await mount();
+    await open(/^Channel: design/);
+    await act(async () => button(/^Members$/).click());
+    await everyone();
+    expect(said()).toBe("Everyone on Studio is here already.");
+    await act(async () => button(/^Remove Cal$/).click());
+    await settle();
+    await everyone();
+    expect(chips()).toEqual(["Cal"]);
+    expect(said()).toContain("Added 1 person.");
+    expect(world.calls.some(([kind, , change]) => kind === "members" && (change as { add?: unknown }).add)).toBe(false);
+    await act(async () => button(/^Add to channel$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["members", "c1", { add: ["user:cal"] }]);
+  });
+
+  it("starts a channel with everyone on its project but one who was taken out", async () => {
+    const asked: string[] = [];
+    world.onPlace = async (kind, id) => { asked.push(`${kind}:${id}`); return on("amy", "bea", "cal"); };
+    await mount(session({ channel: "p1", at: "1" }));
+    await everyone(/^Add everyone on Launch$/);
+    expect(asked).toEqual(["project:p1"]);
+    expect(chips()).toEqual(["Bea Lund", "Cal"]);
+    await act(async () => button(/^Remove Cal$/).click());
+    const title = [...document.querySelectorAll("[role=dialog] label")].find((l) => l.textContent === "Title")!;
+    await type(document.getElementById(title.getAttribute("for")!) as HTMLInputElement, "Posters");
+    await act(async () => button(/^Create channel$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["create", expect.objectContaining({ title: "Posters", members: ["user:bea"] })]);
+  });
+
+  it("holds the button until they are in the field, and leaves them out when another place is picked meanwhile", async () => {
+    let answer!: (people: Awaited<ReturnType<typeof import("./portal").scopeMembers>>) => void;
+    world.onPlace = () => new Promise((done) => { answer = done; });
+    await mount(session({ channel: "p1", at: "1" }));
+    await everyone(/^Add everyone on Launch$/);
+    expect(button(/^Create channel$/).disabled).toBe(true);
+    const scope = [...document.querySelectorAll<HTMLSelectElement>("[role='dialog'] select")].find((x) => [...x.options].some((o) => o.value === "workspace:ws1"))!;
+    await act(async () => { scope.value = "workspace:ws1"; scope.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
+    expect(button(/^Create channel$/).disabled).toBe(false);
+    answer(on("bea", "cal"));
+    await settle();
+    expect(chips()).toEqual([]);
+    expect(button(/^Add everyone on Studio$/)).toBeTruthy();
+  });
+
+  it("says so when nobody else is there, or the list could not be read", async () => {
+    world.onPlace = async () => on("amy");
+    await mount(session({ channel: "p1", at: "1" }));
+    await everyone(/^Add everyone on Launch$/);
+    expect(said()).toBe("Nobody else is on Launch.");
+    world.onPlace = async () => { throw new Error("offline"); };
+    await everyone(/^Add everyone on Launch$/);
+    expect(said()).toBe("Who is on Launch could not be read. Try again.");
+    expect(button(/^Create channel$/).disabled).toBe(false);
+    expect(chips()).toEqual([]);
   });
 
   it("opens a thread at the message a notification links to, paging back to find it", async () => {

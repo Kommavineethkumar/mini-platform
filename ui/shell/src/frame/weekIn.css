@@ -1,0 +1,2 @@
+/* A week after a teammate's first day (frame/WeekInCard.tsx): what is news today comes before it, and it comes before Mini's guesses. */
+:is(.new-here, .handed, .finished-place, .kicked-off, .first-day, .work-left, .coming) ~ .week-in, .week-in ~ :is(.kick-ready, .season-card, .mise, .next-thing, .starter-offer) { display: none; }
