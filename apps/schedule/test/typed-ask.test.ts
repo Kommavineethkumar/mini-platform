@@ -1,9 +1,10 @@
 // The line typed in the Up next widget (schedule.event.type.v1): what becomes an event, what is refused and with which words, where it
 // is written, and the notice with its Undo. Plain functions with a fake room: no screen, no Mini.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addTyped, bindCreator, createAsked, takeBackTyped, undoOnScreen, type AskDeps, type AskRoom } from "../src/askedEvent";
+import { addTyped, bindCreator, createAsked, takeBackTyped, type AskDeps, type AskRoom } from "../src/askedEvent";
 import type { Person, ScheduleEvent } from "../src/model";
 import { TypedLine, addedWords, eventFromLine } from "../src/typedAsk";
+import { undoOffered } from "../src/whoseUndo";
 import { EXAMPLE } from "../src/typedLine";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
@@ -77,12 +78,16 @@ describe("the widget's box", () => {
     expect(said.map(([t]) => t).slice(1)).toEqual(["Taken off your schedule"]);
   });
 
-  it("is not taken off by the Undo of something else that was said after it", async () => {
+  it("takes back only what its own notice was about", async () => {
     await add(EXAMPLE);
-    undoOnScreen();
+    await createAsked({ title: "From Board", date: "2024-02-07", time: "15:00" }, deps({ newId: () => "new-2" }));
+    expect(kept.size).toBe(2);
+    undoOffered("screen");
     await takeBackTyped(say);
-    expect(kept.size).toBe(1);
-    expect(said).toHaveLength(1);
+    expect(kept.size).toBe(2);
+    undoOffered("typed");
+    await takeBackTyped(say);
+    expect([...kept.values()].map((v) => v.title)).toEqual(["From Board"]);
   });
 
   it("leaves an event that was changed since where it is", async () => {

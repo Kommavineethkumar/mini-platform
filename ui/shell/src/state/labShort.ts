@@ -136,6 +136,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fanoutcreative: "Send the cards marked To build to Builder and get an app for each.",
   liveahead: "Live sessions planned in Schedule show on Creative's home.",
   elsewhere: "Find and open sessions in your other projects and workspaces.",
+  take: "Take chosen cards, or a session's shape, to another project.",
   trailcreative: "A session shows the boards and apps it came from.",
   // Other apps
   stream: "See everything you wrote in Notes as one timeline.",
@@ -403,7 +404,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
-  plansmove: "Moves the time you set aside when a meeting lands on it or you run late, when you say so.",
+  plansmove: "Running late? See the rest of your planned day moved down, then move it with one press.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   datetime: "Set aside an hour before a trip, a bill or a chore, and move it when the date moves.",

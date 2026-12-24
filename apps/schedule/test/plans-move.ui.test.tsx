@@ -55,109 +55,46 @@ beforeEach(() => {
 afterEach(tearDown);
 
 it("is not there with the switch off, asks nothing, and goes at once when it is switched off", async () => {
+  setUpLate();
   lab.settings = {};
-  await start();
+  await start("Day");
   expect(line()).toBeNull();
-  expect(root.querySelector(".ev.covered")).toBeNull();
-  expect(lab.call.mock.calls.filter(([x]) => x === STATUS || x === TASKS).length).toBeLessThanOrEqual(2);
+  expect(lab.call.mock.calls.filter(([x, i]) => x === TASKS && (i as { assignee?: string }).assignee)).toHaveLength(0);
   await setLabs({ labsPlansMove: true });
   await settle();
-  expect(said()).toBe("“Design review” now covers your time for “Work on report”.");
+  expect(said()).toBe("Your time for “Work on report” started at 9 AM.");
   await setLabs({});
   expect(line()).toBeNull();
-  await press("Day");
   await press("More");
   expect(document.body.textContent).not.toContain("Running late");
 });
 
-it("says what landed on a block, moves it to the next open time that day with one press, and takes that back", async () => {
+it("a block a meeting landed on says so in the grid, until it is moved or left, and the line about it comes first", async () => {
+  lab.settings = { labsPlansMove: true, labsFitTasks: true, labsHoldFocus: true, labsDayLoad: true };
+  tasks = tasks.map((t) => (t.id === "slides" ? { ...t, due: "2024-02-09" } : t));
+  lab.mine.rows = [{ ...block("report", on(7, 13)), at: 100 }, { ...block("budget", on(7, 8, 30)), at: 100 }];
+  lab.shared.rows = [{ ...review(on(7, 13), on(7, 14, 30)), at: 200 }];
   await start();
-  expect(root.querySelector('.ev.covered [data-event="report"]')?.getAttribute("aria-label")).toContain("overlaps Design review");
-  expect(inLine()).toEqual(["Move it to 2:30 PM", "Other times", "Leave it"]);
-  // Nothing moves by itself.
-  expect(lab.mine.batch).not.toHaveBeenCalled();
-  await press("Move it to 2:30 PM");
-  expect(time("report")).toBe("7 14:30");
-  expect(blockAt("report")).toMatchObject({ title: "Work on report", about: { task: "report" }, end: on(7, 15, 30) });
-  expect(toast.mock.lastCall).toEqual(["Moved “Work on report” to 2:30 PM", "Undo"]);
-  expect(line()).toBeNull();
-  expect(lab.shared.update).not.toHaveBeenCalled();
-  expect(lab.shared.batch).not.toHaveBeenCalled();
-  await undo();
-  expect(time("report")).toBe("7 13:00");
-});
-
-it("offers other times", async () => {
-  await start();
-  await click(buttons(need(line(), "line")).find((b) => b.textContent === "Other times"), "Other times");
-  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-  expect(items.map((x) => x.textContent).slice(0, 3)).toEqual(["Wed 9:15 – 10:15 AM", "Wed 12 – 1 PM", "Thu 8 – 9 AM"]);
-  await click(items[2], "Thursday");
-  expect(time("report")).toBe("8 8:00");
-  expect(toast.mock.lastCall?.[0]).toBe("Moved “Work on report” to tomorrow, 8 AM");
-});
-
-it("leaves it when asked, and remembers that on this device; the block still says what lies on it", async () => {
-  await start();
+  const lines = () => [...root.querySelectorAll(".hold-line")].map((x) => x.querySelector(".hold-said")?.textContent);
+  const mark = () => root.querySelector('.ev.covered [data-event="report"]')?.getAttribute("aria-label");
+  expect(lines()).toEqual(["Design review now covers your time for Work on report."]);
+  expect(mark()).toContain("overlaps Design review");
   await press("Leave it");
-  expect(line()).toBeNull();
-  expect(lab.kv.get(LEFT)).toHaveLength(1);
-  expect(root.querySelector(".ev.covered")).toBeTruthy();
-  await act(() => render(null, root));
-  await start();
-  expect(line()).toBeNull();
-  // Another event there is another question.
-  await act(async () => { lab.shared.rows = [...lab.shared.rows, review(on(7, 13, 30), on(7, 14), "Interview")]; lab.shared.tell(); });
-  expect(said()).toContain("“Design review” and 1 more now cover");
-});
-
-it("does not ask about a block the person put there with the event in sight, nor about any event of another kind", async () => {
-  lab.mine.rows = [{ ...block("report", on(7, 13)), at: 200 }, row("dentist", { title: "Dentist", start: on(7, 13), end: on(7, 14) }), block("weekly", on(7, 13), 60, { repeat: "weekly" })];
-  lab.shared.rows = [{ ...review(on(7, 13), on(7, 14)), at: 100 }];
-  // The dentist came after the block did: that is worth a word, and it is the block that would move.
-  lab.mine.rows = lab.mine.rows.map((r) => (r.id === "dentist" ? { ...r, at: 100 } : r));
-  await start();
-  expect(line()).toBeNull();
-  await act(async () => { lab.mine.rows = lab.mine.rows.map((r) => (r.id === "dentist" ? { ...r, at: 300 } : r)); lab.mine.tell(); });
-  expect(inLine()).toEqual(["Move it to 2 PM", "Other times", "Leave it"]);
-  await press("Move it to 2 PM");
-  expect(time("dentist")).toBe("7 13:00");
-  expect(time("weekly")).toBe("7 13:00");
-});
-
-it("an event this person said they are not coming to takes none of their time", async () => {
-  await start();
-  expect(line()).toBeTruthy();
-  await act(async () => { lab.replies.write([{ op: "set", id: `Design review~2024-02-07~${me.id}`, value: { answer: "no", start: on(7, 13), of: on(7, 13), name: me.name } }]); });
-  expect(line()).toBeNull();
-  expect(root.querySelector(".ev.covered")).toBeNull();
-});
-
-it("several at once are one line that opens a list, and Move all is one Undo", async () => {
-  lab.mine.rows = [block("report", on(7, 13)), block("budget", on(7, 14)), row("focus", { title: FOCUS_TITLE, notes: FOCUS_NOTE, start: on(8, 9), end: on(8, 11) })];
-  lab.shared.rows = [review(on(7, 13), on(7, 15)), review(on(8, 9), on(8, 10), "Interview")];
-  await start();
-  expect(said()).toBe("3 blocks of your time now have something else on them.");
-  await press("See them");
-  const list = need(line()?.querySelector("ul"), "the list");
-  expect([...list.children].map((x) => x.querySelector(".shift-what")?.textContent)).toEqual([
-    "Work on reportWed 1 – 2 PM, under “Design review”.", "Work on budgetWed 2 – 3 PM, under “Design review”.", "Focus timeThu 9 – 11 AM, under “Interview”.",
-  ]);
-  expect(buttons(list).filter((b) => b.textContent?.startsWith("Move")).map((b) => b.textContent)).toEqual(["Move to 3 PM", "Move to 4:15 PM", "Move to 10 AM"]);
-  await press("Move all 3");
-  expect([time("report"), time("budget"), time("focus")]).toEqual(["7 15:00", "7 16:15", "8 10:00"]);
-  expect(toast.mock.lastCall).toEqual(["Moved 3 blocks", "Undo"]);
-  expect(line()).toBeNull();
-  await undo();
-  expect([time("report"), time("budget"), time("focus")]).toEqual(["7 13:00", "7 14:00", "8 9:00"]);
+  expect(mark()).toBeUndefined();
+  // Then the block that has started, and only then the tasks with no time.
+  expect(lines()).toEqual(["Your time for “Work on budget” started at 8:30 AM."]);
+  await press("Leave it");
+  expect(lines()).toEqual(["1 task due this week has no time set aside."]);
 });
 
 it("a block that changed a moment ago is not written over, and that is said", async () => {
-  await start();
+  setUpLate();
+  await start("Day");
+  await press("Running late");
   lab.mine.batch.mockImplementationOnce(async () => { throw new Error("Someone else changed it."); });
-  await press("Move it to 2:30 PM");
-  expect(time("report")).toBe("7 13:00");
-  expect(said()).toContain("That could not be saved: Someone else changed it.");
+  await press("Move 2 blocks");
+  expect(time("report")).toBe("7 9:00");
+  expect(said()).toContain("2 of 2 blocks could not be saved: Someone else changed it.");
 });
 
 it("running late shows the rest of today dashed first, then moves it with one press and one Undo", async () => {
@@ -256,16 +193,4 @@ it("what was left alone in the evening is not brought up again by Fit my tasks",
   expect(inLine()).toEqual(["Move to tomorrow", "Other times", "Leave it"]);
   await press("Leave it");
   expect(root.querySelector(".hold-line")).toBeNull();
-});
-
-it("shares one line with the other parts of Schedule: the plan that changed first, then tasks with no time, then focus time to hold", async () => {
-  lab.settings = { labsPlansMove: true, labsFitTasks: true, labsHoldFocus: true, labsDayLoad: true };
-  tasks = tasks.map((t) => (t.id === "slides" ? { ...t, due: "2024-02-09" } : t));
-  await start();
-  const lines = () => [...root.querySelectorAll(".hold-line")].map((x) => x.querySelector(".hold-said")?.textContent);
-  expect(lines()).toEqual(["“Design review” now covers your time for “Work on report”."]);
-  await press("Leave it");
-  expect(lines()).toEqual(["1 task due this week has no time set aside."]);
-  // The Board is read once for both.
-  expect(lab.call.mock.calls.filter(([x, i]) => x === TASKS && !(i as { assignee?: string }).assignee)).toHaveLength(2);
 });

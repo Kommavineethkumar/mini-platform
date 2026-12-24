@@ -12,9 +12,9 @@ it("goes to the first in the order that has something to say, whatever else does
 });
 
 it("puts what the person began and who waits for them before a plan that changed, and that before any new plan", () => {
-  expect(pickLine({ draft: true, covered: true, fit: true })).toBe("draft");
-  expect(pickLine({ question: true, covered: true })).toBe("question");
-  expect(pickLine({ covered: true, late: true, missed: true, fit: true, hold: true })).toBe("covered");
+  expect(pickLine({ draft: true, landed: true, fit: true })).toBe("draft");
+  expect(pickLine({ question: true, landed: true })).toBe("question");
+  expect(pickLine({ landed: true, late: true, missed: true, fit: true, hold: true })).toBe("landed");
   expect(pickLine({ missed: true, fit: true })).toBe("missed");
-  expect(pickLine({ covered: false, fit: true, hold: true })).toBe("fit");
+  expect(pickLine({ landed: false, fit: true, hold: true })).toBe("fit");
 });

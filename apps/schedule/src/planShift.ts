@@ -1,19 +1,18 @@
 // "Plans that move with the day" (Labs, `labsPlansMove`, off by default): what has become of the time a person set aside, and where
 // it could go. Pure: usePlansMove.ts keeps what was chosen and writes, PlansMoveLine.tsx draws the one line above the days.
 //
-// Three things make a plan untrue, and each has its answer:
-//  - an event that takes the person's time now lies on a block that is still ahead: the block can go to the next open time;
+// A meeting that lands on a block is landedOn.ts's to say. Two more things make a plan untrue, and each has its answer here:
 //  - a block has started and nothing came of it yet: the rest of today can move down, around the meetings;
 //  - the working day is ending and some of today's blocks passed with their tasks still open: they can go to the next working day.
-// Only the person's own blocks are ever moved: time for a Board task or for to-dos in Notes, or "Focus time" that was held (blocksList.ts). Never any other
-// event, never one that repeats, and never without a press. Where a block goes is worked out by fitTasks.ts, like a new one.
+// Only the person's own blocks are ever moved: time for a Board task or for to-dos in Notes, or "Focus time" that was held
+// (blocksList.ts). Never any other event, never one that repeats, and never without a press. Where a block goes is worked out by fitTasks.ts, like a new one.
 import { thingsOf, type Thing } from "./about";
 import { isHeld } from "./blocksList";
-import { FIT_DAYS, GAP, deadlineOf, nextOpen, placeEach, type Look } from "./fitTasks";
+import { GAP, nextOpen, placeEach } from "./fitTasks";
 import { keeping, leftOf, slippedBlocks, type PlanTask, type TaskBlock } from "./taskBlocks";
-import { overlaps, quarterFrom } from "./freeTime";
+import { quarterFrom } from "./freeTime";
 import { workDay } from "./lengths";
-import { MINUTE, addDays, clock, dayKey, daysBetween, minuteOfDay, startOfDay, type Occurrence, type ScheduleEvent, type Span, type Stored } from "./model";
+import { MINUTE, addDays, clock, dayKey, daysBetween, startOfDay, type Occurrence, type ScheduleEvent, type Span, type Stored } from "./model";
 
 /** One stretch of time this person set aside: for a Board task or to-dos from Notes, or as focus time (`of` empty). */
 export interface OwnBlock { id: string; private: boolean; value: ScheduleEvent; of: Thing[] }
@@ -33,11 +32,6 @@ export function ownBlocks(stored: Stored[], allMine: boolean): OwnBlock[] {
 export const isDone = (b: OwnBlock, done: ReadonlySet<string>): boolean => b.of.length > 0 && b.of.every((t) => done.has(t.key));
 /** What is known of everything a block is for. */
 export const tasksFor = (b: OwnBlock, tasks: ReadonlyMap<string, PlanTask>): PlanTask[] => b.of.flatMap((t) => tasks.get(t.key) ?? []);
-/** What is to be done first of what a block is for: the soonest date that is still ahead, else the last one that passed. */
-function dueFor(b: OwnBlock, tasks: ReadonlyMap<string, PlanTask>, now: number): PlanTask | undefined {
-  const dated = tasksFor(b, tasks).flatMap((task) => { const by = deadlineOf(task); return by !== null ? [{ task, by }] : []; }).sort((x, y) => x.by - y.by);
-  return (dated.find((x) => x.by > now) ?? dated[dated.length - 1])?.task;
-}
 
 /** What is there around the blocks that are to move: other blocks of task time keep their distance, everything else is just taken. */
 interface Around { busy: Span[]; blocks: Span[]; now: number }
@@ -49,55 +43,6 @@ export function aroundOf(moving: OwnBlock[], blocks: OwnBlock[], taken: Occurren
     busy: taken.filter((o) => !gone.has(o.eventId) && !task.has(o.eventId)).map((o) => o.value),
     blocks: blocks.filter((b) => b.of.length > 0 && !gone.has(b.id)).map((b) => b.value), now,
   };
-}
-
-// ------------------------------------------------------------------ something lies on a block
-
-/** An entry from midnight to midnight says something about the day (a birthday, a trip); it is not a meeting that landed on a block. */
-export const isWholeDay = (s: Span): boolean => minuteOfDay(s.start) === 0 && minuteOfDay(s.end) === 0;
-
-export interface Covered { block: OwnBlock; by: [Occurrence, ...Occurrence[]] }
-
-/** The blocks that are not over yet and share time with an event, with those events. Two blocks of the person's own are no clash. */
-export function coveredBlocks(blocks: OwnBlock[], taken: Occurrence[], now: number): Covered[] {
-  const own = new Set(blocks.map((b) => b.id));
-  const events = taken.filter((o) => !own.has(o.eventId) && !isWholeDay(o.value) && thingsOf(o.value).length === 0);
-  return blocks.flatMap((block): Covered[] => {
-    if (block.value.end <= now) return [];
-    const [first, ...rest] = events.filter((o) => overlaps(o.value, block.value)).sort((a, b) => a.value.start - b.value.start);
-    return first ? [{ block, by: [first, ...rest] }] : [];
-  });
-}
-
-/**
- * Those worth an offer: still ahead, their task not finished, and the event got there after the block did. A block that was last
- * written after every event on it was put there by the person with the event in sight, so it is left where it is.
- */
-export function toOffer(covered: Covered[], o: { done: ReadonlySet<string>; now: number; writtenAt: (id: string, isPrivate: boolean) => number | undefined }): Covered[] {
-  return covered.filter(({ block, by }) => {
-    if (block.value.start <= o.now || isDone(block, o.done)) return false;
-    const mine = o.writtenAt(block.id, block.private);
-    return mine === undefined || by.some((e) => (o.writtenAt(e.eventId, e.private) ?? Infinity) >= mine);
-  });
-}
-
-/** What "Leave it" is remembered by: this block at this time under these events. Another event, or another time, is a new question. */
-export const coveredKey = ({ block, by }: Covered): string =>
-  `on ${block.id} ${block.value.start}-${block.value.end} ${by.map((o) => `${o.id}@${o.value.start}`).sort().join(" ")}`;
-
-/** On its own day, later first and then earlier; then before its task is due; and only then after that. */
-function looksFor(b: OwnBlock, task: PlanTask | undefined, now: number): Look {
-  const day = startOfDay(b.value.start), next = addDays(day, 1), last = addDays(startOfDay(now), FIT_DAYS);
-  const by = task ? deadlineOf(task) : null;
-  const due = by !== null && by > next ? Math.min(by, last) : next;
-  const windows: Look["windows"] = [{ start: Math.max(now, b.value.start), end: next, own: true }, { start: Math.max(now, day), end: next, own: true }, { start: next, end: due }, { start: by === null ? next : due, end: last }];
-  return { length: b.value.end - b.value.start, windows: windows.filter((w) => w.end > w.start) };
-}
-
-/** A time for each of these blocks, all of them at once, so that no two are offered the same. */
-export function movesFor(moving: OwnBlock[], tasks: ReadonlyMap<string, PlanTask>, around: Around): Move[] {
-  const to = placeEach({ ...around, looks: moving.map((b) => looksFor(b, dueFor(b, tasks, around.now), around.now)) });
-  return moving.map((block, i) => ({ block, to: to[i] ?? null }));
 }
 
 // ------------------------------------------------------------------ running late
@@ -211,18 +156,6 @@ export function whereSaid(to: Span, from: Span, now: number, hour12: boolean): s
   return n === 0 ? `today, ${time}` : n === 1 ? `tomorrow, ${time}`
     : `${new Date(to.start).toLocaleDateString(undefined, n < 7 ? { weekday: "short" } : { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
 }
-
-const dayWords = (at: number, now: number): string => { const n = daysBetween(now, at); return n === 0 ? "" : n === 1 ? " tomorrow" : ` on ${new Date(at).toLocaleDateString(undefined, n < 7 ? { weekday: "long" } : { weekday: "long", month: "short", day: "numeric" })}`; };
-
-/** "“Design review” now covers your time for “Write the report” tomorrow." */
-export function coveredSaid({ block, by }: Covered, now: number): string {
-  const [first, ...more] = by;
-  const all = first.value.start <= block.value.start && first.value.end >= block.value.end;
-  const who = `“${first.value.title}”${more.length > 0 ? ` and ${more.length} more` : ""}`;
-  return `${who} now ${all ? (more.length > 0 ? "cover" : "covers") : more.length > 0 ? "overlap" : "overlaps"} ${blockName(block)}${dayWords(block.value.start, now)}.`;
-}
-/** What a covered block says of itself in the grid. */
-export const coveredMark = ({ by: [first, ...more] }: Covered): string => `Overlaps ${first.value.title}${more.length > 0 ? ` and ${more.length} more` : ""}`;
 
 /** "Your time for “Write the report” started at 10 AM." */
 export const lateSaid = (b: OwnBlock, hour12: boolean): string => { const name = blockName(b); return `${name.charAt(0).toUpperCase()}${name.slice(1)} started at ${clock(b.value.start, hour12)}.`; };

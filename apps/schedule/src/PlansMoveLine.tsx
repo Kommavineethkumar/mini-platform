@@ -1,14 +1,14 @@
-// "Plans that move with the day" (Labs) as it is drawn: one quiet line above the days, with the move as its button. More than one
-// thing opens as a short list under it. What it all means is in planShift.ts, and what a press does in usePlansMove.ts.
+// "Plans that move with the day" (Labs) as it is drawn: one quiet line above the days, with the move as its button. What needs a
+// choice of its own is a short list under it. What it all means is in planShift.ts, and what a press does in usePlansMove.ts.
 import { Button, Icon, MenuItem, Popover, Segmented } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DayLine } from "./dayLine";
 import type { Span } from "./model";
-import { coveredSaid, lateSaid, missedPress, missedSaid, passedKey, runLateSaid, tasksFor, whereSaid, type Delay, type OwnBlock } from "./planShift";
+import { lateSaid, missedPress, missedSaid, passedKey, runLateSaid, tasksFor, whereSaid, type Delay, type OwnBlock } from "./planShift";
 import { whenSaid } from "./taskBlocks";
 import { isLate } from "./useFitTasks";
-import type { OfferedMove, PlansMove } from "./usePlansMove";
+import type { PlansMove } from "./usePlansMove";
 
 const TIMES_WIDTH = 230;
 const DELAY_WORDS: Record<Delay, string> = { now: "Start from now", 15: "15 min late", 30: "30 min late", 60: "1 hr late" };
@@ -34,17 +34,6 @@ function OtherTimes({ plans, block, now, hour12 }: Common & { block: OwnBlock })
   </>;
 }
 
-/** The one move that is offered for a covered block, and the two other things to do about it. */
-function CoveredActs({ plans, m, now, hour12, short }: Common & { m: OfferedMove; /** In a list the title is beside it. */ short?: boolean }) {
-  const { block, to } = m;
-  const where = to && whereSaid(to, block.value, now, hour12);
-  return <>
-    {to && where && <Button key="move" size="sm" disabled={plans.writing} label={short ? `Move ${block.value.title} to ${where}` : undefined} onClick={() => plans.move([m])}>{short ? "Move" : "Move it"} to {where}</Button>}
-    <OtherTimes plans={plans} block={block} now={now} hour12={hour12} />
-    <Button key="leave" size="sm" kind="ghost" disabled={plans.writing} label={short ? `Leave ${block.value.title} where it is` : undefined} onClick={() => plans.leave([m.key])}>Leave it</Button>
-  </>;
-}
-
 /** What is not good about the time that is offered, when something is. */
 function toldOf(plans: PlansMove, block: OwnBlock, to: Span | null, now: number): string {
   if (!to) return " No open time was found in the coming weeks.";
@@ -61,41 +50,6 @@ function Shell({ icon, said, label, note, children, below }: { icon: string; sai
       </div>
       {below}
     </section>
-  );
-}
-
-function CoveredLine({ plans, now, hour12 }: Common) {
-  const [open, setOpen] = useState(false);
-  const list = plans.covered, [one] = list;
-  if (!one) return null;
-  if (list.length === 1) return (
-    <Shell icon="warn" label="Your plan has changed" note={plans.note} said={<>{coveredSaid(one.covered, now)}{toldOf(plans, one.block, one.to, now)}</>}>
-      <CoveredActs plans={plans} m={one} now={now} hour12={hour12} />
-    </Shell>
-  );
-  const movable = list.filter((m) => m.to);
-  return (
-    <Shell icon="warn" label="Your plan has changed" note={plans.note} said={`${list.length} blocks of your time now have something else on them.`}
-      below={open && (
-        <div class="shift-list">
-          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
-          <ul role="list">
-            {list.map((m) => (
-              <li key={m.block.id} class="shift-row">
-                <span class="shift-what"><span class="shift-title" title={m.block.value.title}>{m.block.value.title}</span>
-                  <span class="shift-sub">{whenSaid(m.block.value, now, hour12)}, under “{m.covered.by[0].value.title}”{m.covered.by.length > 1 ? ` and ${m.covered.by.length - 1} more` : ""}.{toldOf(plans, m.block, m.to, now)}</span></span>
-                <span class="shift-acts"><CoveredActs plans={plans} m={m} now={now} hour12={hour12} short /></span>
-              </li>
-            ))}
-          </ul>
-          <div class="shift-foot">
-            {movable.length > 1 && <Button size="sm" disabled={plans.writing} onClick={() => plans.move(movable)}>{movable.length === list.length ? `Move all ${movable.length}` : `Move ${movable.length} of them`}</Button>}
-            <Button size="sm" kind="ghost" disabled={plans.writing} onClick={() => plans.leave(list.map((m) => m.key))}>Leave them all</Button>
-          </div>
-        </div>
-      )}>
-      <Button size="sm" expanded={open} onClick={() => setOpen(!open)}>{open ? "Close the list" : "See them"}</Button>
-    </Shell>
   );
 }
 
@@ -156,7 +110,7 @@ function MissedLine({ plans, now, hour12 }: Common) {
   );
 }
 
-const LINES = { draft: DraftLine, covered: CoveredLine, late: LateLine, missed: MissedLine } as const;
+const LINES = { draft: DraftLine, late: LateLine, missed: MissedLine } as const;
 export const saysOf = (line: DayLine | null): line is keyof typeof LINES => line !== null && line in LINES;
 
 /** The line the person sees, when it is this part of Schedule that has the most to say. */

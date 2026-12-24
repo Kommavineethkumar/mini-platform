@@ -1,6 +1,6 @@
 // "Plans that move with the day" (Labs, Schedule setting `labsPlansMove`) against the real built packages and host: the Board,
-// Focus and Schedule together. An event lands on time a person set aside, two more follow, they run late, and the day ends with
-// something left. Every move is one press, and one Undo takes it back.
+// Focus and Schedule together. Meetings land on time a person set aside (the line for that is on for everyone), they run late, and
+// the day ends with something left. Every move is one press, and one Undo takes it back.
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
 
@@ -49,39 +49,17 @@ try {
     assert.equal(await frame.locator(".shift").count(), 0);
     assert.match(await label(frame, TITLES[0]), /11 AM – 12 PM/);
   });
-  await check("an event on a block: the block says it, one line offers the next open time, one press moves it", async () => {
+  await check("meetings land on two blocks: each says so in the grid, one line at a time is above the days, and Leave it settles it", async () => {
     await event(page, frame, "review", "Design review", 0, "11:00", 45);
-    await frame.locator(".shift").waitFor();
-    assert.equal(await line(frame), "“Design review” now overlaps your time for “Write the launch announcement”.");
-    assert.match(await label(frame, TITLES[0]), /overlaps Design review/);
-    assert.equal(await frame.locator(".hold-line").count(), 1, "one line at a time");
-    await snap(page, "covered-light");
-    await frame.locator(".shift").getByRole("button", { name: /^Move it to/ }).click();
-    await saying(page, /^Moved “Write the launch announcement” to 2:45 PM$/);
-    await until("the block at its new time", async () => /2:45 – 3:45 PM/.test(await label(frame, TITLES[0])));
-    await undo(page);
-    await saying(page, /^Put back on|^Undone/);
-    await until("the block back", async () => /11 AM – 12 PM/.test(await label(frame, TITLES[0])));
-  });
-  await check("several at once, by keyboard alone: open the list, move them all, one Undo that is not argued with", async () => {
     await event(page, frame, "all", "All hands", 0, "12:00", 120);
-    await until("the count", async () => /^2 blocks of your time/.test(await line(frame)));
-    assert.equal(await frame.locator(".ev.covered").count(), 3, "one the person put back themselves is not asked about again");
-    await frame.locator(".new-ev").focus();
-    for (let i = 0; i < 12 && (await active(frame)) !== "See them"; i++) await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
-    await frame.locator(".shift-list").waitFor();
-    await snap(page, "several-light");
-    for (let i = 0; i < 20 && !/^Move all 2/.test(await active(frame)); i++) await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
-    await saying(page, /^Moved 2 blocks$/);
-    await until("nothing covered", async () => (await frame.locator(".ev.covered").count()) === 1);
-    await snap(page, "several-moved-light");
-    await tick(page);
-    await page.keyboard.press("ControlOrMeta+z");
-    await saying(page, /^Undone for 2 blocks$/);
-    await until("all three back", async () => (await frame.locator(".ev.covered").count()) === 3);
-    assert.equal(await frame.locator(".shift").count(), 0);
+    await frame.locator(".landed-line").waitFor();
+    assert.equal(await frame.locator(".hold-line").count(), 1, "one line at a time");
+    await until("three marks", async () => (await frame.locator(".ev.covered").count()) === 3);
+    assert.match(await label(frame, TITLES[0]), /overlaps Design review/);
+    await snap(page, "landed-light");
+    await frame.locator(".landed-line").getByRole("button", { name: "Leave it" }).click();
+    await until("no marks", async () => (await frame.locator(".ev.covered").count()) === 0);
+    assert.equal(await frame.locator(".landed-line, .shift").count(), 0);
   });
   const starts = async (f) => Object.fromEntries(await Promise.all(TITLES.map(async (x) => [x, /(\d[\d:]*(?: [AP]M)? – [\d:]+ [AP]M)/.exec(await label(f, x))?.[1]])));
   const before = await starts(frame);
@@ -117,10 +95,14 @@ try {
       await p.page.close();
     }
   });
-  await check("moved for real, with one Undo", async () => {
+  await check("moved for real by keyboard alone, with one Undo", async () => {
     const p = await open({ at: clock(14, 5) });
-    await p.frame.locator(".shift").getByRole("button", { name: "Running late" }).click();
-    await p.frame.locator(".shift").getByRole("button", { name: /^Move \d/ }).click();
+    await p.frame.locator(".shift").waitFor();
+    await p.frame.locator(".new-ev").focus();
+    const to = async (name) => { for (let i = 0; i < 20 && !name.test(await active(p.frame)); i++) await p.page.keyboard.press("Tab"); assert.match(await active(p.frame), name); await p.page.keyboard.press("Enter"); };
+    await to(/^Running late$/);
+    await p.frame.locator(".ev.proposed").first().waitFor();
+    await to(/^Move \d/);
     await saying(p.page, /^Moved \d blocks?$/);
     await until("the dashes gone", async () => (await p.frame.locator(".ev.proposed").count()) === 0);
     assert.notDeepEqual(await starts(p.frame), before);
@@ -144,7 +126,7 @@ try {
     const p = await open({ at: clock(14, 5), settings: {} });
     await p.frame.waitForSelector(".day-head");
     await p.page.waitForTimeout(500);
-    assert.equal(await p.frame.locator(".shift, .ev.covered").count(), 0);
+    assert.equal(await p.frame.locator(".shift").count(), 0);
     await p.page.close();
   });
 } finally { await t.close(); }

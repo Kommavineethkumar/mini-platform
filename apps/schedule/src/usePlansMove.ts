@@ -11,8 +11,8 @@ import { takesTimeOf } from "./freeTime";
 import { MINUTE, dayKey, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { gatherOverlays, type OverlayClient } from "./overlays";
 import {
-  LATE_AFTER, LEFT_KEY, aroundOf, coveredBlocks, coveredKey, coveredMark, dayIsEnding, delaysFor, laterDay, missedToday, movesFor, ownBlocks, parseLeft, passedKey, restOfToday, runLate,
-  toOffer, whereSaid, withLeft, type Covered, type Delay, type Late, type Move, type OwnBlock,
+  LATE_AFTER, LEFT_KEY, aroundOf, dayIsEnding, delaysFor, laterDay, missedToday, ownBlocks, parseLeft, passedKey, restOfToday, runLate,
+  whereSaid, withLeft, type Delay, type Late, type Move, type OwnBlock,
 } from "./planShift";
 import { blocksOf, type PlanTask } from "./taskBlocks";
 import { blocksWord, useBlockWrites } from "./useBlockWrites";
@@ -36,8 +36,6 @@ export interface PlansMoveArgs {
   out: (o: Occurrence) => boolean;
   /** Events of theirs in other workspaces (otherPlaces.ts): a block is not moved onto one. */
   alsoTaken: readonly Span[];
-  /** When an entry was last written. */
-  writtenAt: (id: string, isPrivate: boolean) => number | undefined;
   now: number;
   hour12: boolean;
   /** The Board's tasks, and the to-dos of Notes where Fit my tasks reads them. */
@@ -48,12 +46,9 @@ export interface PlansMoveArgs {
   onWritten: (written: Written[], said: string) => void;
 }
 
-export interface OfferedMove extends Move { covered: Covered; key: string }
-
 export interface PlansMove {
   /** What there is to say, for the choice of the one line (dayLine.ts). */
-  has: { draft: boolean; covered: boolean; late: boolean; missed: boolean };
-  covered: OfferedMove[];
+  has: { draft: boolean; late: boolean; missed: boolean };
   /** The block that has started and is not being worked on. */
   late: OwnBlock | null;
   missed: Move[];
@@ -80,8 +75,6 @@ export interface PlansMove {
   hidden: ReadonlySet<string>;
   ghostMove: (id: string, start: number) => void;
   ghostLeave: (id: string) => void;
-  /** What a block in the grid says while an event lies on it. */
-  mark: (o: Occurrence) => string | null;
 }
 
 /** Whether Focus ran in this stretch: a block that is being worked on is not late. Null until Focus answered, false when it is not here. */
@@ -131,15 +124,10 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
     .filter((o) => (a.allMine || takesTimeOf(o, a.me, a.me)) && !a.out(o))), [blocks, stored, a.allMine, a.me.id, a.me.name, a.out, today]);
   const tasks = useMemo(() => new Map(a.tasks.map((t) => [t.id, t])), [a.tasks]);
   const done = useMemo(() => new Set(a.tasks.filter((t) => t.done).map((t) => t.id)), [a.tasks]);
-  const onThem = useMemo(() => coveredBlocks(blocks, taken, now), [blocks, taken, now]);
   /** What is there around these blocks, in this schedule and in the others that are drawn here. */
   const spaceFor = (moving: OwnBlock[]) => { const around = aroundOf(moving, blocks, taken, now); return { ...around, busy: [...around.busy, ...a.alsoTaken] }; };
   const kept = new Set(left ?? []);
   const known = left !== null;
-
-  const offered = known ? toOffer(onThem, { done, now, writtenAt: a.writtenAt }).filter((c) => !kept.has(coveredKey(c))) : [];
-  const covered = movesFor(offered.map((c) => c.block), tasks, spaceFor(offered.map((c) => c.block)))
-    .flatMap((m, i): OfferedMove[] => { const c = offered[i]; return c ? [{ ...m, covered: c, key: coveredKey(c) }] : []; });
 
   const all = useMemo(() => (place === null ? [] : blocksOf(stored, a.allMine, today)), [stored, a.allMine, place, today]);
   const passed = missedToday(blocks, a.tasks, all, now);
@@ -191,8 +179,8 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
   const idOf = (ghost: string) => ghost.slice(GHOST.length);
 
   return {
-    has: { draft: plan !== null, covered: covered.length > 0 && a.shown, late: late !== null && a.shown, missed: missed.length > 0 && a.shown },
-    covered, late, missed, tasks, canRunLate: first !== undefined && a.today,
+    has: { draft: plan !== null, late: late !== null && a.shown, missed: missed.length > 0 && a.shown },
+    late, missed, tasks, canRunLate: first !== undefined && a.today,
     draft: plan && chosen ? { by: chosen, delays, late: plan, off } : null,
     runLate: () => { cancel(); setNote(null); setBy(delaysNow()[0] ?? null); },
     delay: (next) => { setHand(new Map()); setStay(new Set()); setBy(next); },
@@ -216,6 +204,5 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
       setHand((was) => new Map(was).set(idOf(id), start));
     },
     ghostLeave: (id) => setStay((was) => new Set(was).add(idOf(id))),
-    mark: (o) => { const c = o.repeating ? undefined : onThem.find((x) => x.block.id === o.eventId && x.block.private === o.private); return c ? coveredMark(c) : null; },
   };
 }
