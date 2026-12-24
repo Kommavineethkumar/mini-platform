@@ -867,7 +867,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // nothing naming a request someone may still approve. It stays pending, for the run's end to withdraw or keep.
       if (unpersisted.has(args[0]) && !await persistRequest(args[0])) {
         uncertain = true;
-        throw Object.assign(new Error("This approval request could not be recorded on the bot's claim, so the run did not wait for it. Withdraw it on the host."), { code: "approval_unpersisted" });
+        throw Object.assign(new Error("This approval request could not be recorded on the bot's claim, so the run did not wait for it. Withdraw it in Requests."), { code: "approval_unpersisted" });
       }
       let w: WaitResult;
       try {
@@ -889,7 +889,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // have run it. The run never invokes it again, and the bot's outcome is unknown until a person checks it.
         if (w.status === "allowed" && !w.result && w.execution !== "not_run" && actionId && (await actionOf(actionId))?.sideEffect !== "none") {
           uncertain = true;
-          p.emit({ type: "island", state: "needs", text: `${actionId} was approved, but the host did not say whether it ran. Check it before retrying.` });
+          p.emit({ type: "island", state: "needs", text: `${actionId} was approved, but Mini could not tell whether it ran. Check before trying again.` });
         }
         requestAction.delete(args[0]);
         forgetRequest(args[0]);

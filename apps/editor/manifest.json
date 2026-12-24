@@ -269,7 +269,7 @@
     {
       "id": "editor.look.change.v1",
       "title": "Change how part of a page looks in its style sheet",
-      "description": "Finds the one rule with this selector in the workspace's style sheets and writes new values for its colors, text size, room and corners. Writes nothing when no sheet has it or several do.",
+      "description": "Finds the one rule with this selector in the workspace's style sheets and writes new values for its colours, text size, room and corners. Writes nothing when no sheet has it or several do.",
       "input": {
         "type": "object",
         "properties": {

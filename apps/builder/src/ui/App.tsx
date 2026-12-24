@@ -2911,7 +2911,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     : <Loading what="Loading editor…" />)
                   : (
                     <div class="editor">
-                      <div class="ed-bar"><span class="muted">Built from your choices. It is what the host reads.</span><CopyButton text={() => manifestText} label="Copy manifest.json" word="Copy manifest" /></div>
+                      <div class="ed-bar"><span class="muted">Built from your choices. It is what Mini reads.</span><CopyButton text={() => manifestText} label="Copy manifest.json" word="Copy manifest" /></div>
                       <pre class="code mono ro" tabIndex={0} aria-label="manifest.json, read only">{manifestText}</pre>
                     </div>
                   )}

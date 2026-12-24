@@ -247,7 +247,7 @@ describe("Bot Studio: settings and recovery", () => {
     data.set(`conv-lock:${id}`, { id: "run_stopped", at: Date.now() - LOCK_QUIET_MS - 1000, unresolvedRequests: ["req_1", "req_2"] });
     await act(async () => { await c.refreshBotStatus(id); });
     const banner = await appears<HTMLElement>(".bot-recovery");
-    const group = banner.querySelector<HTMLElement>('[aria-label="Approval requests still open on the host"]')!;
+    const group = banner.querySelector<HTMLElement>('[aria-label="Requests still open"]')!;
     expect([...group.querySelectorAll("code")].map((x) => x.textContent)).toEqual(["req_1", "req_2"]);
     expect(group.textContent).toContain("may still approve them");
     const boxes = () => [...banner.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];

@@ -202,10 +202,10 @@ function words(kind: FailureKind, r: Read, o: KindOptions): Omit<KindFailure, "k
       return { happened, todo: ms ? `Wait ${waitWords(ms)}, then try again.` : "Wait a moment, then try again.", fix: again, retryHelps: true };
     }
     case "rule": return {
-      happened: own ?? "A rule in Agent and access blocks this.",
+      happened: own ?? "A rule in Settings › Agent › Access blocks this.",
       safe: "Nothing was done.",
       todo: "You can see the rule in Settings › Agent › Access.",
-      fix: { id: "settings", label: "Open Agent and access", section: "agent" }, retryHelps: false,
+      fix: { id: "settings", label: "Open agent access", section: "agent" }, retryHelps: false,
     };
     case "forbidden": return { happened: own ?? "You don’t have permission to do that here.", safe: "Nothing was changed.", todo: "Ask whoever manages this Mini or your organisation.", retryHelps: false };
     case "grant": {

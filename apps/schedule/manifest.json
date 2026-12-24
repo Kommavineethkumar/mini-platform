@@ -2687,7 +2687,7 @@
       "key": "labsRiver",
       "type": "boolean",
       "title": "Labs: The day at a glance",
-      "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told (if you share when you are busy, others see only that you are). Off by default; also in Settings › Advanced › Labs.",
+      "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told (if you share when you are busy, others see only that you are). Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

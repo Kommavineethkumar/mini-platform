@@ -73,7 +73,7 @@ describe("the sentences", () => {
     const f = kindFailure(host("denied_by_rule", "Never let the agent send mail."));
     expect(f.happened).toBe("Never let the agent send mail.");
     expect(f.safe).toBe("Nothing was done.");
-    expect(f.fix).toEqual({ id: "settings", label: "Open Agent and access", section: "agent" });
+    expect(f.fix).toEqual({ id: "settings", label: "Open agent access", section: "agent" });
   });
 
   it("a model or key failure opens Models and never names or asks for the key", () => {

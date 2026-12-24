@@ -163,7 +163,7 @@ function wordsFor(d: Denial, o: DenialOptions): DenialWords {
           kind: "rule", safe: SAFE, details,
           happened: `${withStop(d.said)} You chose that.`,
           todo: "Change it if you meant to allow this.",
-          open: { label: "Open Agent and access" },
+          open: { label: "Open agent access" },
         };
       }
       const r = o.rule && (!d.ruleId || o.rule.id === d.ruleId) ? o.rule : undefined;
@@ -190,7 +190,7 @@ function wordsFor(d: Denial, o: DenialOptions): DenialWords {
         // The rules were read and this one is gone: changed or struck since. The rules as they are now may let it through.
         return {
           kind: "rule", safe: SAFE, details,
-          happened: "A rule stopped it, and that rule is no longer in Agent and access.",
+          happened: "A rule stopped it, and that rule is no longer in Settings › Agent › Access.",
           todo: o.canRetry ? "Try again if you still want it done." : "It may work if you do it again.",
           ...(o.canRetry ? { again: { label: "Try again" } } : {}),
         };
@@ -199,7 +199,7 @@ function wordsFor(d: Denial, o: DenialOptions): DenialWords {
         kind: "rule", safe: SAFE, details,
         happened: d.org ? "A rule your organisation set stopped it." : "A rule you set stopped it.",
         todo: d.org ? "If you think it’s wrong, ask your organisation." : "Change the rule if you meant to allow it.",
-        open: d.ruleId ? { label: d.org ? "See the rule" : "Open the rule", line: `rule:${d.ruleId}` } : { label: "Open Agent and access" },
+        open: d.ruleId ? { label: d.org ? "See the rule" : "Open the rule", line: `rule:${d.ruleId}` } : { label: "Open agent access" },
       };
     }
     case "declined": return {

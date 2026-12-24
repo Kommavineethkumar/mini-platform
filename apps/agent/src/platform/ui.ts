@@ -191,7 +191,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
           // Like any other failure (host restarting, proxy) it stays pending, backed off so the caller does not spin;
           // only a body that says `denied` or `expired` settles it.
           await backOff(signal);
-          return r.status === 404 ? { status: "pending", note: "Mini could not see this request on the host; it may still be approved." } : { status: "pending" };
+          return r.status === 404 ? { status: "pending", note: "Mini could not find this request; it may still be approved." } : { status: "pending" };
         }
         const body = (await r.json()) as Record<string, unknown>;
         const req = (body.request && typeof body.request === "object" ? body.request : body) as Record<string, unknown>;

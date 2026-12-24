@@ -182,7 +182,7 @@
     {
       "id": "canvas.kit.save.v1",
       "title": "Keep a board kit",
-      "description": "Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
+      "description": "Keeps a board kit on this device: a team's own colours, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
       "input": { "type": "object", "properties": { "kit": { "type": "object", "description": "The kit: v (1), id and name, and any of colors, words, objects and scenes." }, "use": { "type": "boolean", "description": "true: draw boards with it from now on." } }, "required": ["kit"] },
       "output": { "type": "object", "properties": { "saved": { "type": "boolean" }, "id": { "type": "string", "maxLength": 64 }, "problems": { "type": "array", "items": { "type": "string" } } }, "required": ["saved"] },
       "sideEffect": "local",

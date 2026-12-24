@@ -88,12 +88,12 @@ describe("denialWords", () => {
     expect(w.open).toEqual({ label: "Open the rule", line: "rule:r1" });
     const org = denialWords({ kind: "rule", org: true }, { now: NOW });
     expect(org.happened).toBe("A rule your organisation set stopped it.");
-    expect(org.open).toEqual({ label: "Open Agent and access" });
+    expect(org.open).toEqual({ label: "Open agent access" });
   });
 
   it("a rule that is gone since says so, and only the caller's retry is offered", () => {
     const w = denialWords(d, { rule: null, now: NOW, canRetry: true });
-    expect(w.happened).toBe("A rule stopped it, and that rule is no longer in Agent and access.");
+    expect(w.happened).toBe("A rule stopped it, and that rule is no longer in Settings › Agent › Access.");
     expect(w.open).toBeUndefined();
     expect(w.again).toEqual({ label: "Try again" });
     expect(denialWords(d, { rule: null, now: NOW }).again).toBeUndefined();
@@ -112,7 +112,7 @@ describe("denialWords", () => {
 
   it("never offers to allow anything: the only buttons open a page or ask again", () => {
     const all = [denialWords(d, { rule: rule() }), denialWords(d, { rule: null, canRetry: true }), denialWords(d), denialWords({ kind: "declined" }, { canRetry: true }), denialWords({ kind: "expired" }, { canRetry: true })];
-    for (const w of all) for (const label of [w.open?.label, w.again?.label].filter(Boolean)) expect(label).toMatch(/^(Open the rule|See the rule|Open Agent and access|Try again|Ask again)$/);
+    for (const w of all) for (const label of [w.open?.label, w.again?.label].filter(Boolean)) expect(label).toMatch(/^(Open the rule|See the rule|Open agent access|Try again|Ask again)$/);
   });
 });
 

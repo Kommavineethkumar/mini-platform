@@ -444,7 +444,7 @@ export function LibraryPage(props: PageProps) {
   };
   const statusOf = (a: ShellApp) => {
     const s = blockedHostNotice(a) ? installedStatus(a) : noteOf(a)?.status ?? installedStatus(a);
-    return s.text === "On" || s.text === "Disabled" ? undefined : s;
+    return s.text === "On" || s.text === "Off" ? undefined : s;
   };
   const installedAll = dedupedApps(tree.data);
   const removeApp = (id: string) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() });
@@ -498,10 +498,10 @@ export function LibraryPage(props: PageProps) {
                   <Pill kind={blocked ? "warn" : i.active && i.enabled ? "ok" : "neutral"}>{i.label} · <span class="num">{i.version}</span></Pill>
                 </span>;
               })}</span> },
-              // Where an app appears is in its settings and its details sheet. "On" and "Disabled" are what the toggle beside says already.
+              // Where an app appears is in its settings and its details sheet. "On" and "Off" are what the toggle beside says already.
               // With nothing to say about any app, the column is not there.
               ...(installedApps.some(({ app: a }) => statusOf(a)) ? [{ key: "status", title: "Status", render: ({ app: a }: (typeof installedApps)[number]) => { const s = statusOf(a); return s && <Pill kind={s.kind}>{s.text}</Pill>; } }] : []),
-              { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span class="lib-on" role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
+              { key: "on", title: "On", width: 70, align: "center", render: ({ app: a }) => <span class="lib-on" role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Turn on ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
               { key: "acts", title: <span class="sr-only">Open or remove</span>, width: 110, align: "right", render: ({ app: a }) => <InstalledRowActs app={a} onSettings={openSettings} onRemove={removeApp} /> },
             ]} /></div></>}
           {installedAll.some((e) => e.installs.length > 1) && <details class="set-disc"><summary>Some apps are installed more than once</summary>

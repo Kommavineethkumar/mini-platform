@@ -171,7 +171,7 @@ describe("after a planned block", () => {
   it("the task is asked about first, then what is next shows", async () => {
     provide(); await mount(); await finishBlock();
     expect(card()).toBeUndefined();
-    await press("Mark done on Board");
+    await press("Mark done in Board");
     expect(tasks[0]?.columnId).toBe("done");
     expect(root.querySelector(".task-after")?.textContent).toContain("Moved to Finished on Board.");
     expect(card()).toMatch(/Focus time$/);
@@ -198,7 +198,7 @@ describe("after a planned block", () => {
     host.state.settings = { labsFocusTasks: true };
     vi.setSystemTime(at(11, 20)); act(() => render(null, root)); await mount();
     await press("Book the venue"); await press("Start another 25m"); await press("Finish early");
-    expect(button("Mark done on Board")).toBeTruthy();
+    expect(button("Mark done in Board")).toBeTruthy();
     expect(button("Keep going")).toBeUndefined();
   });
 
@@ -206,7 +206,7 @@ describe("after a planned block", () => {
     provide(); host.state.settings = {};
     await host.mini.call("focus.session.start.v1", { title: "From the board", linkedTaskId: "tsk_2" });
     await mount(); await press("Finish early");
-    expect(button("Mark done on Board")).toBeTruthy();
+    expect(button("Mark done in Board")).toBeTruthy();
     vi.setSystemTime(at(10, 40));
     await host.mini.call("focus.session.start.v1", { title: "Not an id", linkedTaskId: "<b> no" });
     expect(host.store().get("focus.session")).not.toHaveProperty("linkedTaskId");
@@ -217,9 +217,9 @@ describe("after a planned block", () => {
     host.setContext(team); provide(); host.state.settings = {};
     await host.mini.call("focus.session.start.v1", { title: "Book the venue", linkedTaskId: "tsk_3" });
     await mount(); await press("Finish early");
-    expect(button("Mark done on Board")).toBeTruthy();
+    expect(button("Mark done in Board")).toBeTruthy();
     await act(async () => host.setContext({ ...team, project: "p2" })); await flush();
-    expect(button("Mark done on Board")).toBeUndefined();
+    expect(button("Mark done in Board")).toBeUndefined();
     await press("Open task");
     expect(host.state.opened).toEqual([{ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_3" }, context: team }]);
   });
@@ -258,7 +258,7 @@ describe("after a block for to-dos in Notes", () => {
     await press("Finish early");
     // One thing asks at a time: what is next waits.
     expect(card()).toBeUndefined();
-    expect(button("Mark done on Board")).toBeUndefined();
+    expect(button("Mark done in Board")).toBeUndefined();
     await press("Open note");
     expect(host.state.opened.at(-1)).toEqual({ app: "dev.mini.notes", view: "main", params: { noteId: "n1", todo: "10:Call the florist 3 Jun" } });
     await press("Tick it off");

@@ -46,7 +46,7 @@ describe("format", () => {
     expect(bytes(1023 * 1024 * 1024)).toBe("1023 MB");
     expect(plural(1, "view")).toBe("1 view");
     expect(plural(3, "view")).toBe("3 views");
-    expect(humanizeId("dev.mini.team-board")).toBe("Team board");
+    expect(humanizeId("dev.mini.team-board")).toBe("Board");
   });
   it("labels days", () => {
     const now = new Date(2026, 10, 7, 12).getTime();

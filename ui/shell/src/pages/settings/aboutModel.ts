@@ -33,7 +33,7 @@ export function shortBuild(id: string | undefined): string {
 }
 
 export function versionLine(f: BuildFacts): string {
-  return f.version ? `Mini ${f.version}` : "Mini (the host did not say which version)";
+  return f.version ? `Mini ${f.version}` : "Mini (version unknown)";
 }
 
 /** "Shell 1a2b3c4d5e6f · Linux", or what is known of it. */

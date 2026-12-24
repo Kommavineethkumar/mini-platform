@@ -35,7 +35,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   xray: "Lists the other sites a page contacts, and shows what each one added.",
   partcode: "Press a part of a page you are building and land on its lines in the Editor.",
   editwords: "Type other words on your page, and your code changes.",
-  pagelook: "Press a part of your page and change its colors, sizes and corners.",
+  pagelook: "Press a part of your page and change its colours, sizes and corners.",
   designpick: "Pick part of a page and tell the Agent what to change.",
   pageguide: "Do it once on a website and get the steps with pictures.",
   practice: "Build and test an action for a website on a safe copy of the page.",

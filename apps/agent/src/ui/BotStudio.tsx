@@ -476,7 +476,7 @@ function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; 
             t.fireCount ? `fired ${t.fireCount}×` : "",
           ].filter(Boolean).join(" · ")}</span>
         </span>
-        <Toggle on={t.enabled} label={`${t.enabled ? "Disable" : "Enable"} trigger: ${t.label}`} disabled={busy} onChange={(on) => edit((list) => list.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))} />
+        <Toggle on={t.enabled} label={`${t.enabled ? "Turn off" : "Turn on"} trigger: ${t.label}`} disabled={busy} onChange={(on) => edit((list) => list.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))} />
         <IconButton icon="trash" label={`Delete trigger: ${t.label}`} disabled={busy} onClick={() => edit((list) => list.filter((x) => x.id !== t.id))} />
       </div>
       {t.kind === "schedule" && <NextRuns hint={t.scheduleHint} timeZone={t.timeZone} />}
@@ -1386,9 +1386,9 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
             </>
           )}
           {requests.length > 0 && (
-            <div class="br-requests" role="group" aria-label="Approval requests still open on the host">
+            <div class="br-requests" role="group" aria-label="Requests still open">
               <div class="br-body">
-                It stopped while {requests.length === 1 ? "an action was" : `${requests.length} actions were`} waiting for approval, and the host never confirmed {requests.length === 1 ? "that request" : "those requests"} withdrawn. Someone may still approve {requests.length === 1 ? "it" : "them"} and the action run, even after the hold is released. Answer or withdraw each one on the host first.
+                It stopped while {requests.length === 1 ? "an action was" : `${requests.length} actions were`} waiting for approval, and Mini never confirmed {requests.length === 1 ? "that request" : "those requests"} withdrawn. Someone may still approve {requests.length === 1 ? "it" : "them"} and the action run, even after the hold is released. Answer or withdraw each one in Requests first.
               </div>
               {requests.map((r) => (
                 <label class="br-check" key={r}>

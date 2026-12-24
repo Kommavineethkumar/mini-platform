@@ -78,5 +78,5 @@ it("is named in a shared snapshot's words", () => {
   const filter = { who: "everyone" as const, query: "", quick: ["overdue" as const], field: null };
   expect(describeFilter({ ...filter, quiet: 7 })).toBe("Overdue, Gone quiet for 7 days");
   expect(describeFilter(filter)).toBe("Overdue");
-  expect(snapshotTitle({ workspace: { id: "w", name: "Team" }, project: null }, { ...filter, quick: [], quiet: 3 }, 1, 4)).toBe("Team board: Gone quiet for 3 days (1 of 4)");
+  expect(snapshotTitle({ workspace: { id: "w", name: "Team" }, project: null }, { ...filter, quick: [], quiet: 3 }, 1, 4)).toBe("Board: Gone quiet for 3 days (1 of 4)");
 });

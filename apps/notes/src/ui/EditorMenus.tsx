@@ -190,7 +190,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   </>;
   // Board takes the note itself, its open to-dos and decisions, or, with none to take, is just opened.
   const taskRow = onAddToTask && <MenuItem icon={ADD_WORK_ICON} disabled={deleting !== null} onClick={() => { close(); onAddToTask(); }}>{ADD_WORK_LABEL}</MenuItem>;
-  const boardRow = onBoard ? <MenuItem icon="kanban" onClick={() => { close(); onBoard(); }}>{boardWords}…</MenuItem> : board && !onAddToTask && <MenuItem icon="kanban" onClick={() => { close(); void mini.ui.openView({ app: "dev.mini.teamboard", view: "main" }); }}>Open Team board</MenuItem>;
+  const boardRow = onBoard ? <MenuItem icon="kanban" onClick={() => { close(); onBoard(); }}>{boardWords}…</MenuItem> : board && !onAddToTask && <MenuItem icon="kanban" onClick={() => { close(); void mini.ui.openView({ app: "dev.mini.teamboard", view: "main" }); }}>Open Board</MenuItem>;
   const sourcesRow = onSources && <MenuItem icon="book" onClick={() => { close(); onSources(); }}>Sources in this note</MenuItem>;
   const makeRows = <>
     {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}

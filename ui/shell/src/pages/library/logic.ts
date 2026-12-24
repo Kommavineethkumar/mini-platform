@@ -275,7 +275,7 @@ export function installedStatus(a: ShellApp): Status {
   if (blockedHostNotice(a)) return { kind: "warn", text: "Incompatible Mini version" };
   if (noticesOf(a).some(n => n.kind === "reserved_namespace")) return { kind: "warn", text: "Turned off: reserved name" };
   if (a.source === "dev") return { kind: "progress", text: "Dev" };
-  if (!a.enabled) return { kind: "neutral", text: "Disabled" };
+  if (!a.enabled) return { kind: "neutral", text: "Off" };
   if (a.required) return { kind: "progress", text: "Required" };
   return { kind: "ok", text: "On" };
 }

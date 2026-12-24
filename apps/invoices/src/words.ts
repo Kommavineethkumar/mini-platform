@@ -1,4 +1,4 @@
-// What is said about invoices: where one stands, what waits, and one invoice as plain text for an e-mail. The worker and the
+// What is said about invoices: where one stands, what waits, and one invoice as plain text for an email. The worker and the
 // view say the same things and only write amounts in their own way (`Writer`). Pure.
 import { dueText, longDay, shortDay } from "./days";
 import { isOpen, lastPaid, leftOf, paidOf, type Row, type State, stateOf, type Waiting } from "./invoice";
@@ -74,7 +74,7 @@ export function sumRows(s: Sheet): { label: string; amount: number; quiet?: bool
 export const insideRows = (s: Sheet): { label: string; amount: number }[] =>
   (s.inclusive && s.taxes.length ? [{ label: "Total before tax", amount: s.beforeTax }, ...s.taxes.map((t) => ({ label: `${t.name} ${rateWords(t.rate)} in the total`, amount: t.amount }))] : []);
 
-/** One invoice as text for an e-mail or a message. */
+/** One invoice as text for an email or a message. */
 export function invoiceText(s: Sheet, w: Writer): string {
   const money = (n: number): string => w.full(n, s.currency), left = leftOf(s);
   const lines = s.lines.map((l) => { const what = l.what || "Item"; return l.quantity === 1000 ? `${what}: ${money(l.amount)}` : `${what}: ${w.number(l.quantity / 1000)} × ${money(l.price)} = ${money(l.amount)}`; });

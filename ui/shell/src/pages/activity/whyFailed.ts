@@ -88,10 +88,10 @@ export function whyFailed(e: ActivityEvent): WhyFailed | undefined {
     case "rate": return { ...base, tone: "warn", happened: "The service asked Mini to slow down, so this did not run.", todo: "Wait a little before asking for it again." };
     case "rule": return {
       ...base, tone: "blocked",
-      happened: own ?? "A rule in Agent and access blocked this.",
+      happened: own ?? "A rule in Settings › Agent › Access blocked this.",
       safe: "Mini did not let it through.",
       todo: "You can see the rule in Settings › Agent › Access.",
-      fix: { label: "Open Agent and access", page: "settings", params: { section: "agent" } },
+      fix: { label: "Open agent access", page: "settings", params: { section: "agent" } },
     };
     case "forbidden": return { ...base, tone: "blocked", happened: own ?? "This was not allowed here.", safe: "Mini did not let it through.", todo: "Ask whoever manages this Mini or your organisation." };
     case "grant": return {

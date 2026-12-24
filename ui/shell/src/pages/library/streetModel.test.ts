@@ -38,9 +38,9 @@ describe("the high street", () => {
   });
 
   it("is named after the organisation when there is one, and sorted by name", () => {
-    const s = buildStreet([entry({ name: "Team board" }), entry({ name: "Focus" }), entry({ name: "Reader" })], TREE);
+    const s = buildStreet([entry({ name: "Board" }), entry({ name: "Focus" }), entry({ name: "Reader" })], TREE);
     expect(s.title).toBe("Halcyon Works high street");
-    expect(s.high.map((x) => x.name)).toEqual(["Focus", "Reader", "Team board"]);
+    expect(s.high.map((x) => x.name)).toEqual(["Focus", "Reader", "Board"]);
     expect(s.lanes).toEqual([]);
     expect(buildStreet([entry({ name: "A", scopeKind: "workspace", scopeId: "ws_d" })], TREE).title).toBe("Your high street");
     expect(buildStreet([entry({ name: "A" })], undefined).title).toBe("Your high street");
@@ -49,7 +49,7 @@ describe("the high street", () => {
 
 describe("the makers' lanes", () => {
   const street = buildStreet([
-    entry({ name: "Team board" }),
+    entry({ name: "Board" }),
     entry({ name: "Terminal Buddy", publisher: "Lumen Labs", scopeKind: "public", scopeId: undefined }),
     entry({ name: "GitLens Lite", publisher: "Lumen Labs", scopeKind: "public", scopeId: undefined }),
     entry({ name: "Meeting Notes", publisher: "Okra Tools", scopeKind: "public", scopeId: undefined }),
@@ -75,7 +75,7 @@ describe("the makers' lanes", () => {
   });
 
   it("walks the high street first, then each lane in order", () => {
-    expect(street.order.map((s) => s.name)).toEqual(["Team board", "Notes", "GitLens Lite", "Terminal Buddy", "Fake Notes", "Meeting Notes", "My tool"]);
+    expect(street.order.map((s) => s.name)).toEqual(["Board", "Notes", "GitLens Lite", "Terminal Buddy", "Fake Notes", "Meeting Notes", "My tool"]);
     expect(new Set(street.order.map((s) => s.key)).size).toBe(street.order.length);
   });
 });

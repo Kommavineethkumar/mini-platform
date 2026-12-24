@@ -2254,7 +2254,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "river",
     name: "The day at a glance",
-    sentence: "Schedule draws the day as one line of events, and free time between them says how long it is. Drop a Team board task into free time to plan it, with an Undo. That block stays on this device, and in a shared schedule only you see what it is.",
+    sentence: "Schedule draws the day as one line of events, and free time between them says how long it is. Drop a Board task into free time to plan it, with an Undo. That block stays on this device, and in a shared schedule only you see what it is.",
     where: "Schedule, the At a glance view",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
   },
@@ -2479,7 +2479,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "focustasks",
     name: "Start from your tasks",
-    sentence: "Before a block starts, Focus lists your own open tasks from the Team board, due soon first. Press one to use it as the intention, and open it again when the block completes.",
+    sentence: "Before a block starts, Focus lists your own open tasks from Board, due soon first. Press one to use it as the intention, and open it again when the block completes.",
     where: "Focus, under the Start button",
     switch: { kind: "app", app: FOCUS_APP, key: "labsFocusTasks" },
   },
@@ -3560,7 +3560,7 @@ export const LABS: readonly Lab[] = [
     id: "surface",
     name: "One note in several places",
     sentence: "It is one note, not a copy. Deleting it in one place leaves the others. Only notes and boards on this device are linked, never a team's board. Turning this off forgets the links and keeps every note, sticky and card.",
-    where: "Notes: \"Put on a canvas\", \"Put on a board\", \"Also on\" above a note and the \"Also on…\" menu; Canvas: \"Also on\" and \"Put in Notes\" on a selected sticky; Team board: \"Also on\" on a card, in the Table and Timeline views and in its sheet, with \"Put in Notes\"",
+    where: "Notes: \"Put on a canvas\", \"Put on a board\", \"Also on\" above a note and the \"Also on…\" menu; Canvas: \"Also on\" and \"Put in Notes\" on a selected sticky; Board: \"Also on\" on a card, in the Table and Timeline views and in its sheet, with \"Put in Notes\"",
     switch: { kind: "core", key: "labs.surface" },
     place: "dev.mini.notes",
   },
@@ -3816,7 +3816,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pagelook",
     name: "Change how it looks",
-    sentence: "On a page you are building on this computer, right-click a part and change its colors, text size, room or corners. The page shows it as you press, and Keep writes it into your style sheet, or your Tailwind classes, with Undo.",
+    sentence: "On a page you are building on this computer, right-click a part and change its colours, text size, room or corners. The page shows it as you press, and Keep writes it into your style sheet, or your Tailwind classes, with Undo.",
     where: "Browser, right-click on your page or its menu",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLook" },
   },

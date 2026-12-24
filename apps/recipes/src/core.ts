@@ -1694,7 +1694,7 @@ export interface BotInfo { id: string; title: string; role: string; mode: string
 
 /** Why a Bot cannot be triggered right now, or null. */
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
-  if (!b.enabled) return "Disabled";
+  if (!b.enabled) return "Turned off";
   if (b.paused) return "Paused";
   if (/open|trip/i.test(b.circuitState)) return "Stopped after repeated failures"; // the shared words: apps/agent/src/core/bot-standing-words.ts
   return null;

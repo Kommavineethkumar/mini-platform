@@ -42,7 +42,7 @@ export function waiting(p: Platform, onAsk?: () => void): Platform {
       if (w.status === "allowed") {
         if (w.result) return w.result;
         if (w.execution === "not_run") return call(action, w.input ?? input, task, mode, ctx);
-        throw new Error("It was approved, but the host did not say whether it ran; Mini did not run it again.");
+        throw new Error("It was approved, but Mini could not tell whether it ran, so it did not run it again.");
       }
       const expired = w.status === "expired";
       return {

@@ -27,7 +27,7 @@ const entry = (o: Partial<RichEntry> & { name: string }): RichEntry => ({
   category: "productivity", scopeKind: "org", scopeId: "org_h", availability: "available", installed: false, updateAvailable: false, source: "portal:prt_1", ...o,
 } as RichEntry);
 const ENTRIES = [
-  entry({ name: "Team board", capabilities: [{ id: "storage.kv", reason: "Keep the board" }] as never }),
+  entry({ name: "Board", capabilities: [{ id: "storage.kv", reason: "Keep the board" }] as never }),
   entry({ name: "Focus", installed: true }),
   entry({ name: "Terminal Buddy", publisher: "Lumen Labs", scopeKind: "public", scopeId: undefined }),
   entry({ name: "Pie-O-Matic", publisher: "Gradient Co", scopeKind: "public", scopeId: undefined, installed: true, blocked: { version: "1.0.0", blockedAt: Date.UTC(2026, 10, 3, 12) } }),
@@ -66,7 +66,7 @@ describe("the street on its own", () => {
     mount();
     expect(root.querySelector(".st-title")?.textContent).toBe("Halcyon Works high street");
     const high = [...root.querySelectorAll(".st-high .st-name")].map((n) => n.textContent);
-    expect(high).toEqual(["Focus", "Team board"]);
+    expect(high).toEqual(["Focus", "Board"]);
     expect([...root.querySelectorAll(".st-high .st-plaque")].map((p) => p.textContent)).toEqual(["Approved by Halcyon Works", "Approved by Halcyon Works"]);
     expect([...root.querySelectorAll(".st-lane-name")].map((n) => n.textContent)).toEqual(["Gradient Co", "Lumen Labs"]);
     expect(root.querySelectorAll(".st-lane .st-plaque")).toHaveLength(0);
@@ -93,7 +93,7 @@ describe("the street on its own", () => {
   it("walks the shops in order with the arrow keys, one tab stop at a time", () => {
     mount();
     const order = shops().map((b) => b.querySelector(".st-name")?.textContent);
-    expect(order).toEqual(["Focus", "Team board", "Pie-O-Matic", "Terminal Buddy"]);
+    expect(order).toEqual(["Focus", "Board", "Pie-O-Matic", "Terminal Buddy"]);
     expect(shops().filter((b) => b.tabIndex === 0)).toHaveLength(1);
     nth(0).focus();
     key(nth(0), "ArrowRight");
@@ -112,12 +112,12 @@ describe("the street on its own", () => {
 
   it("walks up to a door on Enter, shows what it can touch, and Esc steps back to the same shop", async () => {
     const calls = mount();
-    const board = shop("Team board");
+    const board = shop("Board");
     board.focus();
     key(board, "Enter");
     const d = door();
     expect(board.getAttribute("aria-expanded")).toBe("true");
-    expect(d.querySelector(".st-door-name")?.textContent).toContain("Team board");
+    expect(d.querySelector(".st-door-name")?.textContent).toContain("Board");
     expect(document.activeElement).toBe(d.querySelector(".st-door-name"));
     expect(d.querySelector(".st-touch")?.textContent).toContain("Its own storage");
     expect(d.textContent).toContain("On your high street: approved by Halcyon Works.");
@@ -125,8 +125,8 @@ describe("the street on its own", () => {
     expect(calls.details).toHaveBeenCalledWith(ENTRIES[0]);
     await act(async () => { must(d.querySelector(".st-door-name")).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await Promise.resolve(); });
     expect(root.querySelector(".st-door")).toBeNull();
-    expect(shop("Team board").getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(shop("Team board"));
+    expect(shop("Board").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(shop("Board"));
   });
 
   it("keeps the walked-to shop as the tab stop across a catalogue refresh", async () => {
@@ -167,7 +167,7 @@ describe("the street on its own", () => {
 
   it("adds only through the Library's own Install", () => {
     const calls = mount();
-    act(() => shop("Team board").click());
+    act(() => shop("Board").click());
     act(() => must(button("Install…", door())).click());
     expect(calls.get).toHaveBeenCalledWith(ENTRIES[0]);
     expect(calls.get).toHaveBeenCalledTimes(1);
@@ -215,7 +215,7 @@ describe("Library › Apps with the street", () => {
   it("Install opens the usual install review and installs nothing by itself", async () => {
     labStreet.value = true;
     const install = await show();
-    act(() => shop("Team board").click());
+    act(() => shop("Board").click());
     act(() => must(button("Install…", door())).click());
     expect(document.body.textContent).toContain("Who is this for?");
     expect(install).not.toHaveBeenCalled();

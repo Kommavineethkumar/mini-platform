@@ -56,8 +56,8 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; /** On
   useEffect(() => { if (seen.current !== props.changed) { seen.current = props.changed; void load(); } }, [props.changed]);
 
   if (read.kind === "none") return null;
-  if (read.kind === "failed") return <p class="lab-line">Your Team board tasks could not be read. <LinkButton size="inline" onClick={() => void load()}>Try again</LinkButton></p>;
-  if (read.tasks.length === 0) return <p class="lab-line">{personalPlace(read.place) ? "No open tasks on your board." : "No open tasks are assigned to you on the Team board."}</p>;
+  if (read.kind === "failed") return <p class="lab-line">Your Board tasks could not be read. <LinkButton size="inline" onClick={() => void load()}>Try again</LinkButton></p>;
+  if (read.tasks.length === 0) return <p class="lab-line">{personalPlace(read.place) ? "No open tasks on your board." : "No open tasks are assigned to you in Board."}</p>;
   const tasks = props.hidden ? read.tasks.filter((t) => !props.hidden?.(t)) : read.tasks;
   if (tasks.length === 0) return null;
   const now = Date.now(), rest = tasks.length - shown;
