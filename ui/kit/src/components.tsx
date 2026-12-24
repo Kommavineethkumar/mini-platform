@@ -1061,6 +1061,8 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
  * would match in page order, and a footer's secondary button ("Back", "Cancel") comes before its main one.
  */
 const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
+/** The same for a sheet that is read rather than filled in: its footer first, so opening it does not start far down the body. */
+const FOOTER_FIRST = [OVERLAY_FIRST[1], OVERLAY_FIRST[2], OVERLAY_FIRST[0]] as const;
 
 /**
  * A long body with nothing in it to stop on (terms, a log, a list to read) becomes a Tab stop itself while it overflows, so the
@@ -1161,7 +1163,7 @@ function useScrollCue(ref: RefObject<HTMLElement>) {
  * Escape calls `onClose` and focus goes back to what had it before. `modal={false}` makes it a panel the person can
  * leave with Tab (still closed by Escape). `scrim` dims what is behind it and closes it on a click there.
  */
-export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean }) {
+export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false, start = "body" }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean; /** Where the keyboard starts: `footer` for a page to read, whose first control may be far down. */ start?: "body" | "footer" }) {
   const ref = useRef<HTMLElement>(null);
   const subId = useFieldId("sheet");
   const titleId = `${subId}-t`;
@@ -1170,7 +1172,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const name = label ?? (typeof title === "string" ? title : "Details");
   useScrollStop(body, name);
   const scrimRef = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
+  useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
   useExit(ref);
   useExit(scrimRef);
