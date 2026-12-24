@@ -11,6 +11,7 @@ import { UNDO_GROUP_KEY } from "./barUndo";
 import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
 import { BYTIME_GROUP_KEY } from "./byTime";
+import { GET_GROUP_KEY } from "./getApps";
 import { GLANCE_GROUP_KEY } from "./glance";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
@@ -150,6 +151,11 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       if (query) add(...queryReasons(query, item));
       else if (used) add("You used it lately on this device, so it comes early among them.");
       return out;
+    case GET_GROUP_KEY: {
+      const why = (item.data as { why?: string } | undefined)?.why;
+      add(why ? `${why}.` : "What you typed is in its name or in what it says about itself.", "It is not here yet. This opens it in the Library, and nothing is added until you press Install.");
+      return out;
+    }
     case OPEN_NOW_GROUP_KEY:
       add("It is open already, so going to it comes before opening it again.");
       return out;

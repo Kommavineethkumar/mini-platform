@@ -14,7 +14,7 @@ export interface AddRef { id: string; label: string; field: string; placeholder?
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: Tint;
   /** A bot's face drawn in place of the icon. No picture: a row cannot carry the bytes. */
-  avatar?: { seed: string; hue?: number; glyph?: string };
+  avatar?: { seed: string; hue?: number; glyph?: string; icon?: string };
   open?: OpenTarget; action?: ActionRef;
   /** The row's "More" menu: other things to do with it, at most four. */
   more?: ActionRef[];
