@@ -221,7 +221,7 @@ describe("SurfaceCard", () => {
   });
 
   it("saves as slides with what was typed, once nothing waits for the answer", async () => {
-    const r = run([step(shown({ wait: false, dataModel: { where: "Oslo" } }), { status: "done" })], { status: "done" });
+    const r = run([step(shown({ wait: false, dataModel: { where: "Oslo" } }), { id: "s_slides", status: "ok" })], { status: "done" });
     const c = await setup(r);
     let file: Blob | undefined, name = "";
     vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { file = b as Blob; return "blob:slides"; });

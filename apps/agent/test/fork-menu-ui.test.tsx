@@ -142,8 +142,9 @@ describe("The ⋯ menu on a message and an answer", () => {
     const answers = root.querySelectorAll('[aria-label="More actions for this answer"]');
     await click(answers[0]);
     expect(menuItems()).not.toContain("Save as slides");
+    await key("Escape");
     await click(answers[1]);
-    expect(menuItems()).toEqual(["Quote in reply", "Save to Notes", "Save as slides", "Regenerate", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Save to Notes", "Save as slides", "Regenerate", "Fork from here"]);
     await click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent === "Save as slides"));
     await vi.waitFor(() => expect(saved).toEqual(["Q3 review.pptx"]));
     await vi.waitFor(() => expect(said).toContain("Saved as Q3 review.pptx"));

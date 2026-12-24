@@ -85,7 +85,7 @@ describe("exporting the open note from More", () => {
     await mount();
     await press(more());
     expect(menuRow("More", "Export as slides")).toBeUndefined();
-    await press(more());
+    await act(async () => { render(null, host); });
     await mount([{ ...NOTE, text: "# Plan\n\nWhat we do.\n\n## First\n\n- one <b>\n\n## Then\n\nmore", title: "Plan" }]);
     await pickRow("Export as slides");
     await vi.waitFor(() => expect(got).toHaveLength(1));
