@@ -7,21 +7,22 @@ import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
-import { type FilesUndo, undoBookmark, undoMove, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
+import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
+import { writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & {
-  "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
+export type FilesActions = TidyActions & WriteManyActions & {
+  "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
-  "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
+  "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number; undo?: FilesUndo } };
   "files.folder.create.v1": { input: { path: string }; output: { path: string } };
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
-  "files.trash.v1": { input: { path: string }; output: { item: TrashItem; undo?: FilesUndo } };
+  "files.trash.v1": { input: { path: string; expectedRevision?: string; expectedState?: string }; output: { item: TrashItem; undo?: FilesUndo } };
   "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
   "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean } };
   "files.trash.empty.v1": { input: undefined; output: { removed: number } };
-  "files.copy.v1": { input: { path: string; to?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number } };
+  "files.copy.v1": { input: { path: string; to?: string; addToName?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number; undo?: FilesUndo } };
   "files.move.v1": { input: { path: string; to: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
@@ -255,6 +256,13 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Prom
 }
 
 const leafOf = (path: string) => path.split("/").at(-1) ?? path;
+/** A copy's name with words added: "Plan.md" and "2026-12-24" give "Plan 2026-12-24.md". */
+function nameWith(name: string, add: unknown, kind: string): string {
+  if (add === undefined || add === null || add === "") return name;
+  if (typeof add !== "string" || !add.trim()) throw coded("invalid_input", '"addToName" must be text.');
+  const dot = kind === "dir" ? -1 : name.lastIndexOf("."), end = dot > 0 ? name.slice(dot) : "";
+  return requireLeafName(`${dot > 0 ? name.slice(0, dot) : name} ${add.trim()}${end}`);
+}
 const inTrash = (path: string) => path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`);
 /** Two things moved to Trash in the same moment still have an order, so the last one is listed first. */
 let lastTrashed = 0;
@@ -345,10 +353,36 @@ async function trashRows(ctx: WorkerCtx): Promise<TrashItem[]> {
     .sort((a, b) => b.trashedAt - a.trashedAt || (a.id < b.id ? -1 : 1));
 }
 
+/** A new place in Trash. Each item gets its own folder, so two items with one name never meet. */
+async function newSlot(ctx: WorkerCtx): Promise<{ id: string; slot: string; at: number }> {
+  const id = `t_${crypto.randomUUID()}`;
+  // Tell git to leave Trash alone. A convenience: Trash works without it.
+  try { if (!(await stat(ctx, `${TRASH_DIR}/.gitignore`)).exists) await ctx.cap("host.fs", "create", { path: hostPath(`${TRASH_DIR}/.gitignore`), content: "*\n", createDirs: true }); } catch { /* optional */ }
+  return { id, slot: `${TRASH_DIR}/${id}`, at: trashTime() };
+}
+
+/** What an item is like now: the names, sizes and times of the file or of all a folder holds, as one short text. Undefined when it holds too much to look through. */
+async function stateOf(ctx: WorkerCtx, path: string): Promise<string | undefined> {
+  const top = await stat(ctx, path);
+  const seen = [`${top.kind}:${top.kind === "file" ? `${top.size}:${top.mtime}` : ""}`];
+  const todo = top.kind === "dir" ? [""] : [];
+  for (let dir = todo.pop(); dir !== undefined; dir = todo.pop()) {
+    for (const entry of await listWire(ctx, dir ? `${path}/${dir}` : path)) {
+      const rel = dir ? `${dir}/${entry.name}` : entry.name;
+      if (seen.length > MAX_COPY_ITEMS * 2) return undefined;
+      seen.push(`${rel}:${entry.kind}:${entry.kind === "file" ? `${entry.size}:${entry.mtime}` : ""}`);
+      if (entry.kind === "dir") todo.push(rel);
+    }
+  }
+  return contentHash(seen.sort().join("\n"));
+}
+
+const writeMany = writeManyActions({ stat, list: listWire, read: readWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, kv });
 const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
 
 export default defineWorker<FilesActions>({
   ...tidy,
+  ...writeMany,
 
   async "files.list.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path ?? "");
@@ -365,7 +399,7 @@ export default defineWorker<FilesActions>({
           : pathSafety(rel).reason;
         return { path: rel, name: entry.name, kind: entry.kind, size: entry.size, mtime: entry.mtime ?? null, hidden: entry.name.startsWith("."), blocked: !!reason, ...(reason ? { blockReason: reason } : {}) };
       });
-    return { path, entries };
+    return { path, name: leafOf(path) || "Workspace", entries };
   },
 
   async "files.search.v1"(input, ctx) {
@@ -493,8 +527,8 @@ export default defineWorker<FilesActions>({
     if (checked !== undefined && (await readWire(ctx, path)).content !== checked) throw stale();
     await ctx.cap("host.fs", "write", { path: hostPath(path), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     await noteRecent(ctx, path, bytes);
-    // One undo for the bar: the checkpoint just kept, put back only while the file still holds this text.
-    const undo = undoWrite(path, checkpointId, beforeHash, input.content);
+    // One undo for the bar: the checkpoint just kept put back, or a file that was not there before moved to Trash, only while it still holds this text.
+    const undo = before.exists ? undoWrite(path, checkpointId, beforeHash, input.content) : undoNewFile(path, input.content);
     return { path, bytes, ...(checkpointId ? { checkpointId } : {}), ...(expected === undefined ? {} : { revision: contentHash(input.content) }), ...(undo ? { undo } : {}) };
   },
 
@@ -512,7 +546,7 @@ export default defineWorker<FilesActions>({
     }
     if ((await stat(ctx, path)).exists) throw new Error(`"${name}" already exists in this folder.`);
     await ctx.cap("host.fs", "create", { path: hostPath(path), content });
-    return { path, bytes };
+    return { path, bytes, undo: undoNewFile(path, content) };
   },
 
   async "files.folder.create.v1"(input, ctx) {
@@ -568,14 +602,14 @@ export default defineWorker<FilesActions>({
     const from = requireItemPath(input?.path, "The workspace folder itself cannot be moved to Trash.");
     const source = await stat(ctx, from);
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
+    // The undo of a new file or a copy names it as it was made: one changed since is left alone.
+    const changed = () => Object.assign(new Error(`“${leafOf(from)}” changed since, so it was left as it is.`), { code: "conflict" });
+    if (input.expectedRevision !== undefined && (source.kind !== "file" || await readWire(ctx, from).then((r) => contentHash(r.content), () => undefined) !== input.expectedRevision)) throw changed();
+    if (input.expectedState !== undefined && await stateOf(ctx, from) !== input.expectedState) throw changed();
     const name = leafOf(from);
-    const id = `t_${crypto.randomUUID()}`;
-    const item: TrashItem = { id, name, from, kind: source.kind ?? "file", size: source.kind === "dir" ? 0 : source.size ?? 0, trashedAt: trashTime() };
-    const slot = `${TRASH_DIR}/${id}`;
-    // Tell git to leave Trash alone. A convenience: Trash works without it.
-    try { if (!(await stat(ctx, `${TRASH_DIR}/.gitignore`)).exists) await ctx.cap("host.fs", "create", { path: hostPath(`${TRASH_DIR}/.gitignore`), content: "*\n", createDirs: true }); } catch { /* optional */ }
-    // Each item gets its own folder, so two items with one name never meet. The row is written first: a move that
-    // succeeds is then always listed, and a move that fails takes its row back.
+    const { id, slot, at } = await newSlot(ctx);
+    const item: TrashItem = { id, name, from, kind: source.kind ?? "file", size: source.kind === "dir" ? 0 : source.size ?? 0, trashedAt: at };
+    // The row is written first: a move that succeeds is then always listed, and a move that fails takes its row back.
     await ctx.cap("host.fs", "mkdir", { path: hostPath(slot), recursive: true });
     try {
       await kv.set(ctx, TRASH_PREFIX + id, item);
@@ -643,8 +677,8 @@ export default defineWorker<FilesActions>({
     const source = await stat(ctx, from);
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
     if (source.kind !== "dir" && source.kind !== "file") throw coded("invalid_input", `${from} is a link, which Files does not copy.`);
+    const name = nameWith(leafOf(from), input.addToName, source.kind);
     const plan = await planCopy(ctx, from, source.kind, source.size ?? 0);
-    const name = leafOf(from);
     const copyFile = async (rel: string, to: string) => {
       // base64 both ways, so a picture or any other file that is not text arrives byte for byte. "create" never replaces.
       const { content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(rel ? `${from}/${rel}` : from), encoding: "base64" });
@@ -684,7 +718,8 @@ export default defineWorker<FilesActions>({
         throw new Error(`Files could not finish copying “${name}”, so the partial copy was removed.${tail}`);
       }
     }
-    return { path: to, from, files: copied, bytes: plan.bytes, skipped: plan.skipped };
+    const state = await stateOf(ctx, to).catch(() => undefined);
+    return { path: to, from, files: copied, bytes: plan.bytes, skipped: plan.skipped, ...(state ? { undo: undoCopy(to, state) } : {}) };
   },
 
   async "files.move.v1"(input, ctx) {
