@@ -160,6 +160,8 @@ export class VoiceController {
   private lostChat = "";
   /** Say it, see it (Labs): the shell's command bar takes the words (`voice.sayit`); they are published as heard, never sent. */
   private sayIt = false;
+  /** Whoever takes the words records them elsewhere, so only a recogniser that reads a recording will do. */
+  private recordedOnly = false;
   /** The line Mini says while the agent works, for presenters that want to show it too. */
   narrationSink: ((line: string) => void) | null = null;
 
@@ -277,6 +279,20 @@ export class VoiceController {
     await this.begin("hold");
   }
 
+  /** Listen now, whatever "When you start" says (the menu bar window). Mini stops talking first; already listening, nothing changes. */
+  async listen(source: string): Promise<void> {
+    if (this.s.phase === "listening" || this.starting) return;
+    this.touch();
+    this.warm();
+    this.bargeIn();
+    if (this.s.phase === "thinking") this.interruptThinking();
+    if (!this.open || this.s.phase === "error") this.dispatch({ type: "open", source });
+    this.armIdle();
+    if (this.s.muted) this.dispatch({ type: "unmute" });
+    this.pressedAt = this.p.now();
+    await this.begin("toggle");
+  }
+
   /** The shortcut went up: a quick press leaves the microphone on, a long one sends. */
   release() {
     if (this.starting) { this.releasedWhileStarting = true; return; }
@@ -314,7 +330,7 @@ export class VoiceController {
   /** End the session now: stop recording and speaking. */
   end() {
     this.touch();
-    this.sayIt = false; // the bar's hold on the words lasts one session at most
+    this.setSayIt(false); // the hold on the words lasts one session at most
     const call = this.s.call;
     if (call && this.s.phase === "thinking" && this.cancelWait) { this.hangingUp = true; this.p.notify(hungUpNote(call)); }
     this.cancelAll();
@@ -420,7 +436,7 @@ export class VoiceController {
       const providers = await p.speechProviders().catch(() => []);
       if (mine !== this.session) return;
       const settings = p.settings();
-      this.choice = chooseEngine(settings, providers, !!p.webSpeech);
+      this.choice = chooseEngine(settings, providers, !!p.webSpeech && !this.recordedOnly);
       if (this.choice.engine === "none") { this.fail(SETUP); return; }
       this.stopSpeechOutput();
       this.heardSpeech = false;
@@ -443,7 +459,7 @@ export class VoiceController {
       } else {
         this.meter = await p.startMeter(settings.inputDevice, onLevel, onRaw);
         if (mine !== this.session) { this.meter?.stop(); this.meter = null; return; }
-        const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) { this.lastLoud = p.now(); this.heardSpeech = true; this.sample(t); this.dispatch({ type: "interim", text: t }); } } });
+        const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) { this.lastLoud = p.now(); this.speechHeard(); this.sample(t); this.dispatch({ type: "interim", text: t }); } } });
         this.web = web;
         void web.done.then((r) => this.onWebDone(mine, r));
       }
@@ -465,15 +481,21 @@ export class VoiceController {
     this.levels.copyWithin(0, 1);
     this.levels[LEVELS - 1] = v;
     const s = this.s;
+    // Whoever takes the words wants to know that some are being said, also where silence does not send them.
+    if (this.sayIt && s.phase === "listening" && !this.gated && v > SPEECH_ON) this.speechHeard();
     if (s.phase !== "listening" || s.mode !== "toggle" || !(this.p.settings().autoSend || s.call) || s.leaving) return; // a message has pauses in it, so Send ends it; on a call nobody is there to press Send
     const t = this.p.now();
     // With the gate listening, it decides what is speech (onRaw); until it knows the room, the meter's own thresholds do.
     if (!this.gated) {
-      if (v > SPEECH_ON) this.heardSpeech = true;
+      if (v > SPEECH_ON) this.speechHeard();
       if (v > SPEECH_OFF) this.lastLoud = t;
     }
     if (this.heardSpeech && t - this.lastLoud >= SILENCE_MS) { this.heardSpeech = false; this.stopItself(); }
   }
+
+  private speechHeard() { if (this.heardSpeech) return; this.heardSpeech = true; this.notifyListeners(); }
+  /** Listening, and the person has begun to speak. */
+  get hearing() { return this.s.phase === "listening" && this.heardSpeech; }
 
   /** The noise gate is on, getting raw levels and has learned the room. */
   private get gated() { return this.gate.enabled && this.rawSeen && !this.gate.state.calibrating; }
@@ -488,7 +510,7 @@ export class VoiceController {
     const t = this.p.now();
     const st = this.gate.feed(raw, t, this.playing);
     if (st.calibrating) return;
-    if (this.gate.onset) { this.heardSpeech = true; this.armIdle(); }
+    if (this.gate.onset) { this.speechHeard(); this.armIdle(); }
     if (st.speaking) this.lastLoud = t;
   }
 
@@ -724,7 +746,7 @@ export class VoiceController {
 
   // ---------------------------------------------------------------- Say it, see it (Labs)
   /** The shell's command bar takes (or gives back) the words of the turns that follow (`voice.sayit`, @mini/types/sayIt). */
-  setSayIt(on: boolean) { this.sayIt = on; }
+  setSayIt(on: boolean, recorded = false) { this.sayIt = on; this.recordedOnly = on && recorded; }
   /** The bar has the words (for tests and the session view). */
   get sayItOn() { return this.sayIt; }
 

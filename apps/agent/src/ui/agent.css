@@ -505,6 +505,12 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .rowmenu { position: fixed; width: min(220px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
 .mrow.danger .l { color: var(--danger-ink); }
 .ag-list .hit { display: flex; flex-direction: column; gap: 1px; border: 0; background: transparent; text-align: left; margin: 0 var(--sp-15); padding: 5px var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
+/* Kept answers: the first words over which chat they are in, and a button to take the mark off. */
+.ag-kept { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.ag-kept-row { display: flex; align-items: center; gap: var(--sp-05); padding-right: var(--sp-15); }
+.ag-kept-row > .hit { flex: 1; min-width: 0; }
+.ag-kept-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.ag-kept-row .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-list .hit:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ag-list .hit .t { font-size: var(--fs-body); font-weight: 550; }
 .ag-list .hit .s { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); overflow-wrap: anywhere; }
@@ -2245,6 +2251,11 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rewind-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-1); margin-top: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ag-rewind-row > .ag-receipt-act.btn { font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
 .ag-rewind-row > .ag-receipt-act.btn:focus-visible { text-decoration-color: currentColor; }
+/* After a run that changed files (afterChanges.tsx): run the command that failed again. The command gives way before the words do. */
+.ag-check-again { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
+.ag-check-words { min-width: 0; }
+.ag-check-words code { overflow-wrap: anywhere; font-family: var(--mono); }
+.ag-see-changes { align-self: flex-start; }
 .ag-receipt { font-variant-numeric: tabular-nums; color: var(--muted); }
 .ag-receipt .add { color: var(--ok-ink); }
 .ag-receipt .del { color: var(--danger-ink); }
