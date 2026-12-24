@@ -63,7 +63,8 @@ export interface WeekGridProps {
   draftAudience?: Visibility;
   onOpen: (id: string) => void;
   /** An item from another app was clicked: open it in its own app. */
-  onOpenItem: (item: OverlayItem) => void;
+  /** `at`: what was pressed, for a menu that opens beside it. */
+  onOpenItem: (item: OverlayItem, at: HTMLElement) => void;
   /** A span drawn on an empty part of a day, or the hour from where one was `clicked`. */
   onCreate: (span: { start: number; end: number }, clicked?: true) => void;
   /** An event moved or resized. */
@@ -439,7 +440,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
         class={`ev ov ${it.source} ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
       >
-        <button type="button" class="ov-body" data-event={it.id} {...stopProps(b.value, day)} aria-label={itemLabel(it, time)} title={`Open in ${overlayApp(it)}`} onClick={() => onOpenItem(it)}>
+        <button type="button" class="ov-body" data-event={it.id} {...stopProps(b.value, day)} aria-label={itemLabel(it, time)} title={`Open in ${overlayApp(it)}`} onClick={(e) => onOpenItem(it, e.currentTarget)}>
           <span class="ev-title"><Icon name={overlayIcon(it)} size={12} /><span class="t">{it.title}</span></span>
           <span class="ev-time">{time}</span>
           {size === "md" && <span class="ev-meta">{overlayApp(it)}{it.detail ? ` · ${it.detail}` : ""}</span>}
@@ -502,7 +503,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
                 </span>
               )}
               {(allDay[i] ?? []).map((it) => (
-                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" || it.source === "app" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in ${overlayApp(it)}` : `Open in ${overlayApp(it)}`} onClick={() => onOpenItem(it)}>
+                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" || it.source === "app" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in ${overlayApp(it)}` : `Open in ${overlayApp(it)}`} onClick={(e) => onOpenItem(it, e.currentTarget)}>
                   <Icon name={overlayIcon(it)} size={11} /><span class="t">{it.title}</span>
                 </button>
               ))}

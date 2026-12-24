@@ -18,8 +18,19 @@ export const changeAsk = (list: readonly Pick<TeamComment, "text" | "part">[]): 
 export const askLineOf = (ask: string): string =>
   flat(ask.startsWith(`${LEAD}\n`) ? ask.slice(LEAD.length + 1).split("\n").map((l) => l.replace(/^- /, "").trim().replace(/[.!;]+$/, "")).filter(Boolean).join("; ") : ask).replace(/[.!]+$/, "");
 
+/** Where what came after the version that the team has begins among the app's turns. Undo and a new ask give a number out again, so the
+ *  page says which version it is; where that one is gone, it is the newest ask, or what stands in its place. */
+export function turnsAfter(app: Pick<AppDraft, "turns" | "head"> | undefined, shown: { number: number; version: string }): number {
+  if (!app) return 0;
+  const at = app.turns.slice(0, app.head + 1).map((t) => t.sha).lastIndexOf(shown.version);
+  if (at >= 0) return at + 1;
+  // Undone, and still there to redo: nothing is new in an earlier version.
+  if (app.turns.some((t) => t.sha === shown.version)) return app.head + 1;
+  return Math.max(0, Math.min(shown.number - 1, app.head));
+}
+
 /** Which comments were asked for since version `shown`, as far as the asks say so in the comments' own words. */
-export function askedSince(app: AppDraft | undefined, shown: number, comments: readonly TeamComment[]): Set<string> {
-  const asks = (app?.turns.slice(shown, app.head + 1) ?? []).filter((t) => t.status === "done").flatMap((t) => [flat(t.ask), ...t.ask.split("\n").map((l) => flat(l.replace(/^- /, "")))]);
+export function askedSince(app: AppDraft | undefined, shown: { number: number; version: string }, comments: readonly TeamComment[]): Set<string> {
+  const asks = (app?.turns.slice(turnsAfter(app, shown), app.head + 1) ?? []).filter((t) => t.status === "done").flatMap((t) => [flat(t.ask), ...t.ask.split("\n").map((l) => flat(l.replace(/^- /, "")))]);
   return new Set(comments.filter((c) => asks.includes(wish(c)) || asks.includes(flat(c.text))).map((c) => c.id));
 }

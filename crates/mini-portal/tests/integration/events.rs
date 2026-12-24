@@ -1123,10 +1123,14 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/read"]);
     assert_eq!(rows(&c.rahul, &taken), ["task/unread"]);
 
-    // Asked for the task back: it waits until the task goes, not until they say again that they have it.
+    // Asked for the task back: it waits until they say that they still have it, or until the task goes.
     say(&c.rahul, &taken, format!("Can I have this back? @{{{bob_id}}}"));
-    say(&bob, &taken, "I have this.".into());
+    say(&bob, &taken, "Next week?".into());
     assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/unread", "task/read"]);
+    say(&bob, &taken, format!("I have this. @{{{}}}", c.rahul_id));
+    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/read", "task/read"]);
+    say(&c.rahul, &taken, format!("Can I have this back? @{{{bob_id}}}"));
+    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/unread", "task/read", "task/read"]);
     p.ok(p.patch(&format!("/tasks/{taken}"), &bob, json!({"assignee": to_rahul})));
     assert!(rows(&bob, &taken).iter().all(|r| r.ends_with("read/settled")), "{:?}", rows(&bob, &taken));
 
