@@ -2,7 +2,7 @@
 // the widget's own buttons, its one-line box, and the way into its app. Drawn with the kit's widget parts from what the main shell
 // published (state/glanceUnfold.ts); a press names the button and the main shell finds it again before it runs.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, WidgetActs, type WgAction, type WgData, type WgOpen, WidgetRows } from "@mini/kit";
+import { Button, DaysLine, Icon, WidgetActs, type WgAction, type WgData, type WgOpen, WidgetRows } from "@mini/kit";
 import { type GlanceAct, type GlanceWidgetButton, widgetKey } from "../../state/glanceModel";
 import type { GlanceUnfoldButton, GlanceUnfolded } from "../../state/glanceUnfold";
 import { glance, GLANCE_ADD_TIMEOUT_MS, sendGlanceAct } from "../../state/glancePresenter";
@@ -83,7 +83,7 @@ export function Unfolded({ u, title, onRow }: { u: GlanceUnfolded; title: string
   useEffect(() => () => { const t = typed.get(box); if (t) keepTyped(box, t.text); }, [box]);
   const data: WgData = {
     kind: u.timeline ? "timeline" : "list",
-    items: u.rows.map((r) => ({ id: r.key, title: r.title, subtitle: r.sub, badge: r.badge, tint: r.tint, icon: r.icon, time: r.at, action: r.button && button(r.button, r.key), open: r.opens && place(r.key) })),
+    items: u.rows.map((r) => ({ id: r.key, title: r.title, subtitle: r.sub, badge: r.badge, tint: r.tint, icon: r.icon, time: r.at, action: r.button && button(r.button, r.key), open: r.opens && place(r.key), days: r.days })),
     actions: u.actions.filter((a) => a.id !== onRow?.id || a.label !== onRow.label).map((a) => button(a)),
     add: u.add && { ...u.add, field: "text", day: u.add.day && "day" },
   };
@@ -101,7 +101,8 @@ export function Unfolded({ u, title, onRow }: { u: GlanceUnfolded; title: string
       }}>
       {u.rows.length > 0 && <WidgetRows d={data} act={{ run, open }} max={u.rows.length} now={Date.now()} count={false} />}
       {rest && <div class="mb-unf-rest num">{rest}</div>}
-      {!u.rows.length && !rest && !u.actions.length && !u.add && <div class="mb-unf-rest">Nothing here right now.</div>}
+      {u.days && <DaysLine days={u.days} stop />}
+      {!u.rows.length && !rest && !u.actions.length && !u.add && !u.days && <div class="mb-unf-rest">Nothing here right now.</div>}
       <WidgetActs key={box} d={data} act={{ run, typed: { read: () => typed.get(box)?.text ?? "", write: (t) => keepTyped(box, t) } }} />
       {failed && <div class="mb-err" role="alert">{failed}</div>}
       <Button size="sm" kind="ghost" onClick={() => { void sendGlanceAct({ kind: "open", target: { appId: u.appId } }); }}>Open {u.appName}</Button>
