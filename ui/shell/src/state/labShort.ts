@@ -197,6 +197,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pieces: "Use a working part of one website, like its search bar, anywhere in Mini.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   pagesacross: "Move tabs to another workspace, and find a page in your other ones.",
+  projectevents: "Put events in your projects, and see when each one is next.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
   winpicture: "Add a picture of your screen to a message from Mini's tray icon. Only on Windows.",
   tabletrooms: "Rooms work by touch on a tablet.",
