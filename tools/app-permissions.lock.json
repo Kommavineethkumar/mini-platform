@@ -296,7 +296,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.13.0",
+    "version": "0.14.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -445,7 +445,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.13.0",
+    "version": "1.14.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
