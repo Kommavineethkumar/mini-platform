@@ -73,6 +73,47 @@ interface Conversation { id; org; kind: ConversationKind; title?; scope: { kind:
 interface Message { id; conversation; seq: number; from: Address; via?: string; body: string; subject?: string; mentions: Address[]; replyTo?: string; hops: number; at: number }
 ```
 
+## Shared items
+
+Added 2026-12-24. The cheapest way for an app to be part of the team's work. Two calls, no capability, no room and no server code:
+
+```ts
+mini.shared.onOpen((key) => openBoard(key));
+useEffect(() => { mini.shared.show(board ? { key: board.id, title: board.name } : null); }, [board?.id, board?.name]);
+```
+
+Mini then draws, over any app: who else has the item open, its discussion with @mentions, and "Hand to a teammate". The person never learns a second way to comment.
+
+- Name an item only when teammates can open it with that key: it lives in the team scope (a room, the team folder). Say `null` for anything private. The title is seen by the whole workspace or project.
+- The key must open the item on another computer: a room name, a record id, a path relative to the team folder. Never an absolute path or an id kept in local storage.
+- `onOpen` gets a teammate's key. Look it up, and say so in the app when it is gone. If the view holds unsaved work, ask as you would for any other open.
+- `mini.shared.onInfo` gives `{ available, comments, unread, resolved }` for an app that wants a count beside its own button; `mini.shared.discuss()` opens the discussion. Both are optional.
+- An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole.
+
+The messages and their limits are in CONTRACT § 5, "Shared items".
+
+### Who is here
+
+Added 2026-12-24. The faces in the top bar open "Here now": each teammate in this workspace or project, what they have open, "Go there" and "Follow". Mini draws it from `mini.shared.show`; an app does nothing more for it.
+
+- Every window sends a heartbeat to the core room `core/people` (relayed by the Portal, never stored): within a second of a change, then every 20 s while the window is visible, and a `bye` when it is hidden, locked, closed or goes to another workspace. Rules in `ui/shell/src/state/peopleHereLogic.ts`, signals in `state/peopleHere.ts`.
+- `{ session, live?: { v: 1, app?, view?, key?, title?, since, via? } }`. `since` is when the person came there: of several windows, the one used last is shown. `via: "follow"` marks a place they were brought to by following someone; nobody follows that, so two people who follow each other stay put.
+- Privacy: `key` and `title` are only what the app said through `mini.shared.show`. Without a shared item only the app is named, and not even that for Mini's own pages, Vault, Capital, an app the person installed for themselves, or an app working in a personal copy.
+- Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
+- What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
+
+### Discussions
+
+What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussions.ts`, `itemThread.ts`, `frame/ItemDiscussion.tsx`). No app takes part.
+
+- **Where they live.** One open channel per item, in the item's workspace or project, titled `comments:<app id>:<key>`. A title that would pass the Portal's 200 characters, or a key that itself starts with `~`, becomes `comments:<app id>:~<hash of the key>`. `sdk/types/itemDiscussion.ts` is the one place that writes and reads these titles, and gives the words people see instead of them ("Discussion in Canvas").
+- **Looking makes nothing.** The channel is made by the first message. Someone who may not write reads a discussion once a mention brings them in.
+- **The index.** Room `items` under app id `core`, one entry per discussed item: `{ v: 1, app, view?, key, title, conversation, count, lastSeq, lastAt, lastBy, lastByName, resolved?: { by, byName, at }, with?: { to, toName, by, byName, at } }`. Whoever sends a message updates it (`ifSeq`; a conflict puts the change on top of the newer entry). It gives the counts, the list and `shared.info` without reading any conversation.
+- **The index is a hint.** Any teammate's Mini can write it, so every field is checked, an entry counts only under its own item's id (a hash of app and key), and the channel is always found by its title, never by the `conversation` an entry names. Opening a discussion corrects an entry that disagrees with the Portal.
+- **Unread** is what came after the person's own mark: kept on this computer, sent to the Portal, and learned from it once per workspace.
+- **Handing over** is a message in the discussion (`subject: "handover"`) that mentions the person, so the Portal's own notification tells them, and `with` in the index, so everyone sees "With Priya, from Sara". Done clears it and posts nothing. A resolved item opens again when it is handed over.
+- **In the inbox** a mention reads "Priya mentioned you in Launch plan" and opens the item with its discussion beside it. When the title leads to no item here, it opens in Portal's Messages.
+
 ## Membership
 
 - A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.
@@ -160,7 +201,7 @@ Known limits: mail starts a bot only while an Agent view is open (the worker has
 
 ## Verification
 
-`tools/e2e/collab.e2e.mjs` runs a real `mini portal` and two `mini serve` hosts as two users. It checks: convergence of concurrent edits to different properties of one shape; echo suppression of pending keys; a delete racing a late offline write; kill and restart of the portal mid-edit, then convergence after the epoch resync; offline edits and reconnect; and a standalone install creating its own org. It reports commit-to-peer latency. With `--app dev.mini.canvas` the `messages-*` checks run the real SDK messages client on both hosts in the canvas's own channel: a mention reaching the other host's app socket and notifications (`messages-mention`); a message queued with the portal down, delivered by two app instances and a resend of its `clientId`, stored and shown once (`messages-offline-once`); two people's bots alternating fresh mail, the 9th refused with `hop_limit` and a person's message restarting the count (`messages-bot-loop`); a third org member in the same workspace who is not in a conversation getting nothing on her host or from the API (`messages-nonmember`); and `403` for an app that never asked for `collab.messages` and for one whose grant was declined (`messages-grant`). `messages-own-bots` is the own-installation case end to end: a person alone on the open portal makes their own org, joins one host and installs the Agent with `collab.messages`. One of their two bots mails the other through the SDK. The real Agent view (Chrome) claims it and runs the second bot on a scripted OpenAI-compatible model, which answers in the thread once. The answer reaches the first bot, which also runs. `canvas-big-move` drags a frame holding 300 shapes, and for comparison 300 separately selected shapes, with the app's own move code (§ Canvas rendering).
+`tools/e2e/collab.e2e.mjs` runs a real `mini portal` and two `mini serve` hosts as two users. It checks: convergence of concurrent edits to different properties of one shape; echo suppression of pending keys; a delete racing a late offline write; kill and restart of the portal mid-edit, then convergence after the epoch resync; offline edits and reconnect; and a standalone install creating its own org. It reports commit-to-peer latency. `shared-items` sends what Mini's shell sends for any app: a heartbeat that reaches the teammate's shell and no app, a discussion two people land in by its title, the mention and its notification, two changes to one index entry at once, and a viewer who can look and not write. With `--app dev.mini.canvas` the `messages-*` checks run the real SDK messages client on both hosts in the canvas's own channel: a mention reaching the other host's app socket and notifications (`messages-mention`); a message queued with the portal down, delivered by two app instances and a resend of its `clientId`, stored and shown once (`messages-offline-once`); two people's bots alternating fresh mail, the 9th refused with `hop_limit` and a person's message restarting the count (`messages-bot-loop`); a third org member in the same workspace who is not in a conversation getting nothing on her host or from the API (`messages-nonmember`); and `403` for an app that never asked for `collab.messages` and for one whose grant was declined (`messages-grant`). `messages-own-bots` is the own-installation case end to end: a person alone on the open portal makes their own org, joins one host and installs the Agent with `collab.messages`. One of their two bots mails the other through the SDK. The real Agent view (Chrome) claims it and runs the second bot on a scripted OpenAI-compatible model, which answers in the thread once. The answer reaches the first bot, which also runs. `canvas-big-move` drags a frame holding 300 shapes, and for comparison 300 separately selected shapes, with the app's own move code (§ Canvas rendering).
 
 ## figma-notes
 

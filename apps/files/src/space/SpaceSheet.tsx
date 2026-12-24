@@ -23,6 +23,8 @@ export interface SpaceHost {
   /** Put it back from Trash. */
   restore: (trashId: string, path: string, done: (now: string) => void, failed: (words: string) => void) => void;
   busy: boolean;
+  /** Go through every copy at once (Labs: Clear out copies). */
+  copies?: (folder: string) => void;
 }
 
 export function SpaceSheet({ folder, host, onClose }: { folder: string; host: SpaceHost; onClose: () => void }) {
@@ -142,7 +144,7 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
         </li>)}</ul>
       </section>}
       <section aria-label="The same file more than once">
-        <h3 class="space-h">The same file more than once</h3>
+        <h3 class="space-h">The same file more than once{host.copies && setsHere.length > 0 && <Button size="sm" disabled={host.busy} onClick={() => host.copies?.(at)}>Clear out copies…</Button>}</h3>
         {!same && <p class="space-note" role="status"><Spinner /> Comparing files of the same size…</p>}
         {same && !setsHere.length && <p class="space-note">No copies found. Files under 1 KB are not compared.</p>}
         {sets.map((set) => <div key={set.paths.join("\n")} class="space-same">

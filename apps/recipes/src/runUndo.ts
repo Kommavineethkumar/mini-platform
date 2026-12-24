@@ -5,12 +5,14 @@
 //          (worker.ts `runSteps` skips it) or anything started inside a task.
 //   once   a step taken back is marked in the run's record at once and loses its way back, and one undo of a run goes at a time.
 //   asks   a way back the host lists as deleting something runs only when `confirmed` names its step; else it is left, and says so.
+//   lists  a step that went through a list has one way back for each thing it did: they go newest first too, each marked at
+//          once, and one that is refused is left while the others go on.
 //   safe   the app decides whether the thing is still as the run left it. One that refuses is reported and the others go on.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type RunRecord, APP_ID } from "./core";
 import type { ListedAction } from "./practice";
-import { type LeftStep, type StepUndo, plainLine, tooOldToUndo, undoDeletes, undoProblem } from "./runHints";
-import { undoneText, withUndone } from "./runDid";
+import { type LeftStep, type StepUndo, plainLine, tooOldToUndo, undoDeletes, undoProblem, waysBack } from "./runHints";
+import { undoneText, withUndone, withWays } from "./runDid";
 import { refused } from "./stepFail";
 
 export interface RunUndoInput {
@@ -114,36 +116,82 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     if (!run) throw fail("not_found", "This run is no longer kept, so it can't be undone.");
     if (tooOldToUndo(run, started)) throw fail("conflict", "This run is more than 30 days old, so it can't be undone any more.");
     /** Mark it wherever it is kept, on the list as it is now: a run that ended meanwhile stays. */
-    const mark = async (undone: number[], left: LeftStep[]) => {
-      if (run) run = withUndone(run, undone, left, Date.now());
+    const change = async (to: (r: RunRecord) => RunRecord) => {
+      if (run) run = to(run);
       for (const key of d.keys) {
         const list = await d.get<RunRecord[]>(key);
-        if (list?.some((r) => r.id === target.runId)) await d.set(key, list.map((r) => (r.id === target.runId ? withUndone(r, undone, left, Date.now()) : r)));
+        if (list?.some((r) => r.id === target.runId)) await d.set(key, list.map((r) => (r.id === target.runId ? to(r) : r)));
       }
     };
-    const todo = run.steps.flatMap((s, step): { step: number; action: string; undo?: StepUndo }[] => {
+    const mark = (undone: number[], left: LeftStep[]) => { const at = Date.now(); return change((r) => withUndone(r, undone, left, at)); };
+    const unmarked = (e: unknown) => ctx.log("undo not marked", String((e as Error)?.message ?? e));
+    const outOfTime = () => ctx.deadlineAt !== undefined && Date.now() + CLOSING_MS > ctx.deadlineAt;
+    /** Do one way back. Why it did not go through, or undefined when it did. */
+    const back = async (undo: StepUndo): Promise<Omit<LeftStep, "step"> | undefined> => {
+      try {
+        return unchanged(await ctx.invoke(undo.action, undo.input)) ? { why: "There was nothing left to undo.", final: true } : undefined;
+      } catch (e) { return whyLeft(e); }
+    };
+    /** Take back what a step did for each thing in a list, the last one first. Undefined when all of it was. */
+    const backEach = async (step: number, action: string, ways: readonly StepUndo[], actions: readonly ListedAction[]): Promise<LeftStep | undefined> => {
+      const s = run?.steps[step];
+      const all = s?.times?.done ?? ways.length;
+      let taken = s?.takenBack ?? 0, why = "", late = false;
+      const lost = Math.max(0, all - taken - ways.length);
+      const keep = [...ways];
+      for (const undo of [...ways].reverse()) {
+        if (outOfTime()) { late = true; break; }
+        const at = keep.indexOf(undo);
+        const problem = undoProblem(action, undo, actions);
+        const no = problem ? { why: problem } : await back(undo);
+        if (no) {
+          why ||= no.why;
+          if ("final" in no && no.final) { keep.splice(at, 1); await change((r) => withWays(r, step, keep, 0)).catch(unmarked); }
+          continue;
+        }
+        taken++;
+        keep.splice(at, 1);
+        // Kept after each one, as below.
+        await change((r) => withWays(r, step, keep, 1)).catch(unmarked);
+      }
+      const stay = all - taken;
+      if (!stay) return undefined;
+      const says = [
+        `${taken} of ${all} things were undone.`,
+        ...(lost ? [`${lost} had no way back.`] : []),
+        ...(why ? [`${why}`] : []),
+        ...(late ? ["There was no time left for the rest. Try again."] : []),
+      ];
+      return { step, why: taken ? says.join(" ") : says.slice(1).join(" "), ...(taken ? { partly: true as const } : {}), ...(keep.length ? {} : { final: true as const }) };
+    };
+    const todo = run.steps.flatMap((s, step): { step: number; action: string; undo?: StepUndo; ways?: readonly StepUndo[] }[] => {
       if (run?.undone?.steps.includes(step) || (only && !only.has(step))) return [];
-      if (!only && (!s.undo || run?.undone?.left?.some((l) => l.step === step && l.final))) return [];
-      return [{ step, action: s.action, ...(s.undo ? { undo: s.undo } : {}) }];
+      if (!only && (!waysBack(s).length || run?.undone?.left?.some((l) => l.step === step && l.final))) return [];
+      return [{ step, action: s.action, ...(s.undo ? { undo: s.undo } : {}), ...(s.undos?.length ? { ways: s.undos } : {}) }];
     }).reverse();
-    const actions = todo.some((t) => t.undo) ? await d.actions() : [];
+    const actions = todo.some((t) => t.undo || t.ways) ? await d.actions() : [];
     const undone: number[] = [];
     const left: LeftStep[] = [];
     /** What the record says was left. A step that only waits for a yes is not: the person is asked in the view. */
     const told: LeftStep[] = [];
-    for (const { step, action, undo } of todo) {
+    for (const { step, action, undo, ways } of todo) {
+      if (ways) {
+        if (ways.some((u) => undoDeletes(u, actions)) && !yes.has(step)) { left.push({ step, why: NEEDS_YES }); continue; }
+        const l = await backEach(step, action, ways, actions);
+        if (l) { left.push(l); told.push(l); continue; }
+        undone.push(step);
+        await mark([step], []).catch(unmarked);
+        continue;
+      }
       const problem = undo ? undoProblem(action, undo, actions) : "There is no way to undo it.";
       if (problem || !undo) { left.push({ step, why: problem ?? "" }); continue; }
       if (undoDeletes(undo, actions) && !yes.has(step)) { left.push({ step, why: NEEDS_YES }); continue; }
-      if (ctx.deadlineAt !== undefined && Date.now() + CLOSING_MS > ctx.deadlineAt) { const l = { step, why: "There was no time left for it. Try again." }; left.push(l); told.push(l); continue; }
-      let l: LeftStep | undefined;
-      try {
-        if (unchanged(await ctx.invoke(undo.action, undo.input))) l = { step, why: "There was nothing left to undo.", final: true };
-      } catch (e) { l = { step, ...whyLeft(e) }; }
-      if (l) { left.push(l); told.push(l); continue; }
+      if (outOfTime()) { const l = { step, why: "There was no time left for it. Try again." }; left.push(l); told.push(l); continue; }
+      const no = await back(undo);
+      if (no) { const l = { step, ...no }; left.push(l); told.push(l); continue; }
       undone.push(step);
       // Kept after each one: an undo cut off halfway never runs the same way back again.
-      await mark([step], []).catch((e: unknown) => ctx.log("undo not marked", String((e as Error)?.message ?? e)));
+      await mark([step], []).catch(unmarked);
     }
     if (told.length || undone.length) await mark(undone, told);
     return { undone, left, text: undoneText(run, undone, left) };

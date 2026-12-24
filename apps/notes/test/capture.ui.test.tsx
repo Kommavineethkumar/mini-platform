@@ -563,3 +563,24 @@ describe("a team workspace", () => {
     expect((await store.search("team")).map((t) => t.id)).toEqual(["n_t1"]);
   });
 });
+
+describe("adding under a heading", () => {
+  const where = () => [...host.querySelectorAll("label")].find((l) => l.textContent === "Where in the note")?.parentElement?.querySelector("select");
+  const pickNote = async (title: string) => { await click([...host.querySelectorAll<HTMLButtonElement>(".capture-rows button")].find((b) => b.textContent?.includes(title))); };
+
+  it("is asked only for a note with two headings or more, starts at the end, and puts the quote where it was chosen", async () => {
+    const trip = { id: "n_3", text: "# Trip\n\n## Food\n\n- soup\n\n## Trains", title: "Trip", pinned: false, kind: "note", createdAt: 1, updatedAt: 9_500 };
+    sdk.call.mockImplementation(async (action, input) => (action === "notes.list.v1" ? { notes: [...NOTES, trip] } : { note: { id: input.id, title: "Trip" } }));
+    await mount(); await click(radio("Add to", "Existing note")); await wait(5);
+    await pickNote("Reading list");
+    expect(where()).toBeUndefined();
+    await pickNote("Trip");
+    const select = must(where());
+    expect([select.value, [...select.options].map((o) => o.text.trim())]).toEqual(["end", ["At the end", "Under Trip", "Under Food", "Under Trains"]]);
+    select.value = "1";
+    await act(async () => { select.dispatchEvent(new Event("change", { bubbles: true })); }); await tick();
+    expect(host.textContent).toContain("Added under “Food”");
+    await click(button("Save"));
+    expect(writes()).toEqual([["notes.update.v1", expect.objectContaining({ id: "n_3", text: `# Trip\n\n## Food\n\n- soup\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser\n\n## Trains` })]]);
+  });
+});

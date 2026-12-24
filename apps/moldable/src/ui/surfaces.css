@@ -18,14 +18,16 @@
 .sf-error-text { color: var(--danger-ink); font-size: var(--fs-meta); margin: var(--sp-05) 0; }
 .sf mark { background: var(--mark-wash); color: var(--ink); border-radius: var(--r-2xs); text-decoration: underline; }
 .sf-printed, .sf-fence { font-family: var(--mono); font-size: var(--fs-meta); background: var(--fill); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); margin: var(--sp-1) 0; white-space: pre-wrap; overflow: auto; }
-.sf-value { display: flex; gap: var(--sp-2); align-items: center; margin: var(--sp-1) 0; }
-.sf-value code, .sf-prose code { font-family: var(--mono); font-size: var(--fs-meta); }
+.sf-result { margin-top: var(--sp-2); }
+.sf-done { display: flex; align-items: center; gap: var(--sp-1); }
+.sf-prose code { font-family: var(--mono); font-size: var(--fs-meta); }
 
 /* options in the page list and the Spotter */
 .sf-opt, .sf-spot-opt { display: flex; flex-direction: column; gap: 1px; min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); justify-content: center; }
 .sf-opt:hover, .sf-spot-opt:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-opt[aria-selected="true"], .sf-spot-opt[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .sf-opt-title { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-opt-pin { margin-right: var(--sp-1); color: var(--muted); vertical-align: -1px; }
 .sf-opt-sub { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* notebook */
@@ -75,6 +77,13 @@
 /* tools */
 .sf-tools { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
 .sf-tool-list { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-right: 1px solid var(--hair); overflow: auto; }
+/* With no view yet the templates are the screen, each a button that starts one. */
+.sf-tool-start { width: min(100%, 640px); margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
+.sf-tool-start ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-2); margin: var(--sp-4) 0 0; padding: 0; list-style: none; }
+.sf-tool-start li button { display: grid; gap: var(--sp-05); width: 100%; height: 100%; align-content: start; padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.sf-tool-start li button:hover { background: var(--hover); }
+.sf-tool-start li b { font-weight: var(--fw-semibold); }
+.sf-tool-start li span { color: var(--muted); font-size: var(--fs-sm); }
 .sf-tool-list ul { list-style: none; margin: 0; padding: 0; }
 .sf-tool-row { display: flex; gap: var(--sp-2); align-items: center; min-height: 32px; }
 .sf-tool-title { flex: 1; min-width: 0; min-height: 28px; text-align: left; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; font: inherit; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }

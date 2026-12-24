@@ -182,7 +182,7 @@ export function People() {
         </Async>
       ) : (<>
       <div class="portal-toolbar" role="search">
-        <SearchBox value={q} onInput={setQ} placeholder={view === "chart" ? "Search by name, title or team" : "Search by name or email"} />
+        <SearchBox value={q} onInput={setQ} placeholder={view === "chart" ? "Search by name, title or team" : "Search by name or email"} page />
         {view === "list" && <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />}
         {view === "list" && teams.length > 1 && <Select ariaLabel="Team" width={160} value={team} options={[{ value: "", label: "All teams" }, ...teams]} onChange={setTeam} />}
       </div>

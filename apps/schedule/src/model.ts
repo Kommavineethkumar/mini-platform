@@ -6,7 +6,7 @@
 // fields (never by adding 24 hours), so a daylight-saving day still starts and ends at midnight.
 
 export const SCHEDULE_ROOM = "schedule";
-/** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. */
+/** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. A person can let others see when they are busy: the times alone, in a room of their own (busy.ts). */
 export const PRIVATE_ROOM = "schedule-private";
 
 /** What people are meeting to do. A live session in Mini is any of these while it is running. */

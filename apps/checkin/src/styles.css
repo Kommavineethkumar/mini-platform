@@ -216,3 +216,71 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .talk-send { gap: var(--sp-1) var(--sp-2); }
 @media (hover: none) { .talk-delete { opacity: 1; } .talk-hint { display: none; } }
 @media (forced-colors: active) { .talk-delete { opacity: 1; } .talk-thread { border-color: CanvasText; } }
+
+/* One of your own check-ins open for a change, in its own card (EditCheckin.tsx). */
+.entry-edit { margin-top: var(--sp-3); }
+/* What just happened to the form, with its one way back. */
+.kept-draft { margin: 0; font-size: var(--fs-sm); }
+/* A shared project's release checklist: each line's words, who signed it under them, and what you can do at the end of the row. */
+.signs { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); min-width: 0; }
+.signs p, .signs-own p { margin: 0; }
+.signs-list, .signs-removed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.signs .mini-linkbtn { white-space: normal; overflow-wrap: anywhere; }
+.signs-fold { align-self: flex-start; }
+.sign-line { align-items: flex-start; }
+.sign-words { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1 1 calc(200px * var(--text-scale)); min-width: 0; font-size: var(--fs-body); line-height: var(--lh); }
+.sign-title { color: var(--ink); overflow-wrap: anywhere; }
+.sign-said, .sign-open { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.sign-said { display: flex; align-items: baseline; gap: var(--sp-1); min-width: 0; color: var(--muted); }
+.sign-said > span { min-width: 0; }
+.sign-said > svg { flex: none; align-self: flex-start; margin-block-start: var(--sp-05); }
+.sign-said[data-say] { color: var(--ink2, var(--ink)); }
+.sign-said[data-say="signed"] > svg { color: var(--ok-ink); }
+.sign-said[data-say="not_ready"] > svg { color: var(--danger-ink); }
+.sign-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.sign-more { display: inline-flex; }
+.sign-write { display: flex; flex-direction: column; gap: var(--sp-2); flex: 1 1 100%; min-width: 0; }
+.sign-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); }
+.signs-removed { gap: var(--sp-1); font-size: var(--fs-sm); }
+.sign-gone { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; }
+.signs-own { display: flex; flex-direction: column; gap: var(--sp-2); padding-block-start: var(--sp-3); border-block-start: 1px solid var(--hair); }
+@media (forced-colors: active) { .signs-own { border-color: CanvasText; } }
+/* The menu is the only way to rename or remove a line, so it shows at rest. */
+.signoff .sign-more .ib { opacity: 1; }
+/* Going round the check-ins together: a quiet line at the top of the feed, and one person at a time over the whole page. */
+.round-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); margin: 0; font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); overflow-wrap: anywhere; }
+.round-problem { flex: 1 1 100%; min-width: 0; }
+.round { position: fixed; inset: 0; z-index: var(--z-dialog-scrim); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-5); padding: calc(var(--sp-4) + var(--safe-top)) calc(var(--sp-5) + var(--safe-right)) 0 calc(var(--sp-5) + var(--safe-left)); overflow: hidden auto; overscroll-behavior: contain; background: var(--ground-solid); color: var(--ink); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; outline: none; }
+.round p, .round h2, .round h3 { margin: 0; }
+.round-top, .round-stage, .round-foot { box-sizing: border-box; width: 100%; max-width: 640px; margin-inline: auto; min-width: 0; }
+.round-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.round-top > p { min-width: 0; }
+.round-where { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.round-leave { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: auto; }
+.round-stage { flex: 1 0 auto; }
+.round-turn { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.round-name { font-family: var(--font-display, var(--font)); font-size: calc(var(--fs-head) * 1.4); font-weight: var(--fw-semibold); letter-spacing: -.015em; line-height: var(--lh-tight); outline: none; }
+.round-name .muted { font-size: var(--fs-title); font-weight: var(--fw-regular); letter-spacing: normal; }
+.round-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.round-none { font-size: var(--fs-lg); color: var(--ink2, var(--ink)); }
+.round-note { padding-block-start: var(--sp-2); }
+.round-words { margin: 0; gap: var(--sp-4); font-size: var(--fs-lg); line-height: var(--lh); }
+.round-words .glance-part ul { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-lg); }
+.round-words .glance-part h3, .round-raised h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--muted); }
+.round-words .glance-part[data-part="blockers"] h3 { color: var(--warn-ink); }
+.round-raised { display: flex; flex-direction: column; gap: var(--sp-2); }
+.round-raised ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-lg); }
+.round-raised ul p { white-space: pre-wrap; }
+.round-linked { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); font-size: var(--fs-sm); }
+.round-linked .mini-linkbtn { flex: 0 1 auto; max-width: 100%; white-space: normal; }
+/* It stays in reach under a long check-in. */
+.round-foot { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding-block: var(--sp-3) calc(var(--sp-4) + var(--safe-bottom)); border-block-start: 1px solid var(--hair); background: var(--ground-solid); }
+.round-steps { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
+.round .btn:not(.mini-linkbtn) { max-width: 100%; white-space: normal; }
+.round-steps .btn { min-height: 44px; min-width: 88px; }
+.round-after { flex: 1 1 calc(100px * var(--text-scale)); min-width: 0; }
+.round-held { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); }
+@media (max-width: 639px) { .round { padding-inline: calc(var(--sp-3) + var(--safe-left)) calc(var(--sp-3) + var(--safe-right)); } }
+/* In a very low window the steps scroll with the words, so there is room to read. */
+@media (max-height: 420px) { .round-foot { position: static; } }
+@media (forced-colors: active) { .round-foot { border-color: CanvasText; } .round-words .glance-part[data-part="blockers"] h3 { color: CanvasText; } }

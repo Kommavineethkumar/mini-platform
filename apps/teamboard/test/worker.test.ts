@@ -185,6 +185,18 @@ describe("teamboard.tasks.list.v1", () => {
     expect(r.tasks[2]!.assignee).toBe("agent:Parity agent");
   });
 
+  it("says when the reader may not change the board, and nothing when they may", async () => {
+    const p = fakePortal();
+    const ctx = p.ctxFor();
+    expect((await list({}, ctx)).board).not.toHaveProperty("readOnly");
+    const fromPortal = ctx.cap.bind(ctx);
+    const cap: typeof ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+      const reply = await fromPortal<{ status: number; body: BoardData }>(capability, op, args);
+      return { ...reply, body: { ...reply.body, can: { ...reply.body.can, write: false } } } as T;
+    };
+    expect((await list({}, { ...ctx, cap })).board.readOnly).toBe(true);
+  });
+
   it("includes only the configured completion column from the review workflow in list results", async () => {
     const p = fakePortal();
     const ctx = p.ctxFor();

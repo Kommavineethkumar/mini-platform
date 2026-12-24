@@ -3,6 +3,7 @@ import { Button, Checkbox, Field, IconButton, LinkButton, NumberField, Select, S
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, describeSchedule, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, eventLabel, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
+import { UNDO } from "../recentlyDeleted";
 import { whenWords } from "../when";
 import { keepInputs, usesEvent } from "../whenFire";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
@@ -16,8 +17,8 @@ import { EventInputs, StartsChoice, WhenDo, WhenFields, WhenMatch, refill, useWh
 
 export { tzName };
 
-export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, catalogue, onClose, onSaved, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
   const sug: ScheduleForm = (routine?.when ? undefined : routine?.schedule) ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
   const [label, paintLabel] = useState(routine?.label ?? recipe.title);
@@ -161,7 +162,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     setError(null);
     try {
       await api.removeRoutine(routine.id);
-      mini.ui.toast("Routine deleted");
+      onDeleted?.(routine.id);
+      mini.ui.toast(`Deleted “${routine.label}”`, UNDO);
       onSaved();
       close();
     } catch (e) { setError(explain(e)); } finally { mutating.current = false; setBusy(null); }

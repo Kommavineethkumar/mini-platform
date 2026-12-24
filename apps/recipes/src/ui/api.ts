@@ -23,10 +23,14 @@ import {
   defaultCatchUp,
 } from "../core";
 
+import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
+import { KEPT_RECIPE, type KeptRoutine } from "../undo";
+import { type EarlierVersion, earlierVersions } from "../versions";
+
 const recipes = mini.typed<RecipesActions>();
 export const NOTES_APP = "dev.mini.notes";
 
-export interface ActionInfo { id: string; appId: string; appName?: string; title: string; description?: string; sideEffect: SideEffect; handler?: string; /** Its JSON schema. */ input?: unknown }
+export interface ActionInfo { id: string; appId: string; appName?: string; title: string; description?: string; sideEffect: SideEffect; handler?: string; /** Its JSON schema. */ input?: unknown; /** The schema of what it gives back. */ output?: unknown }
 
 /** Host view of a schedule (schedule/list). */
 export interface HostSchedule { id: string; nextAt: number | null; lastAt?: number | null; lastStatus?: string | null; lastError?: string | null; runs: number; describe: string; enabled: boolean; consecutiveFailures?: number; pausedReason?: string | null }
@@ -38,6 +42,24 @@ export interface DeletedRoutine { routine: Routine; history: RunRecord[] }
 
 const savingRoutines = new Set<string>();
 
+/** The values kept under `prefix`. */
+const keptUnder = async (prefix: string): Promise<unknown[]> => {
+  if (mini.kv.getPrefix) return (await mini.kv.getPrefix(prefix)).map((e) => e.value);
+  return Promise.all((await mini.kv.list(prefix)).map((k) => mini.kv.get(k)));
+};
+
+/**
+ * Keep a routine that is about to be deleted by hand as the worker keeps one deleted by the agent (../undo.ts), so it can be
+ * put back later too. Best effort: when it can't be kept, the delete the person asked for still goes ahead.
+ */
+const keepRoutine = async (id: string): Promise<void> => {
+  try {
+    const [routine, history, definition] = await Promise.all([mini.kv.get<Routine>(KEY.routine + id), mini.kv.get<RunRecord[]>(KEY.history + id), mini.kv.get<string>(KEY.noteDef + id)]);
+    if (!routine) return;
+    await mini.kv.set(KEY.kept + id, { routine, history: history ?? [], keptAt: Date.now(), deletedBy: "you", ...(typeof definition === "string" ? { definition } : {}) } satisfies KeptRoutine<Routine, RunRecord>);
+  } catch { /* not kept */ }
+};
+
 export const api = {
   list: () => recipes.call("recipes.list.v1", {}).then((r) => r.recipes),
   /**
@@ -46,11 +68,33 @@ export const api = {
    */
   deleteRecipe: async (recipe: Recipe, routines: RoutineRow[]): Promise<number> => {
     const live = routines.filter((r) => r.recipeId === recipe.id && r.enabled);
-    const why = `The recipe "${recipe.title}" was deleted.`;
+    const why = deletedReason(recipe.title);
     for (const r of live) await api.saveRoutine({ ...r, enabled: false, pausedReason: why, updatedAt: Date.now() });
     const res = await mini.call<{ deleted: boolean }>("recipes.delete.v1", { id: recipe.id });
     if (!res.deleted) throw new Error("That recipe was already gone.");
     return live.length;
+  },
+  /** "Recently deleted": what can still be put back, latest first (../recentlyDeleted.ts). `now`: what is there, when the caller has just read it. */
+  deleted: async (now: { recipes?: readonly Recipe[]; routines?: readonly RoutineRow[] } = {}): Promise<DeletedItem[]> => {
+    const [keptRecipes, keptRoutines, list, rows] = await Promise.all([keptUnder(KEPT_RECIPE), keptUnder(KEY.kept), now.recipes ?? api.list(), now.routines ?? api.routines()]);
+    return deletedItems(keptRecipes, keptRoutines, { recipes: new Set(list.map((r) => r.id)), routines: new Set(rows.map((r) => r.id)) }, Date.now());
+  },
+  /** The earlier versions of a recipe to go back to, latest first (../versions.ts). */
+  versions: async (recipe: Recipe): Promise<EarlierVersion[]> => earlierVersions(recipe, await keptUnder(`${KEPT_RECIPE}${recipe.id}:`), Date.now()),
+  /**
+   * Put one back as it was. A recipe's routines that were paused because it was deleted run again; one that can't be turned
+   * on stays paused in the list, where its switch is. Returns how many run again.
+   */
+  putBack: async (d: DeletedItem): Promise<number> => {
+    if (d.kind === "routine") { await mini.call("recipes.routine.restore.v1", { id: d.id, keptAt: d.keptAt }); return 0; }
+    await mini.call("recipes.restore.v1", { id: d.id, keptAt: d.keptAt });
+    let resumed = 0;
+    const why = deletedReason(d.title);
+    for (const r of await api.routines().catch(() => [])) {
+      if (r.recipeId !== d.id || r.enabled || r.pausedReason !== why) continue;
+      if (await api.saveRoutine({ ...r, enabled: true, updatedAt: Date.now() }).then(() => true, () => false)) resumed++;
+    }
+    return resumed;
   },
   save: (recipe: Recipe) => recipes.call("recipes.save.v1", { recipe }).then((r) => r.recipe),
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
@@ -180,9 +224,11 @@ export const api = {
   restoreRoutine: async (d: DeletedRoutine) => {
     await api.saveRoutine({ ...d.routine, updatedAt: Date.now() });
     if (d.history.length) await mini.kv.set(KEY.history + d.routine.id, d.history);
+    await mini.kv.delete(KEY.kept + d.routine.id).catch(() => {});
   },
 
   removeRoutine: async (id: string) => {
+    await keepRoutine(id);
     await mini.cap("schedule", "remove", { id });
     await mini.cap("schedule", "remove", { id: `${id}:retry` }).catch(() => {}); // a run held back by Focus
     await mini.kv.delete(KEY.deferral + id).catch(() => {});

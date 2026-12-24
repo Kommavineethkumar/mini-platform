@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { capitalDryRun, dryCaption, dryDetail, dryTarget, dryUndo, type CapitalDryContext, type CapitalDryRun, type DryAsk, type DryTarget } from "./barPreview";
+import { clockWord } from "./planTimes";
 
 /** The part of `mini.bar` Capital uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
 export interface BarLike { onPreview?: (h: (req: DryAsk) => { label?: string; end: () => void } | null) => () => void }
@@ -71,7 +72,7 @@ export function dryMarkFor(drawn: DrawnDryRun | null, tab: string): DryMark | nu
 export function DryGhost({ ghost }: { ghost: NonNullable<DryMark["ghost"]> }) {
   return (
     <article class="dry-ghost" aria-hidden="true">
-      <strong>{ghost.time && <><span class="time">{ghost.time}</span> · </>}{ghost.title}</strong>
+      <strong>{ghost.time && <><span class="time">{clockWord(ghost.time)}</span> · </>}{ghost.title}</strong>
       <p>{ghost.meta}</p>
     </article>
   );

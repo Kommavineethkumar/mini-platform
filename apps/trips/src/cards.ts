@@ -1,0 +1,62 @@
+// What other parts of Mini show of the trips: the "Next trip" widget and the launcher's "Open a trip". Data only: Mini draws it. Pure.
+import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
+import type { Booking, TripRow } from "./core";
+import { addDays, dayTitle } from "./days";
+import { progressText, type Progress } from "./packs";
+import { byStart, isOver, type Entry } from "./plan";
+
+const APP = "dev.mini.trips";
+/** The bar and a shared screen take this many characters. */
+const GLANCE_MAX = 24;
+const WIDGET_ENTRIES = 5;
+const CODES_MAX = 5;
+
+/** One trip with what a glance at it needs. */
+export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[] }
+
+/** "Today, 09:30", "Fri 14 May". */
+export function whenOf(e: Pick<Entry, "day" | "time">, today: string): string {
+  if (!e.day) return "";
+  const day = e.day === today ? "Today" : e.day === addDays(today, 1) ? "Tomorrow" : dayTitle(e.day);
+  return e.time ? `${day}, ${e.time}` : day;
+}
+const facts = (...parts: (string | undefined)[]): string => parts.filter(Boolean).join(" · ");
+
+export function nextWidget(g: Glimpse | null, today: string): WidgetData {
+  if (!g || g.row.status === "past") return { kind: "empty", title: "Next trip", empty: { text: "No trip coming up. Open Trips to plan one." }, glance: { text: "No trip coming up", icon: "map" } };
+  const { row, next, packing } = g;
+  const open = (tab: string) => ({ app: APP, view: "main", params: { trip: row.id, tab } });
+  const items: NonNullable<WidgetData["items"]> = next.slice(0, WIDGET_ENTRIES).map((e) => ({
+    id: `${e.id} ${e.day}`, title: e.text, subtitle: facts(whenOf(e, today), e.what), icon: e.kind === "booking" ? "bookmark" : "clock", open: open("plan"),
+  }));
+  const pack = { id: "packing", title: "Packing", subtitle: progressText(packing), icon: "check", open: open("packing") };
+  // On a small tile only the first rows show: the packing comes second, after what is next.
+  if (packing.total && (packing.packed < packing.total || !items.length)) items.splice(1, 0, pack);
+  if (!items.length) items.push({ id: "none", title: "Nothing planned yet", subtitle: "Open the trip to add to it", icon: "cal", open: open("plan") });
+  return { kind: "list", title: row.name, subtitle: facts(row.when, row.dates), glance: { text: row.when.length > GLANCE_MAX ? "Next trip" : row.when, icon: "map" }, items };
+}
+
+function item(g: Glimpse, today: string, codes: boolean): LauncherItem {
+  const { row, packing } = g, next = g.next[0];
+  const open: LauncherAction = { do: "open", title: "Open trip", icon: "right", view: "main", params: { trip: row.id } };
+  const copies = g.bookings.filter((b) => b.code && !isOver(b, today)).sort(byStart).slice(0, CODES_MAX)
+    .map((b): LauncherAction => ({ do: "copy", title: `Copy the code for ${b.title}`.slice(0, 80), icon: "copy", text: b.code ?? "", section: "Booking codes" }));
+  const rows = [
+    ["When", row.dates ?? row.when], ["Places", row.places], ["Next", next && facts(next.text, whenOf(next, today))],
+    ["Packing", packing.total ? progressText(packing) : undefined],
+  ] as const;
+  return {
+    id: row.id, title: row.name, subtitle: facts(row.dates ? row.when : undefined, row.dates ?? row.when, row.places), icon: "map",
+    detail: { facts: rows.flatMap(([label, value]) => (value ? [{ label, value }] : [])) },
+    actions: [open, ...(codes ? copies : []), { do: "open", title: "Open the packing list", icon: "check", view: "main", params: { trip: row.id, tab: "packing" } }],
+  };
+}
+
+/** The trips to open, the one that is on or next first. Codes are only for the person who presses, never for an agent that asks. */
+export function openScreen(all: readonly Glimpse[], today: string, codes: boolean): LauncherAnswer {
+  const part = (title: string, past: boolean) => ({ title, items: all.filter((g) => (g.row.status === "past") === past).map((g) => item(g, today, codes)) });
+  return {
+    screen: "list", placeholder: "Which trip?", sections: [part("Coming up", false), part("Past", true)].filter((s) => s.items.length),
+    empty: { title: "No trips yet", text: "Open Trips to plan the first one." },
+  };
+}

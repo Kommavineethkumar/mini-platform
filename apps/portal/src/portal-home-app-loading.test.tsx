@@ -25,6 +25,8 @@ vi.mock("./sections/AccessNotices", () => ({ AccessNotices: () => null }));
 vi.mock("./sections/FederationSettings", () => ({ OutsideMail: () => null }));
 vi.mock("./sections/Floor", () => ({ FloorOnHome: () => null }));
 vi.mock("./sections/PolicyRead", () => ({ usePolicyReadSwitch: () => false }));
+// It reads the tasks of the whole organisation; this file is about the read of the member's own.
+vi.mock("./sections/GaveOut", () => ({ GaveOut: () => null }));
 
 const root = document.createElement("div");
 const workspace = (id: string, name: string) => ({ id, name, role: "member", projects: [] as never[] });

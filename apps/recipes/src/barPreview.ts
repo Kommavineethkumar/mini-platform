@@ -14,9 +14,10 @@
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
 import {
   type Mode, type Recipe, type Routine, type SideEffect,
-  BOT_TRIGGER, MODE_INFO, allowed, describeRoutine, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
+  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, allowed, describeRoutine, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
 import { nextRunOf } from "./skip";
+import { EACH_ASKS, eachAsks, eachLong, whenWords } from "./stepEach";
 import { usesEvent } from "./whenFire";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
@@ -72,7 +73,7 @@ const ACTIONS: Record<string, RecipesDryAction> = {
 export const DRY_ACTIONS = Object.keys(ACTIONS);
 
 /** This app's own step actions, which the worker runs in-process (worker.ts `OWN`). */
-const OWN_SIDE: Record<string, SideEffect> = { "recipes.activity.v1": "none" };
+const OWN_SIDE: Record<string, SideEffect> = Object.fromEntries(OWN_ACTIONS.map((a) => [a.id, a.sideEffect]));
 
 /** Steps listed in the strip; the rest are counted. */
 export const STEPS_SHOWN = 4;
@@ -134,8 +135,10 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
       continue;
     }
     if (!mayRun(recipe.mode, side)) { out.push({ name, fate: "mode", why: `skipped: ${gateReason(side)}` }); continue; }
+    if (eachAsks(step, side)) { out.push({ name, fate: "asks", why: `skipped: ${EACH_ASKS}` }); continue; }
     if (step.ask) { out.push({ name, fate: "asks", why: "skipped: it asks you first, and the bar can't say yes to it" }); continue; }
-    out.push({ name, fate: "runs", why: side === "none" ? "would run, reading only" : side === "local" ? "would run, changing things on this device" : side === "external" ? "would run, and it reaches outside Mini" : "would run, and it deletes" });
+    const extras = [...(step.each ? [eachLong(step.each)] : []), ...(step.when ? [whenWords(step.when, recipe.inputs)] : [])].map((x) => `, ${x}`).join("");
+    out.push({ name, fate: "runs", why: `${side === "none" ? "would run, reading only" : side === "local" ? "would run, changing things on this device" : side === "external" ? "would run, and it reaches outside Mini" : "would run, and it deletes"}${extras}` });
   }
   return out;
 }

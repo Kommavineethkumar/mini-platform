@@ -8,7 +8,8 @@
 export type PaletteKind =
   | "calc" | "quicklink" | "launch" | "action" | "app" | "view" | "setting"
   | "clipboard" | "tiling" | "sysapp" | "system"
-  | "tab" | "bookmark" | "history" | "recent" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "verb" | "agent" | "web";
+  | "tab" | "bookmark" | "history" | "recent" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "verb" | "agent" | "web"
+  | "event" | "document" | "notebook" | "capital" | "session" | "routine";
 export type Scope = "all" | "actions" | "apps" | "views" | "settings";
 
 export interface PaletteItem {
@@ -33,18 +34,20 @@ export const SCOPE_KINDS: Record<Scope, PaletteKind[] | null> = {
 export const KIND_ORDER: PaletteKind[] = [
   "calc", "quicklink", "launch", "action", "app", "view", "setting",
   "clipboard", "tiling", "sysapp", "system",
-  "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "verb", "agent", "web",
+  "tab", "bookmark", "history", "recent", "chat", "event", "note", "notebook", "file", "document", "task", "capital", "recipe", "routine", "bot", "session", "verb", "agent", "web",
 ];
 export const KIND_TITLE: Record<PaletteKind, string> = {
   calc: "Calculator", quicklink: "Quicklinks", launch: "Commands", action: "Actions", app: "Apps", view: "Views", setting: "Settings",
   clipboard: "Clipboard history", tiling: "Window management", sysapp: "Applications", system: "System commands",
   tab: "Open tabs", bookmark: "Bookmarks", history: "History", recent: "Open in the Editor",
   chat: "Agent chats", note: "Notes", file: "Files", task: "Board tasks", recipe: "Recipes", bot: "Bots", verb: "Quick actions", agent: "Agent", web: "Web",
+  event: "Events", document: "Recent PDFs", notebook: "Moldable pages", capital: "Capital", session: "Terminal sessions", routine: "Routines",
 };
 const KIND_BONUS: Record<PaletteKind, number> = {
   calc: 0, quicklink: 0, launch: 4, action: 3, app: 2, view: 1, setting: 0,
   clipboard: 0, tiling: 0, sysapp: 0, system: 0,
   tab: 0, bookmark: 0, history: 0, recent: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, verb: -1, agent: -1, web: -1,
+  event: 0, document: 0, notebook: 0, capital: 0, session: 0, routine: 0,
 };
 
 // ---------------------------------------------------------------- frecency (AK10 counts, this device only)

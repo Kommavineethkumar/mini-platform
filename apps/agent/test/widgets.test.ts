@@ -216,7 +216,7 @@ describe("Agent widgets and intent", () => {
   it("a shared page or text becomes context, with no prompt", () => {
     const l = parseLaunch({ intent: "share.url", data: { url: "https://a.example/post", title: "Calm", excerpt: "Body." } });
     expect(l.prefill).toBe("");
-    expect(l.attachments).toEqual([{ kind: "page", label: "Calm", text: "Title: Calm\nURL: https://a.example/post\n\nBody.", url: "https://a.example/post", excerpt: "Body." }]);
+    expect(l.attachments).toEqual([{ kind: "page", label: "Calm", text: "Title: Calm\nURL: https://a.example/post\n\nBody.", url: "https://a.example/post", excerpt: "Body.", from: { kind: "page", url: "https://a.example/post", title: "Calm" } }]);
     expect(parseLaunch({ intent: "share.text", data: { text: "some words" } }).attachments).toEqual([{ kind: "text", label: "Shared text", text: "some words" }]);
   });
 });

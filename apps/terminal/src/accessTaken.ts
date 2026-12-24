@@ -31,7 +31,7 @@ const KNOWN: readonly string[] = [PTY_CAP];
 export const nextTaken = (prev: readonly string[], change: AccessWord): string[] => nextTakenFor(KNOWN, prev, change);
 
 /** What the Terminal held back while its shells are taken: a press that would need them. */
-export type Held = "start" | "close" | "rename" | "paste";
+export type Held = "start" | "close" | "rename" | "paste" | "run";
 
 export interface TakenBanner {
   title: string;
@@ -63,6 +63,7 @@ export function heldLine(held: Held): string {
     case "start": return "No new session was started. You can start one once access comes back.";
     case "close": return "That session was not closed, so it keeps running. You can close it once access comes back.";
     case "rename": return "The session keeps its name. You can rename it once access comes back.";
+    case "run": return "Nothing was run. You can run the command again once access comes back.";
     case "paste": return "Nothing was pasted. Typing works again once access comes back.";
   }
 }

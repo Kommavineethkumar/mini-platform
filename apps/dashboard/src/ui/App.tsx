@@ -14,6 +14,7 @@ import { useLazy } from "./lazy";
 import { audience } from "./Redacted";
 import { labOn } from "../core/labs";
 import { shelfCards } from "../core/suggested";
+import { notices } from "../noticesState";
 import type { Store } from "../store";
 import type { DashWriter } from "../dashWriter";
 
@@ -25,6 +26,9 @@ const loadCalm = () => import("./CalmToggle");
 const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
 const loadTeam = () => import("./TeamToday");
+const loadTeamLinks = () => import("./TeamLinksEditor");
+const loadNotices = () => import("./Notices");
+const loadNotice = () => import("./NoticeDialog");
 const loadParts = () => import("./DayPartsLine");
 
 /** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
@@ -63,6 +67,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
         <KitToolbar roving={false} label="Dashboard actions" class="bar-btns">
           <ToolbarButton kind="ghost" icon="refresh" label="Refresh all widgets" onClick={() => { store.refreshAll(); void store.loadPulse(); }}>Refresh</ToolbarButton>
           {!fixed && <ToolbarButton kind="plain" icon="edit" title="Edit dashboard (E)" keyshortcuts="E" onClick={() => { store.editing.value = true; }}>Edit</ToolbarButton>}
+          {fixed && noticesHere(store) && notices(store).canWrite.value && <FixedMore />}
         </KitToolbar>
       )}
     </header>
@@ -76,22 +81,44 @@ const toBar = () => document.querySelector<HTMLElement>('.bar [aria-keyshortcuts
 const TOAST_MS = 4200, OFFER_MS = 8000;
 
 function ToastLine({ store }: { store: Store }) {
-  const offer = store.toastOffer.value;
+  const offer = store.toastOffer.value, undo = store.toastUndo.value;
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (held) return;
-    const h = setTimeout(() => { store.toastText.value = undefined; }, offer ? OFFER_MS : TOAST_MS);
+    const h = setTimeout(() => { store.toastText.value = undefined; }, offer || undo ? OFFER_MS : TOAST_MS);
     return () => clearTimeout(h);
-  }, [held, offer]);
+  }, [held, offer, undo]);
   const act = () => { const tile = store.history.value[offer ?? "undo"].at(-1)?.tile; if (offer === "redo") store.redo(true); else store.undo(true); if (!tile) toBar(); };
+  const own = undo && (() => { store.toastText.value = undefined; toBar(); undo(); });
   return (
     <div class="toast-pos" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocusIn={() => setHeld(true)} onFocusOut={() => setHeld(false)}>
-      <Toast text={store.toastText.value} icon={store.toastIcon.value} {...(offer ? { action: offer === "undo" ? "Undo" : "Redo", onAction: act } : {})} />
+      <Toast text={store.toastText.value} icon={store.toastIcon.value} {...(own ? { action: "Undo", onAction: own } : offer ? { action: offer === "undo" ? "Undo" : "Redo", onAction: act } : {})} />
     </div>
   );
 }
 
 const MORE_WIDTH = 240;
+
+/** Notices show in a team workspace on every dashboard, also one the organization fixed: that is where everyone looks. */
+const noticesHere = (store: Store): boolean => Boolean(store.doc.value && store.orgWorkspace());
+
+/** On a dashboard the organization set there is neither Team today nor Edit, so putting up a notice starts here. */
+function FixedMore() {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <>
+      <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => {
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        setMenu(menu ? null : { x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 });
+      }} />
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={MORE_WIDTH} label="More for this dashboard" onClose={() => setMenu(null)}>
+          <MenuItem icon="pin" onClick={() => { setMenu(null); modal.value = { t: "notice" }; }}>Put up a notice…</MenuItem>
+        </Popover>
+      )}
+    </>
+  );
+}
 
 /** Team today belongs to a team workspace, on a dashboard that is the person's own to arrange. */
 const teamHere = (store: Store): boolean => Boolean(store.doc.value && !store.fixed.value && store.orgWorkspace());
@@ -113,6 +140,8 @@ function EditMore({ store }: { store: Store }) {
           <MenuItem icon="layers" onClick={pick({ t: "presets" })}>Layouts…</MenuItem>
           <MenuItem icon="download" onClick={pick({ t: "io" })}>Export or import…</MenuItem>
           {teamHere(store) && store.teamHidden.value && <MenuItem icon="users" onClick={() => { setMenu(null); store.showTeam(true); store.say("Team today is back at the top of your Dashboard."); }}>Show Team today</MenuItem>}
+          {/* Its place is Team today's own menu; while that is hidden, here. */}
+          {teamHere(store) && store.teamHidden.value && notices(store).canWrite.value && <MenuItem icon="pin" onClick={pick({ t: "notice" })}>Put up a notice…</MenuItem>}
           <MenuSep />
           <MenuItem icon="history" danger onClick={pick({ t: "reset" })}>Reset…</MenuItem>
         </Popover>
@@ -129,12 +158,16 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const galleryMod = useLazy(loadGallery, m?.t === "gallery");
   const builderMod = useLazy(loadBuilder, m?.t === "builder");
   const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
+  const teamLinksMod = useLazy(loadTeamLinks, m?.t === "team-links");
+  const noticesOn = noticesHere(store);
+  const noticesMod = useLazy(loadNotices, noticesOn);
+  const noticeMod = useLazy(loadNotice, m?.t === "notice" && noticesOn);
   // Look closer (Labs): switched off, or the layout being edited, the large view closes with it.
   const lookOn = m?.t === "look" && labOn(store.mine.value, "labsLookcloser") && !store.editing.value;
   const lookMod = useLazy(loadLook, lookOn);
   useEffect(() => { if (m?.t === "look" && !lookOn) modal.value = null; }, [m, lookOn]);
   // A sheet opened over an offered Undo has its own buttons where the toast would be: the toast goes, Undo stays in the bar.
-  useEffect(() => { if (m && store.toastOffer.value) store.toastText.value = undefined; }, [m, store]);
+  useEffect(() => { if (m && (store.toastOffer.value || store.toastUndo.value)) store.toastText.value = undefined; }, [m, store]);
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
@@ -146,7 +179,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
     };
     // ⌘Z or Ctrl+Z takes the last change back: while editing, or while the toast offers it.
     const un = (e: KeyboardEvent) => {
-      const way = historyKey(e);
+      const way = historyKey(e), own = store.toastText.value ? store.toastUndo.value : undefined;
+      if (way === "undo" && own && !modal.value && !catalogDrag.value) { e.preventDefault(); store.toastText.value = undefined; own(); return; }
       if (!way || modal.value || catalogDrag.value || !(store.editing.value || (store.toastText.value && store.toastOffer.value === way))) return;
       if (way === "undo" ? store.undo() : store.redo()) e.preventDefault();
     };
@@ -179,7 +213,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // The shell names the app; the title reports the mode or the open sheet.
   const embedded = inShell();
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
-    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : store.editing.value ? "Editing" : "Overview";
+    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
 
   return (
@@ -190,6 +224,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {showCatalog && catalogMod && <catalogMod.Catalog />}
         <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard">
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
+          {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
           {doc && <PulseStrip store={store} />}
           {doc && <SetupChecklist store={store} />}
           {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
@@ -220,6 +255,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {m?.t === "io" && dialogsMod && <dialogsMod.IODialog />}
         {m?.t === "reset" && dialogsMod && <dialogsMod.ResetDialog />}
         {m?.t === "presets" && dialogsMod && <dialogsMod.PresetsDialog />}
+        {m?.t === "team-links" && teamLinksMod && <teamLinksMod.TeamLinksEditor add={m.add} />}
+        {m?.t === "notice" && noticesOn && noticeMod && <noticeMod.NoticeDialog key={m.id ?? "new"} id={m.id} />}
         {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} add={m.add} />}
       </div>
     </StoreCtx.Provider>

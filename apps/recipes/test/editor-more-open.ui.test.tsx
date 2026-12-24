@@ -48,7 +48,7 @@ it("opens for a recipe with a category other than the default, or a picked icon"
   expect((await show({ ...BASE, icon: "term" })).open).toBe(true);
 });
 
-it("opens again when Save fails on a step's JSON, and shows the error", async () => {
+it("opens again when Save fails on a step's text, and says which step in words", async () => {
   const save = vi.spyOn(api, "save");
   const more = await show({ ...BASE, actions: ["notes.create.v1"], steps: [{ action: "notes.create.v1", input: {} }] });
   expect(more.open).toBe(true);
@@ -60,7 +60,7 @@ it("opens again when Save fails on a step's JSON, and shows the error", async ()
   await act(() => { json.value = "{ not json"; json.dispatchEvent(new Event("input", { bubbles: true })); });
   const commit = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save");
   await act(async () => { commit?.click(); });
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain("not valid JSON");
+  expect([...document.querySelectorAll('[role="alert"]')].at(-1)?.textContent).toBe("Step 1, Create note: the text under Technical details can’t be read. Check its quotes, commas and brackets.");
   expect(more.open).toBe(true);
   expect(save).not.toHaveBeenCalled();
 });

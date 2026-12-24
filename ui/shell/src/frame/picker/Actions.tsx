@@ -7,7 +7,8 @@ import { composing, keyIs, moveBy, useLayer } from "./keys";
 
 export interface RowAction { id: string; title: string; icon?: string; key?: string; danger?: boolean; section?: string; run: () => void }
 
-export function ActionsMenu({ title, actions, onClose }: { title: string; actions: readonly RowAction[]; onClose: () => void }) {
+/** `find`: the menu is one step of an action (which column to move a task to), so its field and its name say that instead. */
+export function ActionsMenu({ title, find, actions, onClose }: { title: string; find?: string; actions: readonly RowAction[]; onClose: () => void }) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -31,14 +32,14 @@ export function ActionsMenu({ title, actions, onClose }: { title: string; action
   return (
     <>
       <div class="lp-actions-away" aria-hidden="true" onClick={onClose} />
-      <div class="lp-actions" role="dialog" aria-label={`Actions for ${title}`}>
+      <div class="lp-actions" role="dialog" aria-label={find ? title : `Actions for ${title}`}>
         <div class="lp-actions-head">
           <Icon name="search" size={13} color="var(--muted)" />
-          <input ref={(el) => { if (el && !el.dataset.seen) { el.dataset.seen = "1"; el.focus(); } }} value={q} placeholder="Find an action" aria-label={`Find an action for ${title}`} autocomplete="off" spellcheck={false}
+          <input ref={(el) => { if (el && !el.dataset.seen) { el.dataset.seen = "1"; el.focus(); } }} value={q} placeholder={find ?? "Find an action"} aria-label={find ?? `Find an action for ${title}`} autocomplete="off" spellcheck={false}
             role="combobox" aria-expanded="true" aria-controls="lp-actions-list" aria-activedescendant={cur ? `lp-act-${cur.id}` : undefined}
             onInput={(e) => { setQ(e.currentTarget.value); setSel(0); }} onKeyDown={onKey} />
         </div>
-        <div class="lp-actions-list" id="lp-actions-list" ref={list} role="listbox" aria-label="Actions">
+        <div class="lp-actions-list" id="lp-actions-list" ref={list} role="listbox" aria-label={find ? title : "Actions"}>
           {found.map((a, i) => (
             <button type="button" key={a.id} id={`lp-act-${a.id}`} role="option" aria-selected={a === cur} tabIndex={-1}
               class={`lp-act${a.danger ? " danger" : ""}${!q && i > 0 && a.section !== found[i - 1]!.section ? " apart" : ""}`}
@@ -47,7 +48,7 @@ export function ActionsMenu({ title, actions, onClose }: { title: string; action
               {i === 0 && !q && !a.key ? <Kbd>↵</Kbd> : a.key && <Kbd>{formatShortcut(a.key)}</Kbd>}
             </button>
           ))}
-          {!found.length && <div class="lp-actions-none">No action matches.</div>}
+          {!found.length && <div class="lp-actions-none">{find ? "Nothing matches." : "No action matches."}</div>}
         </div>
       </div>
     </>

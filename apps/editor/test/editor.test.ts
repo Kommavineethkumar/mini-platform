@@ -29,7 +29,7 @@ describe("paths", () => {
     expect(extname("Makefile")).toBe(""); expect(extname(".gitignore")).toBe(""); expect(extname("a.TS")).toBe("ts");
   });
   it("picks languages by extension", () => {
-    expect(["a.rs", "b.tsx", "c.json", "d.md", "e.css", "f.html", "g.mjs", "h.txt"].map(langOf)).toEqual(["rust", "tsx", "json", "markdown", "css", "html", "javascript", null]);
+    expect(["a.rs", "b.tsx", "c.json", "d.md", "e.css", "f.html", "g.mjs", "h.txt"].map((n) => langOf(n))).toEqual(["rust", "tsx", "json", "markdown", "css", "html", "javascript", null]);
   });
   it("detects binary content", () => { expect(looksBinary("abc\0def")).toBe(true); expect(looksBinary("plain text é")).toBe(false); });
 });
@@ -98,7 +98,7 @@ describe("editor worker", () => {
     expect(manifest.actions.find((a) => a.id === "editor.write.v1")!.sideEffect).toBe("local");
     expect(manifest.actions.find((a) => a.id === "editor.read.v1")!.sideEffect).toBe("none");
     expect(manifest.actions.find((a) => a.id === "editor.open.v1")!.handler).toBe("ui");
-    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }, { id: "shell.sidebar", reason: expect.any(String), privacy: "private" }]);
+    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "host.git", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }, { id: "shell.sidebar", reason: expect.any(String), privacy: "private" }]);
   });
   it("reads relative paths through host.fs with the workspace placeholder", async () => {
     const { ctx, calls } = ctxWith({ "src/a.ts": "export {}" });

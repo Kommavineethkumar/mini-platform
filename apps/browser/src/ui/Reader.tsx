@@ -1,3 +1,4 @@
+import { Fragment } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Condensed, reducedMotion, ZoomControl, ZoomRegion, type Condenser } from "@mini/kit";
 import type { ZoomLevel } from "@mini/types";
@@ -12,6 +13,7 @@ import { markFound, rangeIn } from "./findMark";
 import { HighlightBar, HighlightRail, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 import { ReaderLink, type ReaderLinks } from "./ReaderLink";
 import { ReaderProgress } from "./ReaderProgress";
+import { ReaderTableActions } from "./ReaderTableActions";
 import { wordCount } from "./reader-progress";
 
 /**
@@ -114,6 +116,9 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
     readerFinder.value = find;
     return () => { if (readerFinder.peek() === find) readerFinder.value = null; markFound(null); };
   }, [article.blocks, level]);
+  // The table buttons read the tab as it is when pressed, so a new tab object does not redraw the article.
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   const blocks = useMemo(() => article.blocks.map((b, i, all) => {
     switch (b.t) {
       case "h": {
@@ -126,12 +131,15 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
         const wide = Math.max(...b.rows.map((r) => r.length));
         const cells = (r: string[]) => Array.from({ length: wide }, (_, k) => drawn([{ text: r[k] ?? "" }], b.cellLinks?.[b.rows.indexOf(r)]?.[k], links));
         return (
-          <div key={i} class="reader-table" data-tb={i}>
-            <table>
-              {b.head && first && <thead><tr>{cells(first).map((c, k) => <th key={k} scope="col">{c}</th>)}</tr></thead>}
-              <tbody>{(b.head ? rest : b.rows).map((r, k) => <tr key={k}>{cells(r).map((c, n) => <td key={n}>{c}</td>)}</tr>)}</tbody>
-            </table>
-          </div>
+          <Fragment key={i}>
+            <div class="reader-table" data-tb={i}>
+              <table>
+                {b.head && first && <thead><tr>{cells(first).map((c, k) => <th key={k} scope="col">{c}</th>)}</tr></thead>}
+                <tbody>{(b.head ? rest : b.rows).map((r, k) => <tr key={k}>{cells(r).map((c, n) => <td key={n}>{c}</td>)}</tr>)}</tbody>
+              </table>
+            </div>
+            <ReaderTableActions rows={b.rows} head={b.head} page={{ url: article.url, title: article.title }} tab={tabRef} />
+          </Fragment>
         );
       }
       case "code": return <pre key={i} data-b={i}>{text(b, marks, i, links)}</pre>;
@@ -149,7 +157,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
       }
       default: return <p key={i} data-b={i}>{text(b, marks, i, links)}</p>;
     }
-  }), [article.blocks, marks, links]);
+  }), [article.blocks, marks, links, article.url, article.title, !!tab?.private]);
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
     <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title} tabIndex={0}

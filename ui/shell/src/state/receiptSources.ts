@@ -13,6 +13,7 @@ import { prune } from "./cairn";
 import { dissolve } from "./journal";
 import { TAPE_DAYS } from "./deskTape";
 import { forgetTape, keptTape } from "./deskTapeStore";
+import { OPENED_DAYS, clearOpened, openedList, reloadOpened } from "./openedLately";
 import { loadUsage } from "./usage";
 import { clearLabUse } from "./labUse";
 import { forgetAllKept, keptWorkspaces } from "./keptWorkspacesStore";
@@ -71,6 +72,24 @@ export const layoutsSource: ReceiptSource = {
         ? "Which apps were open, how they were split, and the titles they showed (Keep titles too). No page text."
         : "Only which apps were open and how they were split. No page text or titles.",
       forget: async () => { forgetLayoutHistory(); return { forgot: true }; },
+    };
+  },
+};
+
+/** The launcher's "Pick up again": what was opened from it, by name (state/openedLately.ts). */
+export const openedSource: ReceiptSource = {
+  id: "opened", order: 22,
+  read(ctx) {
+    reloadOpened(ctx.now);
+    const all = openedList.peek();
+    if (!all.length) return null;
+    const since = startOfDay(ctx.now);
+    return {
+      id: "opened", label: "Things opened from the launcher", count: all.length, unit: ["thing", "things"],
+      today: all.filter((o) => o.at >= since).length,
+      where: onDevice(ctx), keepsFor: `for ${OPENED_DAYS} days`, undoable: false, forgetWhat: "what you opened from the launcher",
+      note: "Names of notes, files, pages, chats and tasks. Nothing of what is in them.",
+      forget: async () => { clearOpened(); return { forgot: true }; },
     };
   },
 };
@@ -229,7 +248,7 @@ export const agentMemorySource: ReceiptSource = {
   },
 };
 
-export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
+export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, openedSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
 
 let wired = false;
 /** Add the built-in sources. Idempotent. */

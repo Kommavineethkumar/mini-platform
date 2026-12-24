@@ -81,3 +81,18 @@ describe("StarterPictures.css, the pictures on Start", () => {
     expect(css).toMatch(/@media \(forced-colors: active\) \{ \.bd-start \{ background-image: none; \} \}/);
   });
 });
+
+describe("AppFirst.css", () => {
+  const room = readFileSync(new URL("../src/ui/AppFirst.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  it("writes no colour and no font: only tokens", () => {
+    expect(room).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(|font-family\s*:/);
+  });
+  it("the box at rest is as high as its place in the row under the app, so it covers nothing", () => {
+    expect(room).toMatch(/\.bd-docked \{[^}]*height: 48px/);
+    expect(room).toMatch(/\.bd-docked\[data-open="false"\] \.bd-thread-composer \{[^}]*min-height: 48px/);
+  });
+  it("goes without the tint in Liquid Glass and in contrast themes", () => {
+    expect(room).toMatch(/:root\[data-material="liquid"\] \.bd-working\[data-room\] \{ background: none/);
+    expect(room).toMatch(/@media \(forced-colors: active\) \{ \.bd-working\[data-room\] \{ background: Canvas/);
+  });
+});

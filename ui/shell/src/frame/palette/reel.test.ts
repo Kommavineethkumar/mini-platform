@@ -12,6 +12,13 @@ describe("reel stops", () => {
     expect(ids).toEqual(["everywhere", "tabs", "notes", "chats", "recipes", "themes"]);
   });
 
+  it("has a stop for events, and finds notebook pages, PDFs, Capital and routines at the stops they fit", () => {
+    const stops = reelStops([A("schedule.events.list.v1"), A("moldable.pages.list.v1"), A("reader.library.list.v1"), A("capital.task.list.v1"), A("recipes.routines.list.v1")]);
+    expect(stops.map((s) => s.label)).toEqual(["Everywhere", "Notes", "Files", "Tasks", "Events", "Recipes", "Themes"]);
+    expect([...(reelKinds(stops, "events") ?? [])]).toEqual(["event"]);
+    expect([...(reelKinds(stops, "recipes") ?? [])]).toContain("routine");
+  });
+
   it("rolls forward and back, wrapping, and from Everywhere when the current stop is gone", () => {
     const stops = reelStops([A("notes.search.v1"), A("files.search.v1")]);
     expect(rollReel(stops, "everywhere", 1)).toBe("notes");
@@ -32,7 +39,7 @@ describe("reel stops", () => {
   it("keeps the stop's kinds, and nothing narrows Everywhere", () => {
     const stops = reelStops([A("browser.tabs.list.v1"), A("files.search.v1")]);
     expect([...(reelKinds(stops, "tabs") ?? [])]).toEqual(["tab", "bookmark", "history"]);
-    expect([...(reelKinds(stops, "files") ?? [])]).toEqual(["file", "recent"]);
+    expect([...(reelKinds(stops, "files") ?? [])]).toEqual(["file", "recent", "document"]);
     expect(reelKinds(stops, "everywhere")).toBeUndefined();
   });
 });

@@ -213,6 +213,7 @@ it("takes one current Browser selection into the real Agent composer and one exp
     expect(c.state.attachments).toEqual([{
       kind: "page", label: "Team brief", url: "https://fixture.invalid/brief",
       text: `URL: https://fixture.invalid/brief\n\n${exact}`, excerpt: exact,
+      from: { kind: "page", url: "https://fixture.invalid/brief", title: "Team brief" },
     }]);
     expect(root.querySelector("textarea")?.value).toBe("Explain this selection from Team brief");
 

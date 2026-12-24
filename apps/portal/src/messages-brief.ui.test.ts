@@ -35,9 +35,10 @@ vi.mock("@mini/sdk", async (orig) => {
     ui: { openView: (o: any) => { w.asked.push(o); } },
     portal: { request: async (_a: string, method: string, path: string, body?: any) => {
       if (path === "/orgs/org1/bots/members") return { bots: w.bots };
-      w.calls.push({ method, path, body });
+      if (!path.includes("/tasks?")) w.calls.push({ method, path, body });
       if (w.lose) throw w.lose;
-      if (method === "POST" && path === "/workspaces/ws1/tasks") { const task = { id: `t${w.tasks.size + 1}`, work: { state: "queued" }, comments: [], ...body }; w.tasks.set(task.id, task); return { task }; }
+      if (path.startsWith("/orgs/org1/tasks?")) return { tasks: path.includes("assignee=mybots") ? [...w.tasks.values()].filter((t) => String(t.assignee).startsWith("bot:amy/")) : [] };
+      if (method === "POST" && path === "/workspaces/ws1/tasks") { const task = { createdAt: Date.now(), createdBy: { id: "amy" }, id: `t${w.tasks.size + 1}`, work: { state: "queued" }, comments: [], ...body }; w.tasks.set(task.id, task); return { task }; }
       const [, id, work] = /^\/tasks\/([^/]+)(\/work)?$/.exec(path) ?? [], task = w.tasks.get(id ?? "");
       if (!task) throw Object.assign(new Error("Not found"), { code: "not_found", status: 404 });
       if (work) task.work = { state: body.to }; else if (method === "PATCH") Object.assign(task, body);
@@ -301,7 +302,7 @@ it("follows the work on Board, and puts the drafted reply in the answer box with
 
 it("asks the same bot again with more to go on, and shows its work on the first screen", async () => {
   w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
-  w.kv.set(`inbox-bots:acct/org1/${ME}/c1`, { v: 1, lines: { "c1-m3:0": { task: "t1", bot: SCOUT, name: "Scout", job: "reply", words: "Can we move it?", at: 1 } } });
+  w.kv.set(`inbox-bots:acct/org1/${ME}/c1`, { v: 1, lines: { "c1-m3:0": { task: "t1", bot: SCOUT, name: "Scout", job: "reply", words: "Can we move it?", at: Date.now() } } });
   w.tasks.set("t1", { id: "t1", assignee: SCOUT, notes: "The notes", work: { state: "done" }, comments: [{ from: SCOUT, body: "Reply: No.", createdAt: 5 }] });
   await mount();
   // Beside its question, and not once more in a list of its own.
@@ -405,4 +406,61 @@ it("puts nothing forward for someone else's bot, or when there is none", async (
   await mount();
   expect(offers()).toEqual([]);
   expect(root.querySelector(".brief-first h2")).not.toBeNull();
+});
+
+/** A task as Board's Inbox makes it for the same line, on the same board. */
+const madeOnBoard = (o: object = {}) => w.tasks.set("t7", { id: "t7", title: "Draft a reply: Can we move it to 28 December?", notes: "Find what is needed.\n\nFrom message c1/c1-m3:0\n\n> Can we move it to 28 December?",
+  assignee: SCOUT, createdAt: Date.now() - 60_000, createdBy: { id: "amy" }, work: { state: "running" }, comments: [], ...o });
+
+it("shows what was given in the other inbox, and offers that line to nobody again", async () => {
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  madeOnBoard();
+  await mount();
+  expect(chip("c1")).toBe("Scout is on it");
+  expect(root.querySelector(".brief-first li")?.textContent).toContain("Working on it");
+  await open("c1");
+  expect(note()?.textContent).toContain("Working on it");
+  expect(chips()).toEqual(["Give to a bot"]);
+  w.tasks.get("t7").work = { state: "done" };
+  w.tasks.get("t7").comments = [{ from: SCOUT, body: "Reply: Yes, the 28th works.", createdAt: Date.now() }];
+  await news();
+  await click(inNote(/^Use as my answer$/));
+  await later(30);
+  expect(root.querySelector<HTMLTextAreaElement>(".brief-box textarea")?.value).toBe("Yes, the 28th works.");
+  expect(w.calls.filter((c) => c.method !== "GET")).toEqual([]);
+});
+
+it("hears at once of one given while it is open, and forgets one deleted on Board", async () => {
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  await mount();
+  expect(chip("c1")).toBe("Your reply");
+  madeOnBoard();
+  await news();
+  expect(chip("c1")).toBe("Scout is on it");
+  w.tasks.clear();
+  await news();
+  expect(chip("c1")).toBe("Your reply");
+});
+
+it("is not told by a task someone else, or an app, made for the person's bot", async () => {
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  madeOnBoard({ createdBy: { id: "bea" } });
+  w.tasks.set("t8", { ...w.tasks.get("t7"), id: "t8", createdBy: { id: "amy" }, via: "agent" });
+  await mount();
+  expect(chip("c1")).toBe("Your reply");
+});
+
+it("keeps a draft quiet once the person has written there since, and opens it again when asked", async () => {
+  w.bots = [{ address: SCOUT, name: "Scout", mine: true }];
+  madeOnBoard({ work: { state: "done" }, comments: [{ from: SCOUT, body: "Reply: Yes.", createdAt: Date.now() - 30_000 }] });
+  const list = w.hist.c1 ?? [];
+  list.push({ ...list[2], id: "c1-m4", seq: 4, from: ME, body: "Yes, that works for all of us.", at: Date.now() });
+  Object.assign(w.convs[0], { head: 4 });
+  await mount();
+  expect(chip("c1") ?? "").not.toContain("Scout");
+  expect(root.querySelector(".brief-with")).toBeNull();
+  await open("c1");
+  expect(note()).toBeNull();
+  await click(root.querySelector(".brief-given"));
+  expect(note()?.textContent).toContain("Yes.");
 });

@@ -5,8 +5,9 @@
 //
 // What is kept: the excerpts of one PDF, in the Reader's own storage on this device, one key per workspace and document
 // (`studyKey`), written only on the person's press (Excerpt, a note typed on a card, Under the one above, Remove). The words
-// are the person's own selection; the boxes are where those words sit on the page, as fractions of the page box. No action
-// reads or writes the key, so the Agent never sees what someone studies. Pure: no DOM, no host.
+// are the person's own selection; the boxes are where those words sit on the page, as fractions of the page box. One action
+// reads the key: `kept.items`, which answers the Notes app for the person and nobody else (keptExcerpts.ts), so the Agent never
+// sees what someone studies unless they send it (share.ts). Pure: no DOM, no host.
 import type { Rotation } from "../core";
 
 export const STUDY_PREFIX = "mini.reader.study.v1:";
@@ -109,8 +110,13 @@ export function readStudy(stored: unknown, pages = 0): Study {
   return { excerpts: repairParents(out) };
 }
 
-/** As stored. */
-export const writeStudy = (s: Study): { v: 1; excerpts: Excerpt[] } => ({ v: 1, excerpts: s.excerpts });
+/** As stored. The PDF's title goes with its excerpts, so they can be named where the PDF is not open (All PDFs, Notes). */
+export const writeStudy = (s: Study, title = ""): { v: 1; excerpts: Excerpt[]; title?: string } => {
+  const t = cut(oneLine(title), STUDY_LIMITS.title);
+  return { v: 1, excerpts: s.excerpts, ...(t ? { title: t } : {}) };
+};
+/** The title kept with a PDF's excerpts, or "" (one kept before titles were). */
+export const readStudyTitle = (stored: unknown): string => { const t = rec(stored)?.title; return typeof t === "string" ? cut(oneLine(t), STUDY_LIMITS.title) : ""; };
 
 /** Parents that are gone, deeper than STUDY_LIMITS.depth, or in a loop read as none. */
 function repairParents(list: Excerpt[]): Excerpt[] {
