@@ -95,7 +95,7 @@ it("adds the hours of the day with one press, and one Undo takes them back", asy
   expect(document.activeElement?.textContent).toBe("Fill in today");
   expect(root.querySelectorAll("button.primary")).toHaveLength(1);
   expect(rows().map(r => plain(r.querySelector(".mini-check")?.textContent))).toEqual([
-    "9:00 AM · Design reviewWork & Domain Depth · On your schedule, the whole hour", "10:00 AM · SlidesLearning · Focus block, 45 minutes. Also: Standup",
+    "9:00 AM · Design reviewMain work · On your schedule, the whole hour", "10:00 AM · SlidesLearning · Focus block, 45 minutes. Also: Standup",
     "11:00 AM · Write the letterLearning · Planned. Focus block, 50 minutes", "1:00 PM · SlidesLearning · Focus block, 50 minutes", "2:00 PM · A private eventOn your schedule without its name, the whole hour",
   ]);
   await act(async () => row("Design review").querySelectorAll<HTMLElement>("[role=radio]")[3]?.click());

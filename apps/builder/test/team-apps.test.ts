@@ -23,6 +23,20 @@ async function two() {
 }
 
 describe("apps shown to the team", () => {
+  it("puts a comment that was taken back in its place again, with the answers under it; nobody else can take it back", async () => {
+    const { asha, ben } = await two();
+    await asha.show(app());
+    const shown = ben.list()[0];
+    await ben.say(shown, "Bigger, please"); await asha.reply(shown, ben.comments(shown.key)[0], "How big?");
+    const said = ben.comments(shown.key)[0];
+    expect(await asha.unsay(said.id)).toBeUndefined();
+    const back = await ben.unsay(said.id);
+    expect(asha.comments(shown.key).map((c) => c.text)).toEqual(["How big?"]);
+    await back?.();
+    expect(asha.comments(shown.key).find((c) => c.text === "Bigger, please")).toMatchObject({ id: said.id, by: "Ben" });
+    expect(asha.comments(shown.key).find((c) => c.text === "How big?")?.to).toBe(said.id);
+  });
+
   it("has no team in a person's own copy, and opens no room there", async () => {
     const p = fakeTeam().person("ua", "Asha", { kind: "personal" });
     expect(await openTeamApps(p)).toBeNull(); expect(p.room).not.toHaveBeenCalled();
