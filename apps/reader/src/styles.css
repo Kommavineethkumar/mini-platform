@@ -200,7 +200,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .findbar .opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-35); flex-basis: 100%; min-width: 0; padding: 0 0 var(--sp-1) var(--sp-5); font-size: var(--fs-sm); }
 .findbar .opt { display: inline-flex; align-items: center; gap: var(--sp-15); cursor: pointer; }
 .findbar .searching { margin-left: auto; font-size: calc(11.5px * var(--text-scale)); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.findbar input { flex: 1; min-width: 0; height: 26px; border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
+.findbar input { flex: 1; min-width: 0; height: 26px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-field-r, var(--r-sm)); /* room for the focus ring, which ran through the first letter */ background: transparent; color: inherit; font: inherit; outline: none; }
 .findbar .count { font-size: calc(11.5px * var(--text-scale)); color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ sidebar */
@@ -228,18 +228,19 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
 .side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .thumbs { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; list-style: none; margin: 0; padding: var(--sp-2) var(--sp-15); display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); }
-.thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-2) var(--sp-25) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; outline: none; }
-.thumb:hover { background: var(--c-row-hov-c, var(--hover)); }
-.thumb.cur { background: var(--c-row-sel-c, var(--sel)); }
-.thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Only the ones in this list: a kit switch calls its knob "thumb" too, and Match case and Whole words had knobs swollen by these. */
+.thumbs .thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-2) var(--sp-25) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; outline: none; }
+.thumbs .thumb:hover { background: var(--c-row-hov-c, var(--hover)); }
+.thumbs .thumb.cur { background: var(--c-row-sel-c, var(--sel)); }
+.thumbs .thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .thumb-box { width: 120px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: var(--r-2xs); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); }
-.thumb.cur .thumb-box { box-shadow: 0 0 0 2px var(--accent); }
-.thumb canvas { display: block; box-shadow: 0 0 0 1px var(--hair); }
+.thumbs .thumb.cur .thumb-box { box-shadow: 0 0 0 2px var(--accent); }
+.thumbs .thumb canvas { display: block; box-shadow: 0 0 0 1px var(--hair); }
 .thumb-label { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); font-variant-numeric: tabular-nums; }
-.thumb.cur .thumb-label { color: var(--ink); font-weight: var(--fw-medium); }
+.thumbs .thumb.cur .thumb-label { color: var(--ink); font-weight: var(--fw-medium); }
 @media (forced-colors: active) {
   .thumb-box { box-shadow: none; border: 1px solid CanvasText; }
-  .thumb.cur, .thumb.cur:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .thumbs .thumb.cur, .thumbs .thumb.cur:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
   .tool.on, .side-head [role="tab"].on, .outline button.cur { outline: 2px solid Highlight; outline-offset: -2px; }
   .mode .swatch { forced-color-adjust: none; }
 }
@@ -252,8 +253,10 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   .reader:has(.side) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
   /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
   .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }
-  .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); }
-  .reader:has(.side) .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); }
+  /* Their width is what is left as well, or the bar runs over the panel on one side and out of the window on the other. */
+  .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: min(calc(100% - var(--pad-l) - var(--pad-r) - 20px), 760px); }
+  .reader:has(.side) > .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: min(calc(100% - var(--pad-l) - var(--pad-r) - 20px), 400px); }
+  .reader:has(.side) > .pop { right: calc(var(--pad-r) + max(10px, (100% - var(--pad-l) - var(--pad-r) - 760px) / 2)); }
 }
 /* In a narrow pane a panel lies over the page, so it starts under the floating toolbar rather than behind it: its tabs, title
    and close button stay reachable. */
