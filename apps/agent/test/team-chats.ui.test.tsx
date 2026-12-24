@@ -550,12 +550,12 @@ describe("typing what a teammate already shared a chat about", () => {
     const before = JSON.stringify(team.everything());
     await type(box() as never, "Hello there");
     await settle();
-    expect(ben.opened).toEqual([]);
+    expect(line()).toBeNull();
     await type(box() as never, "What was the launch plan?");
     await until(line);
     expect(line()?.textContent).toContain("Amy shared “Launch plan”");
     expect(c.state.attachments).toEqual([]);
-    expect(ben.opened).toEqual([CHATS_ROOM]);
+    expect(new Set(ben.opened)).toEqual(new Set([CHATS_ROOM]));
     await press("Add to this chat", line());
     await until(() => c.state.attachments.length === 1 && !line());
     expect(c.state.attachments[0]).toMatchObject({ kind: "chat", label: "Launch plan", untrusted: true });
@@ -591,6 +591,72 @@ describe("typing what a teammate already shared a chat about", () => {
     await settle(70);
     expect(line()).toBeNull();
     expect(c.state.attachments).toEqual([]);
+  });
+});
+
+describe("what is new from the team, where a new chat starts", () => {
+  const news = () => document.querySelector<HTMLElement>("[aria-label='New from Design']");
+  const chips = () => [...(news()?.querySelectorAll<HTMLElement>("li button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+  const amyHas = async () => { await (await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS))).hide(); };
+
+  it("names what Amy shared, opens it on a press, and is gone once Ben has seen it", async () => {
+    await amyHas();
+    const ben = team.person("usr_ben", "Ben"), page = await agent(ben);
+    expect(news()).toBeNull();
+    const before = JSON.stringify(team.everything());
+    await until(news);
+    expect(chips()).toEqual(["Amy shared “Launch plan”", "Put these away"]);
+    expect(ben.opened).toEqual([CHATS_ROOM]);
+    expect(JSON.stringify(team.everything())).toBe(before);
+    await act(async () => { news()?.querySelector<HTMLElement>("li button")?.click(); });
+    await until(() => pane()?.querySelectorAll(".tc-turn").length === 4);
+    await page.hide();
+    await page.show();
+    await settle(110);
+    expect(news()).toBeNull();
+  });
+
+  it("stays away once put away, while Shared chats still says that it is new", async () => {
+    await amyHas();
+    const page = await agent(team.person("usr_ben", "Ben"));
+    await until(news);
+    await press("Put these away", news());
+    expect(news()).toBeNull();
+    expect(document.activeElement?.id).toBe("ag-input");
+    await page.hide();
+    await page.show();
+    await settle(110);
+    expect(news()).toBeNull();
+    await pickMore("Shared chats");
+    await until(() => document.querySelector(".tc-row")?.textContent?.includes("New"));
+  });
+
+  it("isn't there for Amy's own chat, in a chat that began, or in a personal workspace", async () => {
+    await amyHas();
+    const amy = await agent(team.person("usr_amy", "Amy"));
+    await settle(110);
+    expect(news()).toBeNull();
+    await amy.hide();
+    const ben = team.person("usr_ben", "Ben"), page = await agent(ben, PLAN, RUNS);
+    await settle(110);
+    expect(news()).toBeNull();
+    expect(ben.opened).toEqual([]);
+    await page.hide();
+    const cy = team.person("usr_cy", "Cy"), { kind, key } = cy.scope;
+    await agent(cy);
+    await act(() => { cy.move({ kind: "personal", key: "personal:ws_1" }); });
+    await settle(110);
+    expect(news()).toBeNull();
+    expect(cy.opened).toEqual([]);
+    await act(() => { cy.move({ kind, key }); });
+    await until(news);
+  });
+
+  it("is there for someone who can only look", async () => {
+    await amyHas();
+    await agent(team.person("usr_zoe", "Zoe", "viewer"));
+    await until(news);
+    expect(chips()[0]).toBe("Amy shared “Launch plan”");
   });
 });
 

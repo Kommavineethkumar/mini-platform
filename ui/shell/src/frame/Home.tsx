@@ -40,6 +40,7 @@ import { activeContext, agentApp, appById, launchable, layout, openCore, openVie
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
+import { HomeGoals } from "./HomeGoals";
 import { HomeAhead } from "./HomeAhead";
 import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
@@ -368,6 +369,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <HomeAhead key={`ahead:${p.id}`} p={p} page={page} open={(appId, params) => openHere(column, appId, undefined, params)} />
             <InProject key={`in:${p.id}`} p={p} onMenu={setMenu} />
             <WithTeam news={news} />
+            <HomeGoals quiet={!team} />
             <HomeShelf {...shelf} />
           </>
         ) : (
@@ -384,6 +386,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
                 <HomeKept />
                 {live && <RightNow rows={live.rows} onMenu={setMenu} />}
                 <WithTeam news={news} />
+                <HomeGoals quiet={!team} />
                 <YourProjects news={moved} />
                 <HomeShelf {...shelf} />
                 {desk && <DeskToday column={column} />}

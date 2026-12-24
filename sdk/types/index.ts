@@ -297,6 +297,25 @@ export interface WidgetAdd {
  * `icon` the name of one of the icons Mini draws for bots.
  */
 export interface WidgetAvatar { seed: string; hue?: number; glyph?: string; icon?: string }
+/**
+ * What a day was, for a strip of marks. `done`: all of it. `partly`: some of it. `missed`: it was asked for and not done. `off`: nothing was
+ * asked for. `today`: still open today. Each has a shape of its own, so none is told by its color alone.
+ */
+export type WidgetDayMark = "done" | "partly" | "missed" | "off" | "today";
+/**
+ * A few days as a small picture: how it is going, beside how it is now. Give `marks` (2 to 14 days, done or not) or `bars` (2 to 31 days, how
+ * much on each, from 0), oldest first. Leave the whole thing out while there is nothing to see yet. An older Mini does not draw it.
+ */
+export interface WidgetDays {
+  /** The picture in one sentence of at most 120 characters: "5 of the last 7 days". It is what a screen reader says, and stands under the picture where there is room. */
+  text: string;
+  /** The first day, `YYYY-MM-DD`. Mini writes the letters of the weekdays from it. */
+  from: string;
+  marks?: WidgetDayMark[];
+  bars?: number[];
+  /** Which one is today, counted from 0. Without it the last one is; for days ahead it is 0. */
+  today?: number;
+}
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
   /**
@@ -316,6 +335,8 @@ export interface WidgetItem {
   action?: WidgetAction;
   /** Other things to do with this row, at most four ("Move to tomorrow"): a "More" menu on the row, opened by its button or a right click. */
   more?: WidgetAction[];
+  /** The last days of this row, as marks on its second line. The row's `subtitle` keeps its place when both do not fit. */
+  days?: WidgetDays;
   /** `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). */
   private?: boolean;
 }
@@ -340,6 +361,8 @@ export interface WidgetData {
   /** markdown (no HTML) */
   markdown?: string;
   progress?: { value: number; max: number; label?: string };
+  /** The last days (or the next ones) of what the widget is about, any kind. Where the rows on the card have days of their own, those are drawn instead. */
+  days?: WidgetDays;
   footer?: { text: string; open?: WidgetOpen };
   /** `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". */
   empty?: { text: string; icon?: string; action?: WidgetAction };
@@ -1355,7 +1378,7 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.scope"; re?: string; scope: CollabScope; teamScope?: CollabScope }
   | { mini: 1; type: "collab.scope.get"; id: string }
   | { mini: 1; type: "collab.local"; room: string; scopeKey: string; payload: WireLocal }
-  | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
+  | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; /** Changes kept on this device until the Portal takes them; left out when there are none. */ waiting?: number; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
