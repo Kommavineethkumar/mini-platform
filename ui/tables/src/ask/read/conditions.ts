@@ -8,18 +8,22 @@ import { isId, isLevel } from "../names";
 import { stepOf } from "../say";
 import { whole } from "../time";
 import { namedInPart } from "../vocabulary";
-import { type Draft } from "./draft";
+import type { Draft } from "./draft";
 import { ROWS } from "./words";
+
+/** What kind of number it is, said in a word behind it: "50 dollars", "20 percent". */
+export function readUnits(draft: Draft): void {
+  const { line } = draft;
+  line.take("(N\\d+) (?:dollars?|euros?|pounds?|rupees?|yen|usd|eur|gbp|inr|cents?|bucks)", (m) => m[1]);
+  line.take("(N\\d+) percent", (m) => { const n = line.ref(m[1], "number"); return n && line.mark({ ...n, percent: true }); });
+}
 
 /** What is said of a column that is named: "status is open", "amount over 500", "no category", "what contains lunch". */
 export function readConditions(draft: Draft): void {
   const { line } = draft, C = "(C\\d+)", N = "(N\\d+)", V = "(V\\d+)", intro = "(?:(?:where|only|with|whose|if|when|that|which|and) )?(?:the )?";
-  // Dollars after a number say what kind of number it is, and no more.
-  line.take(`${N} (?:dollars?|euros?|pounds?|rupees?|yen|usd|eur|gbp|inr|cents?)`, (m) => m[1]);
   // "Average order total" is a total; "order" only says of what.
   line.take(`${C} (?=C\\d+ )`, (m) => { const ref = line.ref(m[1], "col"), next = line.ref(draft.next(m[1]), "col"); return ref?.part && next?.cols.some((i) => draft.kind(i) === "number") ? ";" : null; });
   line.take(`${C} (?:value|amount|worth)`, (m) => line.ref(m[1], "col")?.part ? "amount" : null);
-  line.take(`${N} percent`, (m) => { const n = line.ref(m[1], "number"); return n && line.mark({ ...n, percent: true }); });
 
   line.take(`${intro}${C} (not )?(?:do(?:es)? (not )?)?(?:contains|has|with|says?)(?: the word)? (Q\\d+|V\\d+|\\p{L}+)`, (m, at) => {
     const col = draft.line.ref(m[1], "col"), text = line.ref(m[4], "quote")?.text ?? line.ref(m[4], "value")?.has ?? (line.ref(m[4], "value") ? line.raws[line.marks.indexOf(m[4])] : /^\p{Ll}/u.test(m[4]) && !COMMON.has(m[4]) ? m[4] : undefined);
@@ -93,22 +97,25 @@ export function partOfWords(draft: Draft, col: number, text: string, quoted = fa
   if (!quoted && folds.some((f) => f.includes(t) && !` ${plain(f).join(" ")} `.includes(` ${plain(t).join(" ")} `))) draft.doubt = true;
 }
 
+const N = "(N\\d+)";
+/** The ways to put a limit in words, and the span each stands for. `step`: how far "over 5" is from 5. */
+export const LIMITS: [pattern: string, span: (a: number, b: number, step: number) => { from?: number; to?: number }][] = [
+  [`(?:between ${N} and|from ${N} to|${N} to) ${N}`, (a, b) => ({ from: a, to: b })],
+  // "4 or 5" is one span when nothing can lie between them.
+  [`${N} or ${N}`, (a, b) => Number.isInteger(a) && b === a + 1 ? { from: a, to: b } : {}],
+  [`${N} (?:or|and) (?:more|over|up)`, (a) => ({ from: a })],
+  [`${N} (?:or|and) (?:less|under)`, (a) => ({ to: a })],
+  [`(?:atleast|from) ${N}`, (a) => ({ from: a })],
+  [`(?:atmost|until) ${N}`, (a) => ({ to: a })],
+  [`(?:over|more than) ${N}`, (a, _, step) => ({ from: Math.round((a + step) * 1e9) / 1e9 })],
+  [`(?:under|less than|cheaper than) ${N}`, (a, _, step) => ({ to: Math.round((a - step) * 1e9) / 1e9 })],
+  [`(?:exactly |to )*${N}`, (a) => ({ from: a, to: a })],
+];
+
 /** Limits on numbers. `shape` puts a column before or after the limit, or neither. */
 export function limitPatterns(draft: Draft, shape: (cmp: string) => string[]): void {
-  const { line } = draft, N = "(N\\d+)";
-  const kinds: [string, (a: number, b: number, step: number) => { from?: number; to?: number }][] = [
-    [`(?:between ${N} and|from ${N} to|${N} to) ${N}`, (a, b) => ({ from: a, to: b })],
-    // "4 or 5" is one span when nothing can lie between them.
-    [`${N} or ${N}`, (a, b) => Number.isInteger(a) && b === a + 1 ? { from: a, to: b } : {}],
-    [`${N} (?:or|and) (?:more|over|up)`, (a) => ({ from: a })],
-    [`${N} (?:or|and) (?:less|under)`, (a) => ({ to: a })],
-    [`(?:atleast|from) ${N}`, (a) => ({ from: a })],
-    [`(?:atmost|until) ${N}`, (a) => ({ to: a })],
-    [`(?:over|more than) ${N}`, (a, _, step) => ({ from: Math.round((a + step) * 1e9) / 1e9 })],
-    [`(?:under|less than|cheaper than) ${N}`, (a, _, step) => ({ to: Math.round((a - step) * 1e9) / 1e9 })],
-    [`(?:exactly |to )*${N}`, (a) => ({ from: a, to: a })],
-  ];
-  for (const [cmp, limits] of kinds) for (const pattern of shape(cmp)) line.take(pattern, (m, at) => {
+  const { line } = draft;
+  for (const [cmp, limits] of LIMITS) for (const pattern of shape(cmp)) line.take(pattern, (m, at) => {
     const marks = m.slice(1).filter(Boolean), c = marks.find((x) => x[0] === "C"), ns = marks.filter((x) => x[0] === "N").map((x) => line.ref(x, "number"));
     const [a, b] = ns;
     if (!a || (ns.length > 1 && !b)) return null;

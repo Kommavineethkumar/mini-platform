@@ -7,11 +7,12 @@ import { NUMBERS, QUIET, SAME } from "../lexicon";
 import { lineOf, plain } from "../line";
 import { dayOf, MONTHS, todayOf } from "../time";
 import { valueNamed } from "../vocabulary";
-import { readConditions, readLimits, readValues } from "./conditions";
+import { readConditions, readLimits, readUnits, readValues } from "./conditions";
 import { Draft } from "./draft";
 import { readCompared, readFigure } from "./figures";
 import { finish, type Reading, settle } from "./finish";
 import { readGroups, readMost, readSize } from "./grouping";
+import { readGroupLimits, readMeans, readPicks, readShares, readWhole } from "./parts";
 import { mendSlips, readLooseNames, readNames, readPhrases } from "./naming";
 import { readTimes, readWhens } from "./times";
 
@@ -34,6 +35,10 @@ export function read(sheet: Sheet, typed: string, now: number = Date.now()): Rea
   mendSlips(draft);
   draft.torn = line.marks.some((w, i, all) => w[0] === "C" && /[ ](in|on|by|for|from|to|of)$/i.test(line.raws[i]) && (/^T/.test(all[i + 1] ?? "") || (/^V/.test(all[i + 1] ?? "") && !line.ref(all[i + 1], "value")?.hits.some((h) => line.ref(w, "col")?.cols.includes(h.col)))));
 
+  readUnits(draft);
+  readShares(draft);
+  readGroupLimits(draft);
+  readPicks(draft);
   readConditions(draft);
   readGroups(draft);
   readMost(draft);
@@ -42,6 +47,8 @@ export function read(sheet: Sheet, typed: string, now: number = Date.now()): Rea
   readSize(draft);
   readValues(draft);
   readLimits(draft);
+  readWhole(draft);
+  readMeans(draft);
   readFigure(draft);
   settle(draft);
   return finish(draft, typed);

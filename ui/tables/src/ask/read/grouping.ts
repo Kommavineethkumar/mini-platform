@@ -1,28 +1,33 @@
 // One answer for each what, in what order, and how many of them.
 import type { Every } from "../../types";
-import { once } from "../cells";
+import { wordsOf } from "../cells";
 import { canAdd, canAverage } from "../fits";
-import { isId, isLevel } from "../names";
-import { type Draft } from "./draft";
+import { calendarOf, weekdayNamed } from "../groups";
+import { isId, isLevel, spread } from "../names";
+import type { Draft } from "./draft";
 import { EVERY, LEAST, MOST, ROWS, SPEND, UNIT, unitOf } from "./words";
 
 export function readGroups(draft: Draft): void {
   const { line } = draft, C = "(C\\d+)", N = "(N\\d+)", unit = `(${UNIT})`;
-  const group = (mark: string | undefined): number | null => {
-    const ref = line.ref(mark, "col");
-    if (!ref) return null;
-    const ids = ref.part ? ref.cols.filter((i) => isId(draft.sheet, i) && draft.kind(i) !== "date") : [];
-    if (ids.length) return draft.col(mark, (i) => ids.includes(i));
-    const will = (i: number): boolean => { const c = draft.sheet.columns[i]; return c.kind !== "number" || !(c.adds || c.look.percent); };
-    return ref.cols.some(will) ? draft.col(mark, will) : null;
-  };
-  const set = (column: number, every?: Every): boolean => { if (draft.by) return draft.by.column === column && draft.by.every === every; draft.by = { column, ...(every ? { every } : {}) }; return true; };
+  const group = (mark: string | undefined): number | null => draft.grouper(mark), set = (column: number, every?: Every): boolean => draft.setBy(column, every);
   const inSteps = (every: Every, mark?: string): boolean => { if (draft.by) return false; const c = draft.dateColumn(mark); return c !== null && set(c, every); };
   /** The date column that "month of Order date" names, if one follows. */
   const of = `(?:(?: of| in)?(?: the)? ${C})?`;
 
+  // "Which day of the week", "by weekday": a column that says "Monday" itself is as good as the dates, so with both it is a guess.
+  const week = (): boolean => { const named = draft.sheet.columns.findIndex((_, i) => (calendarOf(draft.sheet, i) ?? []).length > 1 && wordsOf(draft.sheet, i).folds.slice(1).every((w) => weekdayNamed(w) >= 0)); if (named < 0) return inSteps("weekday"); if (draft.sheet.columns.some((c) => c.kind === "date")) draft.doubt = true; return set(named); };
+  const busy = "(?:(?:is|has|on|the|are) )*(?:the )?(busiest|quietest)", busiest = (w: string): void => {
+    draft.measure = { of: "rows" }; draft.order = w === "busiest" ? "most" : "least";
+    // Four lines of one order are no four orders.
+    if (draft.sheet.columns.some((_, i) => { const { different, filled } = spread(draft.sheet, i); return isId(draft.sheet, i) && different < filled; })) draft.doubt = true;
+  };
+  line.take(`(?:which|what) (?:dayofweek|(${UNIT})|(C\\d+)) ${busy}`, (m) => { const c = m[2] ? group(m[2]) : null; if (m[2] ? c === null || !set(c) : m[1] ? !inSteps(unitOf(m[1])) : !week()) return null; if (/^day/.test(m[1] ?? "")) draft.doubt = true; busiest(m[3]); return ";"; });
+  line.take(`(?:what |which )?${busy} (?:dayofweek|(${UNIT})|(C\\d+))`, (m) => { const c = m[3] ? group(m[3]) : null; if (m[3] ? c === null || !set(c) : m[2] ? !inSteps(unitOf(m[2])) : !week()) return null; if (/^day/.test(m[2] ?? "")) draft.doubt = true; busiest(m[1]); return ";"; });
+  line.take("(?:which|what|on which|on what) dayofweek", () => { if (!week()) return null; draft.which = true; return ";"; });
+  line.take("(?:(?:split|grouped|group|for|in|of|on) )*(?:by|per|across)(?: (?:by|per|all|the))* dayofweek", () => week() ? ";" : null);
+
   // The order first: "highest first" must not be taken for "the highest".
-  line.take(`(?:sorted |ordered |in |from |with )*(?:the )?(highest|most|top|more|biggest|lowest|fewest|less|latest|earliest) (?:ones )?first`, (m) => {
+  line.take(`(?:sorted |ordered |in |from |with )*(?:the )?(highest|most|top|more|biggest|lowest|fewest|less|latest|earliest) (?:(?:ones|${UNIT}) )?(?:first|on top|at the top)`, (m) => {
     const w = m[1];
     draft.sorted = /highest|most|top|more/.test(w) ? "most" : /lowest|fewest|less/.test(w) ? "least" : w as "latest";
     return ";";
@@ -70,7 +75,9 @@ export function readGroups(draft: Draft): void {
     draft.size = m[1];
     return ";";
   });
-  line.take(`(${Object.keys(EVERY).join("|")})`, (m) => { if (line.has("average|median")) draft.doubt = true; return inSteps(EVERY[m[1]]) ? ";" : null; });
+  // "How much a month, on average". Without the average it is how much in one month, and of which?
+  if (line.has("average")) line.take(`(?:a|an|in a|in an) (day|week|month|quarter|year)`, (m) => inSteps(m[1] as Every) ? ";" : null);
+  line.take(`(${Object.keys(EVERY).join("|")})`, (m) => { if (line.has("median")) draft.doubt = true; return inSteps(EVERY[m[1]]) ? ";" : null; });
   line.take("(?:over time|day by day|week by week|month by month|year by year)", (m) => { const c = draft.by ? null : draft.dateColumn(); if (c === null) return null; const u = /^(day|week|month|year) /.exec(m[0]); set(c, u ? u[1] as Every : undefined); return ";"; });
 }
 

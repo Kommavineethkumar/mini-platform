@@ -1,12 +1,12 @@
 // Finding times in the words, and turning them into conditions on a column of dates.
 import type { Every } from "../../types";
 import { once, wordsOf } from "../cells";
-import { calendarOf } from "../groups";
+import { calendarOf, weekdayNamed } from "../groups";
 import type { Hit } from "../line";
-import { monthStart, startOf } from "../show";
+import { monthStart, startOf, WEEKDAYS } from "../show";
 import { dayOf, MONTHS, monthOf, placed, type Span, type Step, shifted, whole } from "../time";
 import type { Draft } from "./draft";
-import { NTH, unitOf } from "./words";
+import { NTH, SPEND, unitOf } from "./words";
 
 export function readTimes(draft: Draft): void {
   const { line, today, sheet } = draft, time = (span: Span | null): string | null => span ? line.mark({ is: "time", span }) : null;
@@ -62,9 +62,23 @@ export function readTimes(draft: Draft): void {
     const month = monthOf(m[1]), hits = monthValues(draft, month);
     return hits.length ? line.mark({ is: "value", hits }) : time({ month, months: 1, unit: "month" });
   });
+  // Days of the week: the word itself where a column of the table is made of them. "On Monday" may be the last one, "on Mondays" is all of them.
+  if (dated) line.take(`(${WEEKDAYS.map((d) => d.toLowerCase()).join("|")})(s)?|(weekends?)|(weekdays|working days|work days|business days)`, (m) => {
+    if (m[1]) { const day = weekdayNamed(m[1]), hits = dayValues(draft, day); return hits.length ? line.mark({ is: "value", hits }) : line.mark({ is: "days", days: [day], one: !m[2] }); }
+    return line.mark({ is: "days", days: m[3] ? [5, 6] : [0, 1, 2, 3, 4], one: m[3] === "weekend" });
+  });
   // 2025 is a year where a year can stand, unless it is a number of a column.
   if (dated || draft.yearColumn() !== null) line.take(`${N} (?=(?:and|or|vs|versus|to|-) N\\d+ )`, (m) => isYear(m[1]) && isYear(draft.next2(m[1])) ? time(whole(monthStart(num(m[1]), 0), "year")) : null);
   if (dated || draft.yearColumn() !== null) line.take(`(?<=(?: in| since| during| for| before| after| until| from| to| of| and| or| between| year| vs| by| through| ,| -| compare| T\\d+) )${N}`, (m) => isYear(m[1]) ? time(whole(monthStart(num(m[1]), 0), "year")) : null);
+}
+
+/** The cells of a column of weekdays that say this one: "Mon" for Monday. */
+function dayValues(draft: Draft, day: number): Hit[] {
+  return draft.sheet.columns.flatMap((_, col) => {
+    if (!calendarOf(draft.sheet, col)) return [];
+    const { labels } = wordsOf(draft.sheet, col), at = labels.findIndex((l, i) => i > 0 && weekdayNamed(l) === day);
+    return at > 0 ? [{ col, value: labels[at] }] : [];
+  });
 }
 
 /** The cells of a column of months that say this one, however short. */
@@ -78,9 +92,7 @@ export function monthValues(draft: Draft, month: number): Hit[] {
 
 export function readWhens(draft: Draft): void {
   const { line } = draft, T = "(T\\d+)", lead = "(?:(?:where|with|only) )?(?:the )?";
-  // "Except March" is a span with a hole in it, which a question cannot hold.
-  if (line.has(`(?:not|except|without|outside|apart|other)(?: (?:in|for|on|from|than|the|of))* T\\d+`)) { draft.doubt = true; return; }
-  const during = (at: number, beside: string, use: (col: number) => { from?: number; to?: number; doubt: boolean } | null): string | null => {
+  const during = (at: number, beside: string, use: (col: number) => { from?: number; to?: number; doubt: boolean } | null, is: "between" | "outside" = "between"): string | null => {
     // "Orders before 2026": the orders are what is asked for, and only the dates are a condition.
     if (line.ref(beside, "col")?.part) return null;
     const c = beside || undefined, year = draft.yearColumn(), col = draft.dateColumn(c);
@@ -91,18 +103,27 @@ export function readWhens(draft: Draft): void {
       if (!span) return null;
       const y = (ms: number | undefined): number | undefined => ms === undefined ? undefined : new Date(ms).getUTCFullYear();
       if ((span.from !== undefined && span.from !== monthStart(y(span.from) ?? 0, 0)) || (span.to !== undefined && span.to + 1 !== monthStart((y(span.to) ?? 0) + 1, 0))) return null;
-      return draft.where(at, { column: year, is: "between", ...(span.from !== undefined ? { from: y(span.from) } : {}), ...(span.to !== undefined ? { to: y(span.to) } : {}) });
+      return draft.where(at, { column: year, is, ...(span.from !== undefined ? { from: y(span.from) } : {}), ...(span.to !== undefined ? { to: y(span.to) } : {}) });
     }
     const span = use(col);
     if (!span) return null;
     if (span.doubt) draft.doubt = true;
-    return draft.where(at, { column: col, is: "between", ...(span.from !== undefined ? { from: span.from } : {}), ...(span.to !== undefined ? { to: span.to } : {}) });
+    return draft.where(at, { column: col, is, ...(span.from !== undefined ? { from: span.from } : {}), ...(span.to !== undefined ? { to: span.to } : {}) });
   };
   const get = (mark: string, col: number, after?: number): { from: number; to: number; doubt: boolean } | null => {
     const t = line.ref(mark, "time");
     if (!t || (col < 0 && !("from" in t.span))) return null;
     return placed(draft.sheet, Math.max(col, 0), t.span, draft.today, after);
   };
+  readDays(draft);
+  // "Except March", "except from March to May": all the rest. More than one stretch, or an open one, and it is anybody's guess what goes with "not".
+  const not = "(?:but )?(?:not|except|without|outside|other than)(?: (?:in|for|on|from|the|of|between))*";
+  line.take(`${not} ${T} (?:to|until|-) ${T}|${not} ${T}(?! (?:on|onwards?|onward|to|until|-|or|and|,)(?: |$))`, (m, at) => during(at, "", (col) => {
+    const a = get(m[1] ?? m[3], col), b = m[2] ? a && get(m[2], col, a.from) : a;
+    return a && b && b.to >= a.from ? { from: a.from, to: b.to, doubt: a.doubt || b.doubt } : null;
+  }, "outside"));
+  if (line.has(`${not} ${T}`)) { draft.doubt = true; return; }
+  readPeriods(draft, get);
   // With the column they are about beside them, then on their own.
   for (const pre of [`${lead}(C\\d+) (?:is )?(?:only )?`, `${lead}()(?:only )?`]) {
     line.take(`${pre}(?:between ${T} and|from ${T} (?:to|until|and|-)|${T} (?:to|until|-)) ${T}`, (m, at) => during(at, m[1], (col) => {
@@ -121,9 +142,51 @@ export function readWhens(draft: Draft): void {
       const list = (spans as { from: number; to: number; doubt: boolean }[]).sort((a, b) => a.from - b.from);
       // Two months that touch are one span; two that do not cannot be asked for together.
       for (let i = 1; i < list.length; i++) if (list[i].from !== list[i - 1].to + 1) return null;
-      const unit = line.ref(m[2], "time")?.span.unit;
-      if (list.length > 1 && unit && (line.has("compare") || /versus/.test(m[3])) && !draft.by && col >= 0) { draft.by = { column: col, every: unit }; line.take("compare", () => ";"); }
       return { from: list[0].from, to: list[list.length - 1].to, doubt: list.some((s) => s.doubt) };
     }));
   }
+}
+
+/** "On weekends", "on Mondays and Fridays", "except Sundays", "Mondays against Fridays". */
+function readDays(draft: Draft): void {
+  const { line } = draft, run = "(D\\d+(?: (?:,|or|and|, or|, and|versus)(?: (?:on|the))* D\\d+)*)";
+  if (!line.has("D\\d+")) return;
+  const both = line.has("versus|compare") && line.marks.filter((w) => w[0] === "D").length === 2;
+  line.take(`((?:but )?(?:not|except|without|other than) )?(?:(?:only|on|in|at|during|for|over|every|each|all|the|a) )*${run}`, (m, at) => {
+    const refs = (m[2].match(/D\d+/g) ?? []).map((w) => line.ref(w, "days")), col = draft.dateColumn(), named = new Set(refs.flatMap((r) => r?.days ?? []));
+    // "Each Monday" would be a figure for every one of them.
+    if (col === null || /(?:each|every) D/.test(m[0]) || draft.only.some((o) => o.filter.is === "weekday")) return null;
+    // "On Monday" is most likely the last one; "on a Monday" is any of them.
+    if (refs.some((r) => r?.one) && !/ a D/.test(` ${m[0]}`)) draft.doubt = true;
+    if (both) { if (m[1] || !draft.setBy(col, "weekday")) return null; line.take("compare", () => ";"); }
+    return draft.where(at, { column: col, is: "weekday", days: [0, 1, 2, 3, 4, 5, 6].filter((d) => named.has(d) !== !!m[1]) });
+  });
+}
+
+type Get = (mark: string, col: number, after?: number) => { from: number; to: number; doubt: boolean } | null;
+/** Two stretches of time side by side: "March against April", "more this month than last month", "the difference between Q1 and Q2". */
+function readPeriods(draft: Draft, get: Get): void {
+  const { line } = draft, T = "(T\\d+)", small = "(?:(?:in|for|on|during|the|of) )*", asks = "compare|difference|change";
+  const both = (one: string, two: string | null): string | null => {
+    const col = draft.dateColumn();
+    if (col === null || draft.compare) return null;
+    // "Up from last month" is this month beside it.
+    const first = get(one, col), unit = line.ref(one, "time")?.span.unit, now = two === null && unit && first ? whole(draft.today, unit) : null;
+    const second = two !== null ? get(two, col) : now && "from" in now ? { ...now, doubt: false } : null;
+    if (!first || !second || (first.from <= second.to && second.from <= first.to)) return null;
+    if (first.doubt || second.doubt) draft.doubt = true;
+    // Two months of each category are more than one question.
+    if (draft.by || draft.pick || draft.top !== undefined) { draft.doubt = true; return null; }
+    const of = [first, second].map(({ from, to }) => ({ from, to })).sort((a, b) => a.from - b.from);
+    draft.compare = { column: col, of: [of[0], of[1]] };
+    line.take(`(?:the )?(?:${asks})(?: (?:in|of|between))?`, () => ";");
+    return ";";
+  };
+  const again = `(?:(?:${SPEND}|C\\d+|total) )*`;
+  line.take(`${small}${T} versus ${small}${again}${small}${T}`, (m) => both(m[1], m[2]));
+  if (line.has(asks)) line.take(`(?:between )?${small}${T} (?:and|with|to|or) ${small}${T}`, (m) => both(m[1], m[2]));
+  // "Did we spend more in April than in March", "how much more in March than February", "is spending up from last month".
+  if (line.has("(?:more|less) (?:\\S+ )*than")) line.take(`${small}${T} than ${small}${T}`, (m) => both(m[1], m[2]) && "DONE");
+  if (line.has("DONE")) { line.take("(?:how much )?(?:more|less)", (m) => /^how/.test(m[0]) ? "total" : ";"); line.take("DONE", () => ";"); }
+  line.take(`(?:up|down|more|less|higher|lower) (?:from|than|on|since|versus) ${T}`, (m) => both(m[1], null));
 }

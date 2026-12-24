@@ -1,11 +1,15 @@
 // What is left over in the end, and whether the whole is sure enough to say so.
 import type { Filter, Question } from "../../types";
+import { keysOf, NUMBER } from "../cells";
 import { fits } from "../fits";
+import { canBeLatest } from "../groups";
 import { ALIKE, MEMBERS, PEOPLE, QUIET, SPENDING } from "../lexicon";
 import { plain } from "../line";
 import { isMoneyColumn, isPieces, outgoing, single, splitName } from "../names";
+import { keep } from "../rows";
+import { DAY } from "../show";
 import { namedInPart } from "../vocabulary";
-import { type Draft } from "./draft";
+import type { Draft } from "./draft";
 import { ROWS, SPEND } from "./words";
 
 export interface Reading { question: Question | null; sure: boolean; missed: string[] }
@@ -67,12 +71,13 @@ export function manyOf(draft: Draft, f: Filter): boolean {
 
 export function finish(draft: Draft, typed: string): Reading {
   const { line, sheet } = draft, missed = line.marks.flatMap((w, i) => QUIET.has(w) || w === "?" && !line.raws[i] ? [] : [line.raws[i]]).filter((w, i, all) => w && all.indexOf(w) === i);
-  const understood = draft.measure || draft.by || draft.only.length;
+  const understood = draft.measure || draft.by || draft.only.length || draft.pick || draft.compare;
   if (!understood) return { question: null, sure: false, missed: missed.length ? missed : plain(typed) };
   if (!draft.measure) {
     // Something has to be worked out: what the table is about, or how many rows there are. Either is a guess.
-    draft.doubt = true;
-    const f = draft.by && draft.order ? draft.figure(false) : null;
+    // "Expenses in January against February": which rows were named by what goes out or comes in, so it is their money.
+    const whole = draft.share || draft.compare || draft.mean, went = outgoing(sheet), f = whole || (draft.by && draft.order) ? draft.figure(false) : null;
+    if (!whole || !f?.sure || !draft.only.some((o) => o.filter.column === went?.col)) draft.doubt = true;
     draft.measure = f ? { of: "sum", column: f.col } : { of: "rows" };
   }
   // "Paid" was said, in a table that knows what is paid, and has come to nothing.
@@ -86,9 +91,14 @@ export function finish(draft: Draft, typed: string): Reading {
   const dated = draft.by && draft.kind(draft.by.column) === "date", dates = draft.measure.of !== "rows" && draft.kind(draft.measure.column) === "date";
   if (draft.sorted === "latest" || draft.sorted === "earliest") {
     if (dates) draft.order = draft.sorted === "latest" ? "most" : "least";
-    else if (dated && draft.sorted === "earliest") draft.order = "own";
+    else if (draft.sorted === "latest" ? canBeLatest(sheet, draft.by ?? undefined) : dated) draft.order = draft.sorted === "latest" ? "latest" : "own";
     else missed.push(`${draft.sorted} first`);
   } else if (draft.sorted) { if (draft.by) draft.order = draft.sorted; else missed.push("first"); }
+  // Of each category the five biggest, or the categories of the five biggest?
+  if (draft.pick && (draft.by || draft.compare || draft.top !== undefined)) draft.doubt = true;
+  if (draft.compare && draft.by) draft.doubt = true;
+  // A share of an average, or of how many different ones there are, is no share.
+  if (draft.share && draft.measure.of !== "sum" && draft.measure.of !== "rows") { draft.doubt = true; draft.share = false; }
   // The first five of nothing.
   if (draft.top !== undefined && !draft.by) missed.push(`top ${draft.top}`);
   // Chairs are pieces where a table knows how many pieces a row is.
@@ -116,9 +126,24 @@ export function finish(draft: Draft, typed: string): Reading {
   const spans = draft.only.filter((o) => o.filter.is === "between").map((o) => o.filter.column);
   if (new Set(spans).size < spans.length) draft.doubt = true;
 
+  // A day without a purchase counts as nought here. Whoever asks for an average day may only mean the days there were any.
+  if (draft.mean && draft.by?.every === "day" && quietDays(draft)) draft.doubt = true;
+
   const question = fits(sheet, {
     measure: draft.measure, ...(draft.by ? { by: draft.by } : {}), only: draft.only.sort((a, b) => a.at - b.at).map((o) => o.filter),
     ...(draft.by && draft.order ? { order: draft.order } : {}), ...(draft.by && draft.top !== undefined ? { top: draft.top } : {}),
+    ...(draft.share ? { share: true } : {}), ...(draft.mark ? { mark: draft.mark } : {}), ...(draft.pick ? { pick: draft.pick } : {}), ...(draft.groupsWhere ? { groupsWhere: draft.groupsWhere } : {}),
+    ...(draft.compare ? { compare: draft.compare } : {}), ...(draft.mean ? { mean: true } : {}),
   });
   return { question, sure: !!question && !draft.doubt && !missed.length, missed };
+}
+
+/** Whether there are days between the first and the last that no kept row is on. */
+function quietDays({ sheet, by, only }: Draft): boolean {
+  if (!by) return false;
+  const { key, state } = keysOf(sheet, by.column), days = new Set<number>();
+  for (const r of keep(sheet, only.map((o) => o.filter))) if (state[r] === NUMBER) days.add(Math.floor(key[r] / DAY));
+  let low = Number.POSITIVE_INFINITY, high = Number.NEGATIVE_INFINITY;
+  for (const d of days) { if (d < low) low = d; if (d > high) high = d; }
+  return days.size > 0 && high - low + 1 > days.size;
 }

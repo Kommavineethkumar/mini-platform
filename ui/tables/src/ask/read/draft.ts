@@ -1,13 +1,13 @@
 // What has been understood of a typed question so far, and the small things every step of the reading asks of it: which column a
 // mark means here, which one the money is in, what "how many orders" counts.
-import type { Filter, Measure, Question, Sheet } from "../../types";
+import type { Every, Filter, Measure, Question, Sheet } from "../../types";
 import { keysOf, NUMBER, once } from "../cells";
 import { canAdd, canAverage } from "../fits";
 import { MONEY_ROW, ROW } from "../lexicon";
 import { Line, plain } from "../line";
 import { isId, isLevel, isMoneyColumn, isWho, single, splitName, spread } from "../names";
-import { whole } from "../time";
 import { namedInFull } from "../vocabulary";
+
 export class Draft {
   line = new Line();
   /** Something could have been meant another way, or had to be guessed. */
@@ -16,6 +16,12 @@ export class Draft {
   by: Question["by"] | null = null;
   order: Question["order"];
   top: number | undefined;
+  share = false;
+  mark: string[] | null = null;
+  pick: Question["pick"];
+  groupsWhere: Question["groupsWhere"];
+  compare: Question["compare"];
+  mean = false;
   readonly only: { at: number; filter: Filter }[] = [];
   /** A column's name that ends in a small word stands before a time: "money in March". */
   torn = false;
@@ -52,6 +58,21 @@ export class Draft {
   /** The mark before the one that stands at a place in what was typed. */
   beforeAny(at: number): string { return this.line.marks[this.line.at.indexOf(at) - 1] ?? ""; }
   few(mark: string): string | null { const n = this.line.ref(mark, "number")?.n; if (n === undefined || this.top !== undefined || !Number.isInteger(n) || n < 1) return null; this.top = n; return ";"; }
+  /** The column that "by" or "which" and a mark mean: something that puts rows together, and not a column of amounts. */
+  grouper(mark: string | undefined): number | null {
+    const ref = this.line.ref(mark, "col");
+    if (!ref) return null;
+    const ids = ref.part ? ref.cols.filter((i) => isId(this.sheet, i) && this.kind(i) !== "date") : [];
+    if (ids.length) return this.col(mark, (i) => ids.includes(i));
+    const will = (i: number): boolean => { const c = this.sheet.columns[i]; return c.kind !== "number" || !(c.adds || c.look.percent); };
+    return ref.cols.some(will) ? this.col(mark, will) : null;
+  }
+  /** One answer for each of these. False when the question already asks for one for each of something else. */
+  setBy(column: number, every?: Every): boolean {
+    if (this.by) return this.by.column === column && this.by.every === every;
+    this.by = { column, ...(every ? { every } : {}) };
+    return true;
+  }
   /** The column a time is about: the one named beside it, else the only one there is. */
   dateColumn(mark?: string): number | null {
     const dates = this.sheet.columns.flatMap((c, i) => c.kind === "date" ? [i] : []), named = this.line.ref(mark, "col")?.cols.filter((c) => dates.includes(c));

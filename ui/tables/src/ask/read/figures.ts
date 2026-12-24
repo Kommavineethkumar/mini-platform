@@ -4,7 +4,7 @@ import { ROW_OF, SPENDING } from "../lexicon";
 import { isId, isLevel, isMoneyColumn, isWho, single } from "../names";
 import { namedInFull } from "../vocabulary";
 import { valueIs } from "./conditions";
-import { type Draft } from "./draft";
+import type { Draft } from "./draft";
 import { LED, ROWS, SPEND, THE } from "./words";
 
 /** "Compare Lin and Sam": the values become the groups. */

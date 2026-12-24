@@ -45,6 +45,8 @@ function calendarPlace(word: string): { of: "month" | "day" | "quarter"; at: num
   const day = m[2] ? -1 : nameAt(WEEKDAYS, m[1]);
   return day >= 0 ? { of: "day", at: day } : null;
 }
+/** Which day of the week a word names, 0 for Monday, or -1. */
+export const weekdayNamed = (word: string): number => { const p = calendarPlace(word.trim().toLowerCase()); return p?.of === "day" ? p.at : -1; };
 /** The places of a column whose words are all months, all weekdays or all quarters: "Apr" before "Mar" helps nobody. */
 export function calendarOf(sheet: Sheet, col: number): number[] | null {
   if (sheet.columns[col]?.kind !== "text") return null;

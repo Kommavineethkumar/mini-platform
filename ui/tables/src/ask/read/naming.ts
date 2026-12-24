@@ -3,7 +3,7 @@ import { COMMON, ROW, ROW_OF, SAME, SPENDING } from "../lexicon";
 import { plain, type Ref } from "../line";
 import { single } from "../names";
 import { misspelt, namedAlike, namedInFull, namedInPart, slipped, valueNamed, valueWith } from "../vocabulary";
-import { type Draft } from "./draft";
+import type { Draft } from "./draft";
 
 /** Set phrases, before any word of them can be taken for a column called "Order" or "Least". */
 export function readPhrases(draft: Draft): void {
@@ -14,6 +14,14 @@ export function readPhrases(draft: Draft): void {
   line.take("(?:at most|no more than|not more than|not over|not above|a maximum of|maximum of|up to(?= N))", () => "atmost");
   line.take("(?:from )?(high|highest|biggest|largest|most|low|lowest|smallest|least|fewest) to (?:high|highest|biggest|largest|most|low|lowest|smallest|least|fewest)", (m) => { draft.sorted = /^(low|small|least|few)/.test(m[1]) ? "least" : "most"; return ";"; });
   line.take("(?:everything|everyone|everybody|all|anything|anyone|anybody) but(?: for)?", () => "except");
+  line.take("(?:not|without) (?:counting|including)|leaving out|leave out|apart from", () => "except");
+  line.take("(?:compared (?:to|with|against)|in comparison (?:to|with)|relative to|as opposed to)", () => "versus");
+  // "Less then 100" is how many people write it.
+  line.take("(more|higher|greater|bigger|less|fewer|lower|smaller) then(?= N)", (m) => /^(more|higher|greater|bigger)$/.test(m[1]) ? "over" : "under");
+  line.take("(?:what|which|how big|how large) (?:a )?part(?= of )", () => "share");
+  line.take("most recent(?:ly)?", () => "latest");
+  line.take("(?:day|days) of (?:the )?week", () => "dayofweek");
+  line.take("(?<=(?:by|per|each|every|which|what) (?:the )?)(?:weekday|week day)", () => "dayofweek");
   line.take("(?:only from|from)(?= T\\d+ onwards?| T\\d+ on )", () => "since");
 }
 
