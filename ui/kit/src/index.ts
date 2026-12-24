@@ -83,4 +83,6 @@ export * from "./parts/toolbar";
 export * from "./gravityPlace";
 export * from "./labSwitch";
 export * from "./premended";
+export { JsonView, type JsonMark, type JsonPick, type JsonViewProps } from "./json/jsonView";
+export { findPath as findJsonPath, formatJsonPath, formatPath as formatJsonDotPath, type JsonKind, type JsonPathPart, type JsonProblem, type JsonRead, type JsonTree, parsePath as parseJsonPath, readJson, rawOf as jsonRaw, valueAt as jsonValue } from "./json/jsonTree";
 export { encodeQr, qrPath, qrSvg, type QrCode } from "./qr";
