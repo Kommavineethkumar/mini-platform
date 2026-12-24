@@ -98,7 +98,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha asks Ben to look, he comments and 
     await ben.press("Say it needs changes");
     await until("Asha to see it", () => asha.says().includes("Needs changes") && asha.says().includes("Make it three"));
     await until("Vic to see it", () => vic.says().includes("Make it three"));
-    expect(ben.panel()).not.toContain("For you");
+    await until("nothing for him", () => !ben.panel().includes("For you"));
+    await until("What changed", () => ben.did.length === 2);
     expect(ben.did).toEqual(["commented on it", "said it needs changes"]);
 
     // The next version of the same change.
@@ -108,9 +109,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha asks Ben to look, he comments and 
     await asha.answer("Share");
     await until("Ben to see version 2", () => ben.lines().includes("+  go(a * 3);") && ben.says().includes("Version 2"));
     await until("what he said, for version 1", () => ben.says().includes("You answered for an earlier version"));
-    expect(ben.panel()).toContain("For you");
+    await until("that it is for him again", () => ben.panel().includes("For you"));
     await ben.press("Looks good");
     await until("Asha to see that", () => asha.says().includes("Looks good") && !asha.says().includes("for version 1"));
+    await until("What changed", () => asha.did.length === 2);
     expect(asha.did).toEqual(["asked teammates to look", "shared a new version"]);
 
     // Somebody else's link opens it, and closing takes the lines away for everyone.
