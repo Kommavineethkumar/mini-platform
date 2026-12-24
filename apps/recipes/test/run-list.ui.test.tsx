@@ -70,7 +70,7 @@ const fields = () => [...root.querySelectorAll<HTMLInputElement>("input")];
 const words = () => [...root.querySelectorAll(".rlist-word")].map((w) => w.textContent);
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
 /** Which of the list a run is: so that all of them can be undone together (list-runs.test.ts). */
-const part = (n: number, name: string) => [[], { id: expect.stringMatching(/^list_/), n, name }] as const;
+const part = (n: number, name: string) => [[], [], { id: expect.stringMatching(/^list_/), n, name }] as const;
 const line = () => root.querySelector(".rlist-line")?.textContent;
 /** `api.run` that waits for the test to answer each call. */
 function held() {

@@ -253,7 +253,7 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
         setBusy("running");
       }
       const theirs = asking.filled(reviewed);
-      const out = theirs.length || next ? await api.run(recipe.id, reviewed, background, confirmed ?? [], theirs, ...(next ? [undefined, next] as const : [])) : confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
+      const out = next ? await api.run(recipe.id, reviewed, background, confirmed ?? [], theirs, undefined, next) : theirs.length ? await api.run(recipe.id, reviewed, background, confirmed ?? [], theirs) : confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
       if (!runFailed(out)) last.ran(recipe, withoutTeam(reviewed, theirs), workspace);
       if (!visible.current) { if (out.status === "waiting") api.tellWaiting(out, recipe.title); return; }
       ranWith.current = reviewed;
