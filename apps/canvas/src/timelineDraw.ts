@@ -6,7 +6,7 @@ import type { Item } from "@mini/deck";
 import { dayNumber } from "@mini/sdk/dates";
 import type { BoxShape, Rect } from "./model";
 import type { Palette } from "./render";
-import { columnStart, dayAt, rulerOf, timelineOf, todayKey, weekday, type Span, type Timeline } from "./timeline";
+import { columnStart, dayAt, ruledWidth, rulerOf, timelineOf, todayKey, weekday, type Span, type Timeline } from "./timeline";
 
 type Tone = "muted" | "accent";
 export interface TimelineMarks {
@@ -48,21 +48,23 @@ export type Width = (text: string, size: number) => number;
 
 /** The marks of a timeline at this zoom. `width` measures in canvas units. */
 export function timelineMarks(f: Pick<BoxShape, "w" | "h">, t: Timeline, zoom: number, today: string, width: Width): TimelineMarks {
-  const col = f.w / t.count, ruler = rulerOf(f), starts = Array.from({ length: t.count }, (_, i) => columnStart(t, i));
-  const at = dayAt(t, today), todayX = at === null ? null : at * f.w;
+  // The columns may end before the frame does or go on past it (`ruledWidth`): nothing is drawn past its side.
+  const wide = ruledWidth(f, t), col = wide / t.count, ruler = rulerOf(f), starts = Array.from({ length: t.count }, (_, i) => columnStart(t, i));
+  const at = dayAt(t, today), todayX = at === null || at * wide > f.w ? null : at * wide;
   const size = Math.max(SIZE, MIN_PX / zoom), line = size * 1.25, inset = Math.min(INSET, col / 4), words: TimelineMarks["words"] = [];
   const washes: Rect[] = [];
   if (t.by === "day" && col * zoom >= 4) starts.forEach((d, i) => {
     const w = weekday(dayNumber(d) ?? 0);
     if (w !== 0 && w !== 6) return;
-    const last = washes[washes.length - 1];
-    if (last && Math.abs(last.x + last.w - i * col) < 0.01) last.w += col; else washes.push({ x: i * col, y: ruler, w: col, h: Math.max(0, f.h - ruler) });
+    const last = washes[washes.length - 1], w0 = Math.min(col, f.w - i * col);
+    if (w0 <= 0) return;
+    if (last && Math.abs(last.x + last.w - i * col) < 0.01) last.w += w0; else washes.push({ x: i * col, y: ruler, w: w0, h: Math.max(0, f.h - ruler) });
   });
   // Where the weeks of a timeline of days begin: with it when it starts on a Sunday, else on its first Monday. When the dates thin out, those are left.
   const first = weekday(dayNumber(t.from) ?? 0) === 0 ? 0 : 1, week = t.by === "day" ? Math.max(0, starts.findIndex((d) => weekday(dayNumber(d) ?? 0) === first)) : 0;
   const major = (i: number) => (t.by === "day" ? (i - week) % 7 === 0 : t.by === "month" ? (starts[i] ?? "").slice(5, 7) === "01" : i > 0 && (starts[i] ?? "").slice(0, 7) !== (starts[i - 1] ?? "").slice(0, 7));
   const near = col * zoom < LINE_PX, lines: TimelineMarks["lines"] = [];
-  for (let i = 1; i < t.count; i++) if (!near || major(i)) lines.push({ x: i * col, y: ruler, strong: major(i) });
+  for (let i = 1; i < t.count && i * col < f.w; i++) if (!near || major(i)) lines.push({ x: i * col, y: ruler, strong: major(i) });
 
   const room = zoom >= WORDS_ZOOM && line <= ruler;
   if (room) {
@@ -88,7 +90,7 @@ export function timelineMarks(f: Pick<BoxShape, "w" | "h">, t: Timeline, zoom: n
       const heads = starts.flatMap((_, i) => (month(i) ? [i] : [])), tops: { x: number; w: number }[] = [];
       let spot = beside;
       heads.forEach((i, n) => {
-        const from = i * col + inset, end = (heads[n + 1] ?? t.count) * col, d = starts[i] ?? "";
+        const from = i * col + inset, end = Math.min(f.w, (heads[n + 1] ?? t.count) * col), d = starts[i] ?? "";
         const texts = t.by === "month" ? [said.year(d)] : [said.monthYear(d), said.month(d)];
         const fit = texts.filter((x) => from + width(x, size) + (heads[n + 1] === undefined ? 0 : pad) <= end), clear = (x: string) => spot === null || spot >= from + width(x, size) + pad || spot + ww + pad <= from;
         // The short name where the long one would run into today's word.
@@ -176,11 +178,11 @@ export interface TimelineAim { frame: string; span: Span; words: string; box: Re
 export function drawAim(g: CanvasRenderingContext2D, s: BoxShape, box: Rect, aim: TimelineAim, pal: Palette): void {
   const t = timelineOf(s);
   if (!t) return;
-  const col = s.w / t.count;
+  const col = ruledWidth(s, t) / t.count, from = Math.min(s.w, aim.span.a * col), to = Math.min(s.w, (aim.span.b + 1) * col);
   g.save();
   g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * AIM_ALPHA;
   g.fillStyle = pal.accent;
-  g.fillRect(box.x + aim.span.a * col, box.y, (aim.span.b - aim.span.a + 1) * col, s.h);
+  g.fillRect(box.x + from, box.y, to - from, s.h);
   g.restore();
 }
 

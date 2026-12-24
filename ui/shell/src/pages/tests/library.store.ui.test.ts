@@ -1470,13 +1470,13 @@ describe("Library · publish", () => {
       const cards = [...group.querySelectorAll("[role=radio]")] as HTMLElement[];
       expect(cards.length).toBe(3);
       expect(cards.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-      expect(cards[0]!.textContent).toContain("Just me");
-      expect(cards[0]!.textContent).toContain("Only you can install it.");
-      await act(async () => { cards[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+      expect(cards[0].textContent).toContain("Just me");
+      expect(cards[0].textContent).toContain("Only you can install it.");
+      await act(async () => { cards[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
       const now = [...group.querySelectorAll("[role=radio]")] as HTMLElement[];
       expect(now.map((c) => c.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
       expect(now.map((c) => c.tabIndex)).toEqual([-1, 0, -1]);
-      await act(async () => { now[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
+      await act(async () => { now[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
       expect((group.querySelectorAll("[role=radio]")[0] as HTMLElement).getAttribute("aria-checked")).toBe("true");
     });
 
@@ -1635,7 +1635,7 @@ describe("Library · publish", () => {
       const accounts = [{ id: "acc1", portalUrl: "https://portal.example", user: { id: "u1", email: "me@fixture.test" },
         orgs: [org, { ...org, id: "org2" }] }];
       let available = false;
-      const later = { ...raw.listings[0]!, id: "l5", name: "Teammate checklist" };
+      const later = { ...raw.listings[0], id: "l5", name: "Teammate checklist" };
       const portal = vi.spyOn(api, "portal").mockImplementation(async (_account, _method, path) => {
         if (path === "orgs/org1/listings") return raw;
         if (path === "orgs/org2/listings") return available ? [later] : {};

@@ -15,11 +15,12 @@ different rows: packs of pages and a site's layout were only in one of them.
 **At rest**, the same ten in both More menus, on a web page: New tab, New private tab, History, Bookmarks, Downloads, Zoom, Find in
 page, Send to…, Read page later, More….
 
-**Behind More…**, first a few rows that stand by themselves (Close tab, Reader mode, How Mini browses, Profile, Pin this place, Read later, Collections, Watched pages, Watch this page, Copy link,
+**Behind More…**, first a few rows that stand by themselves (Close tab, Reader mode, How Mini browses, Profile, Pin this place, Watch this page, Copy link,
 Reopen closed tab, Print), then the groups:
 
 | Group | What a person looks for there |
 | --- | --- |
+| Your lists | Read later, Collections, Answers, Page updates, Watched pages |
 | Agent and recipes | Ask about this page, point out a part, select a part, run a recipe, make an app from it, practice copy, agent storage |
 | Save from this page | Save to Notes, add to a collection, take a picture, save what's on it, get a table, save its files, add its dates to Schedule, make a how-to guide |
 | Read and listen | Read aloud, Translate page, Dark page |
@@ -29,7 +30,7 @@ Reopen closed tab, Print), then the groups:
 | Snooze this tab | When it should come back |
 | All your tabs | Find in all tabs, compare, close unpinned, close duplicates |
 | For developers | Developer tools, inspect, page checks, calls this page makes |
-| Snoozed (3) | The tabs that wait |
+| Comes back by itself (3) | Snoozed tabs, pages that open at a set time, and a way to add one. A waiting page's title is never a row among the commands |
 
 A tab's own menu uses the same idea: Tab group, Snooze this tab, Places on this page, All your tabs (`core/tabMenuGroups.ts`).
 

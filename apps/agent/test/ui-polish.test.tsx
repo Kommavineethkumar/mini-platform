@@ -188,9 +188,9 @@ describe("Bot Studio: settings and recovery", () => {
     const sheet = await appears<HTMLElement>('.mini-sheet[aria-label="Bot settings"]');
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     await type(byLabel<HTMLInputElement>("Edit bot role")!, "Field researcher");
-    const readOnly = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Read only"))!;
+    const readOnly = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent.includes("Read only"))!;
     await act(() => { readOnly.click(); });
-    const files = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("files.*"))!;
+    const files = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent.includes("files.*"))!;
     await act(() => { files.click(); });
     await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(sheet.textContent).toContain("Saved.");
@@ -252,11 +252,11 @@ describe("Bot Studio: settings and recovery", () => {
     expect(group.textContent).toContain("may still approve them");
     const boxes = () => [...banner.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     // The holder check alone is not enough, nor is one of the two requests.
-    await act(() => { boxes()[0]!.click(); });
+    await act(() => { boxes()[0].click(); });
     expect(btn("Release hold")!.disabled).toBe(true);
-    await act(() => { boxes().find((b) => b.closest("label")!.textContent!.includes("req_1"))!.click(); });
+    await act(() => { boxes().find((b) => b.closest("label")!.textContent.includes("req_1"))!.click(); });
     expect(btn("Release hold")!.disabled).toBe(true);
-    await act(() => { boxes().find((b) => b.closest("label")!.textContent!.includes("req_2"))!.click(); });
+    await act(() => { boxes().find((b) => b.closest("label")!.textContent.includes("req_2"))!.click(); });
     expect(btn("Release hold")!.disabled).toBe(false);
     await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`conv-lock:${id}`)).toBe(false);
@@ -366,8 +366,8 @@ describe("Responsibilities and quiet checks", () => {
     const strip = root.querySelector<HTMLElement>('.bot-duties[aria-label="Responsibilities"]')!;
     const rows = [...strip.querySelectorAll(".bd-row")];
     expect(rows.map((r) => r.querySelector(".bd-t")!.textContent)).toEqual(["Morning check", "Evening wrap"]);
-    expect(rows[0]!.textContent).toContain("Daily 08:30 · next in 30 min");
-    expect(rows[1]!.textContent).toContain("Paused: 3 failures in a row");
+    expect(rows[0].textContent).toContain("Daily 08:30 · next in 30 min");
+    expect(rows[1].textContent).toContain("Paused: 3 failures in a row");
     expect(strip.textContent).toContain("1 of 2 on");
     await act(async () => { byLabel<HTMLButtonElement>("Run now: Morning check")!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(invoked).toContainEqual({ action: "recipes.routine.run.v1", input: { id: "rt_1" } });
@@ -514,7 +514,7 @@ describe("zero idle work", () => {
     // The run ends: the next look sees it and the timer is gone.
     s.data.set("conversations", [{ id: "conv_bg", title: "Background", updatedAt: 7, lastStatus: "done", bot: true }]);
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 2 + 5);
-    expect(c.state.convs[0]!.lastStatus).toBe("done");
+    expect(c.state.convs[0].lastStatus).toBe("done");
     expect(c.livePoll()).toEqual({ polling: false, delay: 0 });
     expect(vi.getTimerCount()).toBe(0);
     expect(interval).not.toHaveBeenCalled();
@@ -594,7 +594,7 @@ describe("zero idle work", () => {
     expect(c.livePoll().polling).toBe(false);
     s.data.set("conversations", [{ id: "conv_bg", title: "Background", updatedAt: 9, lastStatus: "done" }]);
     await vi.advanceTimersByTimeAsync(10 * LIVE_POLL_MS);
-    expect(c.state.convs[0]!.lastStatus).toBe("waiting"); // nothing read while hidden
+    expect(c.state.convs[0].lastStatus).toBe("waiting"); // nothing read while hidden
     // The page itself is hidden too (another tab): still nothing.
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
@@ -603,7 +603,7 @@ describe("zero idle work", () => {
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     s.emit("visibility", true);
     await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS + 5);
-    expect(c.state.convs[0]!.lastStatus).toBe("done");
+    expect(c.state.convs[0].lastStatus).toBe("done");
     expect(c.livePoll().polling).toBe(false);
   });
 

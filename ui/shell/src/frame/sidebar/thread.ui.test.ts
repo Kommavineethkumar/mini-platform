@@ -167,7 +167,7 @@ it("keeps room for the views: a narrow sidebar leaves quick actions to the top b
 
 it("marks a page of Mini in the pane map with the page's own icon", () => {
   act(() => render(h(Both, {}), root));
-  const pageMark = (viewId: string) => { act(() => { layout.value = { mode: 2, items: [{ ...two[0]!, id: "page", appId: "core", viewId }, two[1]!] }; }); return root.querySelector(".th-cell svg")?.innerHTML; };
+  const pageMark = (viewId: string) => { act(() => { layout.value = { mode: 2, items: [{ ...two[0], id: "page", appId: "core", viewId }, two[1]] }; }); return root.querySelector(".th-cell svg")?.innerHTML; };
   const bell = pageMark("reminders"), gear = pageMark("settings");
   expect(bell).toBeTruthy();
   expect(gear).not.toBe(bell);

@@ -41,7 +41,7 @@ export function installPackage(draft: Draft): Uint8Array {
   const manifest = draftToManifest(draft);
   const compiled: Record<string, string> = {
     "manifest.json": JSON.stringify(manifest),
-    "icon.svg": files["icon.svg"]!,
+    "icon.svg": files["icon.svg"],
     "worker.js": draft.files.worker,
   };
   for (const [path, text] of Object.entries(files))

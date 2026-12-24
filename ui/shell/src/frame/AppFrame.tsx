@@ -5,10 +5,11 @@ import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
+import type { Home } from "@mini/types/homeBoot";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
-import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
+import type { AppMessage } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
 import { expectGlowOpen } from "../state/glowOpen";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
@@ -48,7 +49,7 @@ import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
 import { bottomRadius, bottomRadiusFromCss, computePageInset, predictPageBounds, sameRect, shellZoom, toWindowRect, type PageInset, type Rect } from "./rect";
 import { slotFor, slotUpdate } from "../state/slotMsg";
-import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
+import { frameById, markReady, post, registerFrame } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced, type PlacedInfo } from "./layer/placed";
 import { markUnsaved, mountedFrames, rememberTitle, unsavedViews } from "../state/frames";
@@ -116,15 +117,17 @@ export function frameSrc(app: ShellApp, viewId: string, instance: string): strin
 /**
  * The scheme and the pack's colours the frame will be told in `init`/`pack`, as the `mb` query of its address, so the app's
  * boot script (sdk/js/src/vite.ts, `mini-boot.js`) can set them before the page's first paint. The SDK writes the same values
- * when the messages arrive, so nothing changes then. Read when the frame is opened (a reload takes the current ones).
+ * when the messages arrive, so nothing changes then. `h` is where the person is (state/region.ts). Read when the frame is opened (a reload takes the current ones).
  */
 export function withBoot(url: string, appId: string): string {
   const theme = resolvedTheme.peek();
   const { tokens, look } = lookMessages(appId, theme).pack;
   // `c` and `m` only beside a look that says something; lookMessages leaves the look out under Increase contrast.
-  const mb: { d: number; t: Record<string, string> | null; c?: Record<string, string>; m?: string[] } = { d: theme === "dark" ? 1 : 0, t: tokens };
+  const mb: { d: number; t: Record<string, string> | null; c?: Record<string, string>; m?: string[]; h?: Home } = { d: theme === "dark" ? 1 : 0, t: tokens };
   if (look && Object.keys(look.c).length > 0) mb.c = look.c;
   if (look && look.m.length > 0) mb.m = look.m;
+  const home = (globalThis as { miniHome?: Home }).miniHome;
+  if (home) mb.h = home;
   return `${url}&mb=${enc(JSON.stringify(mb))}`;
 }
 

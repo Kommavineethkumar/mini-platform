@@ -87,7 +87,7 @@ export function mathNodes(source: string, display = false): ComponentChildren[] 
     const m = /^\{([^{}]*)\}/.exec(source.slice(i));
     if (!m) { ok = false; return undefined; }
     i += m[0].length;
-    return m[1]!;
+    return m[1];
   };
   /** A thin space after a fraction that something is multiplied by, so 1/2 mv² does not read as 1/(2mv²). */
   const apart = (): string => {
@@ -99,14 +99,14 @@ export function mathNodes(source: string, display = false): ComponentChildren[] 
   /** The rows and columns of an environment, up to its `\end{name}`. */
   const table = (name: string): ComponentChildren[] => {
     const plain = name.replace(/\*$/, "");
-    const shape = Object.hasOwn(TABLES, plain) ? TABLES[plain]! : undefined;
+    const shape = Object.hasOwn(TABLES, plain) ? TABLES[plain] : undefined;
     if (!shape) { ok = false; return []; }
     if (plain === "array" || plain === "alignat" || plain === "alignedat") written();
     const was = small;
     small = false;
     const rows: ComponentChildren[][][] = [[]];
     while (ok) {
-      rows[rows.length - 1]!.push(run("cell"));
+      rows[rows.length - 1].push(run("cell"));
       if (source[i] === "&") { i++; continue; }
       if (source.startsWith("\\\\", i)) { i += 2; const gap = /^\*?\s*\[[^\]]*\]/.exec(source.slice(i)); if (gap) i += gap[0].length; rows.push([]); continue; }
       const end = /^\\end\s*\{([^{}]*)\}/.exec(source.slice(i));
@@ -158,7 +158,7 @@ export function mathNodes(source: string, display = false): ComponentChildren[] 
     const m = /^\s*(?:([()[\]|.])|\\([{}|])|\\([lr]?[vV]ert|[lr]brac[ek])(?![A-Za-z]))/.exec(source.slice(i));
     if (!m) return undefined;
     i += m[0].length;
-    const sign = m[1] ?? (m[2] === "|" ? "‖" : m[2]) ?? SIGNS[m[3]!]!;
+    const sign = m[1] ?? (m[2] === "|" ? "‖" : m[2]) ?? SIGNS[m[3]];
     return sign === "." ? "" : sign;
   };
   const command = (): ComponentChildren[] => {
@@ -191,7 +191,7 @@ export function mathNodes(source: string, display = false): ComponentChildren[] 
       return [];
     }
     if (name === "begin") { const env = written(); return env === undefined ? [] : table(env); }
-    if (name === "substack") { const at = /^\s*\{/.exec(source.slice(i)); if (!at) { ok = false; return []; } i += at[0].length; const rows: ComponentChildren[][][] = []; do rows.push([run("line")]); while (ok && source[i - 1] === "\\"); return ok ? [grid(rows, TABLES.substack!)] : []; }
+    if (name === "substack") { const at = /^\s*\{/.exec(source.slice(i)); if (!at) { ok = false; return []; } i += at[0].length; const rows: ComponentChildren[][][] = []; do rows.push([run("line")]); while (ok && source[i - 1] === "\\"); return ok ? [grid(rows, TABLES.substack)] : []; }
     if (name === "binom" || name === "dbinom" || name === "tbinom") { const top = argument(); const under = argument(); return ["(", stack(top, under), ")"]; }
     if (name === "overset" || name === "stackrel") { const over = argument(); return [stack(over, argument(), " over")]; }
     if (name === "underset") { const under = argument(); return [stack(argument(), under, " under")]; }
@@ -210,7 +210,7 @@ export function mathNodes(source: string, display = false): ComponentChildren[] 
       return [name === "overbrace" ? stack(said, <span class="md-math-brace over">{body}</span>, " over") : stack(<span class="md-math-brace">{body}</span>, said, " under")];
     }
     if (Object.hasOwn(MARKS, name)) {
-      const [one, many] = MARKS[name]!;
+      const [one, many] = MARKS[name];
       const from = i;
       const body = argument();
       // On one letter the mark is part of the letter; over more it is a line or a sign above them all.
@@ -237,7 +237,7 @@ export function mathNodes(source: string, display = false): ComponentChildren[] 
   const run = (end?: string): ComponentChildren[] => {
     const out: ComponentChildren[] = [];
     while (ok && i < source.length) {
-      const ch = source[i]!;
+      const ch = source[i];
       if (ch === end) { i++; return out; }
       if (end === "cell" && (ch === "&" || source.startsWith("\\\\", i) || /^\\end\s*\{/.test(source.slice(i, i + 12)))) return out;
       if (end === "right" && /^\\right(?![A-Za-z])/.test(source.slice(i, i + 7))) return out;
@@ -257,7 +257,7 @@ export function mathNodes(source: string, display = false): ComponentChildren[] 
       }
       i++;
       if (ch === "&" || ch === "~") { if (ch === "~") out.push(" "); continue; }
-      if (/[\d.]/.test(ch)) { let n = ch; while (/[\d.,]/.test(source[i] ?? "") && /\d/.test(source[i + 1] ?? source[i]!)) n += source[i++]; out.push(n); continue; }
+      if (/[\d.]/.test(ch)) { let n = ch; while (/[\d.,]/.test(source[i] ?? "") && /\d/.test(source[i + 1] ?? source[i])) n += source[i++]; out.push(n); continue; }
       // Spaces in the source mean nothing in maths: the signs bring their own, except in small raised or lowered text.
       if (ch === " ") continue;
       if (ch === ",") { out.push(source[i] === " " ? ", " : ","); continue; }

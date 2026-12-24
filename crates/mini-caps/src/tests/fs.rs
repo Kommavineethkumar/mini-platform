@@ -622,6 +622,31 @@ async fn rename_is_atomic_within_roots_and_guards_overwrite() {
     assert_eq!(e.code, ErrorCode::InvalidInput);
 }
 
+#[tokio::test]
+async fn rename_over_a_file_that_somebody_saved_meanwhile_is_refused() {
+    let f = fx();
+    f.call("write", json!({"path": "a.csv", "content": "one"})).await.unwrap();
+    let st = f.call("stat", json!({"path": "a.csv"})).await.unwrap();
+    let was = json!({"size": st["size"], "mtime": st["mtime"]});
+    f.call("write", json!({"path": ".a.tmp", "content": "mine"})).await.unwrap();
+    // A colleague saves between the app's last look and the rename.
+    std::fs::write(f.ws.join("a.csv"), "one, and theirs").unwrap();
+    let put = |was: Value| json!({"from": ".a.tmp", "to": "a.csv", "overwrite": true, "was": was});
+    let e = f.call("rename", put(was.clone())).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(e.detail.as_ref().unwrap()["reason"], "changed");
+    assert_eq!(std::fs::read_to_string(f.ws.join("a.csv")).unwrap(), "one, and theirs");
+    assert!(f.ws.join(".a.tmp").exists(), "nothing was moved");
+    let st = f.call("stat", json!({"path": "a.csv"})).await.unwrap();
+    f.call("rename", put(json!({"size": st["size"], "mtime": st["mtime"]}))).await.unwrap();
+    assert_eq!(std::fs::read_to_string(f.ws.join("a.csv")).unwrap(), "mine");
+    // The file is gone meanwhile: it is not made again.
+    f.call("write", json!({"path": ".a.tmp", "content": "mine"})).await.unwrap();
+    std::fs::remove_file(f.ws.join("a.csv")).unwrap();
+    let e = f.call("rename", put(was)).await.unwrap_err();
+    assert_eq!(e.detail.as_ref().unwrap()["reason"], "changed");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn rename_over_a_file_keeps_who_may_read_it() {

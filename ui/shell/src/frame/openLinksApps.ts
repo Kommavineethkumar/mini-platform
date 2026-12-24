@@ -3,6 +3,7 @@
 // app that shares it whether it is on: a `labs.openlinks {on}` command when the lab changes, and to a new document of theirs once it
 // is ready while the lab is on (labBroadcast.ts). They hear it through the kit's `openLinksLab` (ui/kit/src/openLinksLab.ts). An app
 // that never hears it offers nothing.
+import * as MINI from "@mini/types/appIds";
 import { labOpenLinks } from "../state/labSignals";
 import { wireLabBroadcast } from "./labBroadcast";
 
@@ -11,8 +12,8 @@ export const OPEN_LINKS_COMMAND = "labs.openlinks";
 
 /** The Browser, which opens the group, and the apps that may offer their links. Another app that adds a button is added here. */
 export const OPEN_LINKS_APPS: ReadonlySet<string> = new Set([
-  "dev.mini.browser", "dev.mini.notes", "dev.mini.schedule", "dev.mini.tables", "dev.mini.teamboard", "dev.mini.canvas", "dev.mini.agent",
-  "dev.mini.articles", "dev.mini.reader", "dev.mini.trips",
+  MINI.browser, MINI.notes, MINI.schedule, MINI.tables, MINI.teamboard, MINI.canvas, MINI.agent,
+  MINI.articles, MINI.reader, MINI.trips,
 ]);
 
 let wired = false;

@@ -1,12 +1,13 @@
 // A reminder that is close counts down in the top bar, so a timer set in the search bar can be seen running: the pure half. The
 // entries are activities of the shell's own (islandActivities.ts), made here from Platform tools' list of reminders.
+import * as MINI from "@mini/types/appIds";
 import { formatRemaining, type ActivityEventBody } from "@mini/sdk/activities";
 import type { Context, MiniEvent } from "@mini/types";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 
 /** The registry's owner name for them. No app has this id: a press is answered by the shell (`shellActivities`). */
 export const TIMER_OWNER = "core.timer";
-export const REMINDERS_APP = "dev.mini.platform";
+export const REMINDERS_APP = MINI.platform;
 export const REMINDER_LIST = "platform.reminder.list.v1", REMINDER_SET = "platform.reminder.set.v1", REMINDER_REMOVE = "platform.reminder.remove.v1", REMINDER_FIRE = "platform.reminder.fire.v1";
 export const REMINDER_DONE = "platform.reminder.done.v1", REMINDER_RESTORE = "platform.reminder.restore.v1", TIMER_START = "platform.timer.start.v1", TIMER_CHANGE = "platform.timer.change.v1", STOPWATCH_SET = "platform.stopwatch.set.v1";
 export const ADD_TIME = "more", CANCEL = "cancel", PAUSE = "pause", RESUME = "resume", ADD_MINUTE = "minute";

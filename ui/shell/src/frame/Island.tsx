@@ -10,6 +10,7 @@ import type { ApprovalRequest } from "@mini/types";
 import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
 import { activityNow, activityState, givenBack, routeAct } from "../state/islandActivities";
+import { NOT_NOW } from "../state/handedLogic";
 import { nameOf, presented } from "../state/islandPresented";
 import { audienceContext } from "../state/audience";
 import { glanceRequest, shields } from "../state/glanceSafe";
@@ -153,18 +154,25 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
   const ended = !!a.endedAt && a.tint === "danger"; // it stopped short: its last words say so in ink as well
   // An entry of Mini's own shows its own icon and words: "Mini" in front, and a status its title already says, would only push the words out.
   const own = a.appId.startsWith("core"), status = a.stale ? "Out of date" : own && (!t || a.title.includes(t)) ? "" : t || label(a);
+  // "Not now" puts it away already: a cross beside it would be the same button twice.
+  const away = (!a.legacy || !own) && !(own && actions.some((x) => x.id === NOT_NOW));
   const said = `${nameOf(a.appId)}: ${a.title}${a.subtitle ? ` · ${a.subtitle}` : ""}${status && `, ${status}`}`;
   return (
     <div class="isl-act" data-kind={a.kind} data-stale={a.stale || undefined}>
-      <button type="button" class="isl-run" aria-label={`${said}${pctWords(a, said)}`} onClick={() => { if (labIslandControls.peek()) openEntry(a.key, a.appId); else act("open", a); }} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: actions.length ? "1 1 auto" : 1, minWidth: 0 }}>
+      <button type="button" class="isl-run" aria-label={`${said}${pctWords(a, said)}`} onClick={() => { if (labIslandControls.peek()) openEntry(a.key, a.appId); else act("open", a); }} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: actions.length ? "1 1 50%" : 1, minWidth: 0 }}>
         <span style={{ color: "var(--agent)", display: "flex" }}>{own ? <Icon name={a.icon ?? KIND_ICON[a.kind]} size={14} /> : <AppIcon src={api.iconUrl(a.appId)} size={14} fallback={a.icon ?? KIND_ICON[a.kind]} />}</span>
         {!own && <span dir="auto" style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, maxWidth: "50%", flex: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(a.appId)}</span>}
         <Bar a={a} />
         <span class={own || ended ? undefined : "muted"} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: own ? "left" : "right", color: ended ? "var(--danger-ink)" : undefined }}>{a.title}{a.subtitle ? <span class="muted"> · {a.subtitle}</span> : ""}</span>
         {status && <span style={{ fontSize: "var(--fs-meta)", flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{status}</span>}
       </button>
-      {actions.map((x) => <Button key={x.id} size="sm" disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</Button>)}
-      {!a.legacy || !a.appId.startsWith("core") ? <IconButton icon="x" label={`Dismiss ${a.title}`} onClick={() => { routeAct(routeEnv, "dismiss", a.key, undefined, activityState.value, islandEntries.value); }} /> : null}
+      {(actions.length > 0 || away) && (
+        // One group, so a long title moves all of it to the next line and never only the last button.
+        <span class="isl-tools">
+          {actions.map((x) => <Button key={x.id} size="sm" disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</Button>)}
+          {away && <IconButton icon="x" label={`Dismiss ${a.title}`} onClick={() => { routeAct(routeEnv, "dismiss", a.key, undefined, activityState.value, islandEntries.value); }} />}
+        </span>
+      )}
       {a.expanded?.body && <div class="isl-body muted">{a.expanded.body}</div>}
       {a.expanded?.rows?.map((r) => <div class="isl-kv" key={r.label}><span class="muted">{r.label}</span><span>{r.value}</span></div>)}
     </div>
@@ -225,7 +233,7 @@ function Card() {
         <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-25)" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", color: top && live(top) ? "var(--agent-ink)" : "var(--muted)" }}>{top ? label(top) : "All quiet"}</div>
-            <div style={{ fontSize: "var(--fs-body)", marginTop: "var(--sp-05)", letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
+            {!(top && rows.length === 1 && rows[0] === top) && <div style={{ fontSize: "var(--fs-body)", marginTop: "var(--sp-05)", letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>}
           </div>
           <IconButton icon="x" label="Close" onClick={() => { islandOpen.value = false; }} />
         </div>

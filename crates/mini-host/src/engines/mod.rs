@@ -27,6 +27,7 @@ pub mod cookies;
 pub mod devmode;
 pub mod discover;
 pub mod er1;
+pub mod guarded_way;
 pub mod kept_downloads;
 pub mod launchcheck;
 pub mod sites;
@@ -133,7 +134,7 @@ fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, p
 /// routing table (an address set aside for documentation stands for "anywhere"); connecting a datagram socket sends nothing. A proxy on
 /// the own network may lead out without a route, so with one the answer is that nobody knows.
 fn cut_off() -> bool {
-    let proxied = ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"].iter().any(|name| [name.to_string(), name.to_lowercase()].iter().any(|n| std::env::var_os(n).is_some_and(|v| !v.is_empty())));
+    let proxied = guarded_way::proxy_in_env();
     let way = |own: &str, any: &str| std::net::UdpSocket::bind(own).is_ok_and(|s| s.connect(any).is_ok());
     !proxied && !way("0.0.0.0:0", "192.0.2.1:9") && !way("[::]:0", "[2001:db8::1]:9")
 }
@@ -554,7 +555,9 @@ fn free_download(root: &Path) -> u64 {
             let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
         }
     }
-    before.saturating_sub(du(root))
+    let after = du(root);
+    update_du_cache(root, after);
+    before.saturating_sub(after)
 }
 
 fn du(p: &Path) -> u64 {
@@ -566,38 +569,66 @@ fn du(p: &Path) -> u64 {
     }
 }
 
-fn du_sizes() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>> {
-    static SIZES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>>> = std::sync::OnceLock::new();
-    SIZES.get_or_init(Default::default)
+struct DuCache {
+    entries: std::collections::HashMap<PathBuf, (std::time::Instant, u64)>,
+    in_flight: std::collections::HashSet<PathBuf>,
+}
+
+fn du_cache() -> &'static std::sync::Mutex<DuCache> {
+    static CACHE: OnceLock<std::sync::Mutex<DuCache>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        std::sync::Mutex::new(DuCache {
+            entries: std::collections::HashMap::new(),
+            in_flight: std::collections::HashSet::new(),
+        })
+    })
 }
 
 /// Forget the size kept for `p`: a download was put there or removed, so the kept one is wrong.
 fn du_forget(p: &Path) {
-    if let Ok(mut g) = du_sizes().lock() {
-        g.remove(p);
+    if let Ok(mut g) = du_cache().lock() {
+        g.entries.remove(p);
     }
 }
 
-/// Cached `du(p)` with a short TTL so 5s `GET /api/v1/engines` polling does not recursively `stat()`
-/// thousands of Chromium bundle & cache files on every poll.
+fn update_du_cache(p: &Path, bytes: u64) {
+    if let Ok(mut g) = du_cache().lock() {
+        if g.entries.len() > 64 {
+            g.entries.clear();
+        }
+        g.entries.insert(p.to_path_buf(), (std::time::Instant::now(), bytes));
+    }
+}
+
+/// Cached `du(p)` with stale-while-revalidate (120s TTL) so `GET /api/v1/engines` never stalls
+/// recursively `stat()`-ing thousands of Chromium/CEF bundle files on warm Settings opens.
 fn du_cached(p: &Path) -> u64 {
-    const TTL: Duration = Duration::from_secs(30);
-    let map = du_sizes();
+    use std::time::{Duration, Instant};
+    const TTL: Duration = Duration::from_secs(120);
     let now = Instant::now();
-    if let Ok(g) = map.lock() {
-        if let Some(&(at, bytes)) = g.get(p) {
+    if let Ok(mut g) = du_cache().lock() {
+        if let Some(&(at, bytes)) = g.entries.get(p) {
             if now.duration_since(at) < TTL {
                 return bytes;
             }
+            if g.in_flight.insert(p.to_path_buf()) {
+                let path = p.to_path_buf();
+                std::thread::spawn(move || {
+                    let fresh = du(&path);
+                    if let Ok(mut g) = du_cache().lock() {
+                        if g.entries.len() > 64 {
+                            g.entries.clear();
+                        }
+                        g.entries.insert(path.clone(), (Instant::now(), fresh));
+                        g.in_flight.remove(&path);
+                    }
+                });
+            }
+            return bytes;
         }
     }
     let bytes = du(p);
-    if let Ok(mut g) = map.lock() {
-        if g.len() > 64 {
-            g.clear();
-        }
-        g.insert(p.to_path_buf(), (now, bytes));
-    }
+    update_du_cache(p, bytes);
     bytes
 }
 
@@ -751,12 +782,16 @@ fn packs(state: &HostState) -> MiniResult<Vec<(InstalledApp, MiniResult<EngineSp
     let mut out: Vec<(InstalledApp, MiniResult<EngineSpec>)> = Vec::new();
     let ctx = state.current_context()?;
     let visible = crate::apps::visible_apps(state, &ctx)?;
-    for app in state.store.app_list()? {
+    for app in state.cached_apps()?.iter() {
         if app.manifest.engine_block().is_none() || out.iter().any(|(a, _)| a.id == app.id) {
             continue;
         }
         // Prefer the install visible here.
-        let app = visible.iter().find(|a| a.id == app.id && a.manifest.engine_block().is_some()).cloned().unwrap_or(app);
+        let app = visible
+            .iter()
+            .find(|a| a.id == app.id && a.manifest.engine_block().is_some())
+            .cloned()
+            .unwrap_or_else(|| app.clone());
         let block = app.manifest.engine_block().cloned().unwrap_or_default();
         out.push((app, EngineSpec::parse(&block)));
     }
@@ -2750,23 +2785,28 @@ pub fn router(state: S, engines: Arc<Engines>) -> Router {
 type R = Result<Json<Value>, ApiError>;
 
 async fn list_engines(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller) -> R {
-    if !c.is_user() {
-        // Apps that may use webviews see the list (to offer a choice), and so does an engine pack.
-        let app = c.app_id.as_deref().ok_or_else(|| forbidden("Only the Mini shell, the CLI or apps with host.webview can list engines."))?;
-        let installed = crate::apps::find_app(&s, app)?.ok_or_else(|| forbidden("This app is not installed."))?;
-        let ok = installed.manifest.engine_block().is_some() || crate::dispatch::grant_constraints(&s, &installed, "host.webview").is_ok();
-        if !ok {
-            return Err(forbidden("Only apps that use host.webview can list engines."));
+    let val = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
+        if !c.is_user() {
+            // Apps that may use webviews see the list (to offer a choice), and so does an engine pack.
+            let app = c.app_id.as_deref().ok_or_else(|| forbidden("Only the Mini shell, the CLI or apps with host.webview can list engines."))?;
+            let installed = crate::apps::find_app_arc(&s, app)?.ok_or_else(|| forbidden("This app is not installed."))?;
+            let ok = installed.manifest.engine_block().is_some() || crate::dispatch::grant_constraints(&s, &installed, "host.webview").is_ok();
+            if !ok {
+                return Err(forbidden("Only apps that use host.webview can list engines."));
+            }
         }
-    }
-    Ok(Json(json!({
-        "engines": e.list(&s)?, "current": current(&s), "platform": platform(),
-        // EUX7: the list already has an `installed: false` row for each engine pack the bundled catalogue offers, so a
-        // shell need not merge the catalogue in itself.
-        "catalogPacks": true,
-        // Developer mode (D21): on for real (chosen and not locked), and whether the organisation lets it be turned on.
-        "developerMode": devmode::effective(&s), "developerModeAllowed": devmode::allowed(&s),
-    })))
+        Ok(json!({
+            "engines": e.list(&s)?, "current": current(&s), "platform": platform(),
+            // EUX7: the list already has an `installed: false` row for each engine pack the bundled catalogue offers, so a
+            // shell need not merge the catalogue in itself.
+            "catalogPacks": true,
+            // Developer mode (D21): on for real (chosen and not locked), and whether the organisation lets it be turned on.
+            "developerMode": devmode::effective(&s), "developerModeAllowed": devmode::allowed(&s),
+        }))
+    })
+    .await
+    .map_err(|err| ApiError(MiniError::new(ErrorCode::Internal, err.to_string())))??;
+    Ok(Json(val))
 }
 
 async fn start_download(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {

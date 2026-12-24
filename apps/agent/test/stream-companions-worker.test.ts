@@ -80,7 +80,7 @@ describe("Stream companions in the worker", () => {
     expect(c.botTriggers).toHaveLength(1);
     expect(c.botTriggers![0]).toMatchObject({ kind: "event", eventTopic: "stream.entry", enabled: true });
     // made by the Agent's own view: the owner's, not an app's
-    expect(c.botTriggers![0]!.createdBy).toBeUndefined();
+    expect(c.botTriggers![0].createdBy).toBeUndefined();
   });
 
   it("answer a note posted after they were added, under their own mode, and Stream keeps the reply", async () => {
@@ -98,7 +98,7 @@ describe("Stream companions in the worker", () => {
     const replies = f.kv.get(REPLIES_KEY) as Record<string, unknown>[];
     expect(replies).toEqual([expect.objectContaining({ noteId: "n_1", botId: id, botName: "Scout", summary: "Friday is a holiday", text: "You noted the office is closed that day." })]);
     // the run kept the bot's own Read mode
-    const runId = replies[0]!.runId as string;
+    const runId = replies[0].runId as string;
     expect((f.kv.get(`run:${runId}`) as { mode: string }).mode).toBe("read");
     // a second sweep finds nothing new
     const calls = f.prompts.length;

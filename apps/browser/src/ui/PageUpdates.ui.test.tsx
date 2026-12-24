@@ -4,7 +4,11 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { mini, ready as init } from "../mini";
 import { pageUpdates, updatePrefs, type PageUpdate } from "../pageUpdates";
+import { historyShown, WATCHED_URL } from "../watchPages";
 import { PageUpdatesPage, timesWords } from "./PageUpdates";
+
+const opened = vi.hoisted(() => ({ tool: [] as string[], fails: false }));
+vi.mock("../tabActions", async (real) => ({ ...(await real<object>()), openToolTab: async (url: string) => { if (opened.fails) throw new Error("no"); opened.tool.push(url); return "t"; } }));
 
 const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const need = <T,>(v: T | null | undefined, what = "it"): T => { if (v == null) throw new Error(`Expected ${what}.`); return v; };
@@ -47,11 +51,35 @@ describe("what is new", () => {
     expect(need(root.querySelector(".pu-row")).textContent).toContain("€22Before: €24");
     expect(root.textContent).toContain("changed 3 times");
   });
+  it("leads to each change of a page that changed more than once, and leaves the news as it is", async () => {
+    await show();
+    expect([...root.querySelectorAll("button")].filter((b) => b.title === "See each change")).toHaveLength(1);
+    await press("See each change of Page b");
+    expect(historyShown.value).toBe("b");
+    expect(opened.tool).toEqual([WATCHED_URL]);
+    expect(titles()).toEqual(["Page a", "Page b"]);
+    opened.fails = true;
+    await press("See each change of Page b");
+    expect(historyShown.value).toBeNull();
+    opened.fails = false;
+  });
   it("opens a page and has it looked at", async () => {
     await show();
     await act(async () => { need(root.querySelector<HTMLElement>(".pu-row .lnk")).click(); await wait(); });
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
     expect(titles()).toEqual(["Page b"]);
+  });
+  it("names several new posts, each a press away, and leaves the others when one is opened", async () => {
+    const list_ = [{ title: "Letter 5", url: "https://a.example/5" }, { title: "Letter 4", url: "https://a.example/4" }];
+    list = [update("a", { ask: "new posts", quote: "Letter 5", now: "8 new posts, the newest “Letter 5”", posts: { n: 8, list: list_ } }), update("b", { url: "https://b.example/1", now: "New post: “Only one”", posts: { n: 1, list: [{ title: "Only one", url: "https://b.example/1" }] } })];
+    await show();
+    expect([...root.querySelectorAll(".pu-now")].map((x) => x.textContent)).toEqual(["8 new posts", "New post: “Only one”"]);
+    expect(need(root.querySelector(".pu-posts")).textContent).toBe("Letter 5Letter 4and 6 more");
+    expect(root.querySelectorAll(".pu-posts")).toHaveLength(1);
+    await press("Letter 4");
+    expect(onOpen.mock.calls[0]?.[0]).toMatchObject({ url: "https://a.example/4" });
+    expect(onOpen.mock.calls[0]?.[0]).not.toHaveProperty("quote");
+    expect(titles()).toEqual(["Page a", "Page b"]);
   });
   it("marks all as seen, and takes that back", async () => {
     await show();

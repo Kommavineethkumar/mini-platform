@@ -40,6 +40,26 @@ describe("one line", () => {
     ["Silo season 2 on Apple TV+, great sets, from Dad", { name: "Silo", kind: "series", season: 2, where: "Apple TV+", from: "Dad", notes: "great sets" }],
     ["Dune film https://example.com/dune", { name: "Dune", kind: "film", notes: "https://example.com/dune" }],
   ]));
+  it("finds the title in a link that holds it, and keeps the link", () => {
+    const found = (link: string) => { const { notes, ...rest } = read(link); expect(notes, link).toContain("https://"); return rest; };
+    for (const [link, want] of [
+      ["https://letterboxd.com/film/perfect-days-2023/", { name: "Perfect Days", kind: "film", year: 2023 }],
+      ["https://letterboxd.com/film/blade-runner-2049/", { name: "Blade Runner 2049", kind: "film" }],
+      ["https://www.goodreads.com/book/show/50202953-piranesi", { name: "Piranesi", kind: "book" }],
+      ["https://www.goodreads.com/en/book/show/77566.Hyperion?from_search=true", { name: "Hyperion", kind: "book" }],
+      ["https://www.rottentomatoes.com/tv/the_bear", { name: "The Bear", kind: "series" }],
+      ["https://www.themoviedb.org/movie/120-the-lord-of-the-rings-the-fellowship-of-the-ring", { name: "The Lord of the Rings the Fellowship of the Ring", kind: "film" }],
+      ["https://www.justwatch.com/in/movie/kantara", { name: "Kantara", kind: "film" }],
+      ["https://store.steampowered.com/app/1145360/Hades/", { name: "Hades", kind: "game" }],
+      ["https://en.wikipedia.org/wiki/Dune_(novel)", { name: "Dune", kind: "book" }],
+      ["https://en.wikipedia.org/wiki/Dune_(2021_film)", { name: "Dune", kind: "film", year: 2021 }],
+      ["https://letterboxd.com/film/past-lives/ from Ravi", { name: "Past Lives", kind: "film", from: "Ravi" }],
+    ] as const) expect(found(link), link).toEqual(want);
+    // A number says nothing, and a title that was typed is the title.
+    for (const link of ["https://www.imdb.com/title/tt1375666/", "https://en.wikipedia.org/wiki/File:Dune.jpg", "https://www.netflix.com/title/80100172"]) expect(read(link).name).toBe(link);
+    expect(read("From Russia with Love https://letterboxd.com/film/from-russia-with-love/").name).toBe("From Russia with Love");
+    expect(read("Dune part one https://letterboxd.com/film/dune-2021/").name).toBe("Dune part one");
+  });
   it("leaves titles alone that only look like facts", () => {
     for (const title of ["Letters from Iwo Jima", "Murder on the Orient Express", "Stand by Me", "The Truman Show", "Wonder Woman 1984", "Blade Runner 2049", "The Good, the Bad and the Ugly", "Eat, Pray, Love", "1917", "Film", "Notes from Underground", "Attack on Titan",
       "In the Mood for Love", "Squid Game", "The Lego Movie", "Once Upon a Time in Hollywood", "127 Hours", "Far from the Madding Crowd", "2001: A Space Odyssey"]) expect(read(title), title).toEqual({ name: title });

@@ -10,6 +10,7 @@ import { readAskFrom, type AskFrom } from "./core/askAnchor";
 import { mini } from "./mini";
 import { wv } from "./webview";
 import { blockFor } from "./orgPolicy";
+import { overPage, sayOverPage } from "./pageNotice";
 
 // ---------------------------------------------------------------- downloads
 
@@ -428,13 +429,14 @@ export async function loadSitePerms() {
   } catch { /* none */ }
 }
 
-// ---------------------------------------------------------------- quiet toasts (inside the Browser, not the shell's)
+// ---------------------------------------------------------------- quiet toasts (inside the Browser; over a native page, the shell's)
 
 export interface QuietToast { id: number; text: string; action?: { label: string; run(): void } }
 export const toasts = signal<QuietToast[]>([]);
 let toastN = 0;
 export function quietToast(text: string, action?: QuietToast["action"], ms = 4200) {
   const id = ++toastN;
+  if (overPage()) { sayOverPage(text, action); return id; }
   toasts.value = [...toasts.value.slice(-2), { id, text, action }];
   setTimeout(() => dismissToast(id), ms);
   return id;

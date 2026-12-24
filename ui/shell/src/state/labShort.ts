@@ -195,6 +195,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
   filedrag: "Drop a file from Files on a note, a chat or an editor that is open beside it.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
+  projectdesk: "Go into a project and its open files and terminals come back, with nothing closed.",
   pieces: "Use a working part of one website, like its search bar, anywhere in Mini.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   pagesacross: "Move tabs to another workspace, and find a page in your other ones.",
@@ -284,7 +285,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   focusgoal: "Set hours to focus this week, and see calmly what it takes from here.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
-  whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
+  whohasroom: "See what each person has open and when they are away or busy, then hand over a task.",
   quietcards: "Marks the started cards that nobody has touched for a few days.",
   sinceyou: "Says what changed on a board since you last had it open.",
   tasksfromlist: "Turns pasted lines into tasks, after you check them.",
@@ -315,7 +316,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   quickinsert: "Type / in a note to add a heading, to-do, table, date or link.",
   outline: "See a long note's headings beside it, and jump to any of them.",
   // Files
-  filepreviews: "See pictures and laid-out Markdown pages right in Files.",
+  filepreviews: "Find a picture by how it looks, not by its name.",
   filetables: "Sort and filter a CSV file, and see the total of each column.",
   pickseveral: "Tick several files, then move, copy, rename or remove them together.",
   filespace: "See which folders and files are biggest, and files kept twice.",

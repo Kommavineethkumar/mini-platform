@@ -271,7 +271,7 @@ export function Asks({ list, now, onOpen }: AsksProps) {
         )}
       </header>
 
-      {error ? <p class="asks-hint muted">{error}</p>
+      {error ? <p class="asks-hint muted" role="alert">{error}</p>
         : notice ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
         : undoOffer ? <UndoNotice text={undoOffer.text} onUndo={() => { void undo(); }} onDismiss={dropUndo} hold={holdUndo} />
         : null}

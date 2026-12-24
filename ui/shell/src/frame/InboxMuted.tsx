@@ -26,7 +26,7 @@ export function MutedGroup({ back }: { back: () => void }) {
           <li key={muteKey(m)}>
             <ListRow title={listed(m.title)} sub={`${KIND[m.kind]} · ${heldWords(held.get(muteKey(m))?.length ?? 0)}`}
               actions={<Button size="sm" kind="ghost" label={`Unmute ${m.title}`} onClick={() => { void end(m); }}>Unmute</Button>} />
-            {rowsOf(m).map((v) => <ListRow key={v.id} class="inbox-held" level={1} title={`${v.who} ${v.what} ${v.title}`} sub={v.said ?? v.where} onClick={() => openInboxItem(v.item.key)} />)}
+            {rowsOf(m).map((v) => <ListRow key={v.id} class="inbox-held" level={1} title={`${v.by} ${v.what} ${v.title}`} sub={v.said ?? v.where} onClick={() => openInboxItem(v.item.key)} />)}
           </li>
         ))}
       </ul>

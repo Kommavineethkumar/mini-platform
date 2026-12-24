@@ -3,14 +3,19 @@
 import { computed, signal } from "@preact/signals";
 import type { CollabScope } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
-import { cleanAnswer, myPicks, readyQuestion, withMine } from "@mini/types/itemQuestion";
-import { POLLS_MAX, lateWith, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
-import { askedNews, askedRoom, readAskedAgain, writeAsked, type AskedRoom } from "./askedRoom";
+import { cleanAnswer, myPicks, readyQuestion, winnerOf, withMine } from "@mini/types/itemQuestion";
+import { POLLS_MAX, canReopen, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
+import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
+import type { Actor } from "./itemDiscussionsLogic";
+import { outcomeWords } from "./itemQuestionLogic";
+import { makeTask } from "./itemTask";
+import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
 import { randomWord } from "./starterValues";
+import { placeName } from "./starters";
 import { toast } from "./store";
 
 /** The answers this person pressed and the Portal has not taken yet, by poll. */
@@ -26,8 +31,8 @@ export function pollsHere(scope: CollabScope | null): (Polls & { status: AskedRo
   const r = askedRoom.value, pressed = making.value;
   void now.value;
   if (!r || !scope || r.scope.key !== scope.key || (r.status !== "ready" && !r.entries.size)) return null;
-  const p = pollsOf(r.entries.values(), Date.now());
-  return { status: r.status, open: p.open.map((c) => mineToo(c, scope, pressed)), over: p.over };
+  const p = pollsOf(r.entries.values(), Date.now()), known = (c: Counted): Counted => ({ ...c, poll: { ...c.poll, byName: nameIn(scope, c.poll.by, c.poll.byName) } });
+  return { status: r.status, open: p.open.map((c) => mineToo(known(c), scope, pressed)), over: p.over.map(known) };
 }
 /** Can this person answer? Someone who may only look can read what others picked. */
 export const mayAnswer = (scope: CollabScope): boolean => scope.capabilities.canWrite && !!scope.self;
@@ -37,36 +42,35 @@ export const waitsForMe = (c: Counted, scope: CollabScope): boolean => mayAnswer
 
 /** What came of a poll stays on Home this long, or until "Got it". */
 const TOLD_MS = 3 * 86_400_000;
-const KEY = "mini.polls.v1", KEPT = 40;
-const ls = typeof localStorage === "undefined" ? undefined : localStorage;
-const readBook = (): string[] | null => { try { const v: unknown = JSON.parse(ls?.getItem(KEY) ?? "null"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null; } catch { return null; } };
 /** Polls whose end this person has seen, on this computer. A poll that was opened again and closed again is news again. */
-const book = signal<string[]>(readBook() ?? []);
+const seen = seenEnds("mini.polls.v1");
 const mark = (scope: CollabScope, c: Counted): string => JSON.stringify([scope.account, scope.self?.id, scope.key, c.poll.key, c.poll.closed ? c.poll.seq : c.tally.until ?? 0]);
-export function sawPolls(scope: CollabScope, list: readonly Counted[]): void {
-  const have = readBook() ?? book.peek(), more = list.filter((c) => !c.tally.open).map((c) => mark(scope, c)).filter((k) => !have.includes(k));
-  if (!more.length) return;
-  book.value = [...have, ...more].slice(-KEPT);
-  try { ls?.setItem(KEY, JSON.stringify(book.peek())); } catch { /* kept for this window */ }
-}
+export const sawPolls = (scope: CollabScope, list: readonly Counted[]): void => seen.add(list.filter((c) => !c.tally.open).map((c) => mark(scope, c)));
 export interface Shown { scope: CollabScope; /** Open, those that wait for this person first. */ open: Counted[]; told: Counted[] }
 export const shownPolls = computed<Shown | null>(() => {
   const scope = activeTeamScope.value, p = pollsHere(scope), t = Date.now();
   if (!scope || !p) return null;
   const open = [...p.open].sort((a, b) => Number(waitsForMe(b, scope)) - Number(waitsForMe(a, scope)));
   // One nobody answered is news only for whoever asked.
-  const told = p.over.filter((c) => t - (c.ended ?? 0) < TOLD_MS && !c.tally.lost && (c.tally.people > 0 || c.poll.by === scope.self?.id) && !book.value.includes(mark(scope, c)));
+  const told = p.over.filter((c) => t - (c.ended ?? 0) < TOLD_MS && !c.tally.lost && (c.tally.people > 0 || c.poll.by === scope.self?.id) && !seen.has(mark(scope, c)));
   return open.length || told.length ? { scope, open, told } : null;
 });
 
 // ------------------------------------------------------------------ the dialog
 
+/** Only the place in front can be shown. Another one, from a line that was up before a switch, is named. */
+export function inFront(scope: CollabScope): boolean {
+  if (scope.key === activeTeamScope.peek()?.key) return true;
+  toast(`This is in ${placeName(scope)}. Switch to it first.`, { icon: "warn" });
+  return false;
+}
+
 /** Whose polls the dialog shows: at one of them, or with the form up. Null when it is closed. */
 export const pollsSheet = signal<{ scope: CollabScope; at?: string; ask?: boolean } | null>(null);
-export function openPolls(scope = activeTeamScope.peek(), how: { at?: string; ask?: boolean } = {}): void { if (scope?.self) pollsSheet.value = { scope, ...how }; }
+export function openPolls(scope = activeTeamScope.peek(), how: { at?: string; ask?: boolean } = {}): void { if (scope?.self && inFront(scope)) pollsSheet.value = { scope, ...how }; }
 export const closePolls = (): void => { pollsSheet.value = null; };
 
-export interface PollDraft { text: string; answers: string[]; several: boolean; /** Which of `closeChoices` it closes at; "": when they close it. */ closes: string }
+export interface PollDraft { /** The id it gets: asking again after an answer that was lost makes no second one. */ id: string; text: string; answers: string[]; several: boolean; /** Which of `closeChoices` it closes at; "": when they close it. */ closes: string }
 /** What was typed, by place, for as long as the window lives. */
 const drafts = new Map<string, PollDraft>();
 export const draftIn = (scope: CollabScope): PollDraft | undefined => drafts.get(scope.key);
@@ -79,22 +83,20 @@ export const YES_NO = ["Yes", "No"];
 const AWAY = "Mini cannot reach your team right now. Try again when you are connected.";
 const MOVED = "This poll was changed in another window. Look at it again, then try once more.";
 async function fresh(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry>> {
-  await readAskedAgain(scope);
-  const r = askedRoom.peek();
-  if (r?.scope.key !== scope.key || r.status !== "ready") throw new NotKept(AWAY);
-  return r.entries;
+  const entries = await entriesNow(scope);
+  if (!entries) throw new NotKept(AWAY);
+  return entries;
 }
 /** Ask everybody here. Gives the key of the poll. Throws `NotKept` with the reason. */
-export async function askPoll(scope: CollabScope, d: Pick<PollDraft, "text" | "answers" | "several">, name: string, until?: number): Promise<string> {
-  const ready = readyQuestion(d.text, d.answers.map(cleanAnswer), d.several), me = scope.self?.id;
+export async function askPoll(scope: CollabScope, d: Pick<PollDraft, "text" | "answers" | "several"> & { id?: string }, name: string, until?: number): Promise<string> {
+  const ready = readyQuestion(d.text, d.answers.map(cleanAnswer), d.several), id = d.id ?? randomWord(12), me = scope.self?.id;
   if (!("question" in ready) || !me) throw new NotKept(("why" in ready && ready.why) || "Write a question and at least two answers.");
   try {
-    const entries = await fresh(scope), t = Date.now();
-    if (pollsOf(entries.values(), t).open.length >= POLLS_MAX) throw new NotKept(`${POLLS_MAX} polls are the most at one time. One has to close first.`);
-    const id = randomWord(12), key = pollKey(id, me);
+    const entries = await fresh(scope), t = Date.now(), key = pollKey(id, me), had = entries.get(key);
+    if (!had && pollsOf(entries.values(), t).open.length >= POLLS_MAX) throw new NotKept(`${POLLS_MAX} polls are the most at one time. One has to close first.`);
     // What nobody reads any more goes first. It is no reason not to ask.
     await writeAsked(scope, tidyPolls(entries.values(), t)).catch(() => {});
-    if (!(await writeAsked(scope, [{ op: "set", id: key, value: pollValue({ question: ready.question, byName: name, asked: t, ...(until ? { until } : {}) }), ifSeq: 0 }])).size) throw new NotKept(AWAY);
+    if (!(await writeAsked(scope, [{ op: "set", id: key, value: pollValue({ question: ready.question, byName: name, asked: t, ...(until ? { until } : {}) }), ifSeq: had?.seq ?? 0 }])).size) throw new NotKept(AWAY);
     return key;
   } catch (e) { throw whyNotKept(e, scope); }
 }
@@ -138,6 +140,7 @@ export const closePoll = (scope: CollabScope, key: string): Promise<void> => cha
 });
 /** Open again, with the answers that counted; until the time it had, when that is still to come. */
 export const reopenPoll = (scope: CollabScope, key: string): Promise<void> => change(scope, key, async (p, entries) => {
+  if (!canReopen(p, Date.now())) throw new NotKept("This poll was asked more than 30 days ago. Ask it again as a new one.");
   if (pollsOf(entries.values(), Date.now()).open.length >= POLLS_MAX) throw new NotKept(`${POLLS_MAX} polls are the most at one time. One has to close first.`);
   // An answer that came too late would count now.
   const late = lateWith(p, entries.values(), Date.now());
@@ -151,22 +154,34 @@ export async function dropPoll(scope: CollabScope, key: string): Promise<{ undo:
   return { undo: async () => { try { if (!(await writeAsked(scope, [{ op: "set", id: key, value: was, ifSeq: 0 }])).size) throw new NotKept(MOVED); } catch (e) { throw whyNotKept(e, scope); } } };
 }
 
+/** What a task made of a closed poll is called to start with: the question with its answer, when one is in front. */
+export function taskWords(c: Counted): string { const won = winnerOf(c.tally); return won === null ? c.poll.question.text : `${c.poll.question.text} ${c.poll.question.answers[won]}`; }
+/** Make a task of what came out, and keep that it came from here. Null when it is made, else why not. */
+export async function makeOfPoll(scope: CollabScope, c: Counted, title: string, to: Actor | null): Promise<string | null> {
+  const made = await makeTask(scope, { title, to, notes: `From the poll “${c.poll.question.text}”. ${outcomeWords(c.poll.question, c.tally)}` });
+  if ("why" in made) return made.why;
+  try { if (scope.self && (await writeAsked(scope, [{ op: "set", id: madeKey(c.poll.id, scope.self.id, randomWord(10)), value: madeValue({ task: made.id, title }) }])).size) return null; } catch { /* said below */ }
+  // It is on the board: saying "not made" would make somebody do it twice.
+  toast("The task is on the board, but this poll could not note it.", { icon: "warn" });
+  return null;
+}
+
 // ------------------------------------------------------------------ while Home is not in front
 
 /** How many Homes are on screen: a new poll shows there, so the line below would only say it twice. */
 export const homesUp = { n: 0 };
 /** A teammate asked something just now: one quiet line, with the way there. Not while Mini is locked or shown to others. */
 function tell(scope: CollabScope, entries: readonly CoreEntry[]): void {
-  if (activeTeamScope.peek()?.key !== scope.key || pollsSheet.peek() || homesUp.n || lockedNow.peek() || audienceContext.peek().presenting || !mayAnswer(scope)) return;
+  const held = () => activeTeamScope.peek()?.key !== scope.key || pollsSheet.peek() || homesUp.n || lockedNow.peek() || audienceContext.peek().presenting || !mayAnswer(scope);
+  if (held()) return;
   for (const e of entries) {
     const p = parsePoll(e);
-    // One that was put back, or opened again, was told before.
-    if (!p || p.by === scope.self?.id || p.closed || Date.now() - p.asked > 60_000) continue;
-    toast(`${p.byName} asks: ${p.question.text}`, { icon: "chat", action: "Answer", onAction: () => openPolls(scope, { at: p.key }), private: true, alsoOnPage: true });
+    if (!p || p.by === scope.self?.id || p.closed || !justAsked(p)) continue;
+    withName(scope, p.by, p.byName, (name) => { if (!held()) toast(`${name} asks: ${p.question.text}`, { icon: "chat", action: "Answer", onAction: () => openPolls(scope, { at: p.key }), private: true, alsoOnPage: true }); });
   }
 }
 let wired = false;
-export function wirePolls(): void { if (!wired) { wired = true; askedNews.add(tell); } }
+export function wirePolls(): void { if (!wired) { wired = true; askedNews.add(tell); closesWithPlace(pollsSheet, closePolls); } }
 
 /** For tests: forget everything this window holds. */
-export function resetPollsForTests(): void { making.value = new Map(); sending.clear(); homesUp.n = 0; wanted.clear(); drafts.clear(); pollsSheet.value = null; book.value = readBook() ?? []; }
+export function resetPollsForTests(): void { making.value = new Map(); sending.clear(); homesUp.n = 0; wanted.clear(); drafts.clear(); pollsSheet.value = null; seen.again(); }

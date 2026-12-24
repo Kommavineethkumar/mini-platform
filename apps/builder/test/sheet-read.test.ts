@@ -139,7 +139,7 @@ describe(".xlsx", () => {
 });
 
 describe("columns", () => {
-  const typed = (cells: string[], header = "Thing", lang = "en-GB") => inferColumns([[header], ...cells.map((c) => [c])], lang)[0]!;
+  const typed = (cells: string[], header = "Thing", lang = "en-GB") => inferColumns([[header], ...cells.map((c) => [c])], lang)[0];
   it("tells what a column holds", () => {
     expect(typed(["ann@acme.com", "bo@x.co.uk"]).type).toBe("email");
     expect(typed(["https://acme.com/x", "www.acme.com"]).type).toBe("url");
