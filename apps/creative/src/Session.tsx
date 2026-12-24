@@ -2173,7 +2173,7 @@ function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly { id: 
     const now = r.get(id)?.value;
     if (now?.t !== "card") continue;
     const gone = removalOf(entries, id);
-    const answered = gone.some((o) => { const v = r.get(o.id)?.value; return v !== undefined && (v.t === "task" || v.t === "look" || (v.t !== "card" && "by" in v && v.by?.id !== me)); });
+    const answered = gone.some((o) => { const v = r.get(o.id)?.value; return v !== undefined && (v.t === "task" || v.t === "asklook" || (v.t !== "card" && "by" in v && v.by?.id !== me)); });
     if (answered || now.text !== card.text || now.lane !== card.lane || (now.label ?? null) !== (card.label ?? null)) kept++;
     else { ops.push(...gone); ids.push(id); }
   }
@@ -3166,7 +3166,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   });
   const cardTaskNow = useRef<CardTasks | null>(null);
   cardTaskNow.current = cardTasks.value;
-  // Asks to look (looks.ts): given down to the cards, and the dialog that asks someone.
+  // Asks to look (askLook.ts): given down to the cards, and the dialog that asks someone.
   const looks = useLooks({
     room, entries, all: rs.entries, ready: ready && rs.room === room, me, readonly: rs.readOnly, unsent, keyOf: (look) => unsentKey(opening.session, `k:${look}`),
     track, failed, offerUndo, dropUndo, said: setSaid, lost: (id, text, reason) => setDrafts((previous) => [...previous, { id, text, reason }]),
@@ -3643,7 +3643,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // A card may stand behind a search, or in a closed stack.
   const uncover = (card: string | undefined) => { const top = card && stacks?.under.get(card); setFind(NO_FIND); if (top) setOpenStacks((was) => new Set(was).add(top)); };
   useLanding({ to: landing, ready, board, narrow, showLane, lanesRef, light, before: () => { if (landing && "card" in landing) uncover(landing.card); } });
-  // The next card this person was asked to look at (looks.ts).
+  // The next card this person was asked to look at (askLook.ts).
   useLanding({ to: looks.to, ready, board, narrow, showLane, lanesRef, light, before: () => { if (looks.to && "card" in looks.to) uncover(looks.to.card); } });
   // A link to one card, from another app: found again behind a search or in a closed stack, or said to be gone.
   useLanding({

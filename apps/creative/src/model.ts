@@ -6,7 +6,7 @@
 
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
-import { lookInPlace, lookProblem, LOOK_PREFIX, type Look } from "./lookItems";
+import { lookInPlace, askLookProblem, ASK_LOOK_PREFIX, type AskLook } from "./lookItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
@@ -245,7 +245,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark | Look;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark | AskLook;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -297,8 +297,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "answer") return x.changed === undefined || x.changed === null || isChangedMark(x.changed) ? answerProblem(x) : "The answer's Builder mark cannot be read.";
   // The task a card became (cardTasks.ts).
   if (x.t === "task") return cardTaskProblem(x);
-  // Someone asked to look at a card or the session (looks.ts).
-  if (x.t === "look") return lookProblem(x);
+  // Someone asked to look at a card or the session (askLook.ts).
+  if (x.t === "asklook") return askLookProblem(x);
   // Writing round (Labs; round.ts): when it starts and ends, and who started it.
   if (x.t === "round") return roundProblem(x);
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
@@ -419,7 +419,7 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (((value as { t?: unknown }).t === "task") !== id.startsWith(CARD_TASK_PREFIX)) return id.startsWith(CARD_TASK_PREFIX) ? "This place holds the task a card became." : "A card's task has its own place in a session.";
   if ((value as { t?: unknown }).t === "task" && id !== cardTaskId((value as CardTask).card)) return "A card's task has its own place in a session.";
   // An ask to look lives at the one place it has for that card and person, and those places hold nothing else.
-  if (((value as { t?: unknown }).t === "look") !== id.startsWith(LOOK_PREFIX) || (id.startsWith(LOOK_PREFIX) && !lookInPlace(id, value as Look))) return "An ask to look has its own place in a session.";
+  if (((value as { t?: unknown }).t === "asklook") !== id.startsWith(ASK_LOOK_PREFIX) || (id.startsWith(ASK_LOOK_PREFIX) && !lookInPlace(id, value as AskLook))) return "An ask to look has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -543,7 +543,7 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || (e.value.t === "look" && e.value.card !== undefined)) {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || (e.value.t === "asklook" && e.value.card !== undefined)) {
       const card = e.value.card as string;
       let list = idx.get(card);
       if (!list) {
@@ -788,7 +788,7 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "look") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "asklook") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 

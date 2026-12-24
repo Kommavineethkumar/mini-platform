@@ -13,7 +13,7 @@ import { AskDialog, LooksContext, type LooksBoard } from "./CardLooks";
 import { readPeople } from "./CardTask";
 import { inPlace, LIST_PEOPLE, taskPlace } from "./cardTasks";
 import type { Landing } from "./landing";
-import { already, lookId, looksOf, NO_LOOKS, WHOLE, type Look, type LookView, type Looks } from "./askLook";
+import { already, lookId, looksOf, NO_LOOKS, WHOLE, type AskLook, type LookView, type Looks } from "./askLook";
 import { oneLine, type Entry, type Item, type Person } from "./model";
 import { explain, type Room } from "./rooms";
 import type { Removed } from "./undo";
@@ -22,7 +22,7 @@ export const LooksProvider = LooksContext.Provider;
 const PEOPLE_MS = 15_000;
 export const LOOK_LOST = "You are not asked to look at this any more, so your words were not sent. Copy them if you still need them.";
 const codeOf = (e: unknown): string => String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
-const isLook = (e: { value: Item } | undefined): e is { value: Look; seq: number; id: string; at: number } => e?.value.t === "look";
+const isLook = (e: { value: Item } | undefined): e is { value: AskLook; seq: number; id: string; at: number } => e?.value.t === "asklook";
 
 export interface UseLooks {
   room: Room<Item> | null;
@@ -103,7 +103,7 @@ export function useLooks(o: UseLooks): { value: LooksBoard; dialog: preact.Compo
     if (card !== null && room.get(card)?.value.t !== "card") return no("the card is not on the board any more.");
     const id = lookId(card, who.id), there = room.get(id);
     if (isLook(there) && !there.value.answer) return already(there.value, me.id);
-    const value: Look = { t: "look", ...(card !== null ? { card } : {}), to: { id: who.id, name: who.name }, ...(words ? { note: words } : {}), by: { id: me.id, name: me.name }, at: Date.now() };
+    const value: AskLook = { t: "asklook", ...(card !== null ? { card } : {}), to: { id: who.id, name: who.name }, ...(words ? { note: words } : {}), by: { id: me.id, name: me.name }, at: Date.now() };
     try {
       const saved = await track(room.update(id, value, { ifSeq: there?.seq ?? 0 }));
       // Kept on this device only, so nobody can see it: it is not an ask yet.
@@ -179,7 +179,7 @@ export function useLooks(o: UseLooks): { value: LooksBoard; dialog: preact.Compo
   };
   const dialog = asking && asking.room === o.room && place ? (
     <AskDialog key={asking.card ?? WHOLE} about={asking.card === null ? null : asking.about} me={o.me.id} people={people}
-      asked={o.all.filter((e): e is LookView => e.value.t === "look" && (e.value.card ?? null) === asking.card)}
+      asked={o.all.filter((e): e is LookView => e.value.t === "asklook" && (e.value.card ?? null) === asking.card)}
       gone={asking.card !== null && o.ready && !o.all.some((e) => e.id === asking.card)} readonly={o.readonly} ask={ask} onClose={close} />
   ) : null;
   return { value, dialog, to };

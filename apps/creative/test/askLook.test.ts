@@ -1,14 +1,14 @@
 // Ask for a look, in words and order (src/askLook.ts), what the list of sessions says of it, and what a session's room takes.
 import { describe, expect, it } from "vitest";
-import { askable, askedText, linesOf, lookId, looksOf, nextLook, NO_LOOKS, WHOLE, type Look } from "../src/askLook";
+import { askable, askedText, linesOf, lookId, looksOf, nextLook, NO_LOOKS, WHOLE, type AskLook } from "../src/askLook";
 import { removalOf, validItem, type Entry, type Item } from "../src/model";
 import { waitingIn } from "../src/waitingFor";
 
 const ASHA = { id: "u_asha", name: "Asha" }, BEN = { id: "u_ben", name: "Ben" }, CY = { id: "u_cy", name: "Cy" };
 const card = (id: string, o: object = {}): Entry<Item> => ({ id, value: { t: "card", text: `Card ${id}`, lane: "ideas", by: ASHA, at: 10, ...o } });
-const look = (on: string | null, at: number, o: Partial<Look> = {}): Entry<Item> => {
+const look = (on: string | null, at: number, o: Partial<AskLook> = {}): Entry<Item> => {
   const to = o.to ?? BEN;
-  return { id: lookId(on, to.id), value: { t: "look", ...(on ? { card: on } : {}), to, by: ASHA, at, ...o } };
+  return { id: lookId(on, to.id), value: { t: "asklook", ...(on ? { card: on } : {}), to, by: ASHA, at, ...o } };
 };
 const must = <T,>(x: T | undefined): T => { if (x === undefined) throw new Error("Missing"); return x; };
 const list = (entries: Entry<Item>[], me: string, looked: number | null) => waitingIn({ entries, kind: "brainstorm", me, looked, now: 1000 });
@@ -18,9 +18,9 @@ describe("what a session's room takes", () => {
     const e = look("a", 20, { note: "The price" });
     expect(validItem(e.id, e.value)).toBeNull();
     expect(validItem(look(null, 20).id, look(null, 20).value)).toBeNull();
-    expect(validItem("look:a:u_cy", e.value)).not.toBeNull();
+    expect(validItem("asklook:a:u_cy", e.value)).not.toBeNull();
     expect(validItem("x", e.value)).not.toBeNull();
-    expect(validItem("look:a:u_asha", card("a").value)).not.toBeNull();
+    expect(validItem("asklook:a:u_asha", card("a").value)).not.toBeNull();
     for (const bad of [{ extra: 1 }, { note: " " }, { note: "x".repeat(201) }, { answer: {} }, { answer: { at: 1, change: "" } }, { to: { ...BEN, email: "b@x" } }]) {
       expect(validItem(e.id, { ...e.value, ...bad })).not.toBeNull();
     }

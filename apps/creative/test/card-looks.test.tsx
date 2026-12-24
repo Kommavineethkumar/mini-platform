@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { lookId, type Look } from "../src/askLook";
+import { lookId, type AskLook } from "../src/askLook";
 import type { Entry, Item, Person } from "../src/model";
 import { landOn } from "../src/landing";
 import { sharedRoom } from "./support/sharedRoom";
@@ -26,7 +26,7 @@ const { Session } = await import("../src/Session");
 
 const ASHA = { id: "u_asha", name: "Asha" }, BEN = { id: "u_ben", name: "Ben" }, CY = { id: "u_cy", name: "Cy" };
 const card = (id: string, o: object = {}): Entry<Item> => ({ id, value: { t: "card", text: `Card ${id}`, lane: "ideas", by: ASHA, at: 10, ...o } });
-const look = (on: string | null, at = 20, o: Partial<Look> = {}): Entry<Item> => ({ id: lookId(on, (o.to ?? BEN).id), value: { t: "look", ...(on ? { card: on } : {}), to: BEN, by: ASHA, at, ...o } });
+const look = (on: string | null, at = 20, o: Partial<AskLook> = {}): Entry<Item> => ({ id: lookId(on, (o.to ?? BEN).id), value: { t: "asklook", ...(on ? { card: on } : {}), to: BEN, by: ASHA, at, ...o } });
 
 let root: HTMLDivElement;
 beforeEach(() => { localStorage.clear(); fx.toast.mockClear(); fx.people = async () => ({ people: [ASHA, BEN, CY] }); root = document.body.appendChild(document.createElement("div")); });
@@ -71,7 +71,7 @@ describe("asking", () => {
     await act(async () => { go.click(); go.click(); });
     await settle();
     expect(dialog()).toBeNull();
-    expect(shared.value(lookId("a", BEN.id))).toEqual({ t: "look", card: "a", to: BEN, note: "Is the price right?", by: ASHA, at: expect.any(Number) });
+    expect(shared.value(lookId("a", BEN.id))).toEqual({ t: "asklook", card: "a", to: BEN, note: "Is the price right?", by: ASHA, at: expect.any(Number) });
     expect(lines(on("a"))).toEqual(["Waiting for Ben: Is the price right?"]);
   });
   it("keeps the words and asks nobody when the ask fails, offline and refused", async () => {
@@ -107,7 +107,7 @@ describe("asking", () => {
     await shared.write([{ op: "set", ...look("a", 22, { by: CY }) }]);
     await act(async () => { let_go(); await theirs; });
     await settle();
-    expect((shared.value(lookId("a", BEN.id)) as Look).by).toEqual(CY);
+    expect((shared.value(lookId("a", BEN.id)) as AskLook).by).toEqual(CY);
     expect(alerts()).toContain("Cy already asked Ben to look at this.");
   });
   it("offers to read the people again when that failed, and says so when nobody else is here", async () => {
@@ -196,7 +196,7 @@ describe("answering", () => {
     await press(named(on("a"), "Send"));
     expect(alerts()).toContain("Your answer was not sent: The team's Portal did not answer.");
     expect(on("a").querySelector("textarea")?.value).toBe("Shorter");
-    expect((shared.value(lookId("a", BEN.id)) as Look).answer).toBeUndefined();
+    expect((shared.value(lookId("a", BEN.id)) as AskLook).answer).toBeUndefined();
   });
   it("two people who answer at the same moment both keep their words", async () => {
     const shared = sharedRoom([card("a"), look("a"), look("a", 21, { to: CY })]);

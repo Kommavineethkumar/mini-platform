@@ -11,13 +11,13 @@
 // - A Creative that does not know asks leaves them out: its board is as it was.
 //
 // Everything here is pure; useLooks.tsx writes, CardLooks.tsx draws.
-import { lookProblem, type Look } from "./lookItems";
+import { askLookProblem, type AskLook } from "./lookItems";
 import type { Entry, Item, Person } from "./model";
 
 export * from "./lookItems";
 
 /** An ask as the board shows it. */
-export interface LookView { id: string; value: Look }
+export interface LookView { id: string; value: AskLook }
 export interface Looks {
   /** The asks about each card that is there, first one first; those about the whole session are under `WHOLE`. */
   on: ReadonlyMap<string, readonly LookView[]>;
@@ -34,7 +34,7 @@ const text = (l: Looks): string => JSON.stringify([...l.on.values()]);
 
 /** The session's asks. `last` is handed back when none of them changed, so a vote redraws none of it. */
 export function looksOf(entries: readonly Entry<Item>[], me: string, last: Looks = NO_LOOKS): Looks {
-  const found = entries.filter((e): e is LookView => e.value.t === "look" && lookProblem(e.value as unknown as Record<string, unknown>) === null);
+  const found = entries.filter((e): e is LookView => e.value.t === "asklook" && askLookProblem(e.value as unknown as Record<string, unknown>) === null);
   if (found.length === 0) return NO_LOOKS;
   const cards = new Set(entries.flatMap((e) => (e.value.t === "card" ? [e.id] : [])));
   const on = new Map<string, LookView[]>();
@@ -69,7 +69,7 @@ export function askedText(mine: readonly LookView[]): string {
 }
 
 /** Why someone who has not answered yet is not asked twice. */
-export const already = (l: Look, me: string): string => `${l.by.id === me ? "You" : l.by.name} already asked ${l.to.name} to look at this.`;
+export const already = (l: AskLook, me: string): string => `${l.by.id === me ? "You" : l.by.name} already asked ${l.to.name} to look at this.`;
 
 /** The answers to this person's asks that came in after `since`, first one first. */
 export const answersSince = (l: Looks, me: string, since: number): LookView[] =>

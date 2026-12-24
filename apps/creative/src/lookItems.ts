@@ -1,4 +1,4 @@
-// Ask for a look (looks.ts): what one ask is in a session's room, and where it is kept. Kept apart from looks.ts so the model can
+// Ask for a look (askLook.ts): what one ask is in a session's room, and where it is kept. Kept apart from looks.ts so the model can
 // check these items without importing the rest, as answerItems.ts is.
 import type { Person } from "./model";
 
@@ -7,11 +7,11 @@ import type { Person } from "./model";
  * entry of its own at `lookId`, one for each card and person, so two people answering at once never write over each other.
  * `answer`: what the one who was asked said; without `change` it looks good to them.
  */
-export interface Look { t: "look"; card?: string; to: Person; note?: string; by: Person; at: number; answer?: LookAnswer }
+export interface AskLook { t: "asklook"; card?: string; to: Person; note?: string; by: Person; at: number; answer?: LookAnswer }
 export interface LookAnswer { at: number; change?: string }
 
-export const LOOK_PREFIX = "look:";
-export const lookId = (card: string | null, person: string): string => `${LOOK_PREFIX}${card ?? ""}:${person}`;
+export const ASK_LOOK_PREFIX = "asklook:";
+export const lookId = (card: string | null, person: string): string => `${ASK_LOOK_PREFIX}${card ?? ""}:${person}`;
 /** The longest line of what to look at, and the longest answer (as long as a card). */
 export const LOOK_NOTE_MAX = 200;
 export const LOOK_CHANGE_MAX = 500;
@@ -23,7 +23,7 @@ const isText = (x: unknown, max: number): boolean => typeof x === "string" && x.
 const only = (x: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(x).every((k) => keys.includes(k));
 
 /** Why a value cannot be stored as an ask; null when it can. (`by` and `at` are checked by the model.) Strict: nothing else rides along. */
-export function lookProblem(x: Record<string, unknown>): string | null {
+export function askLookProblem(x: Record<string, unknown>): string | null {
   if (!only(x, KEYS)) return BAD;
   if (x.card !== undefined && !isText(x.card, 256)) return "The ask does not say which card it is about.";
   if (!isRecord(x.to) || !only(x.to, ["id", "name"]) || !isText(x.to.id, 256) || !isText(x.to.name, 120)) return "The ask does not say who is asked.";
