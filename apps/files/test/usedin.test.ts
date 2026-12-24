@@ -8,7 +8,7 @@ import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
 const NOTE = { one: "note", many: "notes" };
-const act = (ns: string, tail: "used" | "moved", o: Record<string, unknown> = {}) => ({ id: `${ns}.file.${tail}.v1`, appId: `dev.mini.${ns}`, appName: ns[0]!.toUpperCase() + ns.slice(1), sideEffect: tail === "used" ? "none" : "local", handler: "worker", ...o });
+const act = (ns: string, tail: "used" | "moved", o: Record<string, unknown> = {}) => ({ id: `${ns}.file.${tail}.v1`, appId: `dev.mini.${ns}`, appName: ns.slice(0, 1).toUpperCase() + ns.slice(1), sideEffect: tail === "used" ? "none" : "local", handler: "worker", ...o });
 const use = (id: string, path = "a.md", o: Record<string, unknown> = {}) => ({ path, id, title: id, how: "names", open: { view: "main", params: { noteId: id } }, ...o });
 const ok = (output: unknown) => ({ status: "ok", output });
 const client = (answers: Record<string, (input: never) => unknown>, o: { askMs?: number; actions?: unknown[] } = {}) => {

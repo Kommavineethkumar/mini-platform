@@ -52,12 +52,12 @@ export function IndexTabs({ apps, onOpen }: { apps: readonly AppUses[]; onOpen: 
         requestAnimationFrame(() => { if (next) tab(next)?.focus({ preventScroll: true }); });
       }}>More<span class="used-count">{more}</span></button>}
     </div>
-    {app && <div key={app.appId} id={`${id}-slip`} class="used-slip" role="group" aria-label={`In ${app.appName}`}>
+    {app && <section key={app.appId} id={`${id}-slip`} class="used-slip" aria-label={`In ${app.appName}`}>
       <ul>{app.uses.map((use) => <li key={`${use.id}\n${use.path}`}><button type="button" class="used-place" onClick={() => onOpen(app, use)}>
         <Icon name={use.how === "shows" ? "image" : use.how === "runs" ? "play" : "link"} size={13} />
         <span class="used-what"><strong>{use.title}</strong><span>{placeWords(use)}</span></span>
       </button></li>)}</ul>
       {rest > 0 && <p class="used-rest">And {rest.toLocaleString("en-US")} more in {app.appName}.</p>}
-    </div>}
+    </section>}
   </section>;
 }

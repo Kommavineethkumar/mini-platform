@@ -100,7 +100,7 @@ describe("the tabs on a file", () => {
     await mount();
     await open("Pictures", "a b.png");
     expect(tabs().map((t) => [...t.querySelectorAll(".used-app, .used-count, .sr-only")].map((s) => s.textContent))).toEqual([["Notes", "2", "2 notes"]]);
-    const tab = tabs()[0]!;
+    const tab = tabs()[0] as HTMLElement;
     expect(tab.getAttribute("aria-expanded")).toBe("false");
     await click(tab);
     expect(tab.getAttribute("aria-expanded")).toBe("true");
@@ -109,7 +109,7 @@ describe("the tabs on a file", () => {
     await click(places[1]);
     expect(sdk.openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n_1", line: 1 } });
     // Escape puts the slip away and leaves the keyboard on its tab.
-    await act(() => { places[1]!.focus(); places[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await act(() => { places[1]?.focus(); places[1]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(root.querySelector(".used-slip")).toBeNull();
     expect(document.activeElement).toBe(tabs()[0]);
   });

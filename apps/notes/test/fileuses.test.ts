@@ -37,10 +37,11 @@ describe("where a note points at a file", () => {
     expect(refs("Fill in budget.csv today", "budget.csv")).toEqual([["budget.csv", "names", 0, "budget.csv", "loose"]]);
     expect(refs("The Plan is good", "Plan")).toEqual([]);
   });
+  const firstLine = (text: string, path: string) => fileRefs(text, [path]).slice(0, 1).map((r) => refLine(text, r)).join();
   it("tells the line as words", () => {
     const text = "- [ ] Read [the plan](docs/plan.md) **first**\n";
-    expect(refLine(text, fileRefs(text, ["docs/plan.md"])[0]!)).toBe("Read the plan first");
-    const long = `${"word ".repeat(80)}docs/plan.md ${"more ".repeat(80)}`, line = refLine(long, fileRefs(long, ["docs/plan.md"])[0]!);
+    expect(firstLine(text, "docs/plan.md")).toBe("Read the plan first");
+    const long = `${"word ".repeat(80)}docs/plan.md ${"more ".repeat(80)}`, line = firstLine(long, "docs/plan.md");
     expect(line).toContain("docs/plan.md");
     expect(line.length).toBeLessThan(170);
   });

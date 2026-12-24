@@ -11,13 +11,15 @@ const recipe: Recipe = {
   id: "tidy-up", title: "Tidy up", description: "", icon: "wand", category: "other", prompt: "Look in {{folder}}", steps: [], apps: [], actions: [], mode: "ask",
   inputs: [{ name: "folder", label: "Folder", type: "folder" }, { name: "file", label: "File", type: "path" }, { name: "say", label: "Words", type: "text" }],
 };
+/** The workspace, as a saved input writes it. */
+const WS = ["$", "{workspace}"].join("");
 const routine = (id: string, inputs: Record<string, string>, o: Partial<Routine> = {}): Routine => ({
   id, recipeId: "tidy-up", label: `Routine ${id}`, inputs, schedule: { kind: "daily", at: "09:00" }, tzOffsetMinutes: 0, notify: "toast", allow: [], enabled: true, createdAt: 1, updatedAt: 1, nextSlot: 77, ...o,
 });
 function library() {
   const f = fakeCtx({ actor: FILES as never });
   f.store.set(KEY.recipe + recipe.id, recipe);
-  for (const r of [routine("rt_a", { folder: "docs/plans", say: "docs/plans" }), routine("rt_b", { folder: ".", file: "${workspace}/docs/plans/a.md" }), routine("rt_c", { folder: "docs" })]) f.store.set(KEY.routine + r.id, r);
+  for (const r of [routine("rt_a", { folder: "docs/plans", say: "docs/plans" }), routine("rt_b", { folder: ".", file: `${WS}/docs/plans/a.md` }), routine("rt_c", { folder: "docs" })]) f.store.set(KEY.routine + r.id, r);
   return f;
 }
 const saved = (f: ReturnType<typeof library>, id: string) => f.store.get(KEY.routine + id) as Routine;
@@ -36,12 +38,12 @@ describe("routines and the files they run on", () => {
     const f = library(), input = { moves: [{ from: "docs/plans", to: "work/Plans 2026" }] }, other = JSON.stringify(saved(f, "rt_c"));
     expect(await worker["recipes.file.moved.v1"](input, f.ctx)).toEqual({ changed: 2, noun: { one: "routine", many: "routines" } });
     expect(saved(f, "rt_a")).toMatchObject({ inputs: { folder: "work/Plans 2026", say: "docs/plans" }, nextSlot: 77, enabled: true });
-    expect(saved(f, "rt_b").inputs).toEqual({ folder: ".", file: "${workspace}/work/Plans 2026/a.md" });
+    expect(saved(f, "rt_b").inputs).toEqual({ folder: ".", file: `${WS}/work/Plans 2026/a.md` });
     expect(JSON.stringify(saved(f, "rt_c"))).toBe(other);
     expect(f.caps.some((c) => c.capability === "schedule")).toBe(false);
     expect(await worker["recipes.file.moved.v1"](input, f.ctx)).toMatchObject({ changed: 0 });
     await worker["recipes.file.moved.v1"]({ moves: [{ from: "work/Plans 2026", to: "docs/plans" }] }, f.ctx);
-    expect(saved(f, "rt_b").inputs.file).toBe("${workspace}/docs/plans/a.md");
+    expect(saved(f, "rt_b").inputs.file).toBe(`${WS}/docs/plans/a.md`);
   });
 
   it("answers nobody but Files acting for the person", async () => {
