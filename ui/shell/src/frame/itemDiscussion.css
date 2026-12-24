@@ -9,6 +9,8 @@
 .idisc-with svg { flex: none; }
 .idisc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
 .idisc-acts:empty { display: none; }
+/* Under the title and its Close button there is the sheet's whole width, and two buttons fit in it side by side. */
+.idisc-name > .idisc-acts { margin-inline-end: calc(-1 * (var(--hit-sm) + var(--sp-1))); }
 .idisc-quiet { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .idisc-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .idisc-note { flex: none; padding: var(--sp-2) var(--sp-3) 0; }

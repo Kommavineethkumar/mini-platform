@@ -8,7 +8,7 @@ import type { Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
 import { announce } from "../state/announce";
 import { ANSWERS_MAX, ANSWER_MAX, QUESTION_MAX, answerWords, askedOf, isLook, myPicks, namesOf, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
-import { ask, askDraft, closeQuestion, findAsked, keepAsk, loadPicks, making, pick, picks, reopenQuestion, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
+import { ask, askDraft, closeQuestion, findAsked, keepAsk, loadPicks, making, pick, picks, lookOn, reopenQuestion, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
 import { draftOf, keepDraft, learnNames, nameFor, type Thread } from "../state/itemThread";
 import { toast } from "../state/store";
 import { placeOf, setDecided, type NameOf } from "./ItemOutcomes";
@@ -45,6 +45,8 @@ export function QuestionCard({ m, q, t, decided, nameOf, onWrite, children }: { 
   const told = tallyOf(m, q, room?.entries.values() ?? [], Date.now()), tally = me && pressedNow && told.open ? withMine(told, me, pressedNow) : told;
   const mine = myPicks(tally, me), can = known && t.canWrite && !!me && tally.open;
   const mineToClose = t.canWrite && m.from === `user:${me}`;
+  // The line at the top (LookLine) tells whoever asked for a look who it waits for, so it is not said here again.
+  const saidAbove = mineToClose && lookOn(t, Date.now())?.m.id === m.id;
   // Who was asked by name and has not answered. A question that names nobody waits for nobody.
   const left = tally.open ? askedOf(m).filter((who) => who !== me && !myPicks(tally, who).length) : [];
   const strangers = [...new Set([...tally.picked.flat(), ...left])].filter((who) => who !== me).map((who) => `user:${who}`).filter((a) => !nameFor(t.names, a)).join(" ");
@@ -89,8 +91,8 @@ export function QuestionCard({ m, q, t, decided, nameOf, onWrite, children }: { 
             </div>}</li>;
         })}
       </ul>
-      {can && !mine.length && <p class="idisc-quiet">{`${q.several ? "Pick one or several." : "Pick one."} Everyone in ${placeOf(t)} sees who picked what.`}</p>}
-      {known && left.length > 0 && <p class="idisc-quiet">{`Waiting for ${namesOf(left, me, nameOf)}.`}</p>}
+      {can && !mine.length && !saidAbove && <p class="idisc-quiet">{`${q.several ? "Pick one or several." : "Pick one."} Everyone in ${placeOf(t)} sees who picked what.`}</p>}
+      {known && left.length > 0 && !saidAbove && <p class="idisc-quiet">{`Waiting for ${namesOf(left, me, nameOf)}.`}</p>}
       {can && isLook(m, q) && mine.includes(1) && !mineToClose && <Button size="sm" onClick={() => onWrite([{ address: m.from as Person["address"], name: nameOf(m.from) }])}>Say what to change</Button>}
       {room?.status === "failed" && <p class="idisc-quiet" role="status">{known ? "What people picked may not be up to date." : "Mini cannot show what people picked right now."} <Button size="sm" kind="ghost" onClick={() => void loadPicks(scope)}>Try again</Button></p>}
       {known && !tally.open && <p class="idisc-quiet">{resultWords(q, tally)}</p>}

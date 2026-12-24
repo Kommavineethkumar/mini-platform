@@ -885,7 +885,8 @@ describe("asking for a look", () => {
     expect(top()).toEqual(["Waiting for Priya and Dev."]);
     await wrote("u_priya", pickId(m.id, "u_priya"), pickValue(m, [0]));
     expect(top()).toEqual(["Looks good to Priya. Waiting for Dev."]);
-    expect(sheet().querySelector(".idisc-q")?.textContent).toContain("Waiting for Dev.");
+    // Said once: the line at the top has it, so the question under it does not say it again.
+    expect(sheet().querySelector(".idisc-q")?.textContent).not.toContain("Waiting for");
     // Reminding writes the comment and leaves sending it to the person.
     await click(button("Remind Dev…", sheet()));
     expect([box().value, document.activeElement]).toEqual(["@Dev Can you take a look?", box()]);
