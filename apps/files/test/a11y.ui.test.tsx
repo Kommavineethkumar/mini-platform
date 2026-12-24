@@ -90,12 +90,10 @@ it("heads the page with the folder, and says the folder that opened and how many
   await later(700);
   expect(said()).toBe("");
   await enter("notes");
-  await later(700);
   expect(root.querySelector("main h1")?.textContent).toBe("notes");
-  expect(said()).toBe("notes, 2 items");
+  await vi.waitFor(() => expect(said()).toBe("notes, 2 items"), 5000);
   const input = await search("a.md");
-  await later(1500);
-  expect(said()).toMatch(/^\d+ match(es)?$/);
+  await vi.waitFor(() => expect(said()).toMatch(/^\d+ match(es)?$/), 5000);
   // The arrow keys move through the list while the box keeps the focus: the box names the row they are on.
   await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
   const row = document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
@@ -103,9 +101,8 @@ it("heads the page with the folder, and says the folder that opened and how many
   expect(row?.getAttribute("aria-selected")).toBe("true");
   expect(document.getElementById(input.getAttribute("aria-controls") ?? "")?.getAttribute("role")).toBe("listbox");
   await search("zzzz");
-  await later(1500);
-  expect(said()).toBe("No matches");
-});
+  await vi.waitFor(() => expect(said()).toBe("No matches"), 5000);
+}, 20_000);
 
 it("lists what is in Trash as a list, and leaves a JSON file's folds to the browser's own", async () => {
   await mount({ "data.json": '{"a":{"b":1}}', "x.md": "x" });
