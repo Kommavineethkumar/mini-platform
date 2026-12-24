@@ -15,7 +15,7 @@
 // So a running task is two entries and a finished one is one, with its connectors, edits and pins dropped.
 
 import { chatBoard } from "./chatBoard";
-import { cardWords, type CardFace, type Cell, type Measure as CardMeasure } from "@mini/boardkit";
+import { cardWords, check, type CardFace, type Cell, type Measure as CardMeasure, type Step } from "@mini/boardkit";
 import { COLLAB_LIMITS } from "@mini/types";
 import { approxCardMeasure, CARD_FIELDS, cardOf, fieldWords, type CardField } from "./cards";
 import { between } from "./fractional";
@@ -59,6 +59,8 @@ export interface LiveBoardDoc {
   task: string;
   title: string;
   owner?: string;
+  /** The name of an agent from outside Mini (outside.ts). Absent: Mini's own Agent. */
+  agent?: string;
   status: "active" | "complete";
   steps: LiveStep[];
   ideas?: Array<{ id: string; text: string; from?: string }>;
@@ -123,6 +125,7 @@ export function validDoc(value: unknown): string | null {
   if (!isKey(value.task)) return "the task id is missing or not usable";
   if (!isText(value.title, MAX_TITLE)) return "the title is missing or too long";
   if (!optText(value.owner, MAX_TITLE)) return "the owner is not a name";
+  if (!optText(value.agent, MAX_TITLE)) return "the agent is not a name";
   if (value.status !== "active" && value.status !== "complete") return "unknown status";
   if (!isList(value.steps, MAX_STEPS)) return `the steps are missing or more than ${MAX_STEPS}`;
   for (const s of value.steps) {
@@ -187,7 +190,7 @@ export interface Pin { text: string; step?: string; shape?: ShapeId; at: number;
 export interface TaskEntry {
   v: 1; kind: "task";
   frame: Wrote;
-  title: string; owner?: string; status: "active" | "complete";
+  title: string; owner?: string; agent?: string; status: "active" | "complete";
   /** Step id to its shape, in the doc's order. */
   steps: Record<string, Wrote>;
   /** "<from step>><to step>" (and "note:<key>") to its connector. Dropped when the task completes. */
@@ -204,12 +207,18 @@ export interface TaskEntry {
   drawing?: 1;
 }
 export interface FocusEntry { v: 1; kind: "focus"; step: string; at: number }
-export type LiveEntry = TaskEntry | FocusEntry;
+/** What an agent from outside Mini has described on a board so far (outside.ts): its later calls hold only what changed. A Canvas from before it leaves the entry alone. */
+export interface OutsideEntry { v: 1; kind: "outside"; agent: string; title: string; board: LivePicture & { steps?: Step[] }; done?: 1 }
+export type LiveEntry = TaskEntry | FocusEntry | OutsideEntry;
 
 export const taskKey = (task: string): string => `t:${task}`;
 export const focusKey = (task: string): string => `c:${task}`;
+export const outsideKey = (task: string): string => `d:${task}`;
 export const taskOfKey = (key: string): string | null => (key.startsWith("t:") ? key.slice(2) : null);
 export const isTaskEntry = (v: unknown): v is TaskEntry => isObj(v) && v.kind === "task";
+export const isOutsideEntry = (v: unknown): v is OutsideEntry => isObj(v) && v.kind === "outside";
+/** A teammate's Canvas may have written it: only a description that the kit finds sound is drawn from. */
+export const isDescription = (v: unknown): boolean => isObj(v) && check({ title: "Board", ...unmade(v) }).length === 0;
 export const isFocusEntry = (v: unknown): v is FocusEntry => isObj(v) && v.kind === "focus";
 
 const isWrote = (v: unknown): v is Wrote => Array.isArray(v) && v.length >= 3 && v.length <= 4 && isShapeId(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
@@ -219,8 +228,9 @@ const wroteMap = (v: unknown): boolean => v === undefined || (isObj(v) && Object
 export function validEntry(id: string, value: unknown): string | null {
   if (!isObj(value) || value.v !== 1) return "unknown live board entry";
   if (value.kind === "focus") return id.startsWith("c:") && isKey(value.step) && Number.isFinite(value.at) ? null : "not a focus entry";
+  if (value.kind === "outside") return id.startsWith("d:") && isText(value.agent, MAX_TITLE) && isText(value.title, MAX_TITLE) && isDescription(value.board) ? null : "not a description";
   if (value.kind !== "task" || !id.startsWith("t:")) return "unknown live board entry";
-  if (!isWrote(value.frame) || !isText(value.title, MAX_TITLE) || !optText(value.owner, MAX_TITLE)) return "not a task entry";
+  if (!isWrote(value.frame) || !isText(value.title, MAX_TITLE) || !optText(value.owner, MAX_TITLE) || !optText(value.agent, MAX_TITLE)) return "not a task entry";
   if (value.status !== "active" && value.status !== "complete") return "not a task entry";
   if (!isObj(value.steps) || !wroteMap(value.steps) || !wroteMap(value.lines) || !wroteMap(value.extra)) return "not a task entry";
   if (value.known !== undefined && !(Array.isArray(value.known) && value.known.every(isShapeId))) return "not a task entry";
@@ -229,6 +239,9 @@ export function validEntry(id: string, value: unknown): string | null {
   if (value.pins !== undefined && !(isObj(value.pins) && Object.values(value.pins).every((p) => isObj(p) && isText(p.text)))) return "not a task entry";
   return null;
 }
+
+/** Without the marks Mini keeps on each card, which no description may hold. */
+const unmade = (v: Record<string, unknown>): Record<string, unknown> => JSON.parse(JSON.stringify(v, (k, x: unknown) => (k === "made" ? undefined : x))) as Record<string, unknown>;
 
 /** FNV-1a over the text: small enough to keep per shape, and enough to tell "what I wrote" from "what is there". */
 function hash(text: string): number {
@@ -293,8 +306,8 @@ const moodOf = (d: LiveBoardDoc): CardFace["mood"] => {
   return d.status === "complete" || (d.steps.length > 0 && d.steps.every((s) => s.status === "done" || s.status === "skipped")) ? "done" : has("waiting_owner") ? "ask" : has("holding") ? "stop" : "work";
 };
 /** The frame's name: the Agent's mark first, so it reads as the Agent's at any zoom. */
-export const frameLabel = (d: Pick<LiveBoardDoc, "title" | "owner" | "status">): string =>
-  [`Agent · ${d.title.trim() || "Task"}`, ...(d.owner?.trim() ? [`for ${d.owner.trim()}`] : []), ...(d.status === "complete" ? ["Complete"] : [])].join(" · ").slice(0, MAX_TEXT);
+export const frameLabel = (d: Pick<LiveBoardDoc, "title" | "owner" | "agent" | "status">): string =>
+  [`${d.agent?.trim() || "Agent"} · ${d.title.trim() || "Task"}`, ...(d.owner?.trim() ? [`for ${d.owner.trim()}`] : []), ...(d.status === "complete" ? ["Complete"] : [])].join(" · ").slice(0, MAX_TEXT);
 
 // ---------------------------------------------------------------- placing
 
@@ -772,7 +785,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const livesOn = (id: ShapeId) => board.has(id) && !gone.has(id);
   const knownNow = [...known].filter(livesOn);
   const entry: TaskEntry = {
-    v: 1, kind: "task", frame: wrote(frameId, old?.frame), title: clip(doc.title, MAX_TITLE), ...(doc.owner?.trim() ? { owner: clip(doc.owner.trim(), MAX_TITLE) } : {}),
+    v: 1, kind: "task", frame: wrote(frameId, old?.frame), title: clip(doc.title, MAX_TITLE), ...(doc.owner?.trim() ? { owner: clip(doc.owner.trim(), MAX_TITLE) } : {}), ...(doc.agent?.trim() ? { agent: clip(doc.agent.trim(), MAX_TITLE) } : {}),
     status: doc.status, steps,
     // Kept past the end, so that a last drawing sent twice leaves those cards alone both times.
     ...(unanswered.size ? { edits: Object.fromEntries(Object.entries(edits).filter(([, p]) => isShapeId(p.edit.shape) && unanswered.has(p.edit.shape))) } : {}),
@@ -1019,7 +1032,7 @@ export function outline(entry: TaskEntry, board: Doc, name: (id: ShapeId) => str
     if (said.has(id) || !isBox(s)) return;
     said.add(id);
     const editor = edited.get(id);
-    const who = mine.has(id) ? (editor ? `Agent, edited by ${editor}` : "Agent") : name(id);
+    const agent = entry.agent ?? "Agent", who = mine.has(id) ? (editor ? `${agent}, edited by ${editor}` : agent) : name(id);
     out.push(`${"  ".repeat(Math.min(depth, 12))}- ${via && `(${via}) `}${oneLine(s.text, "(no text)")} (${who})`);
     for (const n of nextOf.get(id) ?? []) say(n, depth + 1, words.get(`${id} ${n}`));
   };

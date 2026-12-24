@@ -617,6 +617,10 @@ The Agent hears of each change once the board has been still for about a second,
 
 You can move, add and remove cards as any shape. A card you moved stays where you put it. A card you changed is not taken away before your change is answered.
 
+### Agents from outside Mini
+
+With **Boards for outside agents** on in Settings › Labs, an agent you connected to Mini (Claude Code, Codex, Cursor) can draw too, on a board of its own that only you see, or on the team's shared board when that is open. Its frame carries its name. It hears of your changes the next time it draws or reads the board. See [Drawing on a board](../EXTERNAL_AGENTS.md#drawing-on-a-board).
+
 ### Limits
 
 A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat's board is not carried to your other devices, and deleting a chat does not delete its board.
