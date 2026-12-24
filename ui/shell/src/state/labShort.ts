@@ -36,7 +36,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   designpick: "Pick part of a page and tell the Agent what to change.",
   pagemarkup: "Picture a page, number what you mean and cover what is private.",
   practice: "Build and test an action for a website on a safe copy of the page.",
+  player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
+  comparepages: "See what several open pages say side by side, like price or weight.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
+  translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",
   // Canvas
   tagbots: "Mention a bot in a frame's comment and it answers there.",
@@ -134,6 +137,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   copilot: "Suggests how to finish a command, and warns before risky ones.",
   termdrop: "Drop files on Terminal to paste where they are.",
   capitalwords: "Tells you in plain sentences how your hours changed from last week.",
+  plandayhours: "Tick what today is for and get it laid into your free hours, ready to plan at once.",
   river: "See your day as a flowing line, with free time in between.",
   findtime: "Offers times when nobody on an event is busy on this schedule, and says who is.",
   holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",
@@ -246,6 +250,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   nextstep: "Keeps a line about what comes next and offers it when you return.",
   blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
   quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
+  siteswait: "Pages on sites you choose wait until your focus block ends, and Focus keeps them for you.",
+  plannednext: "Starts a focus block from what you planned for now or next, with its length.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
@@ -255,6 +261,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   columnroom: "Shows when a column holds more cards than you want in it.",
   severaltasks: "Move, hand over or date a few tasks in one go, with an undo.",
   dueahead: "A strip of the next 14 days with how many tasks are due on each.",
+  plantoday: "Pick today's tasks, see if they fit, and move the ones that slipped in one press.",
   messagesbrief: "Portal's Messages show whose turn it is, and what each conversation still asks.",
   inboxbrief: "The Inbox shows whose turn it is, and what each conversation still asks.",
   // Check-ins
@@ -265,6 +272,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   whosin: "Says how many people have checked in, and who has not yet.",
   sayitshort: "Shows each check-in as short lists instead of one block of text.",
   whatholds: "Release gates lists the tasks and sign-offs that stand in the way, not only how many.",
+  saidanddone: "See which of the things you planned last time are done, and carry on with the rest.",
+  nexttotasks: "Puts what you said is next on the board as your own tasks, in one press.",
   // Notes
   todos: "Every open to-do from all your notes on one page, ready to tick.",
   todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",
@@ -281,6 +290,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   bothviews: "Write Markdown on the left and see the finished page on the right.",
   filechanges: "Marks beside the lines you changed, with what they said before.",
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
+  codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
+  runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
   wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
@@ -288,6 +299,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   // Terminal
   termsetups: "Save your open tabs and folders, and open them again in one press.",
+  scripts: "Lists what your project can run, and runs the one you pick.",
   termsay: "A command from plain words, and plain words for a command that failed.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
@@ -299,6 +311,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Reader
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
   pdfreviewmarks: "See on the page where a review's comments are.",
+  teammarks: "Share your PDF highlights with teammates who have the same file.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
@@ -313,8 +326,11 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Notes
   findnote: "Find a word in the open note, see every match, and change one or all.",
   relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
+  noteconnections: "See which notes link to each other and why, and fix links that lead nowhere.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
+  asknotes: "Answers a question from your own notes, with the line each part came from.",
+  notetemplates: "Turn a note into a template, and fill in only what changes.",
   notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
@@ -322,6 +338,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  filesgit: "The list says which files changed since your last commit, and shows what.",
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",
@@ -329,6 +346,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
+  jsonview: "Fold, search and copy from a JSON file, and read its lists as tables.",
+  logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   linecomments: "Comment on a line of a file, and see what your team said there.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
@@ -337,6 +356,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
+  fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  // Articles
+  newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

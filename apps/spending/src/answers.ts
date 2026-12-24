@@ -1,7 +1,7 @@
 // What the actions answer with: entries and months as plain numbers in the app's currency, the widget, and the launcher's
 // screen. Pure.
 import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import { type Book, categoryName, type Entry, signed, sum } from "./book";
+import { appName, type Book, categoryName, type Entry, signed, sum } from "./book";
 import { currencyOf } from "./currencies";
 import { addMonths, dayInWords, dayTitle, monthName, monthOf, monthTitle } from "./days";
 import { entriesWord } from "./importPlan";
@@ -9,7 +9,7 @@ import { plainMoney, toDecimal } from "./money";
 import { byCategory, compareWords, limitShort, limitWords, type Say, soFar } from "./month";
 
 export interface CurrencyOut { code: string; name: string; symbol: string; decimals: number }
-export interface EntryOut { id: string; date: string; amount: number; currency: string; what: string; category: string; moneyBack: boolean; note?: string }
+export interface EntryOut { id: string; date: string; amount: number; currency: string; what: string; category: string; moneyBack: boolean; note?: string; /** The app that wrote it, by name. */ addedBy?: string }
 export interface CategoryOut { name: string; total: number; count: number; limit: number | null }
 
 export interface MonthOut {
@@ -38,7 +38,7 @@ export function currencyOut(book: Book): CurrencyOut {
 
 export const entryOut = (e: Entry, book: Book): EntryOut => ({
   id: e.id, date: e.date, amount: toDecimal(e.amount, book.cash), currency: book.cash.code, what: e.what, category: categoryName(book, e.cat), moneyBack: !!e.back,
-  ...(e.note ? { note: e.note } : {}),
+  ...(e.note ? { note: e.note } : {}), ...(e.by ? { addedBy: appName(e.by.app) } : {}),
 });
 
 /** What to call an entry: its words, or its category when it has none. */

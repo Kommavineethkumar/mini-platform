@@ -1487,6 +1487,18 @@ async fn an_external_agent_cannot_run_a_program_through_platform_tools_without_t
     t.host.stop().await.unwrap();
 }
 
+/// `condense/translate` (CONTRACT § 3.0.3): an app that did not declare `condense` can't send a page's words to the person's model
+/// this way, whatever the words are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn translating_needs_the_condense_capability() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let none = t.app_token("dev.test.tools").await;
+    let (st, e) = t.post("/api/v1/cap/condense/translate", &none, json!({ "texts": ["Bonjour"], "to": "en" })).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{e}");
+    t.host.stop().await.unwrap();
+}
+
 /// The launcher (CONTRACT § 3.17): without the capability an app reads and changes nothing. With it, whoever makes a command
 /// through it (the app, an outside agent) is named by the host, whatever the call says, so the person is asked before
 /// their first press; and an app cannot write the setting the way the person's window does.

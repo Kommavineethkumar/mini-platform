@@ -10,7 +10,7 @@ import { Button, Checkbox, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep
 import type { Person, ScheduleEvent, Stored } from "./model";
 import {
   AGENDA_MAX, BATCH_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, placeId, pointsSaid, readTalk,
-  removeOps, staleTalk, talkProblem, tickId, type LastTime, type Meeting, type Place, type Point, type TalkEntry, type TalkOp, type TalkPoint, type TalkValue,
+  removeOps, staleTalk, talkProblem, tickId, type LastTime, type Link, type Meeting, type Place, type Point, type TalkEntry, type TalkOp, type TalkPoint, type TalkValue,
 } from "./talk";
 
 type TalkRoom = CollabRoom<TalkValue, never>;
@@ -31,6 +31,8 @@ export interface TalkRoomView {
   offline: boolean;
   me: Person | null;
   points: (m: Pick<Meeting, "event" | "day">) => readonly TalkPoint[];
+  /** Whether anything is to be talked about on that day of a series or a later one. */
+  from: (event: string, day: string) => boolean;
   /** How many points are still open. */
   open: (event: string, day: string) => number;
   last: (m: Meeting) => LastTime | null;
@@ -44,8 +46,8 @@ export interface TalkRoomView {
   remove: (p: TalkPoint) => Promise<(() => Promise<void>) | null>;
   /** Brings last time's open points here. Answers how many, and what takes them back. */
   bring: (m: Meeting, from: LastTime) => Promise<{ count: number; undo: () => Promise<void> }>;
-  /** Before one date of a series becomes an event by itself: that date's points go with it. */
-  follow: (from: Place, to: string) => Promise<void>;
+  /** Once one date of a series is an event by itself, or with `onwards` a series with every later date: the points of those dates go with it. */
+  follow: (from: Link, to: string) => Promise<void>;
   /** What was typed and not added, by the time of the event it was typed for: closing the dialog keeps it. */
   drafts: Map<string, string>;
   retry: () => void;
@@ -127,6 +129,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
     // Until this room says so itself, what the schedule beside it says: one role holds for both.
     readOnly: ready ? rs.readOnly : room?.readOnly ?? true, offline: rs.status === "offline", me: self ? { id: self.id, name: self.name } : null, drafts: drafts.current,
     points: (m) => talk.of(m.event, m.day),
+    from: (event, day) => talk.all.some((p) => p.home.event === event && p.home.day >= day),
     open: (event, day) => talk.of(event, day).filter((p) => !p.done).length,
     last: (m) => (ready ? lastTime(talk, m, events, now) : null),
     add: async (m, lines) => {
