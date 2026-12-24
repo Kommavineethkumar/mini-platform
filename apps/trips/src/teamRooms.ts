@@ -4,9 +4,10 @@
 // the copy after it. The person's own packing list, and a code its owner keeps, are only ever in the copy.
 import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { didWords } from "./did";
 import { problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isId, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, readListed, reads, roomOf, rowsFor, toOwn, toShare, tripProblem, unreadCopy, wantsOf, wantsRow, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isId, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, readListed, reads, roomOf, rowsFor, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -31,6 +32,8 @@ export interface TeamDeps {
   changed: () => void;
   /** Something happened that no press is waiting for. */
   tell: (text: string) => void;
+  /** The person changed a shared trip, and the team has it: `words` go on from their name (did.ts). */
+  did: (id: string, words: string) => void;
 }
 
 const refuse = (message: string, code: Parameters<typeof problem>[1] = "conflict"): Error => problem(message, code);
@@ -66,6 +69,8 @@ export class TeamTrips {
   private shown: { id: string; let: () => void } | null = null;
   private line: Promise<unknown> = Promise.resolve();
   private filling = false;
+  /** The list changed while trips were being read. */
+  private refill = false;
   /** The list did not open the last time. */
   private failed = false;
   private first: Promise<void> = Promise.resolve();
@@ -211,7 +216,7 @@ export class TeamTrips {
   /** A change that waited for a connection and was then refused. It is said once, and let go. */
   private lost(r: Room, rows = r.unsent().map((w) => w.id), by?: string): void {
     if (!rows.length) return;
-    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? (/^[gw]\./.test(id) ? null : v?.name); return typeof says === "string" ? `“${says}”` : "the trip"; });
+    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? (/^[gwc]\./.test(id) ? null : v?.name); return typeof says === "string" ? `“${says}”` : "the trip"; });
     this.deps.tell(`Your change to ${[...new Set(names)].slice(0, 3).join(", ")} was not kept, because ${by ? this.teammate(r, by) : "a teammate"} changed the trip first. Look at it again.`);
     if (r.unsent().length) void r.discardUnsent();
   }
@@ -260,6 +265,8 @@ export class TeamTrips {
         const was = kept.find((t) => t.id === id);
         if (was && !was.team) continue;
         this.copies.add(id);
+        // Its name or dates are others by now: what was read of it is old, however short a time ago that was.
+        if (was && (["name", "from", "to"] as const).some((k) => was[k] !== l.head[k])) this.readAt.delete(id);
         if (!was || was.team?.unread) await keepCopy(ctx, id, (own, there) => (there && !there.team?.unread ? null : { trip: unreadCopy(l, this.whereBy(l.by)), contents: own }));
       }
       for (const name of left) this.deps.tell(`“${name}” is not shared with ${this.place} any more. What you added and packed is in a trip of your own now.`);
@@ -270,7 +277,8 @@ export class TeamTrips {
 
   /** Reads the trips that are not on screen, the ones never read before first. */
   private async fill(): Promise<void> {
-    if (this.filling || this.list?.status !== "live") return;
+    if (this.filling) { this.refill = true; return; }
+    if (this.list?.status !== "live") return;
     this.filling = true;
     const { turn } = this;
     try {
@@ -288,6 +296,7 @@ export class TeamTrips {
         } catch { /* it stays as it was, and is read the next time */ } finally { release(); }
       }
     } catch { /* storage of another workspace by now */ } finally { this.filling = false; }
+    if (this.refill) { this.refill = false; void this.fill(); }
   }
 
   // ---------------------------------------------------------------- changes
@@ -322,6 +331,9 @@ export class TeamTrips {
     if (done.size < ops.length) throw offline();
   }
 
+  /** What waits for a connection may still be refused, so it is not told. */
+  private did(r: Room, id: string, words: string | null): void { if (words && r.status === "live") this.deps.did(id, words); }
+
   private commit(before: Whole, after: Whole, made: Made): Promise<boolean> {
     const { id, name } = before.trip;
     return this.within(id, async (r) => {
@@ -340,6 +352,7 @@ export class TeamTrips {
       try { await this.send(r, ops); } catch (e) { if (codeOf(e) === "collab_conflict" && changes.length === 1 && changes[0]?.claims) return false; throw e; }
       for (const c of changes) this.wrote.set(`${id}/${c.id}`, reads(c.id, r.get(c.id)?.value));
       if (changes.some((c) => c.id === "t")) await this.rename(after.trip);
+      this.did(r, id, didWords(changes, made.undo));
       await this.mirror(id);
       return true;
     });
@@ -375,6 +388,7 @@ export class TeamTrips {
         done = true;
         this.copies.add(id);
         this.readAt.set(id, Date.now());
+        this.deps.did(id, "shared it");
       } finally { if (!done) { if (list.get(id)) await list.remove(id).catch(() => {}); await this.clear(r); } }
     });
     this.deps.changed();
@@ -414,22 +428,27 @@ export class TeamTrips {
       this.writable(r, this.listed(id)?.head.name ?? "This trip");
       if (!self) return;
       const { id: row, value } = goingRow(self), there = r.get(row);
-      if (!!there !== yes) await this.send(r, [yes ? { op: "set", id: row, value } : { op: "del", id: row }]);
+      if (!!there !== yes) { await this.send(r, [yes ? { op: "set", id: row, value } : { op: "del", id: row }]); if (yes) this.did(r, id, "is going"); }
       await this.mirror(id);
     });
   }
-  /** Says whether the person wants to do something on the plan. All they want is in one entry that only they write. */
-  async want(id: string, item: string, yes: boolean): Promise<void> {
-    const self = this.scope?.self;
+  /** Says whether the person wants to do something on the plan. */
+  want(id: string, item: string, yes: boolean): Promise<void> { return this.vote("w", id, `p.${item}`, yes); }
+  /** Says whether suggested dates suit the person. */
+  can(id: string, dates: string, yes: boolean, quiet?: boolean): Promise<void> { return this.vote("c", id, `d.${dates}`, yes, quiet); }
+  /** All that a person says of the ideas, or of the dates, is in one entry that only they write. */
+  private async vote(vote: Vote, id: string, about: string, yes: boolean, /** It goes without saying. */ quiet = false): Promise<void> {
+    const self = this.scope?.self, kind = about.slice(0, 2), item = about.slice(2);
     await this.within(id, async (r) => {
       this.writable(r, this.listed(id)?.head.name ?? "This trip");
       if (!self) return;
-      if (yes && !r.get(`p.${item}`)) throw refuse("A teammate deleted this idea.", "not_found");
+      if (yes && !r.get(about)) throw refuse(vote === "w" ? "A teammate deleted this idea." : "A teammate deleted these dates.", "not_found");
       // Their Mini on another computer can write at the same moment: then it is read once more.
       for (let again = false; ; again = true) {
-        const there = r.get(wantsRow(self, []).id), had = wantsOf(there?.value).filter((x) => r.get(`p.${x}`)), { id: row, value } = wantsRow(self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
+        const there = r.get(votesRow(vote, self, []).id), had = votesOf(there?.value).filter((x) => r.get(kind + x)), { id: row, value } = votesRow(vote, self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
         try { if (had.includes(item) !== yes) await this.send(r, [{ op: "set", id: row, value, ...(there?.pending ? {} : { ifSeq: there?.seq ?? 0 }) }]); break; } catch (e) { if (again || codeOf(e) !== "collab_conflict") throw e; }
       }
+      if (yes && !quiet) this.did(r, id, vote === "w" ? "picked an idea" : "said which dates suit them");
       await this.mirror(id);
     });
   }

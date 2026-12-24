@@ -167,6 +167,19 @@ if (from && back) mini.ui.openView({ app: from, view: back.view, params: back.pa
 
 An older app may send none, so the thing must stand on its own without it.
 
+### Add to a task
+
+**New.** Let people put a link to something in your app on a task. Send `task.link`; Board asks which task, and the task then opens your thing again with the view params you gave. You need no extra permission.
+
+```ts
+import { TASK_LINK_ICON, TASK_LINK_LABEL, taskLink } from "@mini/sdk/taskLink";
+
+// A menu row with TASK_LINK_LABEL ("Add to a task…") and TASK_LINK_ICON:
+await mini.intents.send(taskLink(row.name, { view: "main", params: { rowId: row.id } }));
+```
+
+Send ids only, at most 1 KB of plain JSON: Board refuses more. The link is kept on this device and only the person who added it sees it. To show which tasks a thing is on, call `teamboard.work.tasks.v1` (with `actions.invoke`) with `{ back }`, the same `{view, params}`: it answers only for your own app's things.
+
 Your own intents use a vendor prefix: `acme.invoice.create`. The chooser lists handlers installed in the current context.
 
 ## Widgets on the Dashboard
@@ -225,6 +238,7 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `title?` | `string` | Card title. Defaults to the widget's title. |
 | `subtitle?` | `string` | A short line under the title. |
 | `updatedAt?` | `number` | When the data was computed, in milliseconds since the epoch. |
+| `endsAt?` | `number` | When what this widget counts down to comes (ms): the end of what is running, or the start of what is next. Mini then keeps the time left in `subtitle`, `value`, `progress` and `glance.text` right by itself, from the clock, without running your action again. Still write them as of now ("12 min left", "8 min to go"): an older Mini shows them as they are. Leave it out while paused. |
 | `value?` | `string \| number` | metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). |
 | `unit?` | `string` | Unit shown next to a metric value, such as `ml`. |
 | `delta?` | `{ value: number; good?: boolean; }` | Change against a previous value; `good` says whether up is good news. |

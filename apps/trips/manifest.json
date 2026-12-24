@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -28,6 +28,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "trips.launcher.open.v1"
+    },
     "commands": [
       {
         "id": "open",
@@ -371,7 +374,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what, who brings what for everyone and who wants which ideas. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -936,6 +939,58 @@
                 "name",
                 "amount",
                 "packed"
+              ]
+            }
+          },
+          "dates": {
+            "type": "array",
+            "description": "On a shared trip that has no dates yet, the ones people suggested. They are answered and picked in Trips itself",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "First day, YYYY-MM-DD"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "Last day, YYYY-MM-DD"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Like “14 to 21 May”"
+                },
+                "days": {
+                  "type": "integer",
+                  "description": "How many days that is"
+                },
+                "iCan": {
+                  "type": "boolean",
+                  "description": "Whether the user said that they suit"
+                },
+                "can": {
+                  "type": "array",
+                  "description": "The others who said that they suit",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The teammate who suggested them"
+                }
+              },
+              "required": [
+                "id",
+                "from",
+                "to",
+                "text",
+                "days",
+                "iCan",
+                "can"
               ]
             }
           }

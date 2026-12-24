@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -44,7 +44,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open that note in Notes when you press it"
+      "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
     }
   ],
   "provides": [
@@ -872,6 +872,177 @@
         "kind": "text",
         "template": "Deletes a dish; Undo brings it back"
       }
+    },
+    {
+      "id": "cookbook.team.v1",
+      "title": "See what the team shares",
+      "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks and who eats along, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The answer in a few sentences"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares this"
+          },
+          "readOn": {
+            "type": "string",
+            "description": "The day it was last read on this computer, YYYY-MM-DD"
+          },
+          "dinners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "In words, like “tomorrow”"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "servings": {
+                  "type": "integer"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "cooks": {
+                  "type": "array",
+                  "description": "Who cooks, “You” for the person. Empty when nobody said so yet",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "eatAlong": {
+                  "type": "array",
+                  "description": "Who said that they eat along, besides whoever cooks",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "notThisTime": {
+                  "type": "array",
+                  "description": "Who said that they do not eat along",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "date",
+                "when",
+                "name",
+                "cooks",
+                "eatAlong",
+                "notThisTime"
+              ]
+            }
+          },
+          "dishes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "sharedBy": {
+                  "type": "string",
+                  "description": "“You” for the person"
+                },
+                "serves": {
+                  "type": "integer"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "ingredients": {
+                  "type": "array",
+                  "description": "What goes in, without amounts",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "wouldLikeIt": {
+                  "type": "array",
+                  "description": "Who would like it soon",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "planned": {
+                  "type": "string",
+                  "description": "The next day it is planned for, in words"
+                }
+              },
+              "required": [
+                "name",
+                "sharedBy",
+                "serves",
+                "ingredients",
+                "wouldLikeIt"
+              ]
+            }
+          },
+          "toBuy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Like “2” or “200 g”"
+                },
+                "for": {
+                  "type": "array",
+                  "description": "What each part of it is for",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "for"
+              ]
+            }
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "dinners",
+          "dishes",
+          "toBuy"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "cookbook.week.get.v1",
@@ -2469,6 +2640,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "cookbook.launcher.dishes.v1"
+    },
     "commands": [
       {
         "id": "dish",
@@ -2480,7 +2654,8 @@
           "food",
           "dinner",
           "recipe",
-          "meal"
+          "meal",
+          "team"
         ],
         "mode": "screen",
         "action": "cookbook.launcher.dishes.v1"
@@ -2505,7 +2680,8 @@
             "title": "2 onions",
             "required": true
           }
-        ]
+        ],
+        "fallback": true
       }
     ]
   },

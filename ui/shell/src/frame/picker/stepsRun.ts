@@ -1,0 +1,80 @@
+// Does the steps of a command in order, in the window that has the workspace: the launcher in that window calls `runSteps`, and
+// the floating one sends `{ kind: "steps" }` (`runStepsPayload`). Everything a step needs was asked in the launcher before the
+// first one ran (launch.ts). It stops at the first that is refused, fails or waits for approval, and one notice says what was
+// done and what was not. An action goes to the host as the person, under its ordinary rules, and is looked up again in its
+// turn: one that sends or deletes and was not agreed to is not run.
+import type { ActionInfo } from "@mini/types";
+import { api, explain } from "../../api/client";
+import { protection, showsLock } from "../../state/lock";
+import { openUrl } from "../../state/openUrl";
+import { noteRecdoAction } from "../../state/recdoStore";
+import { activeWorkspaceId, agentApp, appById, openView, refreshRequests, reviewRequestId, toast } from "../../state/store";
+import { recordAction } from "../../state/usage";
+import { askAgent } from "../commands";
+import { focusFrontView } from "../focusReturn";
+import { isRisky } from "../palette/barRows";
+import { readStepJob, stoppedWords, type ReadyStep, type StepJob } from "./steps";
+
+type Went = { is: "done" } | { is: "out"; name: string; why: string; request?: string };
+const DONE: Went = { is: "done" };
+const nameOf = (appId: string): string => appById.peek().get(appId)?.manifest.name ?? appId;
+
+/** Why nothing may be done now, or null: Mini was locked, or another workspace came to the front, while the ones before it ran. */
+const stopped = (ws: string): string | null => (showsLock(protection.peek()) ? "Mini was locked" : activeWorkspaceId.peek() !== ws ? "another workspace came to the front" : null);
+
+async function runOne(s: Extract<ReadyStep, { do: "run" }>, ws: string): Promise<Went> {
+  let a: ActionInfo | undefined;
+  const out = (why: string, request?: string): Went => ({ is: "out", name: a ? `“${a.title}”` : "an action", why, ...(request ? { request } : {}) });
+  try {
+    a = (await api.actions()).find((x) => x.appId === s.appId && x.id === s.action);
+    if (!a) return out("no app in Mini offers it any more");
+    if (isRisky(a) && !s.asked) return out("it sends or deletes something, and you were not asked about that. Run the command again");
+    const no = stopped(ws);
+    if (no) return out(no);
+    const r = await api.invoke({ action: a.id, input: s.input });
+    recordAction(a.appId, a.id);
+    void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, s.input, r.status, s.asked);
+    return r.status === "ok" ? DONE : r.status === "pending" ? out("it needs your approval first", r.request) : out(r.error?.message ?? "it was not allowed");
+  } catch (e) { return out(explain(e)); }
+}
+
+type Open = (appId: string, view: string, params?: Record<string, unknown>) => void;
+const openHere: Open = (appId, viewId, params) => { openView({ appId, viewId, ...(params ? { params } : {}) }); focusFrontView(); };
+
+function doOne(s: Exclude<ReadyStep, { do: "run" }>, open: Open): Went {
+  switch (s.do) {
+    case "open": {
+      const name = `opening ${nameOf(s.app)}`, app = appById.peek().get(s.app), view = s.view ?? app?.manifest.views[0]?.id;
+      if (!app?.enabled || !view) return { is: "out", name, why: "that app is not in Mini any more" };
+      open(s.app, view, s.params);
+      return DONE;
+    }
+    case "link": return openUrl(s.url) ? DONE : { is: "out", name: "opening an address", why: "Mini cannot open it" };
+    case "ask":
+      if (!agentApp.peek()) return { is: "out", name: "asking the agent", why: "there is no agent app in Mini" };
+      askAgent(s.prompt);
+      return DONE;
+  }
+}
+
+/** `open`: how the launcher's own window opens a view. */
+export async function runSteps(job: StepJob, open: Open = openHere): Promise<void> {
+  const ws = activeWorkspaceId.peek();
+  for (const [i, s] of job.steps.entries()) {
+    const no = stopped(ws);
+    const r: Went = no ? { is: "out", name: "the next one", why: no } : s.do === "run" ? await runOne(s, ws) : doOne(s, open);
+    if (r.is === "done") continue;
+    const request = r.request;
+    if (request) void refreshRequests().catch(() => {});
+    toast(stoppedWords(job, i, r.name, r.why, !!request), { icon: request ? "shield" : "warn", private: true, ttl: 12_000, ...(request ? { action: "Review", onAction: () => { reviewRequestId.value = request; } } : {}) });
+    return;
+  }
+  // What only opened or asked is on screen; what ran an action may show nothing.
+  if (job.steps.some((s) => s.do === "run")) toast(`“${job.title}”: all ${job.steps.length} steps are done.`, { icon: "check", private: true });
+}
+
+/** The floating launcher's pick, in the main window. */
+export async function runStepsPayload(payload: Record<string, unknown>): Promise<void> {
+  const job = readStepJob(payload);
+  if (job) await runSteps(job);
+}
