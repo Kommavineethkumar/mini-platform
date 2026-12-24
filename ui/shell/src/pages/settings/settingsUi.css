@@ -244,3 +244,6 @@
 .set-only { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; font-size: var(--fs-body); color: var(--muted); }
 /* Two notes in a row belong together: closer to each other than to the cards. */
 .set-notes { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* The background editor on a phone: a set of choices wider than its dialog goes under its name and scrolls in itself, not the dialog. */
+[data-backdrop-editor] .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+[data-backdrop-editor] .mini-seg::-webkit-scrollbar { display: none; }

@@ -2,6 +2,8 @@
 .set-long { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
 .set-long-f { flex: 1 1 200px; min-width: 0; max-width: 420px; }
 .set-long-n { font-size: var(--fs-sm); }
+/* Nothing narrowed, so no count is said: its place takes no gap, or the search stopped short of the card's edge. */
+.set-long-n:empty { margin-inline-start: calc(-1 * var(--sp-2)); }
 .set-long-bulk { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: auto; }
 .set-long-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
 /* Its words start on the rows' own edge, and the fill under the pointer reaches a little past them. */
