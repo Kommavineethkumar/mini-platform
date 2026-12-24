@@ -202,6 +202,7 @@ body {
 /* The kit's primary button (.btn.primary), a step taller here: it is the one thing to press. */
 .btn.cta { height: auto; min-height: max(34px, var(--hit)); padding: 0 var(--sp-5); gap: 7px; }
 
+/* Mini's plain button (kit .btn), a step taller here. */
 .sec-btn {
   display: inline-flex;
   align-items: center;
@@ -216,11 +217,11 @@ body {
   font-size: calc(12.5px * var(--text-scale));
   font-weight: var(--fw-medium);
   color: var(--ink);
-  background: var(--fill2);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
+  background: var(--c-btn-c, var(--pill));
+  box-shadow: var(--c-btn-sh, var(--pill-shadow));
 }
-.sec-btn:hover:not(:disabled) { background: var(--sel-strong); }
-.sec-btn:active:not(:disabled) { background: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
+.sec-btn:hover:not(:disabled) { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
+.sec-btn:active:not(:disabled) { background: color-mix(in srgb, var(--pill), var(--ink) 8%); }
 .sec-btn:disabled, .duration:disabled { opacity: var(--op-disabled); }
 .sec-btn.quiet {
   background: transparent;
@@ -229,6 +230,7 @@ body {
 }
 .sec-btn.quiet:hover:not(:disabled) {
   background: var(--hover);
+  box-shadow: none;
   color: var(--ink);
 }
 .sec-btn.quiet:active:not(:disabled) { background: var(--press); }
