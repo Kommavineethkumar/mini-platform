@@ -538,14 +538,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       )}
 
       {/* What is live sits in one stack above the footer (SidebarStatus folds its lines); a detached window's scope is a row of
-          the sidebar menu. Status chips share one row, so a few of them read as one line of status rather than a stack. */}
+          the sidebar menu. Status chips and the time ribbon share one row, so they read as one line of status rather than a stack. */}
       <div class="sb-status-stack">
         <div class="sb-chips">
           <CairnChip rail={rail} />
           <RehearseChip rail={rail} />
           <CueSheetChip rail={rail} />
+          {!rail && lay !== "tape" && <TimeRibbon />}
         </div>
-        {!rail && lay !== "tape" && <TimeRibbon />}
         <SidebarStatus rail={rail} />
       </div>
       <div class="sb-foot-sep" aria-hidden="true" />
