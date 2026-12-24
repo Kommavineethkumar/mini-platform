@@ -112,6 +112,9 @@ One `GET /orgs/{o}/tasks` per Projects view; one pass over the array (`rollupPro
 | Agent → Review | A run tied to a task posts its result as a `run` snapshot and moves the task to Review (T5). High-risk steps go through `agent-requests` and the approver's SLA. | `tasks`, `snapshots`, `agent_requests` |
 | Skills → Agent | Members' hosts sync `GET /orgs/{o}/skills` on `portal.invalidate {scopes: ["policy"]}` and give the latest version of each to the agent as org instructions. | `skills` |
 | Dashboard ↔ Portal | Dashboard shows pulse (my open tasks, overdue, approvals waiting) from the same endpoints and can decide approvals inline when the `dashboard.inlineApprovals` policy allows; the Portal remains the full approval view. | read-only, `agent_requests` decide |
+| Any app → Portal | "What we are working from" on a project's Home, and "With your teams" on Portal's Home across every workspace and project, list what teammates keep on the team shelf or discuss (§ 3.2). A row opens the item in its own app through `mini.shared.openItem`. | read-only: rooms `core/shelf`, `core/items` |
+| Mini's search → Portal | "Find in your organisation" finds projects, people and shared pages of the organisation in front (`portal.launcher.search.v1`, `launcher.ts`). It answers only the person: an agent, a run or another app gets nothing, and the portal is not asked. A project opens here or goes on to its board, a person opens their sheet or a new message, and a shared item opens under Shared (`launcherOpen.ts`). | none (reads only) |
+| Portal → Agent | "Ask the Agent to word it" in the check-in dialog sends the draft as an attachment with the standard `ask.agent` intent, as a question that is not sent. Text that looks like a password or key is refused first. | none until the person posts |
 | Files / Editor | Large artefacts stay in Files; snapshots link to them by path, never embed them (256 KB cap). | none |
 
 Each app stays independently installable. The Portal app degrades gracefully: if Team board is not installed, "Open board" shows a plain error toast; if `GET /orgs/{o}/tasks` is missing (an older portal), Projects still lists projects with a note that counts are unavailable.
@@ -127,6 +130,21 @@ The host polls (or streams) each org's feed and emits `portal.invalidate {accoun
 5. keeps one 60 s timer, only while visible and only for admins/approvers, for agent requests (`agent_request.*` is deliberately not in the member feed).
 
 The side nav shows "Live" with a dot that fades in once per change when the subscription is active (reduced motion: no animation).
+
+### 3.2 What a team is working from
+
+Added 2026-12-24. The things apps name with `mini.shared.show` (collaboration-framework.md, "Shared items") reach the team's front door without any app taking part. Rules in `apps/portal/src/teamItems.ts`, drawn by `sections/TeamItems.tsx`.
+
+* **One list from two rooms.** The team shelf and the index of discussions of a place become one row for each item (both rooms use the same id for it). What is with the reader comes first, then the shelf in its own order, then open discussions with the newest first. A resolved discussion that nobody keeps, and the project's own item in its own list, are left out.
+* **One fact in words**: who has it ("With you, from Sara"), else the shelf's line, else what was said ("3 comments, last from Priya"), else who kept it. The time beside it is when something last happened to it.
+* **Untrusted.** Each entry goes through the parsers in `sdk/types`; a title that reads as one of Mini's own channel titles is dropped, and a time more than a day ahead is not believed. Opening passes the key alone. An app that is missing or turned off there is said in the row, which cannot be pressed.
+* **Portal's Home** shows what is with the reader, then what was kept or talked about in the last 14 days. It reads when the list is nearly on screen: at most 24 workspaces and projects, four at a time, and it says when there are more. A place that cannot be read is skipped and said in one line with "Try again"; one the reader has no access to is no failure.
+* **Fresh.** The rooms have no scope in `portal.invalidate`. They are read again when the view is shown after more than a minute, and on `tree`. What was read is kept in memory for a minute, so Home and a project's page share it.
+* **Nothing is written or shared.** It uses the two reads Portal's Messages already had, and no new capability.
+
+### 3.3 A check-in that starts from what happened
+
+The check-in dialog reads the project's milestones and shared items once, when it opens, and with the sheet's tasks says what finished, closed or was shared since the last check-in (seven days without one, at most 30), what is next and what is in the way (`checkinDraft.ts`). One press puts that in the box as text to edit, under any words already there, with an Undo until the person types. Nothing is posted by it, the chosen health is never changed, and a part that could not be read is named.
 
 ## 4. UI craft, native feel and accessibility
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Button, Checkbox, Chip, ChipGroup, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SaysFound, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
 import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
@@ -273,7 +274,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
         <span style={{ flex: 1 }} />
         {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
-        <CopyButton text={JSON.stringify(snap.body, null, 2)} label="Copy contents" />
+        <CopyButton text={typeof snap.body === "string" ? snap.body : JSON.stringify(snap.body, null, 2)} label="Copy contents" />
       </> : undefined}>
       {res.error && !snap ? <div ref={readError}
         onClickCapture={event => { retryClick.current = event; }}>
@@ -294,7 +295,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
                   account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} current={() => !closing.current} />
               : <>
                   {packet && snap.projectId && !res.loading && <p role="status">Review history may be incomplete. Portal did not confirm the review scope.</p>}
-                  <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />
+                  {snap.kind === "page" && typeof snap.body === "string" ? <PageText text={snap.body} title={snap.title} /> : <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />}
                 </>}
             {packet && snap.projectId && snap.packetLineage && snap.packetCorrectionVersion === 1 &&
               <PacketCorrections key={JSON.stringify([s.account,s.org.id,s.me.user.id,snap.projectId,snap.id])}

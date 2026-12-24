@@ -144,6 +144,16 @@ it("F2 on a folder in the list renames it, and the open files in it and the open
   expect(document.activeElement).toBe(root.querySelector('.trow[data-path="notes"]'));
 });
 
+it("Rename in a folder's own menu gives the keyboard to its new row", async () => {
+  const row = root.querySelector<HTMLElement>('.trow[data-path="docs"]');
+  row?.focus();
+  await act(async () => { row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Rename")));
+  await name("notes");
+  await vi.waitFor(() => expect(root.querySelector('.trow[data-path="notes"]')).toBeTruthy());
+  await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('.trow[data-path="notes"]')));
+});
+
 it("holds a save while the rename is under way, so no second file is made under the old name", async () => {
   await open("a.txt");
   await act(async () => { view().dispatch({ changes: { from: 0, insert: "x" } }); }); await flush();

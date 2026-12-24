@@ -6,9 +6,9 @@ import type { ApplyResult, BoardTarget, LiveBoardOptions, LiveBoardState } from 
 
 /**
  * `RunOptions.liveBoard` for a new run, from the settings: undefined with the Labs switch off (the run is then exactly as
- * it was before the feature). `draw`: the person switched the chat to Canvas. `canvas`: the side a new chat starts on. `continueFrom`: "Continue from this board".
+ * it was before the feature). `draw`: the person switched the chat to Canvas. `canvas`: the side a new chat starts on. `continueFrom`: "Continue from this board". `asks`: the person sent the message themselves.
  */
-export function liveBoardOptions(settings: Pick<AgentSettings, "labsLiveBoard" | "liveBoard">, o: { draw?: boolean; canvas?: boolean; board?: BoardTarget; continueFrom?: string; owner?: string } = {}): LiveBoardOptions | undefined {
+export function liveBoardOptions(settings: Pick<AgentSettings, "labsLiveBoard" | "liveBoard">, o: { draw?: boolean; canvas?: boolean; board?: BoardTarget; continueFrom?: string; owner?: string; asks?: boolean } = {}): LiveBoardOptions | undefined {
   if (!settings.labsLiveBoard) return undefined;
   return {
     mode: settings.liveBoard,
@@ -17,6 +17,7 @@ export function liveBoardOptions(settings: Pick<AgentSettings, "labsLiveBoard" |
     ...(o.board ? { board: o.board } : {}),
     ...(o.continueFrom ? { continueFrom: o.continueFrom } : {}),
     ...(o.owner ? { owner: o.owner } : {}),
+    ...(o.asks ? { asks: true } : {}),
   };
 }
 

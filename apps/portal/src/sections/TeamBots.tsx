@@ -119,13 +119,13 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
           {bot.tagline && <div class="portal-tagline" style={{ fontSize: "var(--pt-fs-sm)", overflowWrap: "anywhere" }}>{bot.tagline}</div>}
           {access && <div class="muted" data-testid="bot-access" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)", overflowWrap: "anywhere" }}>{access}</div>}
         </div>
-        {access && <Pill kind="ok">You can use</Pill>}
         {bot.canEdit && <>
           <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
           <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
         </>}
       </div>
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
+        {access && <Pill kind="ok">You can use</Pill>}
         <Pill kind={bot.defaultMode === "read" ? "neutral" : "agent"} icon={bot.defaultMode === "read" ? "eye" : "hand"}>{modeLabel(bot.defaultMode)}</Pill>
         {(bot.scheduleHint || bot.recommendedModel) && <span hidden={!open} style={{ display: open ? "contents" : undefined }}>
           {bot.scheduleHint && <Pill icon="clock">{bot.scheduleHint}</Pill>}

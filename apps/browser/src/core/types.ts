@@ -78,9 +78,11 @@ export interface Tab {
 
 /**
  * A tab group. `autoNamed` is set only on a group the Browser named from its tabs (not renamed since): the name then follows the
- * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have.
+ * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have. `team` is set on a
+ * group that follows a tab group the team shares (core/teamGroups.ts): the ids of the team's pages it was handed, so that one the
+ * person closed does not come back.
  */
-export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true }
+export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[] }
 
 export interface TabsState {
   tabs: Tab[];
@@ -162,8 +164,20 @@ export interface Settings {
   labsPractice: boolean;
   /** Labs, Mark up a page (markup/): picture a page, number what to look at, cover what is private, and hand it on. Off by default. */
   labsMarkup: boolean;
+  /** Labs, Make a how-to guide (guide/): record the steps of doing something on a site as a guide. Off by default. */
+  labsGuide: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
+  /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
+  labsPageChecks: boolean;
+  /** Labs, Controls for what's playing (player.ts, core/player.ts): the shell's top bar shows what plays in a tab that is not in front, with its controls. Off by default. */
+  labsPlayer: boolean;
+  /** Labs, Translate a page (translateLab.ts, pageTranslate.ts): the page's own words change into another language in place, through the person's model, when they press Translate. Off by default. */
+  labsTranslate: boolean;
+  /** The language pages were last translated into (a code such as `fr`). Empty: this device's language. */
+  translateTo: string;
+  /** Labs, Compare pages (core/compare.ts, comparePages.ts): what several open pages state, side by side, every value a way back to its place. Off by default. */
+  labsComparePages: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -196,7 +210,13 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDesignPick: false,
   labsPractice: false,
   labsMarkup: false,
+  labsGuide: false,
   labsFrameRefused: false,
+  labsPageChecks: false,
+  labsPlayer: false,
+  labsTranslate: false,
+  translateTo: "",
+  labsComparePages: false,
 };
 
 export const KV = {
@@ -265,12 +285,16 @@ export const KV = {
   siteEnginesAlways: "browser.siteEnginesAlways",
   /** BRW-06: zoom by site (host name → factor; 100% is no entry). Never from private or agent tabs (siteZoom.ts). */
   siteZoom: "browser.siteZoom",
+  /** Labs, Translate a page: languages not to offer, the last few translated into, and that the tip was shown. Never a page. */
+  translate: "browser.translate",
   /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
   siteMute: "browser.siteMute",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
   siteCards: "browser.siteCards",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
   cardOffers: "browser.cardOffers",
+  /** Labs, Compare pages (comparePages.ts): the comparisons the person made, with the pages' addresses and the values read last. Never from private or agent tabs. */
+  comparePages: "browser.comparePages",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

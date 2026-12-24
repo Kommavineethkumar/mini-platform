@@ -2,8 +2,9 @@
 // worded, grouped, de-duplicated and ordered, what a row opens, and who counts as online. `inbox.ts` feeds these.
 // The rows are the Portal's own (`GET /orgs/{org}/notifications`); nothing here invents a notification type.
 
-import { appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
+import { addressParts, appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { handedOver, outcomeOf, saidIn, type Outcome } from "./inboxAnswerLogic";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const PORTAL_APP = "dev.mini.portal";
@@ -24,19 +25,23 @@ export type InboxNote = OrgNotification | AppNotification;
 
 /**
  * One row of the inbox: the work (a task, or a conversation) that one or more notifications are about. `item` is the one
- * the row words and opens (the newest unread, else the newest); `keys` are all of them, which open and "mark read" clear.
+ * the row words and opens (what waits on the reader, else the newest unread, else the newest); `keys` are all of them, which open and "mark read" clear.
  */
 export interface InboxView {
   /** The work's key (`workKey`): stable while the row's notifications come and go. */
   id: string;
   item: InboxItem;
   keys: string[];
+  /** Something unread here waits on the reader: a task or an item given to them, a review, a yes. */
+  yours: boolean;
   /** How many notifications are about this work, and how many of them are unread. */
   count: number;
   unreadCount: number;
   who: string;
   what: string;
   title: string;
+  /** What they wrote, for a mention or a hand-over. */
+  said?: string | undefined;
   where: string;
   when: string;
   unread: boolean;
@@ -45,7 +50,7 @@ export interface InboxView {
   openLabel: string;
 }
 
-export interface InboxGroup { id: "new" | "earlier"; label: string; items: InboxView[] }
+export interface InboxGroup { id: "yours" | "new" | "earlier"; label: string; items: InboxView[] }
 
 /** An id without the account the host puts in front of it. */
 export const bare = (id: string | null | undefined): string => (id ? id.slice(id.lastIndexOf("/") + 1) : "");
@@ -68,8 +73,30 @@ export const isCanvasChat = (n: InboxNote): boolean => n.kind === "message" && t
 const discussed = (n: InboxNote) => (n.kind === "message" ? parseDiscussionTitle(n.title) : null);
 export const isDiscussion = (n: InboxNote): boolean => { const d = discussed(n); return !!d && d.appId !== "core"; };
 
+/** Whether a notification waits on this person: it is given to them, so it comes first and no mute keeps it back. */
+export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
+  if (isAppNotification(n)) return n.kind === "app_review";
+  switch (n.kind) {
+    case "message": case "task": return handedOver(n, me) !== null || outcomeOf(n, me)?.came === "returned";
+    case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
+    case "task_work": return n.state === "waiting_owner";
+    case "assigned_plan_revision_decided": case "assigned_plan_successor_decided": return false; // an answer they waited for
+    default: return true;
+  }
+}
+
+/** Good news that asks for nothing: a teammate has what this person handed them. It is in the list, and says nothing aloud. */
+export const quiet = (n: InboxNote, me: string | undefined): boolean => !isAppNotification(n) && outcomeOf(n, me)?.came === "taken";
+
 /** What this Mini knows that the notification does not say: an app's own name, and the name of the item a discussion is about. */
-export interface NoteWords { app(appId: string): string | undefined; item(it: InboxItem): string | undefined }
+export interface NoteWords {
+  app(appId: string): string | undefined;
+  item(it: InboxItem): string | undefined;
+  /** The reader's own id on an account: what was handed to them, and "you" for their name in what somebody wrote. */
+  me?(account: string): string | undefined;
+  /** How far an answer to a notification got: a row being answered keeps the words it answers when newer ones arrive. */
+  answer?(key: string): "open" | "done" | undefined;
+}
 
 /** What a row is about, as people say it. A channel Mini keeps for an item or a canvas is never shown by its own title. */
 export function noteTitle(it: InboxItem, words?: NoteWords): string {
@@ -152,26 +179,38 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
 const openInApp = (appId: string, words?: NoteWords): string => { const name = words?.app(appId)?.trim(); return name ? `Open in ${name}` : "Open"; };
 const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) ? openInApp(discussed(n)?.appId ?? "core", words) : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
+/** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben finished". */
+const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", finished: "finished" };
+
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {
-  const item = all.find((i) => i.note.readAt === null) ?? all[0];
+  const answered = (how: "open" | "done") => all.find((i) => words?.answer?.(i.key) === how);
+  const fresh = all.filter((i) => i.note.readAt === null);
+  // What a teammate has or finished since is with them: an older "gave back" under it asks for nothing any more.
+  const settled = all.find((i) => { const n = i.note; return !isAppNotification(n) && ["taken", "finished"].includes(outcomeOf(n, words?.me?.(i.account))?.came ?? ""); });
+  const given = fresh.find((i) => waitsOnMe(i.note, words?.me?.(i.account)) && !(settled && settled.note.createdAt > i.note.createdAt));
+  const item = answered("open") ?? given ?? fresh[0] ?? answered("done") ?? all[0];
   const n = item.note;
-  const { who, action } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
+  const me = words?.me?.(item.account);
+  const { who, action: did } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
+  const came = isAppNotification(n) ? undefined : outcomeOf(n, me)?.came;
+  const action = came ? CAME[came] : !isAppNotification(n) && handedOver(n, me) ? "handed you" : did;
+  const said = isAppNotification(n) ? undefined : saidIn(n, me);
   const title = noteTitle(item, words);
   const where = placeText(tree, item);
   const when = whenText(n.createdAt, now);
-  const unreadCount = all.filter((i) => i.note.readAt === null).length;
+  const unreadCount = fresh.length;
   const unread = unreadCount > 0;
   const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
-    id: workKey(item), item, keys: all.map((i) => i.key), count: all.length, unreadCount,
-    who, what: action, title, where, when, unread,
-    label: `${unread ? "Unread. " : ""}${who} ${action} ${title}. ${where}. ${when}.${more}`,
+    id: workKey(item), item, keys: all.map((i) => i.key), yours: !!given, count: all.length, unreadCount,
+    who, what: action, title, said, where, when, unread,
+    label: `${unread ? "Unread. " : ""}${who} ${action} ${title}. ${unread && said ? `${/[.!?…]$/.test(said) ? said : `${said}.`} ` : ""}${where}. ${when}.${more}`,
     openLabel: openLabelOf(n, words),
   };
 }
 
-/** Unread rows first (“New”), then the rest (“Earlier”); each newest first. An empty group is left out. */
+/** What waits on the reader first (“Waiting on you”), then the other unread rows (“New”), then the rest (“Earlier”); each newest first. An empty group is left out. */
 export function group(tree: ContextsTree | null, items: readonly InboxItem[], now: number, words?: NoteWords): InboxGroup[] {
   const byWork = new Map<string, InboxItem[]>();
   for (const it of [...items].sort(newestFirst)) {
@@ -180,9 +219,11 @@ export function group(tree: ContextsTree | null, items: readonly InboxItem[], no
     if (list) list.push(it); else byWork.set(w, [it]);
   }
   const sorted = [...byWork.values()].map((all) => view(tree, all, now, words)).sort((a, b) => newestFirst(a.item, b.item));
-  const fresh = sorted.filter((v) => v.unread);
+  const yours = sorted.filter((v) => v.yours);
+  const fresh = sorted.filter((v) => v.unread && !v.yours);
   const earlier = sorted.filter((v) => !v.unread);
   return [
+    ...(yours.length ? [{ id: "yours" as const, label: "Waiting on you", items: yours }] : []),
     ...(fresh.length ? [{ id: "new" as const, label: "New", items: fresh }] : []),
     ...(earlier.length ? [{ id: "earlier" as const, label: "Earlier", items: earlier }] : []),
   ];

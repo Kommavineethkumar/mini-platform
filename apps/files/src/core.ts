@@ -188,7 +188,7 @@ export interface SendResult { ok: boolean; handler: string | null; status?: stri
 
 type PdfHandoffOutcome = "opened" | "cancelled" | "pending" | "denied" | "unavailable" | "unconfirmed";
 
-function handledIntent(result: SendResult | null): PdfHandoffOutcome {
+export function handledIntent(result: SendResult | null): PdfHandoffOutcome {
   if (result?.ok === true) return "opened";
   const status = result?.status;
   if (status === "cancelled" || status === "pending" || status === "denied") return status;
