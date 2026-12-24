@@ -18,7 +18,7 @@ import { PAGE_NOT_OPEN, PAGE_OPENING, usePageNotOpen, usePageOpening } from "../
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { agentSiteOf } from "../core/agentStorageRows";
 import { openAction } from "../agent";
-import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
+import { momentOf, type MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
 import { READER_JUMP_MS, readerJump } from "../highlights";
 import { readerLeave } from "../readerLeave";
@@ -40,6 +40,7 @@ import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, 
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { canCompare, compareOn, openCompare } from "../compareOpen";
+import { followPlayers, keepMoment, mayKeepMoments, momentsOn, momentsRail, offersMoments } from "../momentsOpen";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import type { SiteCard } from "../core/siteCards";
 import { cardEditAsked, cardPartsAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
@@ -57,7 +58,7 @@ import { AgentStorageSection } from "./AgentStorageSection";
 import { ForgetSite } from "./ClearData";
 import { AgentStorageView } from "./AgentStorageView";
 import { CutQuick } from "./CutQuick";
-import { historyFor, identityOf, labelOf, sameIdentity, type LinkPlan } from "../core/identity";
+import { historyFor, identityOf, labelOf, sameIdentity, type Identity, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
 import { handleOpenUrlIntent } from "../openUrlIntent";
 import { peekFromIntent } from "../peekLink";
@@ -99,6 +100,8 @@ const LazyTranslateBar = lazyModule(() => import("./TranslateBar").then((m) => m
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
 // Compare pages (Labs): mini://compare, the open tabs side by side. Fetched only when such a tab is shown.
 const LazyComparePages = lazyModule(() => import("./ComparePages").then((m) => m.ComparePages));
+// Moments of a video (Labs): the rail beside the page. Fetched when the person keeps the first moment.
+const LazyMomentsRail = lazyModule(() => import("./Moments").then((m) => m.MomentsRail));
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
@@ -491,6 +494,8 @@ export function Main() {
   const agentStorageSite = agentSiteOf(tab).kind === "site";
   // Point it out to the Agent (Labs): only for a website, and never for a private tab or one an agent holds, whose pages are not the person's to hand over.
   const canPractice = settings.value.labsPractice === true && web && !!tab && !tab.private && !tab.agent;
+  // Moments of a video (Labs): offered while the page in front has something playing, or to play.
+  const canKeepMoment = offersMoments(tab);
   // Compare pages (Labs): offered from the person's own tabs, once two pages are open.
   const canComparePages = compareOn.value && !!tab && !tab.private && !tab.agent && canCompare();
   const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
@@ -543,6 +548,7 @@ export function Main() {
     stops.push(startSiteCards());
     stops.push(startPendingSwitches());
     stops.push(startSitesWait());
+    stops.push(followPlayers());
     stops.push(startExtHole());
     stops.push(onSidebar((visible) => { shellSidebar.value = visible; }));
     markMounted(); // hand-offs (subscribed in main.tsx, before the handshake) apply from here on
@@ -682,7 +688,7 @@ export function Main() {
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     // A link that names a project opens in that project's profile, or asks; never in another profile's accounts.
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
-      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn, peekFromIntent, ask: setProfileDialog });
+      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn: openLinkIn, peekFromIntent, ask: setProfileDialog });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list. One that takes a while
     // is a live entry with its progress and Cancel instead (downloadActivity.ts), so the count steps back while that is up.
@@ -1389,6 +1395,7 @@ export function Main() {
     pageChecks: !settings.value.labsPageChecks ? undefined : web && tab && !tab.private && !tab.agent ? "record" : "list",
     translate: canTranslate,
     comparePages: canComparePages,
+    moments: canKeepMoment,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
     lassoRegion: !!tab && canLassoRegion(tab),
     followSite: canFollow(tab),
@@ -1526,6 +1533,7 @@ export function Main() {
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
         case "menu:popElement": if (tab) void popElement(tab.id); break;
         case "menu:pageChecks": case "menu:recordCheck": void import("../pagecheck/ui/PageCheck").then((m) => (id === "menu:pageChecks" ? m.showChecks() : m.beginRecording())).catch(toastErr); break;
+        case "menu:moment": if (tab) await keepMoment(tab.id).catch(toastErr); break;
         case "menu:compare": await openCompare().catch(toastErr); break;
         case "menu:practice": if (tab && canPractice) void practise(tab.id); break;
         case "menu:cardParts": if (tab) void pickCard(tab.id); break;
@@ -1861,6 +1869,8 @@ export function Main() {
           {guideOn.value && guideBegun.value && <LazyGuideEditor />}
           {collectOn.value && collectBegun.value && <LazyCollectLayer />}
         </main>
+        {/* Moments of a video (Labs): beside the page. While Reader or a page of Mini's own is in front, it waits. */}
+        {momentsOn.value && tab && web && !covered && !stopped && !info?.failed && momentsRail.value === tab.id && mayKeepMoments(tab) && <LazyMomentsRail tab={tab} />}
         {recent.view}
         <div class="quiet-toasts" aria-live="polite">
           {toasts.value.map((t) => (
@@ -1938,6 +1948,7 @@ export function Main() {
           )}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {tab && canTranslate && <MenuItem icon="globe" onClick={() => { setMenu(null); void translateTab(tab.id); }}>Translate page</MenuItem>}
+          {tab && canKeepMoment && <MenuItem icon="clock" onClick={() => { setMenu(null); void keepMoment(tab.id).catch(toastErr); }}>Keep this moment</MenuItem>}
           <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
             setMenu(null);
             const source = menu.pageSource;
@@ -2020,6 +2031,7 @@ export function Main() {
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")}
         onTranslate={canTranslate && tab?.id === pageMenu.tabId ? () => void translateTab(pageMenu.tabId) : undefined}
+        onKeepMoment={tab?.id === pageMenu.tabId && canKeepMoment ? () => void keepMoment(pageMenu.tabId).catch(toastErr) : undefined}
         onLiveCard={siteCardsOn.value && tab?.id === pageMenu.tabId && mayHaveCard(tab) ? (at) => void pickCard(pageMenu.tabId, at) : undefined} />}
       {findTabs.value && <FindInTabs text={findTabs.value.text} onGo={goToHit} onClose={() => { findTabs.value = null; }} />}
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
@@ -2137,6 +2149,14 @@ export function Main() {
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);
     if (existing) await activate(existing.id); else await openToolTab(url);
   }
+}
+
+/** A link another app sent. One that names a moment of a video goes to the tab that already shows the page (Labs, momentOpen.ts). */
+async function openLinkIn(url: string, id: Identity, opts?: Parameters<typeof openIn>[2]): Promise<unknown> {
+  const moment = momentsOn.peek() ? momentOf(url) : null;
+  const flow = moment && await import("../momentOpen").catch(() => null);
+  if (moment && flow) return flow.openAtMoment(url, moment.seconds, id, opts);
+  return opts ? openIn(url, id, opts) : openIn(url, id);
 }
 
 /**

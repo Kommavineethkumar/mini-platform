@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.38.0",
+  "version": "1.39.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3067,6 +3067,29 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.keepMoment.v1",
+      "title": "Keep this moment",
+      "description": "Notes the time the video or recording in the tab in front is at, and shows it beside the page with the moments kept before (Labs, Keep moments of a video). It hands back only whether one was kept. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Keeps the moment the video is at"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.widget.tabs.v1",
       "title": "Open tabs widget",
       "description": "The tabs that are open now (never private tabs), as a widget.",
@@ -4174,6 +4197,13 @@
       "type": "boolean",
       "title": "Labs: Compare pages",
       "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMoments",
+      "type": "boolean",
+      "title": "Labs: Keep moments of a video",
+      "description": "Note the time while a video or a recording plays, without stopping it, and write a line of your own. Each moment is a link that opens the page at that time, from Notes, a task or a table, in the tab that already shows it. Moments stay on this device until you remove them or clear site data. A private tab's go when it closes, and an Agent's tab has none. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

@@ -351,6 +351,7 @@ export type LabId =
   | "player"
   | "translate"
   | "comparepages"
+  | "moments"
   | "newsshort"
   | "pageguide"
   | "jsonview"
@@ -2938,6 +2939,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Tick 2 to 6 open tabs and see what they say side by side: price, weight, check-in, with what differs first. Press a value to see its place on the page. A price that changes while you look says what it was. Pages are read on this device, with no model, and never from a private tab or an Agent's tab.",
     where: "Browser menu: \"Compare pages…\"; a tab group's menu, or several picked tabs, in the sidebar; the command bar",
     switch: { kind: "app", app: BROWSER_APP, key: "labsComparePages" },
+  },
+  // Keep moments of a video (docs/design/video-moments.md): the Browser's own setting (apps/browser momentsOpen.ts, moments.ts, momentOpen.ts,
+  // ui/Moments.tsx). Off, no menu row is offered, no page is asked about its player, and a link with a time in it opens as any link does.
+  {
+    id: "moments",
+    name: "Keep moments of a video",
+    sentence: "Note the time while a video or a recording plays, and write a line of your own. Save the list to Notes: each line opens the page at that time, in the tab that already shows it. Moments stay on this device. A private tab's go when it closes.",
+    where: "Browser menu and page menu: \"Keep this moment\", while something plays; the command bar",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsMoments" },
   },
   {
     id: "pagemarkup",

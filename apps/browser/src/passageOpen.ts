@@ -93,7 +93,8 @@ export function createPassageOpener(deps: PassageDeps) {
   };
 }
 
-function look(tabId: string): PassageState | null {
+/** How the page in a tab stands, for whoever waits for it (momentOpen.ts too). */
+export function tabPage(tabId: string): PassageState | null {
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
   if (!tab) return null;
   const p = pages.peek()[tabId];
@@ -105,7 +106,7 @@ function look(tabId: string): PassageState | null {
 
 /** Bring the page in `tabId` to `quote`, once it has loaded. Never rejects. */
 export const showPassage: (tabId: string, quote: string) => Promise<PassageResult> = createPassageOpener({
-  look,
+  look: tabPage,
   run: (tabId, script) => evalIn(tabId, script),
   leaveReader: (tabId) => { readerLeave.value = { tabId }; },
   toast: (text) => { quietToast(text); },

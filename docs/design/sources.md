@@ -5,13 +5,13 @@ at its passage has to be searched for by hand, so the apps share one shape for t
 
 | Kind | Fields | Opens |
 |---|---|---|
-| `page` | `url`, `title?`, `quote?` | the Browser at the page; at the passage when `quote` is given (`{ url, quote }`) |
+| `page` | `url`, `title?`, `quote?` | the Browser at the page; at the passage when `quote` is given (`{ url, quote }`); at a moment of its video when the address names one (`#t=754`, [video-moments.md](video-moments.md)) |
 | `document` | `path` (in the workspace), `page?`, `title?`, `quote?` | the Reader at the page, with the words lit (`{ path, page, quote }`) |
 | `note` | `id`, `title?` | the note |
 | `chat` | `id`, `title?` | the chat |
 
 * **Read it with `parseSource`, always.** It is the boundary between apps: only these fields, cut to size, and an address loses
-  its user name, password, fragment, and the query fields that can carry a session or a campaign.
+  its user name, password, fragment (but a moment of its video, `#t=754`), and the query fields that can carry a session or a campaign.
 * **Open it with `sourceView`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
 * **A private tab has no source.** The Browser refuses before it reads the tab (cross-app-flow.md).
 * **A PDF's path is about this computer.** It never goes onto a board, a session or a page other people can see. A page's

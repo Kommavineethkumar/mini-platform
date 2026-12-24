@@ -180,6 +180,8 @@ export interface Settings {
   translateTo: string;
   /** Labs, Compare pages (core/compare.ts, comparePages.ts): what several open pages state, side by side, every value a way back to its place. Off by default. */
   labsComparePages: boolean;
+  /** Labs, Moments of a video (momentsOpen.ts, moments.ts): keep the time a video or recording is at, with your words, and go back to it from any app. Off by default. */
+  labsMoments: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -220,6 +222,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsTranslate: false,
   translateTo: "",
   labsComparePages: false,
+  labsMoments: false,
 };
 
 export const KV = {
@@ -298,6 +301,8 @@ export const KV = {
   cardOffers: "browser.cardOffers",
   /** Labs, Compare pages (comparePages.ts): the comparisons the person made, with the pages' addresses and the values read last. Never from private or agent tabs. */
   comparePages: "browser.comparePages",
+  /** Labs, Moments of a video (moments.ts): the moments the person kept, by page, with the words said there and their own. Never from private or agent tabs. */
+  moments: "browser.moments",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

@@ -29,7 +29,7 @@ const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1", agentsRead: "browser.page.agentsRead.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
-  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", readGroupLater: "browser.tabs.readGroupLater.v1", translate: "browser.page.translate.v1", compare: "browser.tabs.compare.v1",
+  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", readGroupLater: "browser.tabs.readGroupLater.v1", translate: "browser.page.translate.v1", compare: "browser.tabs.compare.v1", moment: "browser.page.keepMoment.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -144,9 +144,23 @@ describe("the manifest and the registration", () => {
     // A page's text leaves for the person's model.
     expect(entry(IDS.translate)?.sideEffect).toBe("external");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
-    expect((manifest as { version: string }).version).toBe("1.38.0");
+    expect((manifest as { version: string }).version).toBe("1.39.0");
     // Export is already a command bar action.
     expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
+  });
+});
+
+describe("Keep this moment", () => {
+  const labs = (on: boolean) => { settings.value = { ...settings.peek(), labsMoments: on }; };
+  afterEach(() => labs(false));
+  it("is refused with the switch off, off the web, on the assistant's tab, and for anyone but the person", async () => {
+    const no = async () => (await refusal(IDS.moment, ctxOf(user))).message;
+    await fresh(() => open("a"));
+    expect(await no()).toBe("Turn on Keep moments of a video in Settings > Labs first.");
+    labs(true);
+    for (const c of [ctxOf({ kind: "agent" }), ctxOf({ kind: "app", app: "dev.x" }), ctxOf(user, { task: "t" })]) expect((await refusal(IDS.moment, c)).message).toBe("Only you can run this from the command bar.");
+    await fresh(() => open("robot", { agent: true })); await front("robot"); expect(await no()).toContain("This tab is the assistant's.");
+    await fresh(() => open("blank", { url: "mini://newtab" })); expect(await no()).toBe("Open a page with a video or a recording first.");
   });
 });
 

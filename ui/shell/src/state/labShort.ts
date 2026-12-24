@@ -41,6 +41,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   practice: "Build and test an action for a website on a safe copy of the page.",
   pagechecks: "Do something on a page once, then have Mini repeat it and say if it still works.",
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
+  moments: "Keep the time a video is at, with your words, and go back to it from any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
