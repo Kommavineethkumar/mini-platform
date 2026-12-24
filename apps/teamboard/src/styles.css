@@ -145,6 +145,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .due-row > :not(:first-child) { flex: none; }
 /* "Plan time" (PlanTime.tsx): when the task is planned, under its due date, and the small panel that offers open times. */
 .kv > .plan-line { grid-column: 2; min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
+.kv > .focus-row { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
+.kv > .focus-row > .btn:first-child { margin-left: calc(-1 * var(--sp-2)); }
 .plan-words { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .plan-words > svg { color: var(--muted); }
 /* A quiet button that starts the line has its words, not its padding, in line with the fields. */

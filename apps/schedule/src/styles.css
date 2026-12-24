@@ -593,6 +593,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .hold-line svg { flex: none; }
 .schedule-app .hold-said { flex: 1 1 16em; max-width: max-content; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .schedule-app .hold-line .btn { font-variant-numeric: tabular-nums; }
+/* A meeting that landed on planned time (LandedLine.tsx): the same line, and in the dialog under the date. */
+.landed-name { color: var(--ink); font-weight: var(--fw-medium); }
+.landed-acts { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+.event-form .landed-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.event-form .landed-in .hold-said { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- second clock (Labs: labsSecondClock) */
 /* One gutter holds both: the hours here stay where they are, beside the days, and the other place's stand on their left. */
@@ -687,6 +692,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .mn-row .btn + .mn-said { padding-left: var(--sp-1); }
 .event-form .mn-bring { padding: 0 var(--sp-1); color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* "Open with Asha": one folded line under them, in line with More options. */
+.event-form .open-with .mini-disc-head { min-height: 0; }
+.event-form .open-with .mini-disc-title { font-variant-numeric: tabular-nums; }
+.event-form .open-with .mini-disc-body { padding: var(--sp-05) 0 0; }
+.event-form .open-with ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.event-form .open-with li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); }
+.event-form .ow-open { display: flex; flex: 1; flex-direction: column; min-width: 0; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.event-form .ow-open:hover { background: var(--hover); }
+.event-form .ow-open:active { background: var(--press); }
+.event-form .ow-words, .event-form .ow-fact { overflow-wrap: anywhere; }
+.event-form .ow-fact { color: var(--muted); font-size: var(--fs-sm); }
+.event-form .ow-put { display: flex; flex: none; align-items: center; }
+.event-form .ow-listed { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.event-form .ow-said { flex: 1 0 100%; margin: 0; padding: var(--sp-05) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- have things ready for a meeting (Labs: labsBring, bring.ts) */
 .bring { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding-bottom: var(--sp-35); border-bottom: 1px solid var(--hair); }
