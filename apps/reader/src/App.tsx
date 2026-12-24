@@ -1,5 +1,5 @@
 import type { ComponentChildren, ComponentType } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { readFraction, readPercent, timeLeft, wordsLeftByPage } from "./readingProgress";
@@ -1608,6 +1608,7 @@ export function App() {
         }} />}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
+        {ready && view === "page" && <h1 class="sr">{s.title}</h1>}
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
@@ -1720,14 +1721,16 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
 function PasswordForm({ name, retry, onSubmit, onCancel }: { name: string; retry: boolean; onSubmit: (pw: string) => void; onCancel: () => void }) {
   const password = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
+  const why = useId();
   return (
     <form class="center" onSubmit={(e) => {
       e.preventDefault();
       if (!composing.current && password.current) onSubmit(password.current.value);
     }}>
       <Icon name="lock" size={22} />
-      <p>{name} is password protected.{retry ? " That password was not right." : ""}</p>
-      <input class="inp" type="password" autoFocus ref={password} aria-label="PDF password"
+      <h1 class="sr">{name}</h1>
+      <p id={why}>{name} is password protected.<span role="alert">{retry ? " That password was not right." : ""}</span></p>
+      <input class="inp" type="password" autoFocus ref={password} aria-label="PDF password" aria-describedby={why} aria-invalid={retry || undefined}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }} />
       <div class="row2"><Button type="submit" kind="primary">Open</Button><Button onClick={onCancel}>Cancel</Button></div>
