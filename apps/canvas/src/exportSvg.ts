@@ -12,6 +12,7 @@
 // shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
 import { CAPTION_H, CAPTION_SIZE, pictureOf, pictureRect } from "./pictures";
 import { cableOf, cableMarkup, cardMarkup, cardOf, ringMarkup } from "./cards";
+import { codeMarkup, codeOf } from "./codemap/look";
 import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
 import { isSourceLine } from "./fromLine";
@@ -273,6 +274,8 @@ function shapeSvg(id: ShapeId, cx: SvgContext): string {
   if (!s || !isBox(s) || !m || !write || !m.every(Number.isFinite)) return "";
   const plain = isTranslation(m), card = cardOf(s), thing = card ? null : thingOf(s, cx.things?.shared === true);
   const drawn = card ? cardMarkup(card, s, cx) : thing ? thingMarkup(thing, cx.things?.states.get(thingKey(thing)), s, cx, cx.things?.offered, cx.things?.inside?.get(thingKey(thing))) : "";
+  const code = drawn ? undefined : codeOf(s);
+  if (code) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${codeMarkup(s, code, cx.palette, (t, px) => cx.text.width(t, px))}\n</g>`;
   if (drawn) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${drawn}\n</g>`;
   const parts = write(s, { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h }, cx, id);
   if (!parts.length) return "";

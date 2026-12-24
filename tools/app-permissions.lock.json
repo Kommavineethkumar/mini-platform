@@ -270,6 +270,7 @@
       "shell.sidebar": {
         "privacy": "private"
       },
+      "shell.views": {},
       "storage.kv": {}
     }
   },
@@ -419,7 +420,8 @@
           "files.picture.read.v1",
           "teamboard.work.tasks.v1",
           "canvas.copies.where.v1",
-          "terminal.steps.ready.v1"
+          "terminal.steps.ready.v1",
+          "editor.code.look.v1"
         ]
       },
       "collab.messages": {},
@@ -602,7 +604,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.29.0",
+    "version": "1.28.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -679,7 +681,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.51.0",
+    "version": "1.51.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

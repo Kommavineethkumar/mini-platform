@@ -118,6 +118,18 @@ describe("a published app that is worked on", () => {
     expect(text()?.value).toBe("Say what a lead is worth.");
   });
 
+  it("Publish offers to share the version on screen too, once people have an earlier one", async () => {
+    await mount(await published("shared"));
+    await press("Publish");
+    expect(named("Share this version")).toBeUndefined();
+    await act(async () => { render(null, root); });
+    await mount(await change(await published("shared"), { ...V1, value: "number" }, "Add a value"));
+    await press("Publish");
+    await press("Share this version");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("What is new in it?");
+    expect(shared).toEqual([]);
+  });
+
   it("a version that waits for an admin keeps its package, and the next one is asked about and is a new one", async () => {
     const first = await published("asked");
     const { store } = await mount(first);

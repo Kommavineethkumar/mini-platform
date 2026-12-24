@@ -256,6 +256,20 @@ describe("the dialog", () => {
     await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
     expect(answers(dialog())[0]).toBe("Tuesday, 1: Leo");
   });
+  it("tells whoever asked who has not answered yet, and nobody else", async () => {
+    asks("a", "u_me"); asks("b");
+    await enter(); await open();
+    const waits = () => [...must(dialog()).querySelectorAll("[data-poll-waits]")].map((el) => `${el.closest("[data-poll]")?.getAttribute("data-poll")}: ${el.textContent}`);
+    expect(waits()).toEqual(["poll:a:u_me: Asha and Leo have not answered yet."]);
+    await heard(picks("a", "u_leo", [0], "u_me"));
+    expect(waits()).toEqual(["poll:a:u_me: Asha has not answered yet."]);
+    await heard(picks("a", "u_asha", [1], "u_me"));
+    expect(waits()).toEqual(["poll:a:u_me: Everyone else has answered."]);
+    await heard(picks("a", "u_me", [1], "u_me"));
+    expect(waits()).toEqual(["poll:a:u_me: Everyone has answered."]);
+    await click(button("Close the poll"));
+    expect(waits()).toEqual([]);
+  });
   it("leaves a teammate's poll to them", async () => {
     asks("a");
     await enter(); await open();

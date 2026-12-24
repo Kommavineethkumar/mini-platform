@@ -10,11 +10,13 @@ import { oldMark } from "../core/teamOld";
 import { shortQuote, type TeamPassageRow } from "../core/teamPassages";
 import { searchTeam, searchWords } from "../core/teamSearch";
 import { stillOn } from "../core/teamSites";
+import type { TeamReplyRow } from "../core/teamReplies";
 import type { TeamTakeRow } from "../core/teamTakes";
 import { useOcclusion } from "../tabActions";
-import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamOld, teamPages, teamPagesStatus, teamPassages, teamPlace, teamSites, teamTakes, teamWants } from "../teamPages";
+import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamOld, teamPages, teamPagesStatus, teamPassages, teamPlace, teamReplies, teamSites, teamTakes, teamWants } from "../teamPages";
 import { askTake } from "../teamTakes";
-import { newPassages, openTeamPassage, readTeamPage, removeTeamPassage } from "../teamPassages";
+import { askReply, removeReply } from "../teamReplies";
+import { newPassages, newReplies, openTeamPassage, readTeamPage, removeTeamPassage } from "../teamPassages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
@@ -39,10 +41,10 @@ const cut = (x: TeamRow) => { const n = teamPageName(x); return n.length > 60 ? 
 export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenBeside }: {
   heading: RefObject<HTMLSpanElement>; viewerId?: string; onOpen(url: string): void; onOpenBackground(url: string): void; onOpenBeside?(url: string): void;
 }) {
-  const all = teamPages.value, passages = teamPassages.value, takes = teamTakes.value, status = teamPagesStatus.value, { readOnly, name: place } = teamPlace.value;
+  const all = teamPages.value, passages = teamPassages.value, replies = teamReplies.value, takes = teamTakes.value, status = teamPagesStatus.value, { readOnly, name: place } = teamPlace.value;
   const [search, setSearch] = useState("");
   const words = useMemo(() => searchWords(search), [search]), now = Date.now();
-  const lists = { pages: all, passages, takes, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)), watches: teamWatches.value, wants: teamWants.value, old: teamOld.value };
+  const lists = { pages: all, passages, replies, takes, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)), watches: teamWatches.value, wants: teamWants.value, old: teamOld.value };
   const total = all.length + lists.groups.length + lists.links.length + lists.sites.length + lists.watches.length + lists.wants.length + lists.old.length;
   const found = words.length ? searchTeam(lists, words) : { ...lists, count: total, only: undefined }, rows = neededFirst(found.pages, now);
   const [said, setSaid] = useState<{ text: string; undo(): Promise<string | null>; /** The page that was just read. */ read?: TeamRow } | null>(null);
@@ -144,8 +146,8 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
         <ul ref={list} class="hist-rows" aria-label="Team reading list">
           {rows.map((x) => {
             const name = teamPageName(x), ways: OpenWays = { background: onOpenBackground, beside: onOpenBeside };
-            // Something to read here: the page itself, or a passage that came after it was read.
-            const news = !readOnly && (isNew(x) || newPassages(x.id).length > 0), on = passages[x.id] ?? [];
+            // Something to read here: the page itself, or a passage or a reply that came after it was read.
+            const news = !readOnly && (isNew(x) || newPassages(x.id).length > 0 || newReplies(x.id).length > 0), on = passages[x.id] ?? [];
             const about = [addedWords(x, now), placeOf(x.url, name), readersWords(x.readers), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ");
             return (
               <li key={x.id} data-flip-key={x.id} class="tg-item">
@@ -164,7 +166,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
                 </span>
                 {!readOnly && (news || !x.mine) && <span class="row-acts rl-done"><Button size="sm" kind="ghost" icon={news ? "check" : "undo"} label={`${news ? "Mark as read" : "Mark as unread"}: ${name}`} title={news ? "Mark as read" : "Mark as unread"} onClick={() => mark(x, news)}><span class="rl-word">{news ? "Mark as read" : "Mark as unread"}</span></Button></span>}
                 </div>
-                {on.length > 0 && <Passages row={x} list={on} name={name} words={words} readOnly={readOnly} onRemove={(p) => void act(() => removeTeamPassage(p.id), () => null)} />}
+                {on.length > 0 && <Passages row={x} list={on} name={name} words={words} readOnly={readOnly} onRemove={(p) => void act(() => removeTeamPassage(p.id), () => null)} onRemoveReply={(r) => void act(() => removeReply(r.id), () => null)} />}
                 {takes[x.id] && <Takes page={x} list={takes[x.id] ?? []} name={name} words={words} readOnly={readOnly} />}
               </li>
             );
@@ -181,17 +183,19 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
 }
 
 /** What people point out on a page, under its row: the words, who, what they say, and one press to the place. */
-function Passages({ row, list, name, words, readOnly, onRemove }: { row: TeamRow; list: readonly TeamPassageRow[]; name: string; words: string[]; readOnly: boolean; onRemove(p: TeamPassageRow): void }) {
+function Passages({ row, list, name, words, readOnly, onRemove, onRemoveReply }: { row: TeamRow; list: readonly TeamPassageRow[]; name: string; words: string[]; readOnly: boolean; onRemove(p: TeamPassageRow): void; onRemoveReply(r: TeamReplyRow): void }) {
   const [all, setAll] = useState(false);
-  const box = useRef<HTMLUListElement>(null), gone = useRef(false);
-  // A passage that goes takes its button with it, and the press that shows the rest goes too.
+  const box = useRef<HTMLUListElement>(null), gone = useRef(false), replies = teamReplies.value;
+  // A passage or a reply that goes takes its button with it, and the press that shows the rest goes too.
   useLayoutEffect(() => {
     if (!gone.current) return;
     gone.current = false;
     if (focusFell()) box.current?.querySelector<HTMLElement>(".tq-lnk")?.focus({ preventScroll: true });
-  }, [list, all]);
+  }, [list, all, replies]);
   // While the list is searched every passage may be the one that was found.
-  const shown = all || words.length || list.length <= PASSAGES_SHOWN + 1 ? list : list.slice(0, PASSAGES_SHOWN);
+  // A passage with a new reply for the person is why the page reads as new, so it is always there.
+  const told = new Set(newReplies(row.id).map((r) => r.passage.id));
+  const shown = all || words.length || list.length <= PASSAGES_SHOWN + 1 ? list : list.filter((p, i) => i < PASSAGES_SHOWN || told.has(p.id));
   return (
     <ul ref={box} class="tq-list" aria-label={`Passages in ${name}`}>
       {shown.map((p) => (
@@ -200,10 +204,32 @@ function Passages({ row, list, name, words, readOnly, onRemove }: { row: TeamRow
             <q class="tq-words" dir="auto"><Found text={words.length ? p.quote : shortQuote(p.quote, 220)} words={words} /></q>
             <span class="tq-say" dir="auto"><b>{p.mine ? "You" : p.by.name || "A teammate"}</b>{p.say && <>{": "}<Found text={p.say} words={words} /></>}{p.pending && <span class="muted"> · Waiting to send</span>}</span>
           </button>
+          {!readOnly && <IconButton icon="chat" size={12} label={`Reply to “${shortQuote(p.quote, 40)}”`} title="Reply" onClick={() => askReply(p)} />}
           {p.mine && !readOnly && <IconButton icon="x" size={12} label={`Remove “${shortQuote(p.quote, 40)}” for everyone`} title="Remove for everyone" onClick={() => { gone.current = true; onRemove(p); }} />}
+          {replies[p.id] && <Replies list={replies[p.id] ?? []} to={p} words={words} readOnly={readOnly} onRemove={(r) => { gone.current = true; onRemoveReply(r); }} />}
         </li>
       ))}
       {shown.length < list.length && <li><Button size="sm" kind="ghost" onClick={() => { gone.current = true; setAll(true); }}>{`Show ${list.length - shown.length} more`}</Button></li>}
+    </ul>
+  );
+}
+
+/** With more replies than this to a passage, the earlier ones wait behind a press: the last word is the one that counts. */
+const REPLIES_SHOWN = 2;
+function Replies({ list, to, words, readOnly, onRemove }: { list: readonly TeamReplyRow[]; to: TeamPassageRow; words: string[]; readOnly: boolean; onRemove(r: TeamReplyRow): void }) {
+  const [all, setAll] = useState(false), box = useRef<HTMLUListElement>(null);
+  // The press that shows the rest goes with it: focus stays among the replies.
+  useLayoutEffect(() => { if (all && focusFell()) box.current?.focus({ preventScroll: true }); }, [all]);
+  const shown = all || words.length || list.length <= REPLIES_SHOWN + 1 ? list : list.slice(-REPLIES_SHOWN), about = shortQuote(to.quote, 40);
+  return (
+    <ul ref={box} class="ty-list" tabIndex={-1} aria-label={`Replies to “${about}”`}>
+      {shown.length < list.length && <li><Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${list.length - shown.length} earlier`}</Button></li>}
+      {shown.map((r) => (
+        <li key={r.id}>
+          <span class="tk-say" dir="auto"><b>{r.mine ? "You" : r.by.name || "A teammate"}</b>{": "}<Found text={r.reply} words={words} />{r.pending && <span class="muted"> · Waiting to send</span>}</span>
+          {r.mine && !readOnly && <IconButton icon="x" size={12} label={`Remove your reply “${shortQuote(r.reply, 40)}”`} title="Remove your reply" onClick={() => onRemove(r)} />}
+        </li>
+      ))}
     </ul>
   );
 }

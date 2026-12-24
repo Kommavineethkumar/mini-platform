@@ -4,6 +4,7 @@
 //
 // Each person writes only their own entry: one that somebody else wrote in their name is not read.
 import type { CoreEntry } from "./coreRoom";
+import { oneLine as line } from "./oneLine";
 
 export const LINE_MAX = 120, NOTE_MAX = 300;
 const DAY = 1440, MIN = 60_000;
@@ -14,7 +15,6 @@ export interface Said { does?: string; reach?: string; note?: string; hours?: Ho
 export interface About extends Said { who: string; name: string; at: number; seq: number; /** As it was kept, for Undo. */ value: unknown }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const lines = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/(?!\n)[\p{Cc}\p{Cf}]+/gu, "").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim()].slice(0, max).join("").trim() : "");
 const minute = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < DAY;
 
