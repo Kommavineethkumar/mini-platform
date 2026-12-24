@@ -28,7 +28,7 @@ export const get = async <T>(ctx: StoreCtx, key: string): Promise<T | undefined>
 const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
 
 /** Everything a stored watch must have; one that lacks it is left out rather than breaking the rest. */
-function sound(w: Watch): Watch | null {
+export function sound(w: Watch): Watch | null {
   if (!w || typeof w.id !== "string" || typeof w.url !== "string" || typeof w.every !== "number" || typeof w.until !== "number" || !w.owner) return null;
   return { ...w, ask: typeof w.ask === "string" ? w.ask : "", rule: readRule(w.rule) ?? ruleOf(String(w.ask ?? "")) };
 }

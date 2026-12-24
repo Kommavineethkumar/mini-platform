@@ -5,18 +5,18 @@ import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
 import { blockedBy, parsePolicy } from "../core/orgRules";
 import { KV, type TabsState } from "../core/types";
 import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
-import { readingProblem } from "./core/health";
+import { lasting, readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
-import { ruleOf, ruleWords, type Verdict } from "./core/rule";
+import { judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
 import { isShopRule, readChoice, shopNow } from "./core/shop";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
-import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
+import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
 import { plansOn } from "../shop/core/plans";
 import { loadPage, type Loaded } from "./load";
 import { forgetLog, logCheck } from "./log/log";
-import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, WATCH_KV } from "./store";
+import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notify, notifyTrouble, tellSinks, type TellCtx } from "./tell";
 
 export interface Ctx extends TellCtx { actor?: { kind?: string; appId?: string }; task?: string; settings?: Record<string, unknown>; /** The organisation's published policy, by area. */ policy?: Record<string, Record<string, unknown>> }
@@ -267,6 +267,33 @@ export const watchActions = {
     return { rule, means: ruleWords(rule, ask), needsModel, modelReady: needsModel ? await modelReady(ctx) : null };
   },
 
+  /**
+   * What a check would find on the page now, before anything is set up: the same reading, the same rules. Nothing is kept of it. The
+   * person's own form gets the page's lines too, so that it can answer as they type without asking the site again.
+   */
+  async "browser.watch.try.v1"(input: WatchInput | undefined, ctx: Ctx) {
+    const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask);
+    needYes({ rule, ask, allowModel });
+    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed }); return { out: page, bytes: page.bytes }; });
+    if ("held" in r) throw heldNow(r.held);
+    const answer = { means: ruleWords(rule, ask), title: "", met: null as boolean | null };
+    const trouble = (code: ProblemCode) => ({ ...answer, problem: { code, says: problemWords(code), lasting: lasting(code) } });
+    if (!r.out.ok) return trouble(r.out.problem);
+    const page = r.out.reading, seen = readingProblem(page, url);
+    if (seen) return trouble(seen);
+    let verdict: Verdict;
+    if (rule.kind !== "meaning") verdict = judge(rule, page, undefined);
+    else {
+      if (!(await modelReady(ctx))) return trouble("no_model");
+      const { text, sent } = question(ask, page, undefined, dayOf(Date.now()));
+      try { verdict = answerOf(await askModel(ctx, text), page, undefined, sent); } catch (e) { ctx.log?.("page watch: model", String((e as { code?: string })?.code ?? "error")); return trouble("model_failed"); }
+    }
+    return {
+      ...answer, title: page.title || hostName(url), met: verdict.met, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}),
+      ...(who.kind === "person" ? { page: { title: page.title, lines: page.lines, extra: page.extra } } : {}),
+    };
+  },
+
   async "browser.watch.create.v1"(input: WatchInput | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), given = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
     const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60, choice = choiceOf(input);
@@ -347,6 +374,23 @@ export const watchActions = {
     });
     if (removed) { await forgetLog(ctx, String(input?.id)); await syncSchedule(ctx, await readWatches(ctx)); }
     return { removed: removed === true };
+  },
+
+  /** Undo of a removal: the watch as the list showed it, with its last checks. Only the person's, so that no caller writes one by hand. */
+  async "browser.watch.restore.v1"(input: { watch?: unknown; checks?: unknown } | undefined, ctx: Ctx) {
+    if (ownerOf(ctx).kind !== "person") throw fail("forbidden", "Only the person can put a watch back.");
+    const was = sound(input?.watch as Watch), url = watchUrl(was?.url);
+    if (!was || !url || !/^w_[a-z0-9]{6,40}$/.test(was.id) || !["on", "paused", "done", "ended"].includes(was.status)) throw invalid("watch must be a watch that was removed.");
+    const { means: _m, when: _w, problemSays: _p, ...kept } = was as ShownWatch, now = Date.now();
+    const back: Watch = { ...kept, url, updatedAt: now, nextAt: kept.status === "on" ? now : null };
+    const out = await changeWatches(ctx, (watches) => {
+      if (watches.some((w) => w.id === back.id)) return { watches, result: false };
+      if (watches.length >= WATCHES_MAX) throw fail("conflict", `Mini can watch ${WATCHES_MAX} pages at a time. Remove one first.`, { reason: "too_many" });
+      return { watches: [...watches, back], result: true };
+    });
+    if (out && Array.isArray(input?.checks)) await ctx.cap("storage.kv", "set", { key: WATCH_KV.checks(back.id), value: input.checks.slice(0, CHECKS_KEPT).reverse() });
+    if (out) await syncSchedule(ctx, await readWatches(ctx));
+    return { restored: out === true };
   },
 
   /** Every watch the caller may see, or those of one page, one `ref` or one id. The ones that need the person first, then the newest. */
