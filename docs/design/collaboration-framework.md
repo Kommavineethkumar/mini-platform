@@ -161,6 +161,15 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 - **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
 - **Between portals.** Offered only when everyone in the conversation is on this portal: an item of one portal does not open on another.
 
+### Replying to one message
+
+Added 2026-12-24. "Reply" beside a message in Portal's Messages answers that one message (`apps/portal/src/sections/AnswerTo.tsx`; the rules are in `apps/portal/src/answering.ts`).
+
+- A line over the box names who is answered and their first words, until the message is sent, Escape is pressed or the line is closed. What was typed stays.
+- The answer carries `replyTo`. Its row shows the same line, and pressing it goes to the message that was answered. The words are read from the conversation as it is loaded, never copied into the answer: where the message is further back than what is loaded, the line says "An earlier message" and a press fetches it.
+- The portal tells the author of the answered message, in a channel too, as it already did for `replyTo`.
+- A notice, a message still being sent and a conversation someone may only read have no "Reply".
+
 ### Work from a message
 
 Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).
