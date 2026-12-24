@@ -152,7 +152,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
         <div class="ic-none" role="status">{shown.length ? "" : `No app here matches “${q.trim()}”.`}</div>
         <div class="ic-foot">
           {/* "Send to…" asks every time, whatever was remembered, so there is nothing to offer there. */}
-          {!(ask.choose && sends) && <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.noun}`} />{`Always use this for ${ask.noun}`}</label>}
+          {!(ask.choose && sends) && <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.doing}`} />{`Always use this for ${ask.doing}`}</label>}
           {canPick && <Button size="sm" kind="ghost" pressed={!!picked} title={`Send it to up to ${MOST_PLACES} apps at once`} onClick={() => { setPicked(picked ? null : []); find.current?.focus(); }}>Pick several</Button>}
           <span class="ic-count" role="status">{picked && full ? `${MOST_PLACES} is the most` : ""}</span>
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>

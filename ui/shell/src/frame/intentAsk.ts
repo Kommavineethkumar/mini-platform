@@ -18,8 +18,8 @@ export interface Ask {
   last?: string;
   /** The person pressed "Send to…": Mini asks every time, so there is nothing to remember. */
   choose: boolean;
-  /** What "Always use this for …" names (`choiceNoun`). */
-  noun: string;
+  /** What "Always use this for …" names (`choiceDoing`). */
+  doing: string;
   done: (choice: Choice | null) => void;
 }
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // One app takes it: no chooser of one. A view opens at once; an action on this device alone runs at once only right after the person
 // pressed for it in the sending app, as the browser tells it. An app that sends by itself, an action that reaches out of Mini or
-// deletes, a shortcut that names its app and a sender that asks for the choice still get the chooser.
+// deletes, someone else's app, a shortcut that names its app and a sender that asks for the choice still get the chooser.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -100,9 +100,11 @@ describe("still asks", () => {
     installed = [view];
     await asks(send("create.event", true));
   });
-  it("for a link to share, and for a shortcut that names an action", async () => {
-    installed = [{ ...view, intent: "share.url" }];
-    await asks(send("share.url"));
+  it("for someone else's app, and for a shortcut that names an action", async () => {
+    installed = [{ ...focus("local"), appId: "acme.focus" }];
+    await asks(send("focus.start"));
+    installed = [{ ...view, appId: "acme.calendar" }];
+    await asks(send("create.event"));
     installed = [focus("local")];
     await asks(sendIntent("dev.mini.capital", "focus.start", { title: "Review" }, false, focus().id, undefined, undefined, true));
   });

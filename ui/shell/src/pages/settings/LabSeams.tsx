@@ -2,12 +2,12 @@
 // pair of panes (state/seamsSession.ts). Kinds and counts only, never what was moved. The drawn seam on the divider is frame/SeamMark.tsx.
 import { seamPairsNow } from "../../state/seamsSession";
 import { pairLine } from "../../state/seams";
-import { appById } from "../../state/store";
+import { appWords } from "../../state/askWords";
 
 /** The most pairs listed here; the log itself keeps more. */
 export const SEAMS_SHOWN = 8;
 
-const nameOf = (app: string): string => appById.value.get(app)?.manifest.name ?? app;
+const nameOf = appWords;
 const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export function SeamsThisSession() {

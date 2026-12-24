@@ -24,7 +24,8 @@ line says where they will be. `Start from a template`, which opens the developer
 shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
 
 In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
-comment on it or on a part of it, reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one there,
+comment on it or on a part of it, reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one
+there, where its maker can ask for all open comments at once and say which of them a new version answers,
 and in a copy `Suggest to <maker>…` gives them your version to try and use.
 When they show a newer version, your copy says so and can take it in together with what you changed.
 `Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to
@@ -67,6 +68,10 @@ here. People keep the version they have until you publish again: the header says
 since. When a version would hide something people have put in, Publish and Share say what, and `Ask Builder to keep it` writes the ask
 for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
+
+**When something cannot be saved**, an app made here says so in a line at the bottom, keeps what was typed, and saves it by itself as soon as
+it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.8.0 needs `Add again` in Publish, or Share, to get this
+([how it works](../design/builder-saves.md)).
 
 While a change is made, the box says the step and for how long. When your AI model has said nothing for a few seconds, a line says
 that Mini asks a busy model again by itself, up to 4 times in all, and that `Stop` gives your words back. If it still does not

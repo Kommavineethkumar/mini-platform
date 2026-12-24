@@ -152,7 +152,7 @@ function ClearFooter({ c }: { c: Controller }) {
           <Button size="sm" kind="ghost" onClick={cancel}>Cancel</Button>
         </>
       ) : (
-        <Button size="sm" kind="ghost" busy={clearing} onClick={() => {
+        <Button size="sm" busy={clearing} onClick={() => {
           if (clearing || activeReview.current) return;
           const next = Symbol();
           activeReview.current = next;

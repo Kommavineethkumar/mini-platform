@@ -3,6 +3,7 @@
 // `{ [intent]: handlerId }`), plain-words labels and the one-line summary of what is being sent.
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
+import { isMiniAppId } from "@mini/types/appNames";
 import { type PreviewLine, readText } from "./intentPreview";
 import { clockTime } from "./offlineModel";
 
@@ -99,8 +100,10 @@ export function defaultKey(intent: string, data: Record<string, unknown>): strin
   return k ? `${intent}:${k.id}` : intent;
 }
 
-/** What "Always use this for …" names: the kind of link or file for `open.url` and `open.file`, the intent's noun otherwise. */
-export const choiceNoun = (intent: string, data: Record<string, unknown>): string => kindOf(intent, data)?.noun ?? intentNoun(intent);
+/** What is sent, as "No app here takes {this} yet" says it: the kind of link or file for `open.url` and `open.file`, the intent's noun otherwise. */
+export const choiceNoun = (intent: string, data: Record<string, unknown>): string => kindOf(intent, data)?.noun ?? wordsOf(intent).noun;
+/** What a remembered app is remembered for, as "Always use this for {this}" and "You chose it for {this}" say it. */
+export const choiceDoing = (intent: string, data: Record<string, unknown>): string => kindOf(intent, data)?.noun ?? wordsOf(intent).doing;
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
@@ -122,18 +125,24 @@ const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
-/**
- * The one app that takes this, when a chooser of one would only be a step in the way: it opens a view (the person sees everything
- * there before anything is done), or it does something on this device alone right after the person pressed for it in the sending
- * app. One that sends something out of Mini, deletes, or does not say, is asked about, and so is an action nobody pressed for: an app
- * may send at any time, and that choice is what lets it act in another app. A link is shared through the chooser, for its "Copy instead".
- */
-export const soleHandler = (intent: string, handlers: readonly IntentHandler[], pressed: boolean): IntentHandler | undefined => {
-  const h = handlers.length === 1 && intent !== "share.url" ? handlers[0] : undefined;
-  return h && (h.kind === "view" || (pressed && (h.sideEffect === "local" || h.sideEffect === "none"))) ? h : undefined;
-};
 /** The one handler a sender named (a Lasso shortcut's `handler`) opens a view: it is used at once, with no chooser of one. */
 export const pinnedView = (handlers: readonly IntentHandler[]) => handlers.length === 1 && handlers[0]?.kind === "view";
+/**
+ * Nobody else to choose: the one app that takes this opens a view of Mini's own ("Ask the Agent" fills the Agent's message box),
+ * which shows the person what came before anything is done with it. The chooser still shows for the only handler when it is an
+ * action, since that runs unseen and an app may send without a press, so the choice is what the person agrees to (`pressedAction` is the exception); and for
+ * someone else's app, since the choice is what lets the sender's words into it.
+ */
+export const onlyView = (handlers: readonly IntentHandler[]) => pinnedView(handlers) && isMiniAppId(handlers[0]?.appId ?? "");
+/**
+ * The same for an action, once the person pressed for it in the sending app (`pressedIn`, frame/IntentChooser.tsx): one of Mini's own that
+ * only changes something on this device ("Start a focus block" starts it, and the notice offers Undo). One that sends something out of
+ * Mini or deletes, that does not say what it does, or that is someone else's app, is still the person's choice.
+ */
+export const pressedAction = (handlers: readonly IntentHandler[]): boolean => {
+  const h = handlers.length === 1 ? handlers[0] : undefined;
+  return h?.kind === "action" && (h.sideEffect === "local" || h.sideEffect === "none") && isMiniAppId(h.appId);
+};
 
 /** The app id of a handler id (`<appId>/<action>` or `<appId>/view:<view>`, the host's `handler_id`). */
 export const handlerApp = (handlerId: string) => handlerId.split("/")[0] ?? handlerId;
@@ -155,29 +164,38 @@ export function linkChoices(defaults: unknown): LinkChoice[] {
 
 /** What the row that opens the chooser says in every app, so the window that follows says the same. */
 const SEND_TO = "Send to…";
-const LABELS: Record<string, { verb: string; noun: string }> = {
-  "share.text": { verb: SEND_TO, noun: "text" },
-  "share.url": { verb: SEND_TO, noun: "links" },
-  "share.file": { verb: SEND_TO, noun: "files" },
-  "open.url": { verb: "Open with", noun: "opening links" },
-  "open.file": { verb: "Open with", noun: "opening files" },
-  "show.file": { verb: "Show in", noun: "showing files" },
-  "open.terminal": { verb: "Open a terminal in", noun: "opening terminals" },
-  "show.changes": { verb: "Show changes in", noun: "showing what changed" },
-  "create.note": { verb: "New note", noun: "new notes" },
-  "create.task": { verb: "New task", noun: "new tasks" },
-  "create.event": { verb: "New event", noun: "new events" },
-  "focus.start": { verb: "Start a focus block", noun: "focus blocks" },
-  "ask.agent": { verb: "Ask", noun: "questions" },
+/** An intent in words: the chooser's title, what is sent ("No app here takes {noun} yet"), one of them ("Sent {one} to Board"), and what is being done ("Always use this for {doing}"). */
+interface IntentWords { verb: string; noun: string; one: string; doing: string }
+const LABELS: Readonly<Record<string, IntentWords>> = {
+  "share.text": { verb: SEND_TO, noun: "text", one: "text", doing: "sharing text" },
+  "share.url": { verb: SEND_TO, noun: "links", one: "a link", doing: "sharing links" },
+  "share.file": { verb: SEND_TO, noun: "files", one: "a file", doing: "sharing files" },
+  "open.url": { verb: "Open with", noun: "links", one: "a link", doing: "opening links" },
+  "open.file": { verb: "Open with", noun: "files", one: "a file", doing: "opening files" },
+  "show.file": { verb: "Show in", noun: "files", one: "a file", doing: "showing files" },
+  "open.terminal": { verb: "Open a terminal in", noun: "terminals", one: "a folder", doing: "opening terminals" },
+  "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
+  "open.pdf": { verb: "Open with", noun: "PDFs", one: "a PDF", doing: "opening PDFs" },
+  "open.review": { verb: "Open with", noun: "document reviews", one: "a document review", doing: "opening document reviews" },
+  "create.note": { verb: "New note", noun: "new notes", one: "a note", doing: "making a note" },
+  "create.task": { verb: "New task", noun: "new tasks", one: "a task", doing: "adding a task" },
+  "ask.agent": { verb: "Ask", noun: "questions", one: "a question", doing: "asking a question" },
+  "create.event": { verb: "New event", noun: "new events", one: "an event", doing: "adding an event" },
+  "focus.start": { verb: "Start a focus block", noun: "focus blocks", one: "a focus block", doing: "starting a focus block" },
+  "builder.fanout": { verb: "Make apps from these", noun: "ideas to build", one: "ideas to build", doing: "making apps from ideas" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
-  "recipe.run": { verb: "Run a recipe on this", noun: "recipes" },
+  "recipe.run": { verb: "Run a recipe on this", noun: "recipes", one: "something to run a recipe on", doing: "running a recipe" },
 };
-export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? SEND_TO;
+/** An intent an app made up itself: its name is for apps, so a person never reads it. */
+const UNKNOWN: IntentWords = { verb: SEND_TO, noun: "this kind of request", one: "something", doing: "this kind of request" };
+const wordsOf = (intent: string): IntentWords => (Object.hasOwn(LABELS, intent) ? LABELS[intent] : undefined) ?? UNKNOWN;
+export const intentVerb = (intent: string) => wordsOf(intent).verb;
 /** The chooser's title. The person asked to pick an app (`choose`): "Send to…", unless the thing is opened, shown or asked rather than sent. */
 export const chooserTitle = (intent: string, choose: boolean) => (choose && /^(?:create|focus)\./.test(intent) ? SEND_TO : intentVerb(intent));
 /** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : "Send");
-export const intentNoun = (intent: string) => LABELS[intent]?.noun ?? intent;
+export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
+/** One hand-off, as Activity says it: "Sent {a task} to Board". */
+export const intentOne = (intent: string) => wordsOf(intent).one;
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");

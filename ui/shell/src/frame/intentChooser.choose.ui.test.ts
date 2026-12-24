@@ -147,7 +147,7 @@ describe("the window", () => {
     expect(root.querySelector(".ic-line.code")?.textContent).toBe("let a;");
     await press("Escape"); await done;
     await start();
-    expect(root.textContent).toContain("Always use this for text");
+    expect(root.textContent).toContain("Always use this for sharing text");
   });
 
   it("keeps the verb for opening, and says Send to… for a new task the person asked to send", async () => {

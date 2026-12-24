@@ -176,6 +176,15 @@ describe("sandbox", () => {
       .toEqual([true, true, ["a", "b"], true, true, true, "5", 3]);
     expect(await val("try { null.x } catch (e) { e instanceof TypeError }")).toBe(true);
   });
+  // The host's own code calls these on its live objects (`slice.call(node)`), so a changed one would be handed them.
+  it("cannot change a function it did not make, however it asks", async () => {
+    for (const src of [
+      "[].slice.call = () => 1", "({}).toString.call = () => 1", "Math.max.apply = () => 1", "[].map.name2 = 1", "''.trim['call'] = 1", "print.x = 1",
+      "Object.assign([].slice, { call: () => 1 })", "delete [].slice.length", "const o = { f: [].slice }; o.f.call = 1", "([].slice).call += 1",
+    ]) expect((await err(src)).message, src).toMatch(/cannot (be changed|change a function)|is not defined/);
+    expect(Object.hasOwn(Array.prototype.slice, "call") || Object.hasOwn(Object.prototype.toString, "call") || Object.hasOwn(Math.max, "apply")).toBe(false);
+    expect(await val("const f = (n) => { f.seen = (f.seen ?? 0) + n; return f.seen; }; f(1); f(2); delete f.seen; f(5)")).toBe(5);
+  });
   it("blocks writing special keys", async () => {
     expect((await err("const o = {}; o['__proto__'] = {x: 1}")).message).toMatch(/not available/);
     expect((await err("({['__proto__']: 1})")).message).toMatch(/not available/);
