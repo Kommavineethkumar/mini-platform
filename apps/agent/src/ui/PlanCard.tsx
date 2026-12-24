@@ -68,6 +68,7 @@ export function PlanCard(props: PlanCardProps) {
 }
 
 function Card({ plan, actions = {}, busy, noAsk, help, c }: PlanCardProps) {
+  const taken = [...new Set(plan.steps.flatMap((step) => help?.on.get(step.text)?.name ?? []))].join(" and ");
   const [sent, setSent] = useState("");
   const [checking, setChecking] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState("");
@@ -208,7 +209,7 @@ function Card({ plan, actions = {}, busy, noAsk, help, c }: PlanCardProps) {
               {onDrop && <MenuItem icon="x" onClick={() => { setMenu(undefined); void decide(() => onDrop(plan), "Not used. Nothing was changed.", "change"); }}>Not now</MenuItem>}
             </Popover>
           )}
-          {actions.start && <span class="plan-note">{plan.before?.length ? "Nothing more changes until you start it." : "Nothing changes until you start it."}</span>}
+          {actions.start && <span class="plan-note">{plan.before?.length ? "Nothing more changes until you start it." : "Nothing changes until you start it."}{taken && ` Start does every step, also what ${taken} took on.`}</span>}
         </div>
       )}
       {team.below}

@@ -429,6 +429,7 @@ describe("going on with a teammate's chat", () => {
       await amy.show();
       await until(() => planCard()?.querySelector(".todo-help")?.textContent?.includes("Ben is on this"));
       expect(planCard()?.querySelectorAll(".todo-help")).toHaveLength(1);
+      expect(planCard()?.textContent).toContain("Nothing changes until you start it. Start does every step, also what Ben took on.");
       const send = vi.spyOn(amy.c, "send");
       await press("Tell my agent that Ben is on this: Read every note", planCard());
       await until(() => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Ben is doing “Read every note”. Take that step out of the plan and show me the plan again. Don't start it yet.");

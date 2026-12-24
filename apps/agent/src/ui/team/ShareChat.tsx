@@ -125,7 +125,7 @@ export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: Tea
           <Select<Term> label="How long" value={term} disabled={sending} onChange={setTerm}
             options={[...(before?.chat.until ? [{ value: "as" as const, label: `Until ${endDay(before.chat.until)}, as it is now` }] : []), { value: "open", label: "Until I stop sharing it" }, ...TERMS]}
             hint={term === "open" ? undefined : `After that nobody in ${host.team} sees it, and the copy is removed the next time you open your Agent here. What someone added to a chat of their own stays with them.`} />
-          <p class="tc-says">Everyone in {host.team} can read what is ticked below, with your name, this name and your note. Steps, files, pictures and attachments stay with you.</p>
+          <p class="tc-says">Everyone in {host.team} can read what is ticked below, with your name, this name and your note. What the agent did on the way, files, pictures and attachments stay with you.</p>
           {told.length > 0 && <p class="tc-note"><Icon name="bell" size={14} /><span>{namesOf(told.length > 4 ? [...told.slice(0, 3), `${told.length - 3} others`] : told)} {told.length === 1 ? "follows" : "follow"} this, and {told.length === 1 ? "is" : "are"} told in Mini's inbox when you change what is in it.</span></p>}
           {from && <section class={carry ? "tc-choice" : "tc-choice out"} aria-label="What it continues">
             <Checkbox checked={carry} disabled={sending} onChange={setCarries} label={<span class="tc-who"><strong>Continues “{from.title}”</strong><small>Shared by {from.by.name}</small></span>} />
