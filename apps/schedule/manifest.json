@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.69.0",
+  "version": "0.70.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1722,7 +1722,11 @@
                 "kind": {"type": "string"},
                 "mine": {"type": "boolean", "description": "whether the person hosts it or was asked to it; left out when Schedule does not know"},
                 "private": {"type": "boolean", "description": "true for an Only me event, which must not be shown to anyone else"},
-                "busy": {"type": "boolean", "description": "true for an Only me event whose title is kept back"}
+                "busy": {"type": "boolean", "description": "true for an Only me event whose title is kept back"},
+                "movable": {
+                  "type": "boolean",
+                  "description": "true for time the person set aside that Move the rest of the day (Labs) can move; told to Focus alone, while that is on"
+                }
               }
             }
           },
@@ -1815,6 +1819,17 @@
             "required": true
           }
         ]
+      },
+      {
+        "id": "late",
+        "title": "Running late",
+        "subtitle": "Labs: shows where the rest of today would go. Nothing moves until you say so",
+        "icon": "history",
+        "keywords": ["move the rest of the day", "behind", "later", "reschedule", "delay", "start again", "plan"],
+        "mode": "open",
+        "view": "main",
+        "input": { "restOfDay": true },
+        "default": false
       }
     ]
   },
@@ -2109,6 +2124,13 @@
       "type": "boolean",
       "title": "Labs: Time for your dates",
       "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Pressing a trip also lists your events on its days and, in a schedule others see, offers to fill in an event called Away for those days: it says nothing of the trip, and nobody sees it until you create it. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see the hours you set aside. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRestOfDay",
+      "type": "boolean",
+      "title": "Labs: Move the rest of the day",
+      "description": "Adds “Running late…” to the More menu in Schedule: choose 15, 30, 45 or 60 minutes, or start again from now, and see where the rest of today would go before anything moves. Only time you set aside for tasks or focus moves, and other Only me events when you tick them; meetings, repeating events and shared events stay. The new times keep to your working hours. What does not fit today can go to the next open time or stay. Undo puts it all back, and nobody is told. One line above the days also says when a Focus block goes on into the next block you planned; for that, Focus is asked once a minute while you have one today. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

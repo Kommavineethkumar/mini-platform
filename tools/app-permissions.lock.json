@@ -308,7 +308,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.27.0",
+    "version": "0.28.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -574,7 +574,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.69.0",
+    "version": "0.70.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},

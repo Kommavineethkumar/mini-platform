@@ -39,7 +39,7 @@ import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime"
 import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
 import { appAsking, eventsFromApp, type FromApp } from "./fromApp";
 import { eventPageLinks } from "./pageLinks";
-import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
+import { dayFor, mayReadDay, movableFor, showsTitles, type DayList } from "./day";
 import { eventsWith, mayAskWith, type WithPerson } from "./withPerson";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
@@ -434,7 +434,7 @@ export default defineWorker<ScheduleActions>({
     try {
       const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
       const kept = await readKeptTimes(ctx, keys).catch(() => []);
-      return dayFor(events, input, Date.now(), { titles: showsTitles(ctx.settings), incomplete: capped, me, kept });
+      return dayFor(events, input, Date.now(), { titles: showsTitles(ctx.settings), incomplete: capped, me, kept, movable: movableFor(events, ctx.actor, ctx.settings) });
     } catch (e) {
       return { ...dayFor([], undefined, Date.now(), { titles: false, incomplete: false }), problem: readProblem(e) };
     }
