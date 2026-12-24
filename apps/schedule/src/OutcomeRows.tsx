@@ -57,7 +57,7 @@ export function DecisionRow({ came, me, canWrite, onEdit, onRemove }: { came: De
 export function StepRow({ step, me, canWrite, host, board, making, onMake, onOpen, onEdit, onRemove, onFinish }: {
   step: NextStep; me: string; canWrite: boolean; /** This person runs the meeting. */ host: boolean;
   /** A task can be made here. */ board: boolean; /** This window is making it. */ making: boolean;
-  onMake: () => void; onOpen: (task: string) => void; onEdit: () => void; onRemove: () => void; /** Ticks it off, or takes that back. */ onFinish?: ((done: boolean) => void) | undefined;
+  onMake: () => void; onOpen: (task: string) => void; /** Left out where the step is of an earlier time: it is changed there. */ onEdit?: () => void; onRemove?: () => void; /** Ticks it off, or takes that back. */ onFinish?: ((done: boolean) => void) | undefined;
 }) {
   const { task } = step, mine = step.by === me, name = cut(step.text, 60), on = task?.state === "made" ? task.on : undefined, due = stepDue(step), said = taskSaid(on);
   return (
@@ -72,8 +72,8 @@ export function StepRow({ step, me, canWrite, host, board, making, onMake, onOpe
       </div>
       {canWrite && <RowMenu label={`More for “${name}”`} name="What to do with this step" groups={[onFinish ? [step.done ? { icon: "refresh", words: "Not done after all", run: () => onFinish(false) } : { icon: "check", words: "It is done", run: () => onFinish(true) }] : [], [
         // Once it is a task, the task is what people go by.
-        ...(mine && !task && !making ? [{ icon: "edit", words: "Edit", run: onEdit }] : []),
-        ...((mine || host) && !making && task?.state !== "making" ? [{ icon: "trash", words: mine ? "Remove" : "Remove for everyone", run: onRemove }] : []),
+        ...(onEdit && mine && !task && !making ? [{ icon: "edit", words: "Edit", run: onEdit }] : []),
+        ...(onRemove && (mine || host) && !making && task?.state !== "making" ? [{ icon: "trash", words: mine ? "Remove" : "Remove for everyone", run: onRemove }] : []),
       ]]} />}
     </>
   );

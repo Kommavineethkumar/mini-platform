@@ -6,6 +6,7 @@ import { activeTeamScope, indexOf, loadIndex, openDiscussion, openItemOf } from 
 import { copyItemLink, linkOf } from "./itemLinks";
 import { peopleHere } from "./peopleHere";
 import { sharedViews } from "./sharedItems";
+import type { TeamKnown } from "./byTeam";
 import { appById, toast } from "./store";
 import { activityOf, loadActivity } from "./teamActivity";
 import { NO_TEAM, teamIndex, type TeamIndex, type TeamItem } from "./teamFind";
@@ -29,6 +30,18 @@ export const teamItems = computed<TeamIndex>(() => {
   }, last?.scope === scope.key ? last.index : undefined);
   last = { scope: scope.key, index };
   return index;
+});
+
+/** Who and which apps a phrase about the team may name ("what Priya shared in Canvas"); null in a personal workspace. */
+export const teamKnown = computed<(TeamKnown & { /** Who did something with an item here. */ did: ReadonlySet<string> }) | null>(() => {
+  const scope = activeTeamScope.value;
+  if (!scope) return null;
+  return { people: teamItems.value.people, apps: [...appById.value.values()].map((a) => ({ id: a.id, name: a.manifest.name })), me: scope.self?.id, did: new Set(teamItems.value.events.map((e) => e.by.id)) };
+});
+/** Whether what the team did is here: "looking" until each of its lists has answered, "failed" when one could not be read. */
+export const teamRead = computed<"looking" | "ready" | "failed">(() => {
+  const scope = activeTeamScope.value, all = scope ? [shelfOf(scope), indexOf(scope), activityOf(scope)].map((x) => x?.status ?? "loading") : [];
+  return all.includes("loading") ? "looking" : all.includes("failed") ? "failed" : "ready";
 });
 
 /**

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.28.0",
+  "version": "1.29.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2607,7 +2607,8 @@
       "refreshSec": 60,
       "placements": [
         "sidebar",
-        "topbar"
+        "topbar",
+        "dashboard"
       ],
       "privacy": "private",
       "options": [
@@ -2621,7 +2622,8 @@
               "label": "None yet"
             }
           ],
-          "from": "recipes.widget.recipes.v1"
+          "from": "recipes.widget.recipes.v1",
+          "title": true
         }
       ],
       "preview": {

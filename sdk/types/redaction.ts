@@ -123,13 +123,19 @@ export function widgetLevel(privacy: WidgetPrivacy, ctx: AudienceContext = {}): 
 
 const iconOk = (s: string) => /^[a-z0-9-]{1,40}$/.test(s);
 
+/**
+ * Never part of a glance: control characters, the marks that turn the words after them the other way until they are closed (the glance
+ * stands beside other words, and its end may be cut off), and a byte order mark. The marks Arabic and Hebrew are written with stay.
+ */
+const NOT_SHOWN = /[\p{Cc}\u202a-\u202e\u2066-\u2069\ufeff]/gu;
+
 /** `WidgetData.glance` made safe: text without control characters, trimmed, cut to 24 characters (with an ellipsis), a known tint, a kit icon name. */
 export function glanceOf(data: unknown): { text?: string; icon?: string; tint?: string } {
   const out: { text?: string; icon?: string; tint?: string } = {};
   const g = isObj(data) ? data.glance : undefined;
   if (!isObj(g)) return out;
   if (typeof g.text === "string") {
-    const clean = Array.from(g.text).filter((c) => !/\p{Cc}/u.test(c)).join("").trim();
+    const clean = g.text.replace(NOT_SHOWN, "").trim();
     const chars = Array.from(clean);
     const text = chars.length > GLANCE_MAX ? chars.slice(0, GLANCE_MAX - 1).join("") + "…" : clean;
     if (text) out.text = text;
@@ -167,7 +173,8 @@ function redactData(d: Json, whole: boolean): Json {
   if (Array.isArray(d.items)) {
     o.items = d.items.map((it) => {
       const src: Json = isObj(it) ? it : {};
-      if (src.private === true) {
+      // `private: true` on the widget covers its rows; a row that may show says so itself.
+      if (src.private === true || (topPrivate && src.private !== false)) {
         const r: Json = { redacted: true };
         for (const k of ["icon", "tint"]) if (src[k] !== undefined) r[k] = src[k];
         return r;
