@@ -116,7 +116,8 @@ describe("an app that is here", () => {
   it("is found by a whole sentence about what it is for", async () => {
     apps.value = [...INSTALLED, app("dev.mini.spending", "Spending")];
     await open("where does my money go");
-    expect(options()[0]?.textContent).toContain("Spending");
+    // The goal of the same words ("See where my money goes") may come first: it opens Spending too.
+    expect(options().slice(0, 2).some((o) => o.textContent?.includes("Spending"))).toBe(true);
     expect(offered()).toEqual([]);
     await type("remember a birthday"); await flush(20);
     expect(offered()).toEqual(["Get Keep in touch"]);
