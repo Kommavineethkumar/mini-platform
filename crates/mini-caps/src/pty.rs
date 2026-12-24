@@ -7,6 +7,7 @@ use crate::agent_cli::{parse_patterns, UserPattern};
 use crate::agent_status::{self, Mark, Step, Tracker};
 use crate::fg_proc::{self, Foreground};
 use crate::pty_stream::{FlowClient, FlowGate, Pipe, Replay, Scrollback, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
+use crate::repo_head::{repo_head, RepoHead};
 use crate::roots::{expand, no_base_folder, Roots};
 use crate::shell_integration::BootstrapDir;
 use crate::util::*;
@@ -18,7 +19,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 
@@ -398,6 +399,8 @@ struct Session {
     master: SharedMaster,
     /// The foreground program as last read, and when.
     foreground: Mutex<(Option<Instant>, Option<Foreground>)>,
+    /// The project its folder is in, as last read (see [`Session::repo`]).
+    repo: Arc<(Mutex<RepoLook>, Condvar)>,
     /// The detached terminal host this session lives in, if any (see [`crate::pty_host`]).
     remote: Option<RemoteHandle>,
     /// Lets go of the host's connection without ending the session (set for sessions that live in the host).
@@ -611,6 +614,7 @@ impl Session {
             killer: Mutex::new(link.killer),
             master: link.master,
             foreground: Mutex::new((None, None)),
+            repo: Arc::default(),
             remote: link.remote,
             detach: link.detach,
         };
@@ -638,6 +642,19 @@ type SharedMaster = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
 
 /// How long a read of the foreground program is reused. Callers ask on every list refresh; the OS is asked at most this often.
 const FOREGROUND_TTL: Duration = Duration::from_millis(250);
+/// The same for the project a folder is in. A new folder and a command that ended are looked at at once.
+const REPO_TTL: Duration = Duration::from_secs(1);
+/// How long a list waits for that. A folder on a disk that does not answer costs a list this once, not its rows.
+const REPO_WAIT: Duration = Duration::from_millis(60);
+
+/// What was read of a session's project, and for what: the folder and how many commands had ended there.
+#[derive(Default)]
+struct RepoLook {
+    of: Option<(String, u64, Instant)>,
+    repo: Option<RepoHead>,
+    /// The folder a thread is reading about, and since when.
+    busy: Option<(String, Instant)>,
+}
 
 impl Session {
     /// The program in the terminal's foreground when it is not the shell (a prompt shows `None`), reading the OS at most
@@ -673,6 +690,47 @@ impl Session {
         fg
     }
 
+    /// The project the session's folder is in and its branch. Read when asked, on a thread of its own and at most every
+    /// [`REPO_TTL`], so nothing is read while nobody looks and `git switch` in this or another terminal is seen.
+    fn repo(&self, cwd: &str, ended: u64) -> Option<RepoHead> {
+        let (look, done) = &*self.repo;
+        let (from, mut l) = (Instant::now(), lock(look));
+        loop {
+            if l.of.as_ref().is_some_and(|(c, n, at)| c == cwd && *n == ended && at.elapsed() < REPO_TTL) {
+                break;
+            }
+            let since = match &l.busy {
+                Some((c, since)) if c == cwd => *since,
+                // Nobody reads, or the reader is stuck in a folder the shell has left.
+                _ => {
+                    let (me, folder) = (self.repo.clone(), cwd.to_string());
+                    let read = move || {
+                        let repo = repo_head(Path::new(&folder));
+                        let mut l = lock(&me.0);
+                        if l.busy.as_ref().is_some_and(|(c, _)| *c == folder) {
+                            *l = RepoLook { of: Some((folder, ended, Instant::now())), repo, busy: None };
+                            me.1.notify_all();
+                        }
+                    };
+                    if spawn_thread("pty-repo", read).is_err() {
+                        break;
+                    }
+                    let now = Instant::now();
+                    l.busy = Some((cwd.to_string(), now));
+                    now
+                }
+            };
+            let left = REPO_WAIT.saturating_sub(from.elapsed().max(since.elapsed()));
+            if left.is_zero() {
+                break;
+            }
+            l = done.wait_timeout(l, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        // What is known of another folder says nothing of this one.
+        l.of.as_ref().filter(|(c, ..)| c == cwd)?;
+        l.repo.clone()
+    }
+
     /// Subscribe under the scrollback lock, which also orders the final marker and sender drop.
     fn subscribe_output(&self) -> broadcast::Receiver<Vec<u8>> {
         match self.out.upgrade() {
@@ -683,8 +741,11 @@ impl Session {
 
     fn info(&self) -> Value {
         let (cols, rows) = *lock(&self.size);
-        let st = lock(&self.state);
         let m = lock(&self.meta).clone();
+        // The folder the shell reports now (OSC 7), else where it started; `startCwd` is always the latter.
+        let cwd = if m.cwd.is_empty() { self.cwd.clone() } else { m.cwd.clone() };
+        let repo = self.repo(&cwd, m.commands_ended).map(|r| r.to_json());
+        let st = lock(&self.state);
         let (command, agent) = {
             let mut a = lock(&self.agent);
             a.refresh(now_ms());
@@ -694,9 +755,9 @@ impl Session {
         let foreground = self.foreground().map(|f| json!({ "name": f.name, "cwd": f.cwd }));
         json!({
             "id": self.id,
-            // The folder the shell reports now (OSC 7), else where it started; `startCwd` is always the latter.
-            "cwd": if m.cwd.is_empty() { self.cwd.clone() } else { m.cwd.clone() },
+            "cwd": cwd,
             "startCwd": self.cwd,
+            "repo": repo,
             // `title` is only a name the person gave; what the shell set is `oscTitle` (a list decides which to show).
             "title": m.custom_name,
             "customName": m.custom_name,
@@ -1955,8 +2016,8 @@ impl Capability for PtyCap {
                     json(json!({ "ok": true }))
                 }
                 "list" => {
-                    let sessions: Vec<Value> = mgr
-                        .list()
+                    let sessions: Vec<Value> = blocking(|| Ok(PtyManager::global().list()))
+                        .await?
                         .into_iter()
                         .filter(|s| {
                             let id = s["id"].as_str().unwrap_or("");
@@ -2367,6 +2428,42 @@ mod meta_tests {
             std::thread::sleep(Duration::from_millis(50));
         };
         assert!(back["foreground"].is_null());
+        let _ = mgr.kill(&id);
+    }
+
+    #[tokio::test]
+    async fn info_says_which_project_and_branch_the_folder_is_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shop = tmp.path().join("shop");
+        std::fs::create_dir_all(shop.join(".git")).unwrap();
+        std::fs::create_dir_all(shop.join("src")).unwrap();
+        std::fs::write(shop.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        let mgr = PtyManager::new();
+        let open = |dir: &Path, script: &str| SpawnOptions {
+            cwd: dir.into(), shell: Some("/bin/sh".into()), args: Some(vec!["-c".into(), script.into()]), cols: 80, rows: 24, env: vec![], owner: None,
+        };
+        let id = mgr.spawn(open(tmp.path(), "sleep 5"), FakeEnv::temp()).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(mgr.info(&id).unwrap()["repo"], Value::Null);
+        // The folder moved: the answer is about the new one at once.
+        let info = mgr.update_meta(&id, shop.join("src").to_str(), None).unwrap();
+        assert_eq!(info["repo"], json!({ "root": shop.to_str().unwrap(), "branch": "main", "commit": null }));
+        // Another terminal switched the branch: seen without anything happening here, a moment later.
+        std::fs::write(shop.join(".git/HEAD"), "ref: refs/heads/rota-fix\n").unwrap();
+        assert_eq!(mgr.info(&id).unwrap()["repo"]["branch"], "main");
+        std::thread::sleep(REPO_TTL);
+        assert_eq!(mgr.info(&id).unwrap()["repo"]["branch"], "rota-fix");
+        let _ = mgr.kill(&id);
+        // A command that ended here is looked at at once.
+        let id = mgr.spawn(open(&shop, "read x; printf '\\033]133;C\\007\\033]133;D;0\\007'; sleep 5"), FakeEnv::temp()).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(mgr.info(&id).unwrap()["repo"]["branch"], "rota-fix");
+        std::fs::write(shop.join(".git/HEAD"), "ref: refs/heads/next\n").unwrap();
+        mgr.write(&id, b"\n".to_vec()).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        while mgr.meta(&id).unwrap().commands_ended == 0 {
+            assert!(Instant::now() < end, "no command ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(mgr.info(&id).unwrap()["repo"]["branch"], "next");
         let _ = mgr.kill(&id);
     }
 

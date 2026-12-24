@@ -1360,10 +1360,23 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .md-math-stack.over > :first-child { margin-block-end: -.35em; }
 .md-math-stack.under { vertical-align: baseline; }
 .md-math-stack.over > :first-child, .md-math-stack.under > :last-child { font-size: 75%; }
+/* A fraction on a line of its own: one part over the other, the rule at the height of a minus sign. A long part wraps inside it. */
+.md-math-frac { display: inline-flex; flex-direction: column; max-width: 100%; box-sizing: border-box; margin-inline: .15em; vertical-align: middle; text-align: center; line-height: var(--lh); } /* style-ok: grows with the letters it stands beside */
+.md-math-frac > span:not(.md-math-rule) { padding-inline: .25em; } /* style-ok: grows with the letters it stands beside */
+.md-math-rule { position: relative; border-top: var(--bw) solid currentColor; }
+.md-math-rule > .sr-only { user-select: none; -webkit-user-select: none; }
+.md-math-said { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+/* Brackets, or a root, around something tall: the text inside stays on the line's own baseline. */
+.md-math-tall { position: relative; display: inline-block; max-width: 100%; box-sizing: border-box; padding-inline: .55em; line-height: var(--lh); } /* style-ok: grows with the letters it stands beside */
+.md-math-tall > .md-math-side { position: absolute; inset-block: 0; inset-inline-start: 0; }
+.md-math-tall > .md-math-side:last-child:not(:first-child) { inset-inline: auto 0; }
+.md-math-tall.root { padding-inline: .7em .1em; border-top: var(--bw) solid transparent; } /* style-ok: grows with the letters it stands beside */
+.md-math-tall.root > .md-math-side { width: .7em; }
+.md-math-tall.root > span:not(.md-math-side, .md-math-said) { display: block; border-top: var(--bw) solid currentColor; padding-block-start: .1em; } /* style-ok: grows with the letters it stands beside */
 .md-math-brace { border-bottom: var(--bw) solid currentColor; }
 .md-math-brace.over { border-bottom: 0; border-top: var(--bw) solid currentColor; }
 .md-math-table { display: inline-flex; align-items: stretch; max-width: 100%; margin-inline: var(--sp-05); vertical-align: middle; }
-.md-math-cells { display: grid; min-width: 0; gap: var(--sp-05) var(--sp-3); padding: var(--sp-05); overflow-x: auto; white-space: nowrap; line-height: var(--lh); }
+.md-math-cells { display: grid; align-items: baseline; min-width: 0; gap: var(--sp-05) var(--sp-3); padding: var(--sp-05); overflow-x: auto; white-space: nowrap; line-height: var(--lh); }
 .md-math-table[data-cells="centre"] .md-math-cells { justify-items: center; }
 /* Lines that line up at a sign: what stands before it ends there. */
 .md-math-table[data-cells="signs"] .md-math-cells { column-gap: .3em; }
@@ -1742,6 +1755,10 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* In a run's own page the batch's icon and words stand in the steps' two columns. */
 .run-steps > .explore > :is(.explore-head) { gap: var(--sp-25); padding-inline: var(--sp-1); }
 .explore-body { display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); padding-left: var(--sp-2); border-left: 1px solid var(--hair2); min-width: 0; }
+/* A script's list (`run_script`): a change still to come is its line alone, set under the words of the steps above it. */
+.script-next { overflow: hidden; padding: var(--sp-05) var(--sp-1) var(--sp-05) calc(var(--sp-1) + var(--sp-4) + var(--sp-25)); color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.script-all { align-self: flex-start; border: 0; border-radius: var(--r-sm); background: transparent; padding: var(--sp-05) var(--sp-1); margin-left: calc(var(--sp-4) + var(--sp-25)); color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.script-all:hover { color: var(--ink); text-decoration: underline; }
 
 /* The chat's run timeline: no box around a run's steps, rows lined up under the head's chevron, one muted line each.
    Colour only for failure and for "needs you"; the action id is in the opened detail, not on the row. */
@@ -1984,7 +2001,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-ctx-file > :is(svg) { flex: none; }
 .ag-ctx-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .ag-ctx-file-meta { font-size: var(--fs-meta); }
-.explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible, .step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible, .step:focus-visible, .script-all:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* Secondary actions shown on hover or focus are always shown on touch (no hover) and in forced colours (below). */
 @media (hover: none), (pointer: coarse) { :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { position: static; opacity: 1; pointer-events: auto; } }
 @media (forced-colors: active) { :is(.steps-trace, .sub-more, .fan-trace) { position: static; opacity: 1; pointer-events: auto; } }
@@ -2313,7 +2330,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-timeline-body .d { font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .ag-timeline-ev time { flex: none; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; padding-top: var(--sp-05); }
 /* Under a finger the rows of the details panel and a run's page are as tall as the kit's other rows. */
-:root[data-pointer="coarse"] :is(.ag-change-name, .ag-timeline-body, .diff-more, .plan-risks-toggle, .explore-head, .out-match, .ag-strip-open, .ag-strip-chip, .hs-work-head, .ag-fold > summary, .ag-agent-tech > summary, .rp-wake button, .stain-chip) { min-height: var(--hit-sm); }
+:root[data-pointer="coarse"] :is(.ag-change-name, .ag-timeline-body, .diff-more, .plan-risks-toggle, .script-all, .explore-head, .out-match, .ag-strip-open, .ag-strip-chip, .hs-work-head, .ag-fold > summary, .ag-agent-tech > summary, .rp-wake button, .stain-chip) { min-height: var(--hit-sm); }
 :root[data-pointer="coarse"] .ag-timeline-body { justify-content: center; }
 :root[data-pointer="coarse"] .ag-timeline-dot { margin-top: var(--sp-2); }
 :root[data-pointer="coarse"] .ag-timeline-ev time { padding-top: var(--sp-25); }

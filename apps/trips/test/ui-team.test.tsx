@@ -15,7 +15,7 @@ import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
-  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], did: [] as string[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
+  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], linkable: [] as unknown[], did: [] as string[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host")), off = () => () => {};
@@ -23,8 +23,8 @@ vi.mock("@mini/sdk", async (orig) => {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, settings: {},
-      get collab() { return shell.collab; }, on: off, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      get collab() { return shell.collab; }, on: off, activities: { onOpen: () => () => {} }, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -61,7 +61,7 @@ async function open(person: Person, host = createTestHost({ manifest }), params:
 }
 beforeEach(async () => {
   team = new Team();
-  shell.shown = []; shell.did = []; shell.apps = []; shell.opened = [];
+  shell.shown = []; shell.linkable = []; shell.did = []; shell.apps = []; shell.opened = [];
   shell.opener = null;
   const host = createTestHost({ manifest });
   asha = { host, trips: new TeamTrips({ cap: host.ctx.cap, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
@@ -716,5 +716,36 @@ describe("a teammate", () => {
     expect(names().filter((n) => /everyone|bring/.test(n))).toEqual([]);
     await press("More");
     expect(names("[role=menuitem]").join()).not.toMatch(/Edit|Share|sharing|Delete|going/);
+  });
+});
+
+describe("linked to something in another app", () => {
+  const GONE = "That trip is not there any more.";
+  it("opens the person's own trip from its link, tells Mini that it can be linked, and tells the team nothing", async () => {
+    await open(team.person("u1", "Asha"), asha.host);
+    expect(shell.linkable).toEqual([null]);
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says("Tram 28");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${lisbon}`, title: "Lisbon" });
+    expect(shell.shown.filter(Boolean)).toEqual([]);
+  });
+  it("says so when the trip is gone, and does not open the person's own for a bare key", async () => {
+    await open(team.person("u1", "Asha"), asha.host);
+    await act(async () => { shell.opener?.("mine:nope"); });
+    await says(GONE);
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("That trip is not shared with you here, or not any more.");
+    expect(text()).not.toContain("Tram 28");
+  });
+  it("leaves out a trip that the team shares", async () => {
+    await ashaShares();
+    const ask = (key: string) => asha.host.run(worker, "trips.linked.items.v1", { keys: [key] });
+    for (const key of [lisbon, `mine:${lisbon}`]) expect(await ask(key)).toEqual({ items: [] });
+    await open(team.person("u1", "Asha"), asha.host);
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says(GONE);
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Tram 28");
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
   });
 });

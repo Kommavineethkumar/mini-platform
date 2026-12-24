@@ -188,7 +188,10 @@ async fn two_members_share_one_app_server_on_their_portal() {
     call("DELETE", format!("{api}/workspaces/{ws}/members/{id}"), &op, Value::Null).await;
     for _ in 0..2 {
         let (_, r) = ben.open().await;
-        assert_eq!((r.0, &r.1["error"]["detail"]["reason"]), (403, &json!("team_left")), "{}", r.1);
+        // Before Mini has heard of it from the Portal the app's server says why; once it has, the workspace itself is gone.
+        let e = &r.1["error"];
+        let said = e["detail"]["reason"] == "team_left" || e["message"] == "This view's workspace or project is no longer available.";
+        assert!(r.0 == 403 && said, "{}", r.1);
     }
     portal.shutdown().await;
 }

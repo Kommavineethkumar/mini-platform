@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.76.0",
+  "version": "0.78.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2834,7 +2834,7 @@
       "key": "labsAway",
       "type": "boolean",
       "title": "Labs: Days away",
-      "description": "Mark whole days of yours, like a holiday, with “I’m away then”, and Schedule lists what falls inside them: meetings, Board tasks due, and time you planned. Say you can’t come, give a task another date, or free or move your own time, each with one press and an Undo. An answer shows on its meeting to everyone on the schedule, and a new date to everyone on the Board. The tick itself stays on this device, and nothing changes without a press. Off by default; also in Settings › Labs.",
+      "description": "Mark whole days of yours, like a holiday, with “I’m away then”, and Schedule lists what falls inside them: meetings, Board tasks due, and time you planned. Say you can’t come, give a task another date, or free or move your own time, each with one press and an Undo. “Say you are away…” there tells your team the days, with them filled in. An answer shows on its meeting to everyone on the schedule, and a new date to everyone on the Board. The tick itself stays on this device, and nothing changes without a press. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

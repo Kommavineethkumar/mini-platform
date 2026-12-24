@@ -32,7 +32,7 @@ export const READING: Recipe[] = [
     inputs: [],
     steps: [
       { label: "Find what you highlighted", action: "articles.recipes.highlights.v1", input: { days: 7 } },
-      { label: "Add them to “My highlights”", action: "notes.append.v1", input: { title: "My highlights", heading: "Week up to {{today}}", at: "top", replace: true, text: "{{steps.0.output.text}}" }, ...IF_ANY },
+      { label: "Add them to “My highlights”", action: "notes.append.v1", input: { title: "My highlights", heading: "Week up to {{date}}", at: "top", replace: true, text: "{{steps.0.output.text}}" }, ...IF_ANY },
     ],
     apps: [ARTICLES, NOTES],
     suggested: { kind: "days", days: [0], at: "18:30" },

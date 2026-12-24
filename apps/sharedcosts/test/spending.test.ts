@@ -131,6 +131,16 @@ describe("a group with the switch on", () => {
     await cost("Tea", 40);
     expect(await spending.rows()).toHaveLength(1);
   });
+  it("starts on the day it had again when switching it off is undone", async () => {
+    await turn(true);
+    host.clock.advance(4 * 86_400_000);
+    const off = (await turn(false)).undo, r = await host.run<Actions["sharedcosts.group.update.v1"]["output"]>(worker, off.action, off.input);
+    expect(r.message).toBe("From 20 December, your shares go into Spending: Goa.");
+    expect(await cost("Bus", 400, { date: "2026-12-22" })).toMatchObject({ entry: { inSpending: true } });
+    // Off again: an undo of the undo, and never a day that is still to come.
+    await undo(r.undo);
+    expect((await run("sharedcosts.group.update.v1", { group: goa, intoSpending: true, spendFrom: "2030-01-01" })).message).toBe("From today, your shares go into Spending: Goa.");
+  });
   it("does not write again what the person deleted there or took out", async () => {
     await turn(true);
     const dinner = (await cost("Dinner", 1200)).entry.id, tea = (await cost("Tea", 40)).entry.id;
