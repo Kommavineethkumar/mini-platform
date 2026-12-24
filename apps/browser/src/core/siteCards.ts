@@ -33,7 +33,7 @@ export interface CardPart {
 }
 /** The pages a card is for: one site, and `path` with `*` for one whole step of the address ("/orders/*"); no path is the whole site. */
 export interface CardMatch { host: string; path?: string }
-export interface SiteCard { schema: typeof SITE_CARD_SCHEMA; id: string; name: string; match: CardMatch; parts: CardPart[]; at: number; /** The parts are shown as the page draws them, not only as facts. */ look?: "page" }
+export interface SiteCard { schema: typeof SITE_CARD_SCHEMA; id: string; name: string; match: CardMatch; parts: CardPart[]; at: number; /** The parts are shown as the page draws them, not only as facts. */ look?: "page"; /** It came in a file, so someone else may have made it. */ from?: "file" }
 
 export const READY_KINDS = ["unread", "pull", "video", "price", "article"] as const;
 export type ReadyKind = (typeof READY_KINDS)[number];
@@ -47,7 +47,11 @@ export const READY_WORDS: Record<ReadyKind, { name: string; on: string }> = {
 };
 
 /** What is kept: the person's cards, and the ready-made ones they turned off. */
-export interface SiteCards { v: 1; cards: SiteCard[]; off: ReadyKind[] }
+export interface SiteCards {
+  v: 1; cards: SiteCard[]; off: ReadyKind[];
+  /** Sites the person allowed to be opened in the background for a card whose tab is asleep (cardRefresh.ts). Never set by a file or the agent. */
+  awake?: string[];
+}
 export const NO_CARDS: SiteCards = { v: 1, cards: [], off: [] };
 
 // ---------------------------------------------------------------- reading what is kept, and what a page says
@@ -149,7 +153,7 @@ export function cardOf(v: unknown): SiteCard | null {
   if (!match || !name || !v.parts.length || v.parts.length > MAX_PARTS) return null;
   const parts = v.parts.map(partOf);
   if (parts.some((p) => !p) || new Set(parts.map((p) => p?.id)).size !== parts.length) return null;
-  return { schema: SITE_CARD_SCHEMA, id: v.id, name, match, parts: parts as CardPart[], at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.look === "page" ? { look: "page" as const } : {}) };
+  return { schema: SITE_CARD_SCHEMA, id: v.id, name, match, parts: parts as CardPart[], at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.look === "page" ? { look: "page" as const } : {}), ...(v.from === "file" ? { from: "file" as const } : {}) };
 }
 /** What is kept, read back: good cards only. */
 export function parseSiteCards(raw: unknown): SiteCards {
@@ -160,12 +164,18 @@ export function parseSiteCards(raw: unknown): SiteCards {
     if (c && !seen.has(c.id) && cards.length < MAX_CARDS) { seen.add(c.id); cards.push(c); }
   }
   const off = Array.isArray(raw.off) ? READY_KINDS.filter((k) => (raw.off as unknown[]).includes(k)) : [];
-  return { v: 1, cards, off };
+  const awake = [...new Set((Array.isArray(raw.awake) ? raw.awake : []).filter((h): h is string => typeof h === "string" && HOST.test(h)))].slice(0, MAX_CARDS);
+  return { v: 1, cards, off, ...(awake.length ? { awake } : {}) };
 }
 /** Keep a card (in place of the one with its id), newest first. */
 export const withCard = (s: SiteCards, c: SiteCard): SiteCards => ({ ...s, cards: [c, ...s.cards.filter((x) => x.id !== c.id)].slice(0, MAX_CARDS) });
 export const withoutCard = (s: SiteCards, id: string): SiteCards => ({ ...s, cards: s.cards.filter((x) => x.id !== id) });
 export const withReady = (s: SiteCards, kind: ReadyKind, on: boolean): SiteCards => ({ ...s, off: READY_KINDS.filter((k) => (k === kind ? !on : s.off.includes(k))) });
+
+export const withAwake = (s: SiteCards, host: string, on: boolean): SiteCards => {
+  const { awake = [], ...rest } = s, next = [...(on ? [host] : []), ...awake.filter((h) => h !== host)].slice(0, MAX_CARDS);
+  return next.length ? { ...rest, awake: next } : rest;
+};
 
 /** What the page answered for one part. */
 export interface PartRead { found: boolean; text: string; rows: string[] }
@@ -351,6 +361,7 @@ export const SAY = {
   changed: "This page has changed. Pick the parts again from Live card in the tab's menu.",
   empty: "These parts are empty right now.",
   asleep: "tab is asleep",
+  refreshing: "opening the page",
   partGone: "a part is missing from the page",
 } as const;
 
