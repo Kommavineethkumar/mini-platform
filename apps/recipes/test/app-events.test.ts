@@ -196,6 +196,33 @@ describe("within bounds", () => {
   });
 });
 
+describe("while all routines are paused", () => {
+  it("starts nothing the look finds, and does not make up for it", async () => {
+    const t = await rig([rec("a")], { "trips.list.v1": { trips: [] } });
+    const r = await t.on("a", "trips.trip.soon");
+    await worker["recipes.routines.pause.v1"]({}, t.ctx);
+    t.said["trips.list.v1"] = TRIPS;
+    await t.look();
+    expect([t.wrote(), t.history(r.id)[0]?.status]).toEqual([[], "skipped"]);
+    await worker["recipes.routines.resume.v1"]({}, t.ctx);
+    await t.look();
+    expect(t.wrote()).toEqual([]);
+  });
+  it("keeps what already waited its turn, for after the pause", async () => {
+    const t = await rig([rec("a")]);
+    await t.on("a", "bills.bill.added");
+    await t.send("bills.bill.added", { title: "Rent" });
+    const id = t.due[0] as string;
+    t.store.set(`event-next:${id}`, [{ event: "bills.bill.added", payload: { title: "Gas" }, from: "app:dev.mini.bills", by: "app:dev.mini.bills", at: Date.now() }]);
+    await worker["recipes.routines.pause.v1"]({}, t.ctx);
+    await t.look();
+    expect(t.wrote()).toEqual([]);
+    await worker["recipes.routines.resume.v1"]({}, t.ctx);
+    await t.look();
+    expect(t.wrote()).toEqual(["Gas"]);
+  });
+});
+
 describe("no circles by way of an app", () => {
   const adds = (id: string, action: string) => rec(id, { steps: [{ action, input: {} }] });
   it("refuses a recipe that may make its own event happen, and two that may make each other's", async () => {
