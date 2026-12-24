@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -83,6 +83,11 @@
         "list",
         "about"
       ]
+    },
+    {
+      "id": "page.links",
+      "version": "1.0.0",
+      "features": []
     }
   ],
   "intents": [
@@ -952,6 +957,10 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "readyAbout": {
+                  "type": "string",
+                  "description": "About when it is ready on the person's own clock, like “19:30”, as whoever cooks said. Left out when nobody said"
                 },
                 "eatAlong": {
                   "type": "array",
@@ -2959,6 +2968,35 @@
         },
         "required": [
           "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.page.links.v1",
+      "title": "Pages your dishes came from",
+      "description": "For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. Answers only the Browser acting for you. Everyone else, agents too, hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "sideEffect": "none",

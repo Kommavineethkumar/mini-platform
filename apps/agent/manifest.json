@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.57.0",
+  "version": "1.62.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3791,6 +3791,35 @@
       "handler": "ui"
     },
     {
+      "id": "agent.page.links.v1",
+      "title": "Pages in your chats",
+      "description": "For the Browser's count of what links to the page in front: your chats that a web page is part of (you typed its address, attached it, or a run read it), and which pages. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Left out: archived chats, a bot's, mail and task chats, and any chat with a run that used a private tab, ran Incognito or is kept in a Room. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.kept.list.v1",
       "title": "List what the Agent keeps",
       "description": "Lists what the Agent keeps, as rows for Notes (kept.items v1): its skills (name, description and where each comes from, never the instructions) and, only for the Notes app showing them to the person, their memory notes for this workspace and project. Any other caller, an agent run included, gets the skills alone. query narrows by plain words, source by memory or skills; pinned first, then newest. Read-only.",
@@ -4881,14 +4910,14 @@
       "key": "labsCrew",
       "type": "boolean",
       "title": "Labs: See the Agent's helpers",
-      "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+      "description": "When the agent splits a task between helpers, see its plan, a live card for each helper and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsHelperStory",
       "type": "boolean",
       "title": "Labs: A helper's work, told in order",
-      "description": "Open a sub-agent and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Labs.",
+      "description": "Open a helper and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

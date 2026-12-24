@@ -97,6 +97,10 @@ struct Svc {
     kill: Mutex<Option<oneshot::Sender<bool>>>,
     done: watch::Receiver<bool>,
     stopping: std::sync::atomic::AtomicBool,
+    /// The data of an app's own server has reached its limit ([`Room`]): it may be read and deleted, not added to.
+    full: std::sync::atomic::AtomicBool,
+    /// Why Mini ended it, when it took more than its share.
+    over: Mutex<Option<String>>,
     /// `Some` for `transport: "stdio"`: the helper's stdin and stdout, reached by the owning app over
     /// one WebSocket at a time (CR IDE1).
     stdio: Option<StdioPipes>,
@@ -157,6 +161,23 @@ fn tail_chars(s: &str, n: usize) -> String {
     s.chars().skip(count - n).collect()
 }
 
+/// What an app's own server may take of the computer, for one workspace. The system holds each process to the memory and each file
+/// to the disk space ([`mini_caps::confine::hold_down`]); [`keep_to_room`] looks at the whole of it.
+#[derive(Debug, Clone, Copy)]
+pub struct Room {
+    pub memory: u64,
+    pub disk: u64,
+    pub programs: u32,
+    /// The time between two looks while nothing is near a limit.
+    pub look: Duration,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        Self { memory: 2 << 30, disk: 10 << 30, programs: 64, look: Duration::from_secs(5) }
+    }
+}
+
 /// All helpers of one host. Shared by the capability, the proxy routes and the lifecycle watcher.
 pub struct Services {
     profile: PathBuf,
@@ -166,6 +187,7 @@ pub struct Services {
     held: Mutex<std::collections::HashSet<String>>,
     /// One start of the same helper at a time: a second would replace the first in `map`, and nothing could stop that one.
     starting: Mutex<HashMap<(String, String), Turn>>,
+    room: Mutex<Room>,
     /// The last process-table sample (see `stats_for`). A tokio mutex: held across the blocking sample so callers that arrive
     /// meanwhile wait for it instead of starting their own.
     stats: tokio::sync::Mutex<Option<StatsSample>>,
@@ -206,6 +228,7 @@ impl Services {
             state: OnceLock::new(),
             held: Default::default(),
             starting: Default::default(),
+            room: Default::default(),
             stats: tokio::sync::Mutex::new(None),
             #[cfg(test)]
             samples: Default::default(),
@@ -238,6 +261,11 @@ impl Services {
 
     pub fn bind(&self, state: &S) {
         let _ = self.state.set(Arc::downgrade(state));
+    }
+
+    /// For servers that start from now on.
+    pub fn set_room(&self, room: Room) {
+        *self.room.lock().unwrap() = room;
     }
 
     pub fn profile(&self) -> &Path {
@@ -522,7 +550,7 @@ impl Capability for ServiceCap {
             let key_of = |id: &str| crate::service_data::slot(&svcs, &app_id, id, &call.context, confined).key;
             let out = match call.op.as_str() {
                 "start" => start(&svcs, &app_id, &call.context, &call.constraints, &call.args).await?,
-                "request" => request(&svcs, &app_id, &key_of(&service_id(&call.args)?), &call.args).await?,
+                "request" => request(&svcs, &app_id, &key_of(&service_id(&call.args)?), &call.context, &call.args).await?,
                 "stop" => {
                     let id = key_of(&service_id(&call.args)?);
                     match svcs.get(&app_id, &id) {
@@ -675,9 +703,7 @@ pub fn resolve_command(entry: &str, data_dir: &Path) -> Option<PathBuf> {
 
 /// `request {id, path, method?, body?}` → `{status, contentType, body}`: a worker has no HTTP of its own, so its actions (and
 /// through them the agent, a schedule or another app) reach the app's own running helper here. `body` goes out as JSON.
-async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) -> MiniResult<Value> {
-    let svc = svcs.get(app_id, key).filter(|v| v.running()).ok_or_else(|| MiniError::not_found("That service is not running."))?;
-    let port = svc.port.ok_or_else(|| MiniError::invalid("That service has no port."))?;
+async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, ctx: &mini_contract::Context, args: &Value) -> MiniResult<Value> {
     let path = args.get("path").and_then(Value::as_str).unwrap_or("/");
     if !path.starts_with('/') || path.len() > 8192 || path.split('?').next().is_some_and(|p| p.contains("..")) || path.bytes().any(|b| b <= b' ' || b == 0x7f) {
         return Err(MiniError::invalid("`path` must start with / and be a plain, encoded path."));
@@ -693,10 +719,20 @@ async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) ->
     if body.len() > MAX_PROXY_BODY {
         return Err(MiniError::invalid("The request is larger than 2 MB."));
     }
-    let (status, ctype, bytes) = tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, method, path, (!body.is_empty()).then_some("application/json"), &body))
-        .await
-        .map_err(|_| MiniError::new(ErrorCode::Timeout, "The service did not answer in time."))?
-        .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?;
+    let running = svcs.get(app_id, key).filter(|v| v.running());
+    let team = svcs.state.get().and_then(Weak::upgrade).filter(|s| running.is_none() && crate::team_server::known(s, ctx, app_id));
+    let (status, ctype, bytes) = if let Some(state) = team {
+        let (status, ctype, bytes) = crate::team_server::ask(&state, app_id, ctx, method, path, Some((body, "application/json".into()))).await.map_err(|e| e.0)?;
+        (status, ctype, Bytes::from(bytes))
+    } else {
+        let svc = running.ok_or_else(|| MiniError::not_found("That service is not running."))?;
+        has_room(&svc, method)?;
+        let port = svc.port.ok_or_else(|| MiniError::invalid("That service has no port."))?;
+        tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, method, path, (!body.is_empty()).then_some("application/json"), &body))
+            .await
+            .map_err(|_| MiniError::new(ErrorCode::Timeout, "The service did not answer in time."))?
+            .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?
+    };
     let is_json = ctype.as_deref().is_some_and(|c| c.contains("json"));
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let body = if is_json { serde_json::from_str(&text).unwrap_or(Value::String(text)) } else { Value::String(text) };
@@ -713,14 +749,71 @@ fn free_port() -> MiniResult<u16> {
     Ok(l.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port())
 }
 
+fn app_row(state: &S, app_id: &str, ctx: &mini_contract::Context) -> MiniResult<Arc<mini_contract::InstalledApp>> {
+    match crate::apps::visible_app_arc(state, ctx, app_id)? {
+        Some(a) => Ok(a),
+        None => crate::apps::find_app_arc(state, app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed.")),
+    }
+}
+
 /// The installed package's own folder: `${appDir}` in a helper's arguments, so an app can bring its server with it.
 fn app_dir(svcs: &Services, app_id: &str, ctx: &mini_contract::Context) -> MiniResult<PathBuf> {
     let state = svcs.state.get().and_then(Weak::upgrade).ok_or_else(|| MiniError::internal("the host is stopping"))?;
-    let app = match crate::apps::visible_app_arc(&state, ctx, app_id)? {
-        Some(a) => a,
-        None => crate::apps::find_app_arc(&state, app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
-    };
+    let app = app_row(&state, app_id, ctx)?;
     std::fs::canonicalize(&app.dir).map_err(|e| MiniError::internal(format!("the app's folder: {e}")))
+}
+
+fn gigabytes(bytes: u64) -> String {
+    if bytes >= 1 << 30 { format!("{} GB", bytes >> 30) } else { format!("{} MB", bytes >> 20) }
+}
+
+/// Looks now and then at all an app's own server has started and saved, and ends it when that is more than its [`Room`].
+async fn keep_to_room(svcs: Weak<Services>, svc: Arc<Svc>, room: Room, data: PathBuf) {
+    let mut done = svc.done.clone();
+    let (mut wait, mut looks) = (room.look, 0u32);
+    loop {
+        // The disk at once and then every sixth time: that look goes through every file.
+        if looks % 6 == 0 {
+            let dir = data.clone();
+            let used = tokio::task::spawn_blocking(move || crate::service_data::size(&dir)).await.unwrap_or(0);
+            svc.full.store(used >= room.disk, std::sync::atomic::Ordering::Relaxed);
+            // What it goes on writing of its own accord ends it.
+            if used >= room.disk + room.disk / 4 {
+                return over(&svc, format!("It saved more than its {} on this computer.", gigabytes(room.disk))).await;
+            }
+        }
+        looks += 1;
+        tokio::select! {
+            _ = done.wait_for(|d| *d) => return,
+            _ = tokio::time::sleep(wait) => {}
+        }
+        let Some(all) = svcs.upgrade() else { return };
+        let now = all.stats_for(std::slice::from_ref(&svc)).await;
+        drop(all);
+        let Some(g) = svc.pid.and_then(|p| now.get(&p)) else { continue };
+        if g.memory_bytes > room.memory {
+            return over(&svc, format!("It used more than its {} of memory.", gigabytes(room.memory))).await;
+        }
+        if g.processes > room.programs {
+            return over(&svc, format!("It started more than its {} programs.", room.programs)).await;
+        }
+        let near = g.memory_bytes > room.memory / 2 || g.processes > room.programs / 8;
+        wait = if near { room.look / 5 } else { room.look };
+    }
+}
+
+async fn over(svc: &Arc<Svc>, why: String) {
+    log_bytes(svc, format!("Mini stopped this server. {why}\n").as_bytes());
+    *svc.over.lock().unwrap() = Some(why);
+    stop_svc(svc, true).await;
+}
+
+/// Nothing more goes in once the data is at its limit. Reading and deleting still work, so the person can make room.
+fn has_room(svc: &Svc, method: &str) -> MiniResult<()> {
+    if svc.full.load(std::sync::atomic::Ordering::Relaxed) && matches!(method, "POST" | "PUT") {
+        return Err(MiniError::new(ErrorCode::Conflict, "This app's space on this computer is full. Delete something in it first.").with_detail(json!({ "reason": "full" })));
+    }
+    Ok(())
 }
 
 async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context, constraints: &Value, args: &Value) -> MiniResult<Value> {
@@ -750,6 +843,16 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         })
     };
     let _one = one.lock().await;
+    if let Some(state) = svcs.state.get().and_then(Weak::upgrade).filter(|_| confined && ctx.account.is_some()) {
+        let version = app_row(&state, app_id, ctx)?.version.clone();
+        if let Some(team) = crate::team_server::start(&state, app_id, &version, &id, &key, ctx).await? {
+            // It ran here until the team began to share it. What it saved stays on this computer.
+            if let Some(s) = svcs.get(app_id, &key) {
+                stop_svc(&s, false).await;
+            }
+            return Ok(team);
+        }
+    }
     if let Some(s) = svcs.get(app_id, &key) {
         // The app was updated while its helper ran: the new version's screen must not talk to the old version's server.
         if s.running() && s.own_dir.is_some() && s.own_dir != Some(app_dir(svcs, app_id, ctx)?) {
@@ -831,10 +934,13 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
 
     // macOS does not start a held program inside another one, and in a trial everything is held already.
     let held_already = cfg!(target_os = "macos") && std::env::var_os(mini_caps::confine::TRIAL_PORTS).is_some();
+    let room = *svcs.room.lock().unwrap();
     let mut cmd = if confined && !held_already {
         let data = std::fs::canonicalize(&data_dir).map_err(|e| MiniError::internal(e.to_string()))?;
         let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().chain(mini_caps::runtimes::root()).collect(), write: vec![data], ports: port.into_iter().collect(), network: false, alone: true };
-        mini_caps::confine::command(&path, &limits)?
+        let mut held = mini_caps::confine::command(&path, &limits)?;
+        mini_caps::confine::hold_down(&mut held, room.memory, room.disk);
+        held
     } else {
         tokio::process::Command::new(&path)
     };
@@ -900,6 +1006,8 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
             kill: Mutex::new(Some(kill_tx)),
             done: done_rx,
             stopping: std::sync::atomic::AtomicBool::new(false),
+            full: std::sync::atomic::AtomicBool::new(false),
+            over: Mutex::new(None),
             stdio: pipes,
         });
         if let Some(out) = child.stdout.take() {
@@ -942,14 +1050,15 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
                 // Whatever the helper left behind in its group goes too.
                 group.kill();
                 let (code, signal) = exit_parts(status);
-                *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms() }));
+                let over = svc.over.lock().unwrap().clone();
+                *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms(), "over": over }));
                 let _ = done_tx.send(true);
-                let expected = svc.stopping.load(std::sync::atomic::Ordering::Relaxed);
+                let expected = over.is_none() && svc.stopping.load(std::sync::atomic::Ordering::Relaxed);
                 if let Some(st) = state.and_then(|w| w.upgrade()) {
                     st.emit(
                         Event::new(
                             "service.exited",
-                            json!({ "appId": svc.app_id, "id": svc.id, "proxy": svc.proxy(), "code": code, "signal": signal, "expected": expected }),
+                            json!({ "appId": svc.app_id, "id": svc.id, "proxy": svc.proxy(), "code": code, "signal": signal, "expected": expected, "over": over }),
                         )
                         .for_app(&svc.app_id),
                     );
@@ -961,6 +1070,9 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         drop(gate);
         svc
     };
+    if confined {
+        tokio::spawn(keep_to_room(Arc::downgrade(svcs), svc.clone(), room, data_dir.clone()));
+    }
     if let Some(st) = svcs.state.get().and_then(|w| w.upgrade()) {
         crate::background::announce_changed(&st, "service");
     }
@@ -1284,7 +1396,22 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
     if caller.kind != mini_store::TokenKind::App || caller.app_id.as_deref() != Some(app.as_str()) {
         return Err(forbidden("Only the app that started this service can reach it."));
     }
-    let svc = svcs.get(&app, &id).filter(|v| v.running()).ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
+    let local = svcs.get(&app, &id).filter(|v| v.running());
+    // The app's server on the team's Portal: the view's own workspace says whose, and must be the one the path was made for.
+    let team = match (id.strip_suffix(crate::team_server::MARK), caller.view_authority.as_ref()) {
+        (Some(slot), Some(view)) => slot.split_once('~').filter(|(name, _)| crate::service_data::slot(&svcs, &app, name, &view.context, true).key == slot).map(|_| view.context.clone()),
+        _ => None,
+    };
+    if let Some(ctx) = team {
+        // As it was sent, still encoded: /api/v1/service/{app}/{id}/<this>
+        let sent = parts.uri.path().splitn(7, '/').nth(6).unwrap_or_default().to_string();
+        let (method, target) = (proxy_method(&parts)?, proxy_target(&sent, parts.uri.query())?);
+        let kind = parts.headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
+        let body = axum::body::to_bytes(body, MAX_PROXY_BODY).await.map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
+        let (status, ctype, bytes) = crate::team_server::ask(&s, &app, &ctx, &method, &target, Some((body.to_vec(), kind))).await?;
+        return Ok(proxied(status, ctype, bytes.into()));
+    }
+    let svc = local.ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
     // A view belongs to one workspace: it does not reach the server that holds another one's data.
     if let Some(view) = caller.view_authority.as_ref().filter(|_| svc.key != svc.id) {
         if crate::service_data::slot(&svcs, &app, &svc.id, &view.context, true).key != svc.key {
@@ -1312,10 +1439,7 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
         }));
     }
     let port = svc.port.ok_or_else(|| err(ErrorCode::NotFound, "That service has no port."))?;
-    if path.contains("..") || path.contains('\\') || path.bytes().any(|b| b < 0x20) {
-        return Err(err(ErrorCode::InvalidInput, "Bad path."));
-    }
-    let target = format!("/{path}{}", strip_token(parts.uri.query()));
+    let target = proxy_target(&path, parts.uri.query())?;
     let is_ws = parts
         .headers
         .get(axum::http::header::UPGRADE)
@@ -1334,16 +1458,33 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
             }
         }));
     }
-    let method = parts.method.as_str().to_string();
-    if !matches!(method.as_str(), "GET" | "HEAD" | "PUT" | "POST" | "DELETE") {
-        return Err(err(ErrorCode::InvalidInput, "Only GET, HEAD, PUT, POST and DELETE are proxied."));
-    }
+    let method = proxy_method(&parts)?;
+    has_room(&svc, &method).map_err(ApiError::from)?;
     let content_type = parts.headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
     let body = axum::body::to_bytes(body, MAX_PROXY_BODY).await.map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
     let (status, ctype, bytes) = tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, &method, &target, content_type.as_deref(), &body))
         .await
         .map_err(|_| err(ErrorCode::Timeout, "The service did not answer in time."))?
         .map_err(|e| err(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?;
+    Ok(proxied(status, ctype, bytes))
+}
+
+fn proxy_target(path: &str, query: Option<&str>) -> Result<String, ApiError> {
+    if path.contains("..") || path.contains('\\') || path.bytes().any(|b| b < 0x20) {
+        return Err(err(ErrorCode::InvalidInput, "Bad path."));
+    }
+    Ok(format!("/{path}{}", strip_token(query)))
+}
+
+fn proxy_method(parts: &axum::http::request::Parts) -> Result<String, ApiError> {
+    let method = parts.method.as_str();
+    if !matches!(method, "GET" | "HEAD" | "PUT" | "POST" | "DELETE") {
+        return Err(err(ErrorCode::InvalidInput, "Only GET, HEAD, PUT, POST and DELETE are proxied."));
+    }
+    Ok(method.to_string())
+}
+
+fn proxied(status: u16, ctype: Option<String>, bytes: Bytes) -> Response {
     let mut resp = Response::new(Body::from(bytes));
     *resp.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
     let h = resp.headers_mut();
@@ -1353,7 +1494,7 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
     h.insert(axum::http::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert(axum::http::header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox"));
-    Ok(resp)
+    resp
 }
 
 /// Minimal HTTP/1.1 client for loopback helpers (no proxy env, no TLS). Returns status, content type, body.

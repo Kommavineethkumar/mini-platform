@@ -57,6 +57,10 @@ Add scenarios to the topic files and register new topic files in `harness-eval.t
 EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts
 ```
 
+## Helpers
+
+`helpers-eval.ts` plays the same work with one agent alone and with helpers at once, on a simulated clock: time, cost and what is left in the chat. The table and what it means are in `docs/design/agent-helpers.md`; `EVAL_REPORT=1` prints it again.
+
 ## Provider-neutral gate
 
 `shared-gate.ts` holds one set of scenarios and assertions that run unchanged against both supported backends, Anthropic and Codex: goal completion, denied write, approved write, person-denied write, stall recovery and plan approval. Each assertion reads persisted state (goal status and criteria evidence, run steps, plan step statuses), host invocations and tool results. The model's final text is never evidence: a scripted "done" cannot pass a scenario whose write was denied, whose goal is unresolved or whose plan was not approved.

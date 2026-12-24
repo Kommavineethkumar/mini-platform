@@ -24,6 +24,8 @@ export interface UndoHost {
   holdsDraft: (path: string) => boolean;
   /** Files put back from a kept folder are as they were before: these changed on disk, and these are gone again. */
   changed: (back: readonly string[], gone: readonly string[]) => void;
+  /** A change was made here, or (`undone`: where the item came from and is now) taken back. */
+  heard?: (change: Change, undone?: { from: string; to: string }) => void;
   /** All of it is back. */
   done: (change: Change, path: string) => void;
 }
@@ -54,6 +56,7 @@ export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside t
         finally { held.current = held.current.flatMap((h) => h !== last ? [h] : left.size ? [{ ...h, change: { ...change, paths: [...left] } }] : []); }
         if (!current()) return;
         mini.ui.toast(undoneWords(change, ""));
+        now.current.heard?.(change);
         now.current.done(change, "");
         return;
       }
@@ -81,6 +84,7 @@ export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside t
       if (!current()) return;
       held.current = afterUndo(held.current, change.from, path);
       mini.ui.toast(undoneWords(change, path));
+      now.current.heard?.(change, { from: change.kind === "trash" ? change.from : change.to, to: path });
       now.current.done(change, path);
     });
     return true;
@@ -101,6 +105,7 @@ export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside t
     pressed: () => { if (!latest.current()) mini.ui.toast("There is nothing left to undo here."); },
     did: (change, words) => {
       held.current = holdChange(held.current, change, now.current.workspace, Date.now());
+      now.current.heard?.(change);
       if (words) mini.ui.toast(words, UNDO);
     },
   };

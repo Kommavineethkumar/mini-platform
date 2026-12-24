@@ -341,7 +341,7 @@ class Reader {
     const data = typeof o.image === "string" && o.image.length <= LAUNCHER_SCREEN.picture * 1.4 ? PICTURE.exec(o.image)?.[1] : undefined;
     let size: [number, number] | null = null;
     try { if (data && data.length * 0.75 <= LAUNCHER_SCREEN.picture + 2) size = pictureSize(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))); } catch { /* not whole */ }
-    return size && size.every((n) => n > 0 && n <= LAUNCHER_SCREEN.pictureSide) ? (o.image as string)
+    return size?.every((n) => n > 0 && n <= LAUNCHER_SCREEN.pictureSide) ? (o.image as string)
       : this.no(`${at}.image must be a PNG, JPEG, WebP or GIF as data:image/…;base64, of at most ${LAUNCHER_SCREEN.picture / 1024} KB and ${LAUNCHER_SCREEN.pictureSide} pixels a side`);
   }
   every(o: Json): { refreshEvery?: number } {

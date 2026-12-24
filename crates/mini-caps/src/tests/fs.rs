@@ -829,3 +829,167 @@ fn a_folder_to_watch_follows_the_grant_and_says_where_it_is() {
         assert_eq!(crate::fs::folder_to_watch(&own, f.env.as_ref(), &ctx, raw).unwrap_err().code, ErrorCode::Forbidden, "{raw}");
     }
 }
+
+// ---------------------------------------------------------------- a write that fails leaves the file as it was
+
+/// A disk of 256 KB, mounted for this one test in a name space of its own. Needs no root rights, but a system may forbid
+/// it; then only the disks that fill up in `fs/replace_tests.rs` stand for it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_leaves_every_file_as_it_was() {
+    let disk = tempfile::tempdir().unwrap();
+    let mount = "mount -t tmpfs -o size=256k tmpfs \"$TMPDIR\"";
+    let in_its_own = |script: &str| {
+        let mut c = std::process::Command::new("unshare");
+        c.args(["-Urm", "sh", "-c", script])
+            .env("TMPDIR", disk.path())
+            .env("TEST", std::env::current_exe().unwrap());
+        c.output()
+    };
+    if !in_its_own(mount).is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: this system does not let a test mount a disk");
+        return;
+    }
+    let run = "exec \"$TEST\" --exact tests::fs::on_a_disk_of_256_kb --ignored --nocapture";
+    let out = in_its_own(&format!("{mount} && {run}")).unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && said.contains("1 passed"),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "run by a_full_disk_leaves_every_file_as_it_was, on the disk it mounts"]
+async fn on_a_disk_of_256_kb() {
+    let f = fx();
+    let old = "The only copy. ".repeat(4000);
+    let more = "x".repeat(250_000);
+    std::fs::write(f.ws.join("notes.md"), &old).unwrap();
+    std::fs::write(f.ws.join("two.md"), &old).unwrap();
+    std::fs::hard_link(f.ws.join("two.md"), f.ws.join("two again.md")).unwrap();
+    // A file that is a mount of its own cannot be swapped.
+    let mounted = f.ws.join("mounted.md");
+    std::fs::write(&mounted, &old).unwrap();
+    let bound = std::process::Command::new("mount")
+        .arg("--bind")
+        .args([&mounted, &mounted])
+        .status()
+        .unwrap();
+    assert!(bound.success());
+    let names = || {
+        let mut names: Vec<_> = std::fs::read_dir(&f.ws)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    let before = names();
+    for (name, args) in [
+        ("notes.md", json!({ "path": "notes.md", "content": more })),
+        ("two.md", json!({ "path": "two.md", "content": more })),
+        (
+            "mounted.md",
+            json!({ "path": "mounted.md", "content": more }),
+        ),
+        (
+            "notes.md",
+            json!({ "path": "notes.md", "content": more, "append": true }),
+        ),
+        ("new.md", json!({ "path": "new.md", "content": more })),
+        (
+            "new.md",
+            json!({ "path": "new.md", "content": more, "op": "create" }),
+        ),
+    ] {
+        let op = args["op"].as_str().unwrap_or("write").to_string();
+        let e = f
+            .call(&op, args)
+            .await
+            .expect_err("there is no room for it");
+        assert!(
+            e.message.contains("No space left on device"),
+            "{}",
+            e.message
+        );
+        if name != "new.md" {
+            let now = std::fs::read_to_string(f.ws.join(name)).unwrap();
+            assert!(
+                now == old,
+                "{name} holds {} bytes of its {}",
+                now.len(),
+                old.len()
+            );
+        }
+        assert_eq!(names(), before, "nothing half written is left behind");
+    }
+    // What there is room for saves, each in its own way.
+    for name in ["notes.md", "two.md", "mounted.md"] {
+        f.call("write", json!({ "path": name, "content": "shorter" }))
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(f.ws.join(name)).unwrap(),
+            "shorter",
+            "{name}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(f.ws.join("two again.md")).unwrap(),
+        "shorter"
+    );
+    assert_eq!(names(), before);
+}
+
+/// A save shows as one change of the file, to the app that watches its folder and to a routine that waits for a file there.
+#[tokio::test]
+async fn a_save_is_no_new_file_to_those_who_watch() {
+    let f = fx();
+    std::fs::write(f.ws.join("n.txt"), "0").unwrap();
+    // An app of its own: the others here count the watches of theirs.
+    let watch = call_cap(
+        &f.env,
+        &FsCap,
+        Some("dev.saves"),
+        "local:ws_1",
+        "watch",
+        json!({ "path": "." }),
+        json!({ "roots": ["${workspace}"] }),
+    );
+    watch.await.unwrap();
+    let (looks, tell) = told();
+    let _host = crate::fs::FolderWatch::start(&f.ws, tell).unwrap();
+    // One that a crash left behind, and saves for long enough that a look falls into many of them.
+    std::fs::write(f.ws.join(".mini-save-0123456789abcdef.tmp"), "half").unwrap();
+    let end = std::time::Instant::now() + Duration::from_millis(900);
+    let mut n = 0;
+    while std::time::Instant::now() < end {
+        n += 1;
+        f.call(
+            "write",
+            json!({ "path": "n.txt", "content": "x".repeat(n) }),
+        )
+        .await
+        .unwrap();
+        let crate::fs::Listing::Files(files) = crate::fs::folder_files(&f.ws) else {
+            panic!("the folder is there")
+        };
+        assert_eq!(
+            files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["n.txt"]
+        );
+    }
+    until(&looks, 0);
+    f.env
+        .wait_event("fs.changed", Duration::from_secs(5))
+        .expect("the save is told");
+    for event in f.env.events_of("fs.changed") {
+        assert_eq!(
+            event.payload["changes"],
+            json!([{ "name": "n.txt", "kind": "modified" }])
+        );
+    }
+}

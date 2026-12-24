@@ -48,7 +48,7 @@ to use them on.
 Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
 `Compare versions`, `Reload the app`). The box is one line until you write in it. It opens over the app's lower edge, with what
 the newest change did, and stays open while a change runs or while there is something to answer. Esc or `Back to the app` closes
-it; words you typed keep it open. Press the number of versions for the chat, with every version in it, beside the app, and `Hide the
+it; words you typed keep it open. Press `Chat and versions` for the chat, with every version in it, beside the app, and `Hide the
 chat` to give the app the window again. Drag the line between the chat and the app to give the chat another width; Builder keeps
 it, and a double-click brings back the usual one. Up in an empty box brings back the last thing you asked, and Up again older ones,
 to send again or change.
@@ -114,8 +114,10 @@ An app that keeps lists starts with a line that says `Only you can see these rec
 lets everyone in it work on the same records; guests and viewers can only look. Teammates are asked first, and their own records
 stay theirs. `Manage` goes back to your own records, stops sharing for everyone, or lets you suggest a change to the app. The line
 also says who else has the app open, and `3 new changes` lists what teammates added, changed (and in which field) or removed since
-you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone. Design and limits:
+you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone.
+`Comment` in the line, or beside a change, is for talking about one record: the comments stay with it, and `@Kim` puts one first for Kim. Design and limits:
 [Builder: records a workspace shares](../design/builder-team-data.md).
+While the app is closed, Mini's **What changed** says that a teammate added or changed something in it, or commented there; a press opens the app at the list of what is new.
 
 ## Several apps at once
 
@@ -154,6 +156,13 @@ what to do.
 
 `{ project }` in Builder's view params opens one of the person's apps; when it is not there any more, Start says so under
 `Your apps`.
+
+## Copy an app to another workspace (Labs)
+
+With **Copy an app to another workspace** on in Settings › Labs, `Copy to another workspace…` is under More and in an app's menu under
+Your apps, when you have another workspace. Mini asks where it goes and says what goes along and what stays. Copy the same app again
+to bring that copy to your newest version, or a copy to bring your changes back to the app it came from. When both were changed, Mini
+offers to put both together where that works ([how it works](../design/builder-carry.md)).
 
 ## Board kits (Labs)
 

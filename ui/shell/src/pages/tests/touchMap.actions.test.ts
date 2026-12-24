@@ -1,8 +1,17 @@
 // What an app may use of other apps, said by app and by what it does, never as a list of ids.
-import { describe, expect, it } from "vitest";
-import { actionWords, namedActions, plainWords, touchAreas } from "../common/touchMap";
+import { afterEach, describe, expect, it } from "vitest";
+import { noteActionNames, resetActionNamesForTest } from "../../state/actionNames";
+import { actionWords, actionsByApp, namedActions, plainWords, touchAreas } from "../common/touchMap";
+
+afterEach(resetActionNamesForTest);
 
 describe("actions of other apps, in words", () => {
+  it("says an action by the title its own app gives it, and keeps the exact id beside the words", () => {
+    noteActionNames({ "spending.linked.v1": { app: "Spending", title: "See what an app wrote here" }, "recipes.note.runs.v1": { app: "Recipes", title: "A recipe note's runs" }, "agent.ask.v1": { app: "Agent", title: "AI answers a question" } });
+    expect(actionWords(["spending.linked.v1", "spending.add.v1", "agent.ask.v1"])).toBe("Use only these actions of other apps: Spending (see what an app wrote here, add) and Agent (AI answers a question)");
+    expect(actionsByApp(["recipes.note.runs.v1"])).toEqual([{ app: "Recipes", actions: [{ id: "recipes.note.runs.v1", words: "a recipe note's runs" }] }]);
+  });
+
   it("names the app and what each action does", () => {
     expect(actionWords(["agent.ask.v1"])).toBe("Use only this action of other apps: Agent (ask)");
     expect(actionWords(["spending.add.v1", "spending.linked.update.v1", "teamboard.create.v1"])).toBe("Use only these actions of other apps: Spending (add, linked update) and Board (create)");

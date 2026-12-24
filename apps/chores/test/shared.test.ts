@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Away, awayId, awayOf, awayTimes, checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsBack, factsId, goneOps, handFor, handId, keyOf, lastText, mayThank, namesText, partners, partsId, partsText, readParts, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
+import { type Away, awayId, awayOf, awayTimes, checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsBack, factsId, goneOps, handFor, handId, keyOf, lastText, mayThank, namesText, noteId, noteText, onItFor, onItId, partners, partsId, partsText, readParts, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, waitingFor, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
 
 const TODAY = "2026-12-24", C = "bins1";
 const facts = (more: Partial<FactsValue> = {}): FactsValue => ({ v: 1, name: "Take out the bins", every: 1, unit: "week", log: [], ...more });
@@ -71,6 +71,58 @@ describe("whose turn", () => {
     expect(one([takes("Asha", 1, { id: "Dev", round: "", at: 5 }), takes("Ben", 2)]).turn?.id).toBe("Asha");
     expect(one([takes("Asha", 1, { id: "Cara", round: "", at: 5 }), takes("Ben", 2), takes("Cara", 3, { id: "Ben", round: "", at: 6 })]).turn?.id).toBe("Ben");
   });
+});
+
+describe("who is on it", () => {
+  const on = (who: string, more: object = {}, at = 0) => entry(onItId(C, who), { name: who, day: TODAY, round: "2026-12-10", ...more }, who, at);
+  const late = facts({ log: ["2026-12-10"] }), turns = [takes("Asha", 1), takes("Ben", 2)];
+  it("takes only a day and the time it is about", () => {
+    expect(entryProblem(onItId(C, "acc:7"), { name: "Asha", day: TODAY, round: "" })).toBeNull();
+    for (const bad of [{ name: "Asha", round: "" }, { name: "Asha", day: "now", round: "" }, { name: "Asha", day: TODAY }]) expect(entryProblem(onItId(C, "Asha"), bad)).toBe("day");
+  });
+  it("says so in place of whose turn it is, and moves no turn", () => {
+    const c = one([...turns, on("Ben")], late);
+    expect([c.on?.name, c.turn?.name, turnText(c, "Ben"), turnText(c, "Asha")]).toEqual(["Ben", "Asha", "You are on it", "Ben is on it"]);
+  });
+  it("is whoever began first, by the Portal's clock", () => expect(one([on("Asha", {}, 9), on("Ben", {}, 3)], late).on?.name).toBe("Ben"));
+  it("counts no more once it is done, or on the next day", () => {
+    expect(one([on("Ben"), did("Asha", TODAY)], late).on).toBeUndefined();
+    expect(one([on("Ben", { day: "2026-12-23" })], late).on).toBeUndefined();
+  });
+  it("counts for nothing when somebody else wrote it in a person's name", () => expect(one([entry(onItId(C, "Asha"), { name: "Asha", day: TODAY, round: "2026-12-10" }, "Ben")], late).on).toBeUndefined());
+  it("can be said while nobody is, and taken back only by whoever said it", () => {
+    expect(onItFor(one([], late), "Ben")).toBe("on-it");
+    expect(onItFor(one([on("Ben")], late), "Ben")).toBe("not-on-it");
+    expect(onItFor(one([on("Asha")], late), "Ben")).toBeUndefined();
+    expect(onItFor(one([did("Asha", TODAY)], late), "Ben")).toBeUndefined();
+  });
+  it("leaves whoever has the turn without a reminder while somebody else is on it", () => {
+    const all = (more: SharedEntry[]) => waitingFor([entry(factsId(C), late, "Asha"), ...turns, ...more], "Asha", TODAY);
+    expect([all([]), all([on("Asha")]), all([on("Ben")])]).toEqual([1, 1, 0]);
+  });
+});
+
+describe("a note for next time", () => {
+  const note = (who: string, day: string, text = "The filter is nearly empty", at = 0) => entry(noteId(C, who), { name: who, day, note: text }, who, at);
+  it("takes only what it writes itself", () => {
+    expect(entryProblem(noteId(C, "acc:7"), { name: "Asha", day: "2026-12-20", note: "Bring gloves" })).toBeNull();
+    for (const bad of [{ name: "Asha", note: "x" }, { name: "Asha", day: "2026-12-20", note: " " }, { name: "Asha", day: "2026-12-20", note: "x".repeat(301) }, { name: "Asha", day: "2026-12-20", note: 4 }]) expect(entryProblem(noteId(C, "Asha"), bad)).toBe("note");
+  });
+  it("is there for everyone, whoever wrote first on top, and named to the others", () => {
+    const c = one([note("Asha", "2026-12-20", "Bring gloves", 9), note("Ben", "2026-12-20", "It leaks", 4)]);
+    expect(c.notes).toEqual([{ by: { id: "Ben", name: "Ben" }, day: "2026-12-20", note: "It leaks" }, { by: { id: "Asha", name: "Asha" }, day: "2026-12-20", note: "Bring gloves" }]);
+    expect([noteText(c, "Ben"), noteText(c, "Cara"), noteText(one([note("Asha", "2026-12-20")]), "Asha")]).toEqual(["Note from Asha", "Note from Ben and Asha", undefined]);
+  });
+  it("stays when its writer does the chore that day, before or after, and goes once it is done again", () => {
+    const left = (...done: SharedEntry[]) => one([note("Asha", "2026-12-20", "It leaks", 5), ...done]).notes.length;
+    expect([left(did("Asha", "2026-12-20")), left(did("Ben", "2026-12-19"))]).toEqual([1, 1]);
+    expect([left(did("Ben", "2026-12-21")), left(did("Asha", "2026-12-21"))]).toEqual([0, 0]);
+  });
+  it("goes when somebody else does it later that day, and stays when they had done it before", () => {
+    const ben = (at: number) => entry(doneId(C, "2026-12-20", "Ben"), { name: "Ben" }, "Ben", at);
+    expect([5, 1].map((at) => one([note("Asha", "2026-12-20", "It leaks", 3), ben(at)]).notes.length)).toEqual([0, 1]);
+  });
+  it("counts for nothing when somebody else wrote it in a person's name", () => expect(one([entry(noteId(C, "Asha"), { name: "Asha", day: "2026-12-20", note: "Hm" }, "Ben")]).notes).toEqual([]));
 });
 
 describe("asking for a hand", () => {
@@ -192,6 +244,14 @@ describe("parts", () => {
     expect(readParts(" \n")).toEqual([]);
     expect(() => readParts("x".repeat(61))).toThrow("A part can be 60 letters long at most. Shorten “xxxxxxxxxxxxxxxxxxxx…”.");
     expect(() => readParts(Array.from({ length: 13 }, (_, i) => `Part ${i}`).join("\n"))).toThrow("A chore can have 12 parts at most. Put some of them together.");
+  });
+});
+
+describe("a teammate where it is tomorrow already", () => {
+  const T = "2026-12-25", tick = entry(partsId(C, "Ben"), { name: "Ben", round: T, parts: ["Floor"] }, "Ben");
+  const both = (today: string) => { const c = readShared([entry(factsId(C), facts({ parts: ["Floor", "Bin"], putOff: { to: "2027-01-05", from: T } }), "Asha"), did("Asha", T), tick], "Ben", today)[0]; if (!c) throw new Error("no chore"); return c; };
+  it("means the same time, so a part ticked and a day put off count on both sides", () => {
+    for (const today of [TODAY, T]) expect(both(today), today).toMatchObject({ round: T, parts: [{ by: [{ id: "Ben" }] }, { by: [] }], row: { due: "2027-01-05" } });
   });
 });
 

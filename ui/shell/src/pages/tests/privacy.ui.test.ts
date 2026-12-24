@@ -193,3 +193,25 @@ describe("Settings: Privacy and data", () => {
     expect(document.querySelector('[role="dialog"][aria-label="Your new recovery key"]')).not.toBeNull();
   });
 });
+
+describe("Settings: a shorter time in How long Mini keeps things", () => {
+  it("says before Save what is deleted for good, and says nothing for a longer time", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready({ recovery: { acknowledged: true }, recoveryPending: false }));
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    vi.spyOn(api, "dpSealed").mockResolvedValue({ sealed: [], visible: [], notProtected: [] });
+    vi.spyOn(api, "dpRetention").mockResolvedValue(retention);
+    const save = vi.spyOn(api, "dpSaveRetention").mockResolvedValue(retention);
+    await act(() => { render(h(Privacy, { navigate: () => {}, toast: () => {} } as never), root); });
+    await vi.waitFor(() => must(root.querySelector('[data-setting="retention-history"] select'), "period"));
+    const pick = (id: string, v: string) => act(() => { const s = must(root.querySelector<HTMLSelectElement>(`[data-setting="retention-${id}"] select`), id); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    const line = () => must(root.querySelector('[data-testid="retention-shorter"]'), "the line").textContent;
+    expect(line()).toBe("");
+    await pick("transcripts", "90");
+    expect(line()).toBe("");
+    await pick("history", "30");
+    expect(line()).toBe("Once you save, browsing history older than 30 days is deleted for good within a day.");
+    expect(save).not.toHaveBeenCalled();
+    await pick("history", "0");
+    expect(line()).toBe("");
+  });
+});

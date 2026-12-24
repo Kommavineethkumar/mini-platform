@@ -19,6 +19,7 @@ mod docs;
 pub mod fg_proc;
 pub mod fs;
 pub mod git;
+pub mod keep;
 pub mod kv;
 pub mod model;
 pub mod net;

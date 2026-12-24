@@ -4,6 +4,8 @@ import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { displayHost, displayUrl, hostOf, isWebUrl, parseInput, searchUrl } from "./url";
 import { historyUrlKey } from "./history";
 import { siteRows, type SiteSearch } from "./siteSearch";
+import { withLinkedPages } from "./pageLinksSuggest";
+import type { PageLinksIndex } from "./pageLinks";
 import { completion, suggest, type Suggestion, type SuggestInput } from "./suggest";
 import { linkFor, linkSuggestions, type TeamLinkRow } from "./teamLinks";
 import type { SearchChoice, Tab } from "./types";
@@ -18,7 +20,7 @@ export function isCurrentTabPick(row: Pick<Suggestion, "url" | "tabId">, tab: Ta
 }
 
 /** Both address fields pass the visits for this profile. On focus, show a few recent destinations without searching the current URL. */
-export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine" | "team" | "jobs"> & { /** Sites that can be searched from here: their rows come last, so nothing above them moves. */ sites?: readonly SiteSearch[]; /** The team's short names, looked at only for "go/…". */ links?: readonly TeamLinkRow[] }): Suggestion[] {
+export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine" | "team" | "jobs"> & { /** Sites that can be searched from here: their rows come last, so nothing above them moves. */ sites?: readonly SiteSearch[]; /** The team's short names, looked at only for "go/…". */ links?: readonly TeamLinkRow[]; /** Labs, What links to this page: what the person's things link to. Never looked at for a private tab or the Agent's. */ linked?: PageLinksIndex | null }): Suggestion[] {
   const tabs = source.tabs.filter(t => canSuggestTab(t, tab));
   if (TAB_SEARCH_PREFIX.test(text)) {
     if (tab?.agent) return [];
@@ -47,12 +49,14 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
   }
   // An empty new tab is no destination: without this, typing in one lists the very tab the person is typing in ("mini://newtab").
   if (text.trim()) {
-    const rows = suggest(text, { ...source, team: tab?.private || tab?.agent ? undefined : source.team, jobs: source.jobs && !tab?.private && !tab?.agent, tabs: tabs.filter(t => t.url && t.url !== "mini://newtab"), currentTab: tab?.id });
+    const open = tabs.filter(t => t.url && t.url !== "mini://newtab");
+    const found = suggest(text, { ...source, team: tab?.private || tab?.agent ? undefined : source.team, jobs: source.jobs && !tab?.private && !tab?.agent, tabs: open, currentTab: tab?.id });
     // "go/…" asks for one of the team's names, so those lead. A tab an agent works in has none.
     const links = tab?.agent || !source.links ? [] : linkSuggestions(text, source.links);
-    const search = rows.filter((r) => r.kind === "search");
+    const search = found.filter((r) => r.kind === "search");
     // The row that Enter takes leads, since that one is highlighted.
     if (links.length) return links[0]?.link ? [...links, ...search] : [...search, ...links];
+    const rows = source.linked && !tab?.private && !tab?.agent ? withLinkedPages(text, found, source.linked, tab, { ...source, tabs: open }) : found;
     return source.sites?.length ? [...rows, ...siteRows(text, source.sites, completion(text, rows[0]) !== null)] : rows;
   }
   if (tab?.agent) return [];

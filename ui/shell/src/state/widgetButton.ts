@@ -2,7 +2,7 @@
 // top bar's card and the menu bar. One path, so one set of checks: only an action the widget's own app declared runs, as the person,
 // with the usual approvals. The surfaces differ only in how they say what happened.
 import type { WidgetAction } from "@mini/types";
-import { api } from "../api/client";
+import { api, explain, HostError } from "../api/client";
 import { undoOf } from "../frame/palette/barUndo";
 import { appById, failToast, toast } from "./store";
 import { recordWidgetUse } from "./usage";
@@ -62,4 +62,44 @@ export async function runWidgetButton(appId: string, action: WidgetAction, refre
     if (action.done) say(action.done.slice(0, DONE_MAX), back ? () => { void runWidgetButton(appId, { ...back, label: "Undo" }, refresh); } : undefined);
     return true;
   } catch (e) { failToast(e); return false; }
+}
+
+/**
+ * Add several things at once: a list pasted into a widget's box (the kit's widgetAddBox.tsx), one after the other so that they keep their
+ * order and an app that saves one thing at a time is never asked for two. Answers for each why it was not done, or null; the box says
+ * that beside the words, so a notice only counts what was done. One Undo takes all of them back, the last first.
+ */
+export async function runWidgetMany(appId: string, list: readonly WidgetAction[], refresh: () => void, say: SayDone = sayInNotice): Promise<(string | null)[]> {
+  const why: (string | null)[] = [], back: NonNullable<WidgetAction["undo"]>[] = [];
+  let added = 0, waiting = 0, away = "";
+  for (const a of list) {
+    // The host itself did not answer: it will not for the next one either.
+    if (away) { why.push(away); continue; }
+    try {
+      const r = await pressWidgetButton(appId, a);
+      if (r.status === "refused") { why.push(r.why); continue; }
+      why.push(null);
+      if (r.status === "pending") { waiting++; continue; }
+      added++;
+      if (r.undo) back.push(r.undo);
+    } catch (e) {
+      why.push(explain(e));
+      if (!(e instanceof HostError)) away = explain(e);
+    }
+  }
+  if (waiting) toast(`${waiting} waiting for your approval in Requests.`);
+  if (!added) return why;
+  refresh();
+  // An Undo that left some of them would not be one.
+  say(`${added} added`, back.length === added ? () => { void takeBack(appId, back, refresh); } : undefined);
+  return why;
+}
+
+async function takeBack(appId: string, back: readonly NonNullable<WidgetAction["undo"]>[], refresh: () => void): Promise<void> {
+  let left = 0;
+  for (const u of [...back].reverse()) {
+    try { if ((await pressWidgetButton(appId, u)).status !== "done") left++; } catch { left++; }
+  }
+  refresh();
+  if (left) toast(left === back.length ? "They could not be taken back." : `${left} of ${back.length} could not be taken back.`, { icon: "warn" });
 }

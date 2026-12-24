@@ -38,7 +38,7 @@ async function until<T>(what: string, read: () => T | Promise<T>): Promise<NonNu
 const text = (): string => (document.body.textContent ?? "").replace(/\s+/g, " ");
 const says = (t: string): Promise<unknown> => until(`“${t}”`, () => text().includes(t));
 const names = (q = "button, [role=menuitem]"): string[] => [...document.querySelectorAll<HTMLElement>(q)].map((e) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim());
-const button = (name: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((e) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim() === name);
+const button = (name: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>(".mini-dialog button"), ...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((e) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim() === name);
 const press = async (name: string): Promise<void> => { const b = await until(`the button ${name}, of ${names().join(" | ")}`, () => button(name)); await act(async () => { b.click(); }); await settle(); };
 
 const fill = async (label: string, value: string): Promise<void> => {
@@ -191,7 +191,7 @@ describe("a teammate", () => {
     expect(text()).toContain("Your share is ₹300.");
     expect(document.activeElement?.tagName).toBe("H1");
 
-    await press("Add a cost");
+    await press("Add cost");
     // In a form the person is "Me", whatever the others read.
     expect(names('[data-at="paid"] button')).toEqual(["Asha", "Me", "Cara", "Several people"]);
     const type = async (at: string, v: string): Promise<void> => { const f = document.querySelector<HTMLInputElement>(`[data-at="${at}"] input`); await act(async () => { if (f) { f.value = v; f.dispatchEvent(new Event("input", { bubbles: true })); } }); };
@@ -234,7 +234,7 @@ describe("a teammate", () => {
     await open(team.person("u2", "Ben"), undefined, { group: flat });
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha");
-    await press("Add a cost");
+    await press("Add cost");
     await asha.groups.stop(flat);
     await says("“Flat” is no longer shared with Mini HQ.");
     expect(document.querySelector(".mini-dialog")).toBeNull();
@@ -253,7 +253,7 @@ describe("a teammate", () => {
     await run(asha.host, "group.update", { group: flat, trip: "trip1" });
     await ashaShares();
     const host = await open(team.person("u2", "Ben"), createTestHost({ manifest }), { forTrip: { id: "trip1", name: "Lisbon", people: ["Asha"], cost: { what: "Hotel" } } });
-    await says("Add a cost");
+    await says("Add cost");
     await until("the cost filled in", () => [...document.querySelectorAll("input")].some((i) => i.value === "Hotel"));
     expect(text()).not.toContain("Split what this trip costs");
     expect(((await host.run(worker, "sharedcosts.groups.list.v1", {})) as { groups: unknown[] }).groups).toHaveLength(1);
@@ -332,7 +332,7 @@ describe("a teammate", () => {
     await says("Milk");
     await act(async () => { for (const id of ids) await ashaDoes("sharedcosts.cost.question.v1", { id, text: "Was it 20?" }).catch((e: Error) => expect(e.message).toContain("You wrote this down yourself")); });
     expect(document.querySelector(".who")).toBeNull();
-    for (const what of ["Bus", "Tea"]) { await press("Add a cost"); await fill("What for", what); await fill("Amount (₹)", "20"); await press("Add cost"); await says(`Added ${what}, ₹20.`); }
+    for (const what of ["Bus", "Tea"]) { await press("Add cost"); await fill("What for", what); await fill("Amount (₹)", "20"); await press("Add cost"); await says(`Added ${what}, ₹20.`); }
     ids = [...document.querySelectorAll<HTMLElement>("[data-entry]")].filter((e) => /Bus|Tea/.test(e.textContent ?? "")).map((e) => e.dataset.entry ?? "");
     await until("Asha has them", async () => ((await run(asha.host, "costs.list", { group: flat })) as unknown as { entries: unknown[] }).entries.length === 5);
     await act(async () => { for (const id of ids) await ashaDoes("sharedcosts.cost.question.v1", { id, text: "Was it 10?" }); });
