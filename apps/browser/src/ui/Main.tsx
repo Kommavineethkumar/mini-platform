@@ -129,6 +129,8 @@ import { blockedTabs, blockFor } from "../orgPolicy";
 import { waitingHere } from "../sitesWait";
 import { startSitesWait } from "../sitesWaitLive";
 import { SiteWaitCard } from "./SiteWaitCard";
+import { TabsNoteOffer } from "./TabsNoteOffer";
+import { tabsNoteOffer } from "../tabsNoteOffer";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { focusPageSearch } from "./pageSearch";
 import { useRecentTabs } from "./useRecentTabs";
@@ -1861,7 +1863,7 @@ export function Main() {
       {/* Downloads land (Labs): a finished download lands here, under the page, with the shelf. Nothing with the switch off. */}
       <DownloadLanding />
 
-      {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && (() => {
+      {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && !tabsNoteOffer.value && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
         const engineAction = alt && tab && (!tab.agent || tab.control === "person") ? (
           <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
@@ -1878,6 +1880,7 @@ export function Main() {
         <Banner class="br-note" layout="bleed" role="note" action={previewAction}>Dev preview: some sites block embedding in a frame.</Banner>
       )}
       {visibleNote && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{visibleNote}</Banner>}
+      {!visibleNote && <TabsNoteOffer />}
 
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}

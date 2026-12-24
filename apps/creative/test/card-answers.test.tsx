@@ -149,6 +149,25 @@ describe("one's own answer", () => {
 });
 
 describe("when something gets in the way", () => {
+  it("a send from its button that fails gives the keyboard back to the words", async () => {
+    const room = sharedRoom([card("q")]);
+    await open(room, BEN);
+    await press(button("q", "Answer"));
+    await type("q", "Yes");
+    let fail = () => {};
+    room.gate.wait = new Promise<void>((_, no) => { fail = () => { room.gate.wait = undefined; no(new Error("The Portal did not answer.")); }; });
+    const send = must(button("q", "Send answer"), "Send");
+    act(() => send.focus());
+    await press(send);
+    expect(send.disabled).toBe(true);
+    // As a browser does: a control that is turned off loses the keyboard (happy-dom leaves it there).
+    send.removeAttribute("disabled"); send.blur(); send.setAttribute("disabled", "");
+    await act(async () => { fail(); });
+    await settle();
+    expect(on("q").querySelector('[role="alert"]')).not.toBeNull();
+    expect(document.activeElement).toBe(field("q"));
+  });
+
   it("a send that fails says so, claims nothing and keeps the words for another try", async () => {
     const room = sharedRoom([card("q")]);
     await open(room, BEN);

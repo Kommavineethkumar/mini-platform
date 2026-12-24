@@ -105,6 +105,10 @@
       "types": "./src/shortcut.ts",
       "default": "./src/shortcut.ts"
     },
+    "./write-down": {
+      "types": "./src/writeDown.ts",
+      "default": "./src/writeDown.ts"
+    },
     "./voice-session": {
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
@@ -158,6 +162,10 @@
     "./access-taken": {
       "types": "./src/accessTaken.ts",
       "default": "./src/accessTaken.ts"
+    },
+    "./recipe-offer": {
+      "types": "./src/recipeOffer.ts",
+      "default": "./src/recipeOffer.ts"
     },
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
