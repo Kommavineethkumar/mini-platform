@@ -32,7 +32,7 @@ const LAST: RunChord = { key: mac ? "Ctrl+`" : "Mod+`", code: "Backquote", ctrl:
 /** So does the key into the sidebar and back. */
 const SIDE: RunChord = { ...LAST, key: mac ? "Ctrl+Shift+`" : "Mod+Shift+`", shift: true };
 /** And the key to the newest notification. */
-const TOAST: RunChord = { key: "Mod+Shift+,", code: "Comma", ctrl: !mac, alt: false, shift: true, meta: mac };
+const TOAST: RunChord = { key: "Mod+Shift+,", code: "Comma", ctrl: !mac, alt: false, shift: true, meta: mac, toast: true };
 /** The chords beside those. */
 const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key && c.key !== SIDE.key && c.key !== TOAST.key);
 const regs: { unregister(): void }[] = [];

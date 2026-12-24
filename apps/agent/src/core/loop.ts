@@ -24,12 +24,13 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { LiveBoard } from "./liveboard/board";
 import type { LiveBoardState } from "./liveboard/types";
 import { isRiskyClass } from "./liveboard/edits";
+import { drawHint } from "./liveboard/tools";
 import { onSide } from "./liveboard/view";
 import { begunIn, begunItems, followGates, gateNews, gateQuestion, HOLDS, holdQuestion, isPast, keptGates, MAX_GATES, passedBy, sameGate, saysGo, shutGates, gateId, type RunStopPoint, type StopPoint } from "./liveboard/gates";
 import { addMoment, doingWords, readMoments, type MomentBook } from "./liveboard/moments";
 import { helperEnd, helperRun, helperTask, shownLines, takeTune, tuneChat, type PutHelper } from "./liveboard/tune";
 import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
-import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_GATE_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
+import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_GATE_TOOL, BOARD_OPEN_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
 import { runWasPrivate } from "./run-card";
 import { stampTodo } from "./todoTimes";
 import { stainForHost } from "./stain";
@@ -87,6 +88,7 @@ import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
 import { MAX_SUBTASK_DEPTH } from "./work";
@@ -116,6 +118,7 @@ import {
   REPORT_ISSUE,
   SELF_NOTE_TOOLS,
   SHOW_UI_TOOL,
+  PROJECT_ASK,
   PROJECTS_LOOK,
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
@@ -296,7 +299,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL,
 ]);
@@ -2211,6 +2214,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const choice = asked?.res?.status === "answered" ? asked.res.choiceId : undefined;
     return board.ownerAnswered(edit, choice === "follow" || choice === "decline" ? choice : undefined);
   };
+  const canvasHint = () => drawHint(isSub ? "helper" : !board ? "off" : board.on || board.available ? "draw" : board.askable ? "open" : "none");
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
     if (tu.name === BOARD_GATE_TOOL) {
       const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
@@ -2219,9 +2223,22 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const held = await passGate(gate, input);
       return reply(held ?? `The person let you past the stop point before ${JSON.stringify(gate.title)}. Go on.`);
     }
-    if (tu.name === BOARD_DRAW_TOOL || tu.name === BOARD_RESPOND_TOOL || tu.name === BOARD_EXPLAIN_TOOL) {
+    if (tu.name === BOARD_DRAW_TOOL || tu.name === BOARD_RESPOND_TOOL || tu.name === BOARD_EXPLAIN_TOOL || tu.name === BOARD_OPEN_TOOL) {
       const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
       if (!board) return reply("There is no board for this task.", true);
+      if (tu.name === BOARD_OPEN_TOOL) {
+        const out = await board.open();
+        // The chat keeps the side, written as the switch writes it: a side that is already stored wins over a run's copy of the chat.
+        if (!out.isError && conv.canvas !== true) {
+          conv.canvas = true;
+          if (!ephemeral) await store.updateConversation(conv.id, { canvas: true });
+          p.emit({ type: "canvas", conversationId: conv.id });
+          await saveConv();
+        }
+        syncBoard();
+        await saveRun();
+        return reply(out.content, out.isError);
+      }
       if (tu.name === BOARD_DRAW_TOOL) {
         const held = await heldAt(begunIn(tu.input));
         if (held) return reply(`Not drawn: ${held}`, true);
@@ -2288,7 +2305,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const loaded = activateToolNamespaces(offered, allTools, tools, activeActionIds, activatedNamespaces, requested);
       specs = makeSpecs();
       overhead = estimateTokens([], system, specs);
-      return res(loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.");
+      const said = loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.";
+      // Whoever looks for a way to draw looks here first, and finds only tools that read.
+      const canvas = requested.has("canvas") && offered.some((a) => actionNamespace(a) === "canvas");
+      return res(canvas ? `${said} ${canvasHint()}` : said);
     }
     if (tu.name === REPORT_ISSUE) {
       if (!reportOffered) return res("report_issue is not available in this run.", true);
@@ -2470,6 +2490,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (tu.name === MAIL_SEND_TOOL && mailFrom) return execMail(tu);
     if (tu.name === TASK_ASSIGN_TOOL && opts.work && p.work) return execAssign(tu);
     if (tu.name === DELEGATE_TOOL) return execDelegate(tu);
+    if (tu.name === PROJECT_ASK) return execProjectAsk(tu);
     if (tu.name === DELEGATE_PARALLEL_TOOL && !isSub && virtualBase.fanout) return execDelegateParallel(tu);
     if (tu.name === HANDOFF_TOOL && virtualBase.handoff) return execHandoff(tu);
     return undefined;
@@ -2759,6 +2780,43 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       catch (e) { return err(errMessage(e)); }
     }
     return start();
+  };
+
+  /** Labs (Projects): a question to another of the person's projects (core/project-ask.ts). */
+  const declinedPairs = new Set<string>();
+  const execProjectAsk = async (tu: ToolUse): Promise<ContentBlock> => {
+    const err = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
+    if (!lookNames?.pair || !p.ask || !virtualBase.delegate) return err("Other projects can't be asked in this run.");
+    if (hasSharingLimit(run.prompt)) return err("The person limited who may get this. Ask them before another project is asked.");
+    const inp = parseProjectAsk(tu.input);
+    if (!inp) return err("project and question are both needed.");
+    const pair = (allow?: true) => lookNames.pair?.({ chat: conv?.id ?? "", project: inp.project, ...(runContext?.workspace ? { workspace: runContext.workspace } : {}), ...(allow ? { allow } : {}) }, signal).catch(() => null);
+    const silent = "Mini's window did not answer. Go on without the other project.";
+    let a = await pair();
+    if (!a) return err(silent);
+    if ("problem" in a) return err(pairProblem(a.problem));
+    if (!a.allowed) {
+      const two = JSON.stringify([a.from, a.to]);
+      const no = `The person did not allow “${a.from}” and “${a.to}” to ask each other. Do not ask again in this run; go on without it.`;
+      if (declinedPairs.has(two)) return err(no);
+      const { res: said, error } = await askPerson(pairQuestion(a, inp.question), `Asked you: let ${a.from} and ${a.to} ask each other?`);
+      if (error) return err(error);
+      if (said?.status !== "answered" || said.choiceId !== ALLOW) { declinedPairs.add(two); return err(no); }
+      const asked = a;
+      a = await pair(true);
+      if (!a) return err(silent);
+      if ("problem" in a) return err(pairProblem(a.problem));
+      // The yes was for the two on the card. A project renamed or moved meanwhile is asked about again.
+      if (!a.allowed || a.from !== asked.from || a.to !== asked.to) return err("The projects changed while the person was asked. Try once more.");
+    }
+    const { to, brief } = a, roleSpec = projectRole(to, brief), task = projectTask(a, brief, inp.question);
+    const { mode, maxSteps: childMaxSteps, model, thinking } = childSettings({}, roleSpec);
+    return together.run(() => withBudget(tu, undefined, (tokenBudget) => runSubAgent(tu, {
+      virtual: "delegate", action: "agent.delegate.v1", title: `Asked ${to} · ${inp.question.slice(0, 70)}`, text: task,
+      stepInput: { project: to, question: inp.question, mode, maxSteps: childMaxSteps, role: roleSpec.id },
+      mode, maxSteps: childMaxSteps, model, thinking, research: false, roleSpec, tokenBudget, allowed: allowedActions,
+      tag: "project_answer", intro: `The answer from the project “${to}”.`, failure: `${to} could not answer`,
+    })));
   };
 
   const execHandoff = async (tu: ToolUse): Promise<ContentBlock> => {
@@ -4281,7 +4339,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         awaitingHandoff = limitedHandoff && !requestedBotAnswered();
         const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name))
           : limitedHandoff && guard.mode === "read" ? specs.filter(s => s.name !== HANDOFF_TOOL) : specs;
-        const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
+        const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces, board?.on || board?.available || board?.askable ? canvasHint() : "") : "";
         // Providers can turn text after a tool result into a separate user message.
         // Keep discovery hints before the request. A resumed or compacted turn may have lost that message.
         const prefixCatalog = catalog && turnMessage && conv.history.includes(turnMessage);

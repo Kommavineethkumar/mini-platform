@@ -96,6 +96,14 @@ describe("private launch state", () => {
     expect(ran({ command: "npm test" }, "page")).toBeUndefined();
   });
 
+  it("takes the chat an answer is for only from ask.agent and only when it is an id, and never sends it by itself", () => {
+    const ask = (chat: unknown, intent = "ask.agent") => parseLaunch({ intent, data: { prompt: "It still fails.", text: "x", chat, send: true }, send: true });
+    expect(ask("conv_1")).toMatchObject({ chat: "conv_1", send: false, prefill: "It still fails." });
+    for (const bad of ["a b", "", 4, null, "x".repeat(201)]) expect(ask(bad)).not.toHaveProperty("chat");
+    expect(ask("conv_1", "share.text")).not.toHaveProperty("chat");
+    expect(parseLaunch({ prompt: "x", chat: "conv_1" })).not.toHaveProperty("chat");
+  });
+
   it("takes in nothing from the same fields given as view params", () => {
     expect(markers(parseLaunch({ prompt: "Why?", page: { url: "https://a.example/", title: "T", text: "B", ...SECRETS }, ...SECRETS }))).toEqual([]);
   });

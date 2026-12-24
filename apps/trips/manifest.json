@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3237,10 +3237,16 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Add something from a trip to your Schedule when you ask for it",
+      "reason": "Add something from a trip to your Schedule when you ask for it, and show what the trip costs from Shared costs",
       "actions": [
-        "schedule.event.create.v1"
+        "schedule.event.create.v1",
+        "sharedcosts.groups.list.v1",
+        "sharedcosts.costs.list.v1"
       ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Shared costs when you add what a trip costs"
     }
   ],
   "provides": [
