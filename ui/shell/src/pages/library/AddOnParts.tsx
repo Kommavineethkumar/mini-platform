@@ -1,7 +1,7 @@
 // LIB-14 in the Library: the "Adds to <host app>" foot on an add-on's card and, in its details, a small diagram of the host app
 // with the parts the add-on fills (panel, toolbar item, renderer…). Drawn from the catalogue and the installed apps only.
 import { appById } from "../../state";
-import { addOnHosts, addOnSlots, addsToLine, type HostRef } from "./addOnSlots";
+import { addOnHosts, addOnSlots, addsToLine, handedNote, type HostRef } from "./addOnSlots";
 import { kindOf, type RichEntry } from "./logic";
 
 type Named = { name: string; installed: boolean };
@@ -39,6 +39,7 @@ export function AddOnDiagram({ entry, all }: { entry: RichEntry; all: readonly R
       {hosts.map((h) => {
         const hostManifest = appById.value.get(h.id)?.manifest ?? (all.find((x) => x.packageId === h.id) as { manifest?: unknown } | undefined)?.manifest;
         const slots = addOnSlots(manifest, h.id, hostManifest);
+        const handed = handedNote(slots, h.name);
         return (
           <figure class="lib-host" aria-label={`${entry.name} adds to ${h.name}`} key={h.id}>
             <figcaption class="lib-host-h">{entry.name} adds to <b>{h.name}</b>{!h.installed && <span class="muted"> · {h.name} is not installed</span>}</figcaption>
@@ -48,6 +49,7 @@ export function AddOnDiagram({ entry, all }: { entry: RichEntry; all: readonly R
               </ul>
               <div class="lib-host-body muted" aria-hidden="true">{h.name}</div>
             </div>
+            {handed && <p class="muted" data-testid="addon-handed">{handed}</p>}
           </figure>
         );
       })}

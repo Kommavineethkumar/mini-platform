@@ -421,6 +421,10 @@
             ],
             "description": "A stricter mode than the person's setting for this run (a looser one is ignored)."
           },
+          "live": {
+            "type": "boolean",
+            "description": "For the person's own window only: keep the answer readable while it is written (agent.run.get.v1 with live). Ignored for any other caller."
+          },
           "mustExist": {
             "type": "boolean",
             "description": "With conversationId: fail with not_found instead of starting a new chat when it was deleted (used by heartbeat routines)."
@@ -2326,6 +2330,10 @@
             "type": "boolean",
             "description": "Also return the run's card for the paired phone: its title, its plan's step titles with the current one, and progress (no page or file content)."
           },
+          "live": {
+            "type": "boolean",
+            "description": "For the person's own window only: also return the answer as far as it is written, while the run goes (soFar), for a run asked with live. Ignored for any other caller."
+          },
           "startingConversation": {
             "type": "string",
             "description": "For the person's phone card poll only: the conversation of this exact starting run, as published in the sidebar."
@@ -2356,6 +2364,10 @@
           },
           "text": {
             "type": "string"
+          },
+          "soFar": {
+            "type": "string",
+            "description": "With live: the answer as far as it is written."
           },
           "error": {
             "type": "string"

@@ -8,7 +8,7 @@
 // than the newest Notes lists (the newest 200, pinned first) is then read by its id from Notes' own storage for this
 // workspace, the one key a note is kept under (`note:<id>`, read guarded by the workspace as the worker reads a note to
 // change it), and opened the same way if it is there and not in Trash (`kinStoredNote`). Opening only selects the note: it
-// is not pinned again, it gets no row in Mini's sidebar, and nothing in it is written. Ids only.
+// is not pinned again and nothing in it is written; like any open note it has a row while it is open (openRow.ts). Ids only.
 
 import { view, type Note, type NoteView } from "./core";
 
