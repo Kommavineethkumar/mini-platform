@@ -1,5 +1,6 @@
 // The organization's browser policy (CONTRACT § 4 "Org policy"): the verdict, and the places it is applied, against a fake host.webview.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hush, said, saidText } from "./test-support/said";
 
 const store = new Map<string, unknown>();
 const handlers = new Map<string, (i: any) => Promise<any>>();
@@ -18,7 +19,7 @@ const wv = {
 };
 
 vi.mock("./webview", () => ({ wv }));
-vi.mock("./mini", () => ({
+vi.mock("./mini", async () => ({
   standalone: false,
   isVisible: () => true,
   iframeRect: async () => ({ x: 0, y: 0, w: 900, h: 700 }),
@@ -38,7 +39,7 @@ vi.mock("./mini", () => ({
       delete: async (k: string) => { store.delete(k); },
       list: async () => [],
     },
-    ui: { toast: vi.fn(), openView: vi.fn() },
+    ui: { ...(await import("./test-support/said")).sayingUi, openView: vi.fn() },
     cap: vi.fn(async () => ({})),
   },
 }));
@@ -235,7 +236,7 @@ describe("downloads", () => {
     expect(statusLine(live.downloads.value[0]!, Date.now())).toBe("Blocked by your organization");
     dl("completed");
     expect(statusLine(live.downloads.value[0]!, Date.now())).toContain("Delete the file");
-    expect(live.toasts.value.some((t) => t.text.includes("was blocked"))).toBe(true);
+    expect(said(live).some((t) => t.text.includes("was blocked"))).toBe(true);
   });
 
   it("allow and ask do not stop anything; ask names the site", async () => {
@@ -245,10 +246,10 @@ describe("downloads", () => {
     expect(wv.stop).not.toHaveBeenCalled();
     expect(live.downloads.value[0]?.blocked).toBeUndefined();
     await set(pol({ downloads: "ask" }));
-    live.toasts.value = [];
+    hush(live);
     dl("started");
     expect(wv.stop).not.toHaveBeenCalled();
-    expect(live.toasts.value.map((t) => t.text).join(" ")).toContain("files.example sent you a file");
+    expect(saidText(live).join(" ")).toContain("files.example sent you a file");
   });
 });
 
@@ -270,16 +271,16 @@ describe("downloads the engine holds for an answer (CONTRACT § 3.1.1, CR F3-4)"
     expect(wv.stop).not.toHaveBeenCalled();
     expect(wv.cancelDownload).not.toHaveBeenCalled();
     expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", blocked: true, state: "failed" });
-    const said = live.toasts.value.map((t) => t.text).join(" ");
-    expect(said).toContain("f.zip was blocked");
-    expect(said).not.toContain("delete it");
+    const words = saidText(live).join(" ");
+    expect(words).toContain("f.zip was blocked");
+    expect(words).not.toContain("delete it");
     // The engine's own end of the denied download changes nothing and stops nothing.
-    live.toasts.value = [];
+    hush(live);
     end("g1", "failed", { denied: true });
     await flush();
     expect(wv.stop).not.toHaveBeenCalled();
     expect(wv.cancelDownload).not.toHaveBeenCalled();
-    expect(live.toasts.value).toHaveLength(0);
+    expect(said(live)).toHaveLength(0);
     expect(statusLine(first(), Date.now())).toBe("Blocked by your organization");
   });
 
@@ -292,11 +293,11 @@ describe("downloads the engine holds for an answer (CONTRACT § 3.1.1, CR F3-4)"
     expect(live.downloads.value[0]).toMatchObject({ state: "completed" });
     expect(live.downloads.value[0]?.blocked).toBeUndefined();
     await set(pol({ downloads: "ask" }));
-    live.toasts.value = [];
+    hush(live);
     held("g3");
     await flush();
     expect(wv.answerDownload).toHaveBeenLastCalledWith("wv1", "g3", true);
-    expect(live.toasts.value.map((t) => t.text).join(" ")).toContain("files.example sent you a file");
+    expect(saidText(live).join(" ")).toContain("files.example sent you a file");
     expect(wv.stop).not.toHaveBeenCalled();
   });
 
