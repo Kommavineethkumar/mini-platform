@@ -705,6 +705,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .gitc-gone { display: flex; flex-direction: column; min-height: calc(120px * var(--text-scale)); overflow: auto; }
 .ed-was-next { margin-right: auto; min-width: 0; }
 
+.ed .gitc .gitc-head { padding: var(--sp-2) var(--sp-25) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.ed .gitc .gitc-fold .n { font-weight: var(--fw-medium); }
+.ed .gitc .gitc-tick { flex: none; display: inline-flex; color: var(--ok-ink); }
+.ed .gitc .gitc-done { margin-left: var(--sp-25); }
+.ed .gitc .gitc-ask + .gitc-ask { margin-left: 0; }
+.ed .gitc .ver .n { flex: 0 1 auto; font-weight: var(--fw-medium); }
+.ed .gitc .ver .d { flex: 1 100000 0; }
+.ed .gitc .ver :is(.when, .short) { flex: none; font-variant-numeric: tabular-nums; }
+.ed .gitc .ver .short { font-family: var(--mono); }
+
 /* Recent files on the welcome screen: a quiet list under the one primary action */
 .ed .welcome-recent { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); width: 100%; margin-top: var(--sp-3); text-align: left; }
 .ed .welcome-rh { margin: 0 0 var(--sp-05); padding: 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
