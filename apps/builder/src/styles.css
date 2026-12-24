@@ -110,6 +110,7 @@
 .bd-apps-search-in::-webkit-search-cancel-button { display: none; }
 .bd-apps-search-key { margin-right: var(--sp-1); }
 .bd-apps-empty { font-size: var(--fs-body); }
+.bd-apps-part { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: var(--sp-2); }
 .bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
 .bd-app:hover { background-color: var(--hover); }

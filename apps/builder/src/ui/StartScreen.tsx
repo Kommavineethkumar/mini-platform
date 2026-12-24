@@ -1,7 +1,8 @@
+import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, motionLevel } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useProjectHere } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, WORK_STARTERS, surprise } from "../core/examples";
@@ -11,6 +12,7 @@ import type { AppPicture } from "../core/pictures";
 import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
+import { rowOf } from "../core/sideRows";
 import { copyText } from "./clipboard";
 import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
@@ -297,7 +299,8 @@ export function openFirst(apps: readonly ProjectInfo[], openId: string | undefin
 function moveAmongApps(e: KeyboardEvent) {
   const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
   if (!step || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
-  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".bd-app-open")];
+  // Through every part of the list: a project's apps and the others are two grids.
+  const all = [...((e.currentTarget as HTMLElement).closest(".bd-apps") ?? (e.currentTarget as HTMLElement)).querySelectorAll<HTMLElement>(".bd-app-open")];
   const at = all.indexOf(e.target);
   const next = all[at + step];
   if (next) { e.preventDefault(); next.focus(); }
@@ -370,6 +373,9 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   };
   const sorted = all && searchable ? orderApps(matchApps(all, query), order) : all;
   const list = sorted && openFirst(pinnedFirst(sorted, pins), openId);
+  // In a project (labs): its apps first, under its name. A search looks through all of them in one list.
+  const project = useProjectHere();
+  const { inside, rest } = inProjectFirst(list ?? [], query.trim() ? null : project, (a) => rowOf(a.id));
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
@@ -438,8 +444,11 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>
       ) : (
-        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps}>
-          {(ways ? groupWays(list) : list.map((app) => ({ app, ways: [] as ProjectInfo[] }))).map(({ app: a, ways: copies }) => {
+        (inside.length && project ? [{ part: inside, label: inProjectLabel(project) }, { part: rest, label: "Other apps" }] : [{ part: rest, label: "" }]).filter((g) => g.part.length > 0).map((g) => (
+        <Fragment key={g.label}>
+        {g.label && <h3 class="bd-apps-part">{g.part === inside && <i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" />}{g.label}</h3>}
+        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} aria-label={g.label || undefined} onKeyDown={moveAmongApps}>
+          {(ways ? groupWays(g.part) : g.part.map((app) => ({ app, ways: [] as ProjectInfo[] }))).map(({ app: a, ways: copies }) => {
             const pic = pictures?.[a.id];
             const shown = copies.length > 0 && (family === undefined ? copies.some((w) => w.id === openId) : family === a.id);
             return [
@@ -468,6 +477,8 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
             ];
           })}
         </ul>
+        </Fragment>
+        ))
       )}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>

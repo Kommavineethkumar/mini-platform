@@ -29,6 +29,8 @@ import { sidebarCommand, sidebarCreate } from "./commands";
 import { endDrag, leave, sbDragAll, sbDrop } from "./dnd";
 import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
 import { closeRows } from "./pickedActs";
+import { EnvironmentLine } from "./ProjectEnvironment";
+import { LooseRow } from "./ProjectsLoose";
 import { askAboutProject, canAskAboutProject } from "./projectAsk";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 
@@ -96,7 +98,7 @@ function open(p: Project, from?: Element | null) {
 
 /** Rows of the drag that could go in (`p` null: in a new project). */
 const takes = (p: Project | null) => sbDragAll.peek().filter((e) => canHold(e) && !(p && holds(p, e)));
-function dropProps(key: string, p: Project | null, onRows: (rows: SbEntry[]) => void) {
+export function dropProps(key: string, p: Project | null, onRows: (rows: SbEntry[]) => void) {
   return {
     "data-drop": sbDrop.value?.key === key ? "into" : undefined,
     onDragOver: (ev: DragEvent) => {
@@ -201,6 +203,7 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
             <span class="t">{dragging ? "Drop here to start a project" : "New project"}</span>
           </button>
         </div>
+        {!compact && <LooseRow />}
       </section>
     );
   }
@@ -220,6 +223,7 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
       {isOpen && list.length > SHOWN && (
         <button type="button" class="pj-link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `${list.length - SHOWN} more`}</button>
       )}
+      {isOpen && <LooseRow />}
       {menu && <ProjectMenu at={menu} onClose={() => setMenu(null)} />}
     </section>
   );
@@ -332,6 +336,7 @@ export function ProjectHead({ p }: { p: Project }) {
       </div>
       <About p={p} editing={about} onDone={() => setAbout(false)} />
       <Band p={p} />
+      {renamingProject.value !== p.id && <EnvironmentLine p={p} />}
       {menu && <ProjectMenu at={menu} onClose={() => setMenu(null)} onAbout={() => setAbout(true)} pages={pages} onAsk={canAskAboutProject() ? () => askAboutProject(p) : undefined} />}
       {adding && <AddThings at={adding} onClose={() => setAdding(null)} />}
     </div>

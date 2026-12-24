@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { labProjects } from "../../state/labSignals";
-import { currentProject, enterProject, expectMade, leaveProject, newProject, projectPick, projects, projectsKey, projectsLocked, projectsState } from "../../state/projectsStore";
+import { addToProject, currentProject, enterProject, envSheet, expectMade, leaveProject, newProject, openEnvSheet, projectPick, projects, projectsKey, projectsLocked, projectsState } from "../../state/projectsStore";
 import { emptyProjects } from "../../state/projects";
 import { presenting } from "../../state/audience";
 import { apps, boot, contexts, focusedId, layout, toasts } from "../../state/store";
@@ -15,6 +15,7 @@ import { paletteCommands, runCommand } from "../commands";
 import { Sidebar } from "../Sidebar";
 import { sidebarCommand } from "./commands";
 import { ProjectPickMount } from "./ProjectPanels";
+import { EnvironmentSheetMount } from "./ProjectEnvironment";
 import { sbDrag, sbDragAll } from "./dnd";
 import { api } from "../../api/client";
 
@@ -46,7 +47,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => render(null, root)); root.remove();
-  projectPick.value = null; labProjects.value = false; presenting.value = false; toasts.value = []; sbDrag.value = null; sbDragAll.value = [];
+  projectPick.value = null; envSheet.value = null; labProjects.value = false; presenting.value = false; toasts.value = []; sbDrag.value = null; sbDragAll.value = [];
   sidebarEntries.value = []; contexts.value = null; vi.unstubAllGlobals(); vi.clearAllMocks();
 });
 
@@ -118,7 +119,7 @@ describe("in a project", () => {
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ appId: N, id: "n" }), "activate");
     press($(".pj-back"));
     expect(currentProject.value).toBeNull();
-    expect(rows(".pj-row")).toEqual(["Trip"]);
+    expect(rows(".pj-row:not(.pj-loose)")).toEqual(["Trip"]);
   });
 
   it("offers what is in front and what was opened since, and adds it only on a press", () => {
@@ -127,7 +128,7 @@ describe("in a project", () => {
     act(() => { sidebarEntries.value = [tab("a"), tab("b"), tab("c", { openedAt: Date.now() + 5 })]; });
     expect(rows(".pj-offer")).toEqual(["Page c"]);
     expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a"]);
-    press($(".pj-put"));
+    press($(".pj-offer .pj-put"));
     expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "c"]);
     expect($(".pj-offer")).toBeNull();
   });
@@ -171,12 +172,12 @@ describe("workspaces", () => {
     act(() => { contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }, [{ id: "p1", name: "Website" }]); });
     draw();
     expect(currentProject.value).toBeNull();
-    expect(rows(".pj-row")).toEqual(["Website"]);
+    expect(rows(".pj-row:not(.pj-loose)")).toEqual(["Website"]);
     // Looking at it keeps nothing; putting something in does, on this device only.
     act(() => enterProject("team:p1"));
     expect(saved("a1/w2")).toBeNull();
     act(() => { sidebarEntries.value = [tab("a"), note("m", { openedAt: Date.now() + 5 })]; });
-    press($(".pj-put"));
+    press($(".pj-offer .pj-put"));
     expect(saved("a1/w2")?.projects).toMatchObject([{ name: "Website", team: "p1", items: [{ id: "m" }] }]);
     expect(currentProject.value).toMatchObject({ name: "Website", team: "p1" });
     act(() => { contexts.value = tree({ workspace: "local:w1" }); });
@@ -256,5 +257,59 @@ describe("a project's pages, the Agent, and things that are not open", () => {
     press(hit());
     expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a"]);
     spy.mockRestore();
+  });
+});
+
+describe("what is in no project", () => {
+  it("is a place of its own, with or without projects, and a thing leaves it when it is put in one", () => {
+    draw();
+    expect($(".pj-loose .num")?.textContent).toBe("3"); // no project yet: everything is loose
+    act(() => { newProject([tab("a")], { name: "Trip" }); });
+    press($(".pj-loose .sb-r"));
+    expect(currentProject.value).toBeNull();
+    expect(rows(".pj-list")).toEqual(["Page b", "Note n"]);
+    act(() => { sbDrag.value = note("n"); sbDragAll.value = [note("n")]; });
+    act(() => { $(".pj-chip")?.dispatchEvent(new Event("ondrop" in root ? "drop" : "Drop", { bubbles: true, cancelable: true })); });
+    expect(rows(".pj-list")).toEqual(["Page b"]);
+    act(() => { addToProject(projects.value[0]?.id ?? "", [tab("b")]); });
+    expect($(".pj-list")?.textContent).toContain("Everything is in a project.");
+    press($(".pj-back"));
+    expect($(".pj-shelf")).not.toBeNull();
+  });
+});
+
+describe("the environment of a project", () => {
+  const button = (words: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === words);
+  const drawAll = () => act(() => render(h("div", {}, h(Sidebar, {} as never), h(EnvironmentSheetMount, {})), root));
+  it("is asked for once there is something in it, never of a team's project, and Not now ends it", () => {
+    newProject([], { name: "Trip", enter: true });
+    drawAll();
+    expect($(".pj-ask")).toBeNull();
+    act(() => { addToProject(currentProject.value?.id ?? "", [tab("a")]); });
+    expect($(".pj-ask")).not.toBeNull();
+    press(button("Not now"));
+    expect($(".pj-ask")).toBeNull();
+    expect(currentProject.value?.envAsked).toBe(true);
+  });
+  it("starts from words to change, is kept on Save, and brings the apps it leans on", () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    drawAll();
+    press(button("Research"));
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Environment for Trip");
+    expect(currentProject.value?.env).toBeUndefined();
+    press(button("Save"));
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(currentProject.value?.env).toMatchObject({ kind: "research", setup: [] });
+    expect(currentProject.value?.apps).toEqual([B, N]);
+    expect($(".pj-env")?.textContent).toContain("Research");
+  });
+  it("opens with what the Agent proposed, and nothing is saved until the person saves", () => {
+    const id = newProject([tab("a")], { name: "Site", enter: true }) ?? "";
+    drawAll();
+    act(() => openEnvSheet(id, { kind: "development", vars: [], setup: ["npm ci"] }, true));
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("The Agent proposed this");
+    expect(currentProject.value?.env).toBeUndefined();
+    press(button("Save"));
+    expect(currentProject.value?.env?.setup).toEqual(["npm ci"]);
   });
 });

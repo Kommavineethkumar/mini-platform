@@ -2221,3 +2221,12 @@ button.todo-strip:hover { background: var(--hover); }
 .todo li[data-ticked] .box > svg { animation: mini-tick var(--dur-slow) var(--ease-pop); }
 :root[data-motion="reduced"] .todo li[data-ticked] .box > svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .todo li[data-ticked] .box > svg { animation-name: mini-fade; } }
+/* An environment proposed for a project (EnvironmentCard.tsx) */
+.env-card { margin: var(--sp-2) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--card); }
+.env-card h4 { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.env-card .env-guide { margin: 0 0 var(--sp-2); white-space: pre-line; }
+.env-row { margin: 0 0 var(--sp-2); }
+.env-row > span { display: block; margin-bottom: var(--sp-05); color: var(--ink2); font-size: var(--fs-meta); }
+.env-row pre { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.env-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); }
+.env-note { color: var(--ink2); font-size: var(--fs-meta); }

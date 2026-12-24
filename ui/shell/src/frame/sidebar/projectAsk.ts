@@ -1,6 +1,8 @@
 // Asking the Agent about a project (labs.projects), from its menu and from the palette.
 import { announce } from "../../state/announce";
 import { AGENT_APP } from "../../state/labs";
+import type { ProjectEnv } from "@mini/types/projectEnv";
+import { askAgentFor, howToPropose } from "../../state/projectEnv";
 import type { Project } from "../../state/projects";
 import { onlyYou, projectBrief } from "../../state/projectsStore";
 import { appById } from "../../state/store";
@@ -15,4 +17,9 @@ export const canAskAboutProject = () => onlyYou.value && !!appById.value.get(AGE
 export function askAboutProject(p: Project) {
   const text = projectBrief(p);
   if (text && handToAgent({ kind: "text", title: p.name, text })) announce(`The Agent is open with ${p.name} attached.`);
+}
+/** The Agent beside what is open, asked to propose this project's environment: a draft the person reads and sends, with two chips. */
+export function askAgentForEnvironment(p: Project, now: ProjectEnv) {
+  const text = projectBrief(p);
+  if (text && handToAgent([{ kind: "text", title: p.name, text }, { kind: "text", title: "How to propose it", text: howToPropose(p, now) }], askAgentFor(p, now.kind))) announce("The Agent is open with the question ready to send.");
 }
