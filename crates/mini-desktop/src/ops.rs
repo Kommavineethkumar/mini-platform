@@ -170,7 +170,7 @@ impl Bounds {
 /// A validated `host.webview` call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
-    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String>, stay_out: Option<StayOut> },
+    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String>, stay_out: Option<StayOut>, page_menu: bool },
     /// `fence`: the caller's fencing token for this adoption (see `Registry::adopt`).
     Adopt { id: String, fence: Option<u64> },
     SetMuted { id: String, muted: bool },
@@ -283,7 +283,8 @@ impl Op {
                     return Err(MiniError::invalid("startHold is for the person's own pages."));
                 }
                 let stay_out = StayOut::parse(args)?;
-                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold, stay_out })
+                let page_menu = opt_bool(args, "pageMenu")?.unwrap_or(false);
+                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold, stay_out, page_menu })
             }
             "clearStore" | "clearStore.check" => match Store::parse_name(req_str(args, "store")?)? {
                 store @ Store::Project(_) => Ok(Op::ClearStore { store, check_only: op == "clearStore.check" }),
@@ -770,7 +771,8 @@ mod tests {
                 third_party: None,
                 start_ground: None,
                 start_hold: vec![],
-                stay_out: None
+                stay_out: None,
+                page_menu: false
             }
         );
     }
@@ -984,6 +986,14 @@ mod tests {
         );
         assert_eq!(Op::parse("capture", &json!({"id": "wv_2"})).unwrap().target_id(), Some("wv_2"));
         assert_eq!(code(Op::parse("capture", &json!({}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn create_says_who_draws_the_right_click_menu() {
+        let with = |v: Value| Op::parse("create", &json!({"bounds": {"x": 0, "y": 0, "w": 1, "h": 1}, "viewInstance": "v", "pageMenu": v}));
+        assert!(matches!(with(json!(true)).unwrap(), Op::Create { page_menu: true, .. }));
+        assert!(matches!(with(json!(null)).unwrap(), Op::Create { page_menu: false, .. }));
+        assert_eq!(with(json!("yes")).unwrap_err().code, ErrorCode::InvalidInput);
     }
 
     #[test]
