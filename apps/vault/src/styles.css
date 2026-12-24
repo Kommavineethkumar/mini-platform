@@ -582,6 +582,8 @@ h1, h2, h3, p { margin: 0; }
 .gen-worth { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; text-wrap: pretty; }
 
 /* What is plainly weak about a password as it is typed, and the answer to "Check an older passphrase". */
+.new-password { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-25); color: var(--ink2); font-size: var(--fs-sm); }
+.new-password > button { flex: none; }
 .easy-note, .check-answer.easy { color: var(--warn-ink); }
 .easy-note, .check-answer { font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
 .easy-note:empty, .check-answer:empty { display: none; }
@@ -650,6 +652,9 @@ h1, h2, h3, p { margin: 0; }
 /* Changing a password (ChangePassword.tsx), and when an item was last changed */
 .changed-note { margin: 0 0 var(--sp-25); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
 .changed-note small { display: block; color: var(--muted); font-size: var(--fs-meta); text-wrap: pretty; }
+/* What to do next, on the way to the site and back. */
+.beside-note { margin: 0 0 var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.totp-card + .beside-note { margin-top: var(--sp-25); }
 .detail-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .change-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .change-steps { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }

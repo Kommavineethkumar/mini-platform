@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, EmptyPanel, Icon, Sheet, useListMotion } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Field, Icon, Sheet, useListMotion } from "@mini/kit";
 import { api, explain } from "./api";
-import { formatBytes, type TrashItem } from "./core";
+import { formatBytes, relativeTime, type TrashItem } from "./core";
 import { focusFell } from "./focus";
+import type { TrashLook } from "./worker";
 
 const readable = (value: unknown): value is TrashItem => {
   const item = value as Partial<TrashItem> | null;
@@ -11,9 +12,30 @@ const readable = (value: unknown): value is TrashItem => {
     typeof item.from === "string" && typeof item.kind === "string" && typeof item.trashedAt === "number";
 };
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/"))) || "the workspace folder";
+/** More than this and a field to find one by its name or folder shows. */
+const FIND_FROM = 8;
+
+/** What an item is, under its row: enough of it to know it again. */
+function Look({ id, kind }: { id: string; kind: string }) {
+  const [seen, setSeen] = useState<TrashLook | { problem: string }>();
+  useEffect(() => {
+    let live = true;
+    api.lookInTrash(id).then((look) => { if (live) setSeen(look); }, (e) => { if (live) setSeen({ problem: explain(e) }); });
+    return () => { live = false; };
+  }, [id]);
+  const words = !seen ? (kind === "dir" ? "Reading the folder…" : "Reading the file…") : "problem" in seen ? seen.problem
+    : seen.kind === "dir" ? (seen.names.length ? `Holds ${seen.names.join(", ")}${seen.more ? " and more" : ""}.` : "The folder is empty.")
+    : seen.text === undefined ? "This file is not text. Put it back to open it." : seen.text.trim() ? "" : "The file is empty.";
+  const text = !words && seen && "text" in seen ? `${seen.text}${seen.more ? "…" : ""}` : "";
+  return <div class="trash-look">
+    <p class="muted" role="status">{words}</p>
+    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+    {text && <section class="trash-words" tabIndex={0} aria-label="How the file starts">{text}</section>}
+  </div>;
+}
 
 /**
- * Trash: what was moved there, each with a way back, and one way to delete it all for good, which asks first.
+ * Trash: what was moved there, each with a look at what it is and a way back, and one way to delete it all for good, which asks first.
  * `onRestored` tells the view which path came back, so the list on screen can show it.
  */
 export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRestored: (path: string) => void }) {
@@ -21,6 +43,9 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string>();
   const [asking, setAsking] = useState(false);
+  /** The one item that is looked into. */
+  const [looking, setLooking] = useState<string>();
+  const [query, setQuery] = useState("");
   const live = useRef(true);
   const flight = useRef(false);
   const request = useRef(0);
@@ -67,29 +92,35 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
   });
 
   const count = items?.length ?? 0;
+  const wanted = query.trim().toLocaleLowerCase();
+  const found = items?.filter((item) => !wanted || item.name.toLocaleLowerCase().includes(wanted) || folderOf(item.from).toLocaleLowerCase().includes(wanted));
   // A row put back takes its button with it: focus goes to the row that took its place, and to the list once Trash is empty.
   const list = useRef<HTMLElement>(null);
   const rows = useRef<HTMLUListElement>(null);
   const pressed = useRef(0);
   useLayoutEffect(() => {
     if (busy || items === undefined || !focusFell()) return;
-    const buttons = list.current?.querySelectorAll<HTMLElement>("[data-flip-key] button") ?? [];
+    const buttons = list.current?.querySelectorAll<HTMLElement>(".trash-back") ?? [];
     (buttons[Math.min(pressed.current, buttons.length - 1)] ?? list.current)?.focus({ preventScroll: true });
   }, [busy, count]);
-  useListMotion(rows, (items ?? []).map((item) => item.id));
+  useListMotion(rows, (found ?? []).map((item) => item.id), { view: wanted });
   return <>
     <Sheet title="Trash" sub={items === undefined ? undefined : count === 1 ? "1 item" : `${count} items`} onClose={onClose}
       footer={count > 0 ? <Button kind="danger" icon="trash" disabled={!!busy} onClick={() => setAsking(true)}>Empty Trash…</Button> : undefined}>
       {items === undefined && <p role="status">Reading Trash…</p>}
       {error && <p class="error-note" role="alert">{error}</p>}
       <section ref={list} tabIndex={-1} class="checkpoint-list" aria-label="Items in Trash">
-        <ul ref={rows} class="checkpoint-rows">{items?.map((item, index) => <li key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
-          <span class="checkpoint-main trash-main"><Icon name={item.kind === "dir" ? "folder" : "file"} /><span>
-            <strong>{item.name}</strong>
-            <small>From {folderOf(item.from)}{item.kind === "dir" ? "" : ` · ${formatBytes(item.size)}`} · {new Date(item.trashedAt).toLocaleString()}</small>
-          </span></span>
-          <Button size="sm" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => { pressed.current = index; void putBack(item); }}>Put back</Button>
+        {(count > FIND_FROM || !!query) && <Field value={query} onInput={setQuery} icon="search" ariaLabel="Find in Trash" placeholder="Find in Trash…" width="100%" />}
+        <ul ref={rows} class="checkpoint-rows">{found?.map((item, index) => <li key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
+          <button type="button" class="checkpoint-main" aria-expanded={looking === item.id} onClick={() => setLooking(looking === item.id ? undefined : item.id)}>
+            <Icon name={item.kind === "dir" ? "folder" : "file"} /><span>
+              <strong>{item.name}</strong>
+              <small title={`Moved to Trash ${new Date(item.trashedAt).toLocaleString()}, from ${folderOf(item.from)}`}>{[relativeTime(item.trashedAt), `from ${folderOf(item.from)}`, item.kind === "dir" ? "" : formatBytes(item.size)].filter(Boolean).join(" · ")}</small>
+            </span></button>
+          <Button size="sm" class="trash-back" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => { pressed.current = index; void putBack(item); }}>Put back</Button>
+          {looking === item.id && <Look id={item.id} kind={item.kind} />}
         </li>)}</ul>
+        {count > 0 && !found?.length && <EmptyPanel size="compact" icon="search" title={`Nothing in Trash matches “${query.trim()}”`} action={{ label: "Clear search", onClick: () => setQuery("") }} />}
         {items !== undefined && !count && !error && <EmptyPanel size="compact" icon="trash" title="Trash is empty" body="Files and folders you move to Trash wait here until you empty it." />}
       </section>
     </Sheet>

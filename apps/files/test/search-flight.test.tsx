@@ -351,17 +351,16 @@ it("searches Files only after the input method commits the text", async () => {
   expect(names()).toEqual(["資料.md"]);
 });
 
-it.each(["quick filter", "Escape"])("retires old Files search rows when clearing with %s", async action => {
+// All, Files and Folders narrow what a search found and keep the words (day.ui.test.tsx), so only Escape clears it here.
+it("retires old Files search rows when clearing with Escape", async () => {
   await type("retired");
   await wait(300);
   await act(async () => { pending[0]?.ok(hit("retired.md")); });
   const old = must(host.querySelector<HTMLButtonElement>('[role="option"]'));
-  const filter = must([...host.querySelectorAll<HTMLButtonElement>(".quick-filters button")].find(b => b.textContent === "Files"));
   expect(old.textContent).toContain("retired.md");
   apiMocks.read.mockClear();
   await act(() => {
-    if (action === "quick filter") filter.click();
-    else input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     old.click();
   });
   expect(apiMocks.read).not.toHaveBeenCalled();

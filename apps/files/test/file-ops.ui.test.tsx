@@ -99,7 +99,7 @@ it("moves a file to Trash from its More menu and puts it back from Trash", async
   await settle();
   const sheet = modal("Trash") ?? document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Trash"]');
   expect(sheet?.textContent).toContain("README.md");
-  expect(sheet?.textContent).toContain("From the workspace folder");
+  expect(sheet?.textContent).toContain("from the workspace folder");
   await press(buttonIn(sheet, "Put back README.md"));
   await settle();
   expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
