@@ -190,6 +190,24 @@ function readWho(what: TeamWhat, rest: string, r: ByTimeReading, known: TeamKnow
   return null;
 }
 
+/** "What did I miss", "what's new from Priya", "what happened to the launch plan". "What's new" alone is Mini's own news. */
+const MISSED = /^(?:(?:show me |tell me )?what (?:did|have) (?:i|we) miss(?:ed)?|catch me up)(?: (?:in|on|with) (.+))?$/;
+const NEWS = /^(?:what(?:'s|s| is| was) new|anything new|any news|what(?:'s|s| has| is)? (?:happened|happening)) (from|with|in|on|to|about) (.+)$/;
+function readNews(line: string, r: ByTimeReading, known: TeamKnown): ByTeam | null {
+  for (const { rest, span } of times(line, r)) {
+    const all: ByTeam = { by: { who: "others" }, what: "any", words: "", span }, missed = MISSED.exec(rest), news = missed ? null : NEWS.exec(rest);
+    const about = missed?.[1] ?? news?.[2];
+    if (missed && !about) return all;
+    if (!about) continue;
+    const by = grammarOf(known).who(about);
+    if (by) return by.who === "me" ? null : by.who === "all" ? all : { ...all, by };
+    // "New from" is only ever somebody.
+    const t = news?.[1] === "from" ? null : thingOf(about, known);
+    if (t && (t.app || t.words) && !/^(?:this|that|it|these|those|me)$/.test(t.words)) return { ...all, ...(t.app ? { app: t.app } : {}), words: t.words.replace(/^(?:the|our) /, "") };
+  }
+  return null;
+}
+
 /** What a typed line asks of the team's items, or null when it is a search like any other. */
 export function readByTeam(typed: string, r: ByTimeReading, known: TeamKnown): ByTeam | null {
   const line = fold(typed).trim().replace(/\s+/g, " ").replace(/[?.!]+$/, "").trim();
@@ -202,6 +220,8 @@ export function readByTeam(typed: string, r: ByTimeReading, known: TeamKnown): B
   // Whom to ask is whoever had a hand in it: nobody's knowledge is guessed at, and the heading says what is listed.
   const askAbout = WHOM.exec(line)?.[1];
   if (askAbout) return readWho("any", askAbout, r, known);
+  const news = readNews(line, r, known);
+  if (news) return news;
   const whose = WHOSE.exec(line);
   if (whose?.[1] && whose[2]) return readWho(verbOf(whose[1], 1), whose[2], r, known);
   const about = /^(.+?) (?:about|called|named|titled) (.+)$/.exec(line);

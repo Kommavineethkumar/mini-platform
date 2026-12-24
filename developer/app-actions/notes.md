@@ -335,6 +335,7 @@ const out = await ctx.invoke("notes.todos.open.v1", {});
 | `todos[].noteId` | string |  |
 | `todos[].noteTitle` | string |  |
 | `todos[].text` | string |  |
+| `todos[].said` | string | The same, with a date at its end in words: Pay the deposit, due 25 Dec. |
 | `todos[].line` | number | The line in the note, counted from 1. |
 | `todos[].due` | string | The date the line names, YYYY-MM-DD, when it names one. |
 | `todos[].updatedAt` | number | When its note was last changed, ms time. |

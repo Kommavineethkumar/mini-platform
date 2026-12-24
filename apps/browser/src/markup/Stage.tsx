@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): the picture, its marks and the pointer. Marks are drawn as SVG from the same shapes the sent picture
+// Mark up a page (`labsMarkup`): the picture, its marks and the pointer. Marks are drawn as SVG from the same shapes the sent picture
 // is drawn from (model.ts), each one a control the keyboard can reach. Places are page pixels everywhere; only this file turns them into
 // screen pixels.
 import { forwardRef } from "preact/compat";
