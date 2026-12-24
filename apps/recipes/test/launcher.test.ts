@@ -30,6 +30,10 @@ describe("Recipes in the launcher", () => {
     expect(items[1]?.tags).toEqual([{ text: "Browser" }]);
     expect(words(items[0])).toEqual(["Open recipe", "Run recipe", "Delete recipe"]);
     expect(words(items[1])).not.toContain("Delete recipe");
+    // One that has to ask something is opened on its form instead, as the row's first action.
+    const asks = items.find((i: LauncherItem) => i.id === "summarise-page");
+    expect(words(asks)).not.toContain("Run recipe");
+    expect(asks?.actions?.[0]).toMatchObject({ do: "open", view: "main", params: { recipeId: "summarise-page" } });
     const saved = recipe({ prompt: "", inputs: [] });
     expect(runsAsIs(saved)).toBe(true);
     expect(runsAsIs({ ...saved, prompt: "Summarise." })).toBe(false);

@@ -18,7 +18,8 @@ import {
 import type { Draft } from "../core/types";
 import { canExport, validateDraft } from "../core/validate";
 import { zipFiles } from "../core/zip";
-import { download, type FsApi, type FsState } from "./Ship";
+import type { FsApi, FsState } from "./Ship";
+import { download } from "./useDownload";
 
 const ICON: Record<PartKind, string> = { page: "window", widget: "layers", command: "zap", skill: "wand", schedule: "clock", alert: "bell", bot: "agent", touch: "check", action: "play" };
 
