@@ -110,7 +110,7 @@ export function SharedChores({ shared, today, switcher, wanted, onWanted }: { sh
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared chores show here once it can. Your own are under Yours." />
           : <div aria-hidden="true" class="ch-wait"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
         : <>
-          {notice && <p class="ch-notice" role="status">{notice}</p>}
+          <p class={notice ? "ch-notice" : "sr-only"} role="status">{notice}</p>
           {rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="users" title="Chores you do together" body={`Everyone in ${shared.place} sees what is due and who did it last. ${mayWrite ? "Add one here, or share one of yours from its menu." : "Nothing is shared yet."}`}
               action={mayWrite ? { label: "Add shared chore", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" } : undefined}>

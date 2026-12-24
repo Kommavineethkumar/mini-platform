@@ -248,4 +248,13 @@ describe("when it cannot be changed or reached", () => {
     expect(text()).toContain("Mini cannot reach your team just now. Try again when you are back online.");
     expect(has("Mark Take out the bins done")).toBe(true);
   });
+  it("says that it went offline in a region that was already there", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    const region = root.querySelector('.ch-main > [role="status"]');
+    expect(region?.textContent).toBe("");
+    await act(async () => { team.setStatus("offline"); }); await settle();
+    expect(root.querySelector(".ch-notice")).toBe(region);
+    expect(region?.textContent).toMatch(/^You are offline/);
+  });
 });
