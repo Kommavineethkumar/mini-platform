@@ -3646,7 +3646,7 @@ export const LABS: readonly Lab[] = [
     id: "worktreeseed",
     name: "Worktree setup file",
     sentence: "Works for a new worktree thread when the project has a .mini/worktree.json file. You see it all first, and its setup script runs only if you tick the box. A change in a linked folder also changes the original.",
-    where: "Agent: New worktree thread",
+    where: "Agent: New chat with its own branch and folder",
     switch: { kind: "app", app: AGENT_APP, key: "labsWorktreeSeed" },
   },
   // Shell hub: Chrome on demand (shell.html#chrome-on-demand; CRITIQUE row "Chrome on demand", once parked because Snap Layouts

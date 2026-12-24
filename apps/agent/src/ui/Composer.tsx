@@ -1151,7 +1151,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
  * The screen says "Double-check" (docs/dev/SIMPLE_FIRST.md, Words to retire); "Ensemble" stays a search word only.
  */
 export const ENSEMBLE_LABEL = "Double-check";
-export const ENSEMBLE_INFO = "Two small teams work on it separately, only reading, and compare their answers; then one answer is put together. It is still worth checking.";
+export const ENSEMBLE_INFO = "Two teams answer separately, then compare. Still worth checking.";
 /** The text to send with Ensemble on: `team:` once, never twice, and never in front of a command or skill. */
 export function ensembleText(text: string, on: boolean): string {
   const t = text.trim();
