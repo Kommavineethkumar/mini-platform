@@ -37,7 +37,7 @@ The rows are the list itself in the Browser layout. The other layouts sort items
 | Ctrl+` | Back to the last app; again, and you are back where you were |
 | no key | Next and previous open app, in the sidebar's order (Settings › Shortcuts can give them one) |
 
-It is Control on a Mac too: ⌘` belongs to macOS and switches windows. The key works while an app has the keyboard, the Terminal included (`frame/runKeys.ts`). It does not work while a native web page has it: the desktop hands over only a fixed list of keys from there, and this one is not on it yet.
+It is Control on a Mac too: ⌘` belongs to macOS and switches windows. The key works while an app has the keyboard, the Terminal included, and while a native web page has it (`RUN_KEYS` in `sdk/types/shellKeys.ts`; `assets/automation/page-peek.js`). A page that uses the key itself keeps it.
 
 ## Items of more apps
 

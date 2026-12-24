@@ -12,7 +12,7 @@ import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
-import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
+import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
@@ -59,6 +59,8 @@ export interface Scene {
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
   grid?: boolean;
+  /** Put straight edges on whole screen pixels, so they are sharp at every zoom. Screens only: pictures keep exact places. */
+  crisp?: boolean;
   /** Loops (Labs): the connectors that go back to an earlier step, drawn quieter and dashed with a turning-arrow mark. */
   loops?: ReadonlySet<ShapeId>;
   /** Frame tallies (Labs): what each frame holds, drawn after its name (tallies.ts). */
@@ -266,14 +268,42 @@ function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
   (Object.hasOwn(OUTLINES, kind) ? OUTLINES[kind] : OUTLINES.rect)(g, r);
 }
 
-/** Text in the middle of a shape, wrapped to its width less a margin, cut off at its box. */
+/** The screen's own pixels while a crisp frame is drawn (`Scene.crisp`): pixels per canvas unit, and where the canvas's origin falls. */
+let px: { s: number; x: number; y: number } | null = null;
+
+/** A line width as a whole number of screen pixels, never less than one; `w` as it is when the frame is not crisp. */
+const crispWidth = (w: number): number => (px ? Math.max(1, Math.round(w * px.s)) / px.s : w);
+/** `v` moved to where a line `w` wide covers whole screen pixels: a pixel's middle for an odd width, its edge for an even one (or for a fill, 0). */
+function crispAt(v: number, origin: "x" | "y", w: number): number {
+  if (!px) return v;
+  const half = Math.round(w * px.s) % 2 ? 0.5 : 0, o = px[origin];
+  return (Math.round(v * px.s + o - half) + half - o) / px.s;
+}
+/** `r` with each side moved, by at most half a pixel, to where a stroke `w` wide is sharp. */
+export function crispRect(r: Rect, w: number): Rect {
+  if (!px) return r;
+  const x = crispAt(r.x, "x", w), y = crispAt(r.y, "y", w);
+  return { x, y, w: Math.max(0, crispAt(r.x + r.w, "x", w) - x), h: Math.max(0, crispAt(r.y + r.h, "y", w) - y) };
+}
+
+/** The lines of a label that fit `room` tall, at least one: past that, the last one ends in "…" so nothing reads as the whole of it. */
+export function fitLines(lines: readonly string[], room: number, step: number, width: number, measure: (t: string) => number): readonly string[] {
+  const n = Math.max(1, Math.floor(room / step + 0.1));
+  if (lines.length <= n) return lines;
+  let last = (lines[n - 1] ?? "").trimEnd();
+  while (last && measure(`${last}…`) > width) last = last.slice(0, -1).trimEnd();
+  return [...lines.slice(0, n - 1), `${last}…`];
+}
+
+/** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
 function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
-  const pad = labelPad(box.w), lines = layout(g, text, Math.max(1, box.w - pad * 2)), step = TEXT_SIZE * LINE;
+  const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = TEXT_SIZE * LINE;
+  const lines = fitLines(layout(g, text, width), box.h, step, width, (t) => cachedTextWidth(g, t));
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
   g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
   const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2;
-  lines.forEach((line, i) => { g.fillText(line, box.x + box.w / 2, top + i * step); });
+  lines.forEach((line, i) => { g.fillText(line, box.x + box.w / 2, crispAt(top + i * step, "y", 0)); });
   g.restore();
 }
 
@@ -334,8 +364,9 @@ function cachedTextWidth(g: CanvasRenderingContext2D, text: string): number {
 }
 
 /** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
-function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false) {
-  const { stroke } = pal.fills[c.stroke], pts = line.points, width = Math.max(1.5, 1 / zoom) * lineWeight(c.line);
+function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false, patch = pal.ground) {
+  const { stroke } = pal.fills[c.stroke], width = crispWidth(Math.max(1.5, 1 / zoom) * lineWeight(c.line));
+  const pts = px ? line.points.map((p) => ({ x: crispAt(p.x, "x", width), y: crispAt(p.y, "y", width) })) : line.points;
   const lowDetail = zoom < 0.2;
   if (lowDetail) {
     // Low-LOD fast path: skip save/restore, arrowheads, dashes, and illegible sub-3px labels.
@@ -363,7 +394,7 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   if (c.text && !editing) {
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     const w = cachedTextWidth(g, c.text) + 8, h = TEXT_SIZE * LINE;
-    g.fillStyle = pal.ground; g.fillRect(line.mid.x - w / 2, line.mid.y - h / 2, w, h);
+    g.fillStyle = patch; g.fillRect(line.mid.x - w / 2, line.mid.y - h / 2, w, h);
     g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(c.text, line.mid.x, line.mid.y);
   } else if (loop && !editing) drawLoopMark(g, line.mid, stroke, pal, zoom);
@@ -384,12 +415,12 @@ export function hairline(css: number, zoom: number, dpr: number): number {
  * Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. `up` (0..1)
  * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
  */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally) {
-  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally); return; }
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
+  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch); return; }
   // Keeping the board in step (Trail, Labs; boardInStep.ts): a part no longer in the app is dimmed and says so.
   g.save();
   g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * NOT_IN_APP_ALPHA;
-  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally);
+  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch);
   g.restore();
   drawNotInApp(g, s, m, pal, zoom);
 }
@@ -412,7 +443,7 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
   g.restore();
 }
 
-function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally) {
+function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
   const card = editing ? undefined : cardOf(s);
   if (card && Math.max(s.w, s.h) * zoom >= 16) {
     g.save();
@@ -445,7 +476,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.save();
     g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
   }
-  const box: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
+  const line = crispWidth(hairline(1, zoom, dpr)), exact: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
+  const box = plain ? crispRect(exact, s.stroke === "none" ? 0 : line) : exact;
   path(g, s.kind, box);
   if (up >= 0 && s.fill !== "none" && pal.shadow) {
     // The board's depth (the live board): the shadow is cast by a patch of ground under the fill, not by the fill
@@ -463,8 +495,12 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.fillStyle = fill; g.fill();
     g.restore();
   }
+  else if (px && s.fill !== "none" && s.fill !== "neutral") {
+    // A coloured fill is a see-through wash: a patch of what it stands on keeps the words of a shape below from showing through this one's.
+    g.fillStyle = patch; g.fill();
+  }
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
-  if (s.stroke !== "none") { g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = stroke; g.stroke(); }
+  if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
     g.fillStyle = pal.ink;
     g.font = `${TEXT_SIZE}px ${pal.font}`;
@@ -479,7 +515,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
     const name = s.text || FRAME_LABEL.fallback;
-    g.fillText(name, box.x, box.y - FRAME_LABEL.gap / zoom);
+    g.fillText(name, exact.x, crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0));
     if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
   }
   if (s.kind === "cylinder" && s.stroke !== "none") {
@@ -711,13 +747,23 @@ function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h
   g.restore();
 }
 
-function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean, dpr = 1) {
+/** `turned` when the context is already turned to the shape, where whole screen pixels mean nothing. `css` is the line's width in screen pixels. */
+function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean, dpr = 1, turned = false, css = 2) {
   g.save();
   g.strokeStyle = color;
-  g.lineWidth = hairline(2, zoom, dpr);
+  const width = turned ? hairline(css, zoom, dpr) : crispWidth(hairline(css, zoom, dpr)), pad = (dashed ? 4 : 0) / zoom;
+  g.lineWidth = width;
   if (dashed) g.setLineDash([3 / zoom, 3 / zoom]);
-  const pad = (dashed ? 4 : 0) / zoom;
-  g.strokeRect(r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2);
+  const at = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 }, b = turned ? at : crispRect(at, width);
+  g.strokeRect(b.x, b.y, b.w, b.h);
+  g.restore();
+}
+
+/** Someone's (or a moment's) mark on a connector: a soft band along the line itself, as a box round a bent line would hold half the board. */
+function traceMark(g: CanvasRenderingContext2D, line: ConnectorPath, color: string, zoom: number) {
+  g.save();
+  g.strokeStyle = color; g.globalAlpha = 0.45; g.lineWidth = 5 / zoom; g.lineJoin = "round"; g.lineCap = "round";
+  g.beginPath(); trace(g, line.points); g.stroke();
   g.restore();
 }
 
@@ -725,13 +771,15 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
  * The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same
  * squares). One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
  */
-function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1) {
+function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1, turned = false) {
+  const width = turned ? hairline(1, zoom, dpr) : crispWidth(hairline(1, zoom, dpr));
   const active = look?.active ?? null, base = g.globalAlpha;
   for (const [h, x, y] of handlePoints(r)) {
     const half = (4 / zoom) * (h === active ? HANDLE_HOVER_SCALE : look?.grow?.[h] ?? 1), faded = active !== null && h !== active;
     if (faded) { g.save(); g.globalAlpha = base * HANDLE_IDLE_ALPHA; }
-    g.fillStyle = pal.ground; g.fillRect(x - half, y - half, half * 2, half * 2);
-    g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.strokeRect(x - half, y - half, half * 2, half * 2);
+    const at = { x: x - half, y: y - half, w: half * 2, h: half * 2 }, b = turned ? at : crispRect(at, width);
+    g.fillStyle = pal.ground; g.fillRect(b.x, b.y, b.w, b.h);
+    g.lineWidth = width; g.strokeStyle = pal.accent; g.strokeRect(b.x, b.y, b.w, b.h);
     if (faded) g.restore();
   }
 }
@@ -807,8 +855,10 @@ function drawPorts(g: CanvasRenderingContext2D, ports: readonly (PortMark & { on
 }
 
 /** The dot grid behind the shapes, in screen space (the context is at device pixels per CSS pixel), only where it shows. */
-function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, pal: Palette, lanterns?: readonly Lantern[]) {
+function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, pal: Palette, lanterns?: readonly Lantern[], dpr = 1) {
   const { step, fade, alpha } = gridSpacing(vp.zoom);
+  // Each dot sits on the corner of whole screen pixels, so every dot is the same round dot wherever the board has been moved to.
+  const at = (v: number) => Math.round(v * dpr) / dpr;
   if (alpha <= 0) return;
   const px = step * vp.zoom, cols = Math.floor(size.w / px) + 1, rows = Math.floor(size.h / px) + 1;
   const minors = fade > 0.02 && cols * rows <= GRID_MAX_DOTS;
@@ -822,8 +872,8 @@ function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; 
     for (let i = i0; i < i0 + cols; i++) {
       const x = (i * step - vp.x) * vp.zoom;
       if (x >= size.w) break;
-      if (!oddRow && i % 2 === 0) major.dot(x, y);
-      else if (minors) minor.dot(x, y);
+      if (!oddRow && i % 2 === 0) major.dot(at(x), at(y));
+      else if (minors) minor.dot(at(x), at(y));
     }
   }
   // Without the theme's hair colour the muted ink stands in, faded to about the same weight.
@@ -993,7 +1043,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
   g.fillStyle = pal.ground;
   g.fillRect(0, 0, size.w, size.h);
-  if (scene.grid) drawGrid(g, vp, size, pal, scene.lanterns);
+  if (scene.grid) drawGrid(g, vp, size, pal, scene.lanterns, scene.crisp ? dpr : 1);
   const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
   const hasMoved = moved.size > 0;
   const hidden = layout.hidden;
@@ -1031,7 +1081,10 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (list.length > 1) list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
   }
 
-  g.setTransform(size.dpr * zoom, 0, 0, size.dpr * zoom, -vp.x * zoom * size.dpr, -vp.y * zoom * size.dpr);
+  // A crisp frame starts on a whole pixel too, so moving the board never changes how a shape's edges fall.
+  const scale = dpr * zoom, ox = -vp.x * scale, oy = -vp.y * scale;
+  px = scene.crisp ? { s: scale, x: Math.round(ox), y: Math.round(oy) } : null;
+  g.setTransform(scale, 0, 0, scale, px?.x ?? ox, px?.y ?? oy);
   // Shapes under the same clipping frames follow one another in paint order, so the canvas is cut once for each run
   // of them and not once a shape. A shape drawn away from the doc brings its own list: none while it is in a hand.
   let under: readonly Clip[] = NO_CLIP;
@@ -1056,11 +1109,16 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // Focus a frame (Labs): what is outside the focused frame steps back.
   const focused = scene.focus ?? null;
   const resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && list.length <= DEPTH_MAX_SHAPES;
+  /** What a shape, or a connector's words, stand on: the frame that holds it, else the board's ground. */
+  const patchOf = (c: BoxShape | Connector): string => {
+    const f = c.parent.id !== "root" ? doc.get(c.parent.id) : undefined;
+    return f?.kind === "frame" && isBox(f) && f.fill === "neutral" ? pal.fills.neutral.fill : pal.ground;
+  };
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
     if (isConnector(s)) {
       const line = lineOf(id), kind = line?.d === undefined ? undefined : cableOf(s);
       if (line && kind && drawCable(g, line, kind, pal, zoom, id === editing)) return;
-      if (line) drawConnector(g, s, line, pal, zoom, id === editing, !!scene.loops?.has(id));
+      if (line) drawConnector(g, s, line, pal, zoom, id === editing, !!scene.loops?.has(id), patchOf(s));
       return;
     }
     const at = p ? p.m : layout.transform(id)!;
@@ -1070,11 +1128,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (a) {
       g.save();
       g.globalAlpha = a.alpha * dim;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id));
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
       g.restore();
       return;
     }
-    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id));
+    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
   };
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
@@ -1110,10 +1168,13 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       // A teammate's stale selection must not outline the parts a frame hides from this view.
       const b = moved.has(id) ? boundsOf(id) : layout.visible(id);
       if (!b || layout.hidden.has(id)) continue;
-      outline(g, b, color, zoom, true, dpr);
+      const line = isConnector(doc.get(id)) ? lineOf(id) : null;
+      if (line) traceMark(g, line, color, zoom); else outline(g, b, color, zoom, true, dpr);
       if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
     }
   }
+  // Several shapes selected: each keeps a thin line and the dashed box around them all leads, so a full board selected stays readable.
+  const ringOf = scene.selection.length > 1 ? 1 : 2;
   const drawSelected = (id: ShapeId, b: Rect, line: ConnectorPath | null | undefined, alpha: number) => {
     if (line) {
       // A selected connector: its line again in the selection colour, and a round grip on each end to drag it elsewhere.
@@ -1132,18 +1193,19 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       // A turned shape (or one in a turned frame): its own outline and handles, turned with it, so each handle is on the side or corner it resizes.
       g.save();
       g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      outline(g, ownBox(s), pal.accent, zoom, false, dpr);
-      if (resizable) handles(g, ownBox(s), pal, zoom, scene.handleLook, dpr);
+      outline(g, ownBox(s), pal.accent, zoom, false, dpr, true, ringOf);
+      if (resizable) handles(g, ownBox(s), pal, zoom, scene.handleLook, dpr, true);
       g.restore();
       return;
     }
-    outline(g, b, pal.accent, zoom, false, dpr);
+    outline(g, b, pal.accent, zoom, false, dpr, false, ringOf);
     if (resizable) handles(g, b, pal, zoom, scene.handleLook, dpr);
   };
   const fading = scene.selectionAlpha;
   for (const id of scene.selection) {
     const b = boundsOf(id), line = lineOf(id);
-    if (!b || layout.hidden.has(id)) continue;
+    // A shape being typed into has the text field's own ring; a second outline and handles behind it would only crowd the words.
+    if (!b || layout.hidden.has(id) || (id === editing && !line)) continue;
     const alpha = fading?.get(id);
     if (alpha !== undefined) { g.save(); g.globalAlpha = alpha; }
     drawSelected(id, b, line, alpha ?? 1);
@@ -1155,9 +1217,10 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.guides?.length) {
     g.save();
     if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;
-    g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent;
+    const width = crispWidth(hairline(1, zoom, dpr)), gx = (v: number) => crispAt(v, "x", width), gy = (v: number) => crispAt(v, "y", width);
+    g.lineWidth = width; g.strokeStyle = pal.accent;
     g.beginPath();
-    for (const l of scene.guides) if (l.gap === undefined) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
+    for (const l of scene.guides) if (l.gap === undefined) { g.moveTo(gx(l.x1), gy(l.y1)); g.lineTo(gx(l.x2), gy(l.y2)); }
     g.stroke();
     for (const l of scene.guides) if (l.gap !== undefined) drawGap(g, l, pal, zoom, dpr);
     g.restore();
@@ -1190,5 +1253,6 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.strokeRect(m.x, m.y, m.w, m.h);
   }
   if (scene.readout) drawReadout(g, scene.readout, vp, size, pal);
+  px = null;
   return list.length;
 }
