@@ -174,11 +174,11 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
               return (
                 <li class="portal-row" key={offer.id}>
                   <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={e => reviewOffer(offer.id, e.detail === 0 ? e.currentTarget : undefined)}>
-                    <span style={{ flex: 1 }}><b>{offer.task}</b>
+                    <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}><b>{offer.task}</b>
                       <span class="muted" style={{ display: "block" }}>{placeOf(offer)}</span>
                       <span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span>
                     </span>
-                    <Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill>
+                    <span class="pt-row-tags"><Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill></span>
                   </button>
                 </li>
               );
@@ -342,7 +342,7 @@ function Review({ account, offer, place, now, titleRef, refreshing, refresh, cur
       {offer.completedSteps.length > 0 && <div><b>Completed steps</b><ul>{offer.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
       {offer.evidence.length > 0 && <div><b>Shared evidence</b><ul>{offer.evidence.map((item) => (
         <li key={item.snapshotId}>{item.accessible
-          ? <Button size="sm" kind="ghost" disabled={refreshing} onClick={() => void openEvidence(item.snapshotId)}>{evidenceLabel(item)}</Button>
+          ? <Button class="pt-flush" size="sm" kind="ghost" disabled={refreshing} onClick={() => void openEvidence(item.snapshotId)}>{evidenceLabel(item)}</Button>
           : <span>You don’t have access to this evidence.</span>}</li>
       ))}</ul></div>}
       <div><b>Decision needed</b><p>{offer.decision.question}</p></div>

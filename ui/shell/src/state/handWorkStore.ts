@@ -3,7 +3,7 @@
 // with the dialog.
 import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
-import { readCoreRoom, writeCoreRoom } from "./coreRooms";
+import { startersIn, writeCoreRoom } from "./coreRooms";
 import { whyNotKept } from "./firstStepsStore";
 import { overTo, type Over, type Row, type Who } from "./handWork";
 import { activeTeamScope, eventIn, openDiscussion } from "./itemDiscussions";
@@ -41,7 +41,7 @@ export async function lookHanded(again = false): Promise<void> {
   if (!scope?.self || !place || connection.peek() !== "online" || (!again && read.peek()?.place === place && Date.now() - askedAt < AGAIN_MS)) return;
   const mine = ++turn;
   try {
-    const overs = overTo((await readCoreRoom(scope, "starters"))?.entries ?? [], scope.self.id);
+    const overs = overTo(await startersIn(scope), scope.self.id);
     if (mine === turn) { read.value = { place, scope, overs }; askedAt = Date.now(); }
   } catch { /* asked again the next time Home comes up */ }
 }
