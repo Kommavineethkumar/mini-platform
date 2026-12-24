@@ -4,7 +4,7 @@ import { useMemo } from "preact/hooks";
 import type { Deck, Slide, SlidePart } from "./slides";
 
 const partOf = (part: SlidePart, i: number): JSX.Element => part.t === "table"
-  ? <div key={i} class="pv-table"><table><tbody>{part.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>)}</tbody></table></div>
+  ? <div key={i} class="pv-table"><table><tbody>{part.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => part.head && !r ? <th key={c} scope="col">{cell}</th> : <td key={c}>{cell}</td>)}</tr>)}</tbody></table></div>
   : part.lines.length === 1 ? <p key={i} dir="auto">{part.lines[0]?.text}</p>
     : <ul key={i}>{part.lines.map((line, l) => <li key={l} dir="auto" style={line.level ? { marginInlineStart: `calc(${line.level} * var(--sp-5))` } : undefined}>{line.text}</li>)}</ul>;
 

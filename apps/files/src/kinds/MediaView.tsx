@@ -29,7 +29,7 @@ export function MediaView({ path, size, kind, types, inSight }: KindProps & { ty
   const cannot = (): State => ({ kind: "failed", title: `This ${what} can't be played here`, message: `Mini can't play this kind of ${what} (${/\((.*)\)/.exec(kind.word)?.[1]}) on this computer.`, elsewhere: true });
 
   useEffect(() => {
-    if (size > MOST) { setState({ kind: "failed", title: "Too large to play here", message: `It is ${formatBytes(size)}, and Files plays sound and video up to ${formatBytes(MOST)}.`, elsewhere: true }); return; }
+    if (size > MOST) { setState({ kind: "failed", title: "Too large to play here", message: `It is ${formatBytes(size)}, and Files plays sound and video up to ${MOST / 1024 / 1024} MB.`, elsewhere: true }); return; }
     const type = playable(sound ? "audio" : "video", types);
     if (!type) { setState(cannot()); return; }
     const stop = new AbortController();
@@ -74,17 +74,20 @@ export function MediaView({ path, size, kind, types, inSight }: KindProps & { ty
   const elsewhere = () => void mini.intents.send({ intent: "open.file", data: { path: sentPath(path), mime: types[0] } }).catch(() => mini.ui.toastError("Files could not hand the file over. Try again."));
 
   const known_ = Number.isFinite(length), line = [kind.word, formatBytes(size), known_ ? clock(length) : ""].filter(Boolean).join(" · ");
-  const again = carried !== undefined && known_ && <p class="kd-carried"><span>Carrying on from {clock(carried)}</span><Button size="sm" kind="ghost" onClick={() => { go(0); setCarried(undefined); player.current?.focus?.(); }}>Start again</Button></p>;
+  const again = carried !== undefined && known_ && <p class="kd-carried"><span>Carrying on from {clock(carried)}</span><Button size="sm" kind="ghost" onClick={(e) => {
+    // This line goes away: the keyboard goes on to what plays.
+    const box = e.currentTarget as HTMLElement, next = box.closest("section")?.querySelector<HTMLElement>(".btn.primary, video");
+    go(0); setCarried(undefined); next?.focus({ preventScroll: true });
+  }}>Start again</Button></p>;
   return <div class="pv kd">
     <div class="preview-meta"><span class="pv-line">{line}</span></div>
     {state.kind === "reading" ? <EmptyPanel fill kind="loading" title={`Reading ${name}`} body={size > 24 * 1024 * 1024 ? `${Math.floor((state.done / size) * 10) * 10}% of ${formatBytes(size)}` : undefined} />
       : state.kind === "failed" ? <EmptyPanel fill icon={sound ? "speaker" : "play"} title={state.title} body={state.message} announce
         action={state.retry ? { label: "Try again", icon: "refresh", onClick: () => setTurn(turn + 1) } : state.elsewhere ? { label: "Open with another app", icon: "popout", onClick: elsewhere } : undefined} />
       : sound ? <section class="kd-sound" aria-label={`Player for ${name}`}>
-        {/* biome-ignore lint/a11y/useMediaCaption: a person's own recording comes without captions */}
         <audio ref={player as never} src={state.url} preload="metadata" {...events} />
         <span class="kd-disc" data-on={playing ? "" : undefined} aria-hidden="true"><Icon name="speaker" size={26} /></span>
-        <p class="kd-title" dir="auto">{name}</p>
+        <p class="kd-now" aria-hidden="true">{clock(at)}<span>{known_ ? ` of ${clock(length)}` : ""}</span></p>
         <div class="kd-time">
           <input class="mini-range" type="range" min={0} max={known_ ? length : 1} step="any" value={at} disabled={!known_} aria-label="Place in the recording" aria-valuetext={known_ ? `${spoken(at)} of ${spoken(length)}` : undefined}
             style={{ "--p": `${known_ && length > 0 ? (at / length) * 100 : 0}%` } as JSX.CSSProperties} onInput={(e) => go(Number(e.currentTarget.value))}
@@ -93,7 +96,6 @@ export function MediaView({ path, size, kind, types, inSight }: KindProps & { ty
               if (e.key === " ") toggle(); else if (by) go(at + by); else if (e.key === "Home") go(0); else if (e.key === "End") go(length); else return;
               e.preventDefault(); e.stopPropagation();
             }} />
-          <span class="kd-clock"><span>{clock(at)}</span><span>{clock(length)}</span></span>
         </div>
         <div class="kd-keys">
           <Button kind="ghost" onClick={() => go(at - SKIP)} disabled={!known_} label={`Back ${SKIP} seconds`}>Back {SKIP} s</Button>
@@ -109,7 +111,6 @@ export function MediaView({ path, size, kind, types, inSight }: KindProps & { ty
       </section>
       : <section class="kd-video" aria-label={`Player for ${name}`}>
         {noPicture && <p class="kd-note">Only the sound of this video can be played here.</p>}
-        {/* biome-ignore lint/a11y/useMediaCaption: a person's own video comes without captions */}
         <div class="kd-screen"><video ref={player as never} src={state.url} controls controlsList="nodownload" playsInline preload="metadata" aria-label={name} {...events} /></div>
         {again}
       </section>}

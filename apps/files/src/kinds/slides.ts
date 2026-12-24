@@ -2,7 +2,7 @@
 // that is left out of the show is named as hidden. Reads through pack.ts; makes no HTML.
 import { attr, clean, first, kids, PackError, type Pack, relId } from "./pack";
 
-export type SlidePart = { t: "lines"; lines: { text: string; level: number }[] } | { t: "table"; rows: string[][] };
+export type SlidePart = { t: "lines"; lines: { text: string; level: number }[] } | { t: "table"; rows: string[][]; /** The first row holds headings. */ head: boolean };
 export interface Slide { n: number; title: string; parts: SlidePart[]; notes: string[]; hidden: boolean; /** Pictures, charts and drawings that are not shown. */ pictures: number; damaged?: true }
 export interface Deck { slides: Slide[]; /** Slides past the ones read. */ more: number }
 export const MAX_SLIDES = 300;
@@ -47,7 +47,7 @@ function readSlide(root: Element): Pick<Slide, "title" | "parts" | "pictures"> {
           const table = first(c, "graphic", "graphicData", "tbl");
           if (!table) { pictures++; break; }
           const rows = kids(table, "tr").slice(0, 200).map((tr) => kids(tr, "tc").slice(0, 40).map((tc) => kids(first(tc, "txBody"), "p").map(said).filter(Boolean).join("\n")));
-          if (rows.some((row) => row.some(Boolean))) parts.push({ t: "table", rows });
+          if (rows.some((row) => row.some(Boolean))) parts.push({ t: "table", rows, head: /^(1|true)$/i.test(attr(first(table, "tblPr"), "firstRow") ?? "") });
           break;
         }
         case "grpSp": case "AlternateContent": case "Choice": if (deep < 20) walk(c, deep + 1); break;

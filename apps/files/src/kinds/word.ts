@@ -18,7 +18,7 @@ export const MAX_BLOCKS = 6000;
 const MAX_DEEP = 6, MAX_ACROSS = 60;
 
 type Look = { b?: boolean; i?: boolean; hidden?: boolean };
-interface Style { base?: string; heading?: number; title?: boolean; numId?: string; level?: number; look: Look }
+interface Style { base?: string; /** A table style that makes something of its first row. */ firstRow?: true; heading?: number; title?: boolean; numId?: string; level?: number; look: Look }
 interface Level { fmt: string; text: string; start: number; legal: boolean; /** The paragraph style that is this level, whoever names no level. */ style?: string }
 
 const lookOf = (pr: Element | undefined): Look => {
@@ -36,7 +36,7 @@ function readStyles(root: Element | undefined): (id: string | undefined) => Styl
     const name = (attr(first(el, "name"), "val") ?? "").toLowerCase(), numbered = /^heading (\d)$/.exec(name), pPr = first(el, "pPr"), out = attr(first(pPr, "outlineLvl"), "val"), numPr = first(pPr, "numPr");
     const level = Number(attr(first(numPr, "ilvl"), "val") ?? Number.NaN), look = lookOf(first(el, "rPr"));
     own.set(id, {
-      base: attr(first(el, "basedOn"), "val"), look,
+      base: attr(first(el, "basedOn"), "val"), look, ...(kids(el, "tblStylePr").some((part) => attr(part, "type") === "firstRow") ? { firstRow: true as const } : {}),
       ...(numbered ? { heading: Number(numbered[1]) } : name === "title" ? { title: true } : out && /^[0-5]$/.test(out) ? { heading: Number(out) + 1 } : {}),
       ...(numPr ? { numId: attr(first(numPr, "numId"), "val"), ...(level >= 0 ? { level } : {}) } : {}),
     });
@@ -200,12 +200,14 @@ export async function readWord(pack: Pack): Promise<WordDoc> {
   };
 
   const tableOf = (tbl: Element, links: ReadonlyMap<string, Rel>, deep: number): Block | undefined => {
-    const rows: Cell[][] = [], open: (Cell | undefined)[] = [];
+    const rows: Cell[][] = [], open: (Cell | undefined)[] = [], tblPr = first(tbl, "tblPr"), use = first(tblPr, "tblLook");
+    // A first row counts as headings when the table's style says so and the table uses that part of it.
+    const headed = !!style(attr(first(tblPr, "tblStyle"), "val")).firstRow && (/^(1|true)$/.test(attr(use, "firstRow") ?? "") || (Number.parseInt(attr(use, "val") ?? "0", 16) & 0x20) !== 0);
     // Rows may sit in a content control, and so may cells.
     const each = (el: Element, name: string): Element[] => kids(el).flatMap((c) => c.localName === name ? [c] : /^(sdt|sdtContent|ins|customXml)$/.test(c.localName) ? each(c, name) : []);
     for (const tr of each(tbl, "tr")) {
       if (left <= 0) { doc.cut = true; break; }
-      const head = flag(first(tr, "trPr", "tblHeader")) === true, row: Cell[] = [];
+      const head = flag(first(tr, "trPr", "tblHeader")) === true || (headed && !rows.length), row: Cell[] = [];
       let at = Number(attr(first(tr, "trPr", "gridBefore"), "val") ?? 0) || 0;
       if (at > 0 && at < MAX_ACROSS) row.push({ ...(at > 1 ? { across: at } : {}), blocks: [] });
       for (const tc of each(tr, "tc")) {

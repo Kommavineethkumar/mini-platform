@@ -10,6 +10,8 @@ import { type Block, counted, readWord, runsText, wordText } from "../src/kinds/
 import type { ReadRange } from "../src/zip/read";
 import { book, deck, notes, numbering, office, rels, shape, styles, word } from "./office-files";
 
+/** The one at `i`, which must be there. */
+const nth = <T,>(all: readonly (T | null | undefined)[], i: number): T => { const one = all[i]; if (one === null || one === undefined) throw new Error(`nothing at ${i}`); return one; };
 const from = (b: Uint8Array): ReadRange => async (at, n) => b.slice(at, at + n);
 const pack = (parts: Record<string, string>) => { const b = office(parts); return openPack(b.length, from(b)); };
 const problem = (run: Promise<unknown>) => run.then(() => "none", (e) => e instanceof PackError ? e.problem : String(e));
@@ -98,6 +100,11 @@ describe("a Word document", () => {
     expect(got.blocks.slice(1).map(line)).toEqual(["para: See1[Picture: Floor plan]", "box(para: Boxed)"]);
     expect(got.notes.map((n) => [n.mark, n.blocks.map(line)])).toEqual([["1", ["para: In euros."]]]);
   });
+  it("takes the first row of a table for headings only where its style does", async () => {
+    const table = (style: string, look: string) => `<w:tbl><w:tblPr><w:tblStyle w:val="${style}"/><w:tblLook ${look}/></w:tblPr><w:tr><w:tc>${p("Room")}</w:tc></w:tr><w:tr><w:tc>${p("Store")}</w:tc></w:tr></w:tbl>`;
+    const got = await doc(table("Fancy", 'w:val="04A0"') + table("Fancy", 'w:firstRow="0"') + table("Plain", 'w:firstRow="1"'), styles('<w:style w:type="table" w:styleId="Fancy"><w:name w:val="Fancy"/><w:tblStylePr w:type="firstRow"/></w:style><w:style w:type="table" w:styleId="Plain"><w:name w:val="Table Grid"/></w:style>'));
+    expect(got.blocks.map((b) => b.t === "table" && b.rows.map((row) => !!row[0]?.head))).toEqual([[true, false], [false, false], [false, false]]);
+  });
   it("leaves removed and hidden words out, and says that they are there", async () => {
     const got = await doc('<w:p><w:r><w:t>Rent </w:t></w:r><w:del><w:r><w:delText>900</w:delText></w:r></w:del><w:ins><w:r><w:t>950</w:t></w:r></w:ins><w:r><w:rPr><w:vanish/></w:rPr><w:t>secret</w:t></w:r></w:p>');
     expect(got.blocks.map(line)).toEqual(["para: Rent 950"]);
@@ -132,18 +139,18 @@ describe("an Excel workbook", () => {
   const STYLES = '<numFmts><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/></numFmts><fonts><font/><font><b/></font></fonts><cellXfs><xf numFmtId="0" fontId="0"/><xf numFmtId="164" fontId="0"/><xf numFmtId="4" fontId="1"/></cellXfs>';
   it("shows cells where they stand: words, dates, sums, yes and no, and a formula with no answer", async () => {
     const got = await openBook(await pack(book([{ name: "Budget", rows: '<row r="1"><c r="A1" t="s"><v>1</v></c><c r="C1" t="inlineStr"><is><t>Cost</t></is></c></row><row r="4"><c r="A4" s="1"><v>46097</v></c><c r="B4" t="b"><v>1</v></c><c r="C4" s="2"><f>SUM(C1:C3)</f><v>1234.5</v></c><c r="D4"><f>A4+1</f><v></v></c></row><row r="9"><c r="A9" s="1"/></row>' }], { shared: ["<si><t>no</t></si>", '<si><r><t>What </t></r><r><t>for</t></r><rPh><t>x</t></rPh></si>'], styles: STYLES })));
-    const sheet = await got.read(got.sheets[0]!);
+    const sheet = await got.read(nth(got.sheets, 0));
     expect(sheet.rows.map((r) => r.n)).toEqual([1, 4]);
-    expect(sheet.rows[0]!.cells[0]).toEqual({ text: "What for" });
-    expect(sheet.rows[1]!.cells).toEqual([{ text: "2026-03-16", right: true }, { text: "TRUE" }, { text: "1,234.50", right: true, bold: true }, { text: "=A4+1", formula: true }]);
+    expect(nth(sheet.rows, 0).cells[0]).toEqual({ text: "What for" });
+    expect(nth(sheet.rows, 1).cells).toEqual([{ text: "2026-03-16", right: true }, { text: "TRUE" }, { text: "1,234.50", right: true, bold: true }, { text: "=A4+1", formula: true }]);
     expect([sheet.columns, sheet.formulas]).toEqual([4, true]);
     expect(sheetText(sheet)).toBe("What for\t\tCost\n2026-03-16\tTRUE\t1,234.50\t=A4+1");
   });
   it("reads 500 rows of a long sheet, counts the rest, and asks only for the words it shows", async () => {
     const rows = Array.from({ length: 1740 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="s"><v>${i}</v></c></row>`).join("");
     const got = await openBook(await pack(book([{ name: "Visits", rows: `${rows}<row r="1800" ht="3"/>` }], { shared: Array.from({ length: 1740 }, (_, i) => `<si><t>n${i}</t></si>`) })));
-    const sheet = await got.read(got.sheets[0]!);
-    expect([sheet.rows.length, sheet.moreRows, sheet.rows[499]!.cells[0]!.text]).toEqual([500, 1240, "n499"]);
+    const sheet = await got.read(nth(got.sheets, 0));
+    expect([sheet.rows.length, sheet.moreRows, nth(sheet.rows, 499).cells[0]?.text]).toEqual([500, 1240, "n499"]);
     expect(sharedWords("<sst><si><t>a</t></si><si/><si><t>c</t></si></sst>", new Set([1, 2]))).toEqual(new Map([[1, ""], [2, "c"]]));
     expect(cutRows("<x:worksheet xmlns:x='u'><x:sheetData><x:row><x:c/></x:row><x:row><x:c/></x:row></x:sheetData></x:worksheet>", 1)).toMatchObject({ more: 1, xml: "<x:worksheet xmlns:x='u'><x:sheetData><x:row><x:c/></x:row></x:sheetData></x:worksheet>" });
     expect(cutRows("<worksheet><sheetData/></worksheet>", 5).more).toBe(0);
@@ -151,12 +158,12 @@ describe("an Excel workbook", () => {
   it("names hidden sheets, rows and columns, merges cells, and knows a sheet that is a chart", async () => {
     const parts = book([{ name: "Plan", before: '<cols><col min="2" max="2" hidden="1"/></cols>', rows: '<row r="1"><c r="A1"><v>1</v></c></row><row r="2" hidden="1"><c r="A2"><v>2</v></c><c r="B2"><v>3</v></c><c r="C2"><v>4</v></c></row>', after: '<mergeCells><mergeCell ref="A1:C1"/><mergeCell ref="A2:B2"/><mergeCell ref="XFD1:XFD9"/></mergeCells>' }, { name: "Rates", state: "veryHidden", rows: "" }, { name: "Graph", rows: "" }]);
     parts["xl/_rels/workbook.xml.rels"] = rels(["r1", "worksheet", "worksheets/sheet1.xml"], ["r2", "worksheet", "worksheets/sheet2.xml"], ["r3", "chartsheet", "worksheets/sheet3.xml"]);
-    const got = await openBook(await pack(parts)), sheet = await got.read(got.sheets[0]!);
+    const got = await openBook(await pack(parts)), sheet = await got.read(nth(got.sheets, 0));
     expect(got.sheets.map((s) => [s.name, s.hidden, !!s.part])).toEqual([["Plan", false, true], ["Rates", true, true], ["Graph", false, false]]);
     expect([sheet.hiddenRows, [...sheet.hiddenColumns]]).toEqual([1, [1]]);
-    expect(sheet.rows[0]!.cells).toEqual([{ text: "1", right: true, across: 3 }, null, null]);
-    expect(sheet.rows[1]!.cells.map((c) => c?.text)).toEqual(["2", "3", "4"]); // never hides a value under a merge
-    expect((await got.read(got.sheets[1]!)).columns).toBe(0);
+    expect(nth(sheet.rows, 0).cells).toEqual([{ text: "1", right: true, across: 3 }, null, null]);
+    expect(nth(sheet.rows, 1).cells.map((c) => c?.text)).toEqual(["2", "3", "4"]); // never hides a value under a merge
+    expect((await got.read(nth(got.sheets, 1))).columns).toBe(0);
   });
   it("counts columns the way Excel does", () => { expect([0, 25, 26, 701, 702].map(columnName)).toEqual(["A", "Z", "AA", "ZZ", "AAA"]); });
 });
@@ -165,9 +172,9 @@ describe("PowerPoint slides", () => {
   it("gives each slide its title, lines, table and notes, and names a hidden one", async () => {
     const table = "<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>Day</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p/></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>";
     const got = await readDeck(await pack(deck([{ shapes: `${shape("", ["Meet at ten", ">Bring boots"])}${shape("ctrTitle", ["Spring", "trip"])}${shape("sldNum", ["1"])}${shape(undefined, ["gone"], true)}<p:pic/>${table}`, notes: ["Say hello"] }, { shapes: "", hidden: true }])));
-    expect(got.slides[0]).toEqual({ n: 1, title: "Spring trip", parts: [{ t: "lines", lines: [{ text: "Meet at ten", level: 0 }, { text: "Bring boots", level: 1 }] }, { t: "table", rows: [["Day", ""]] }], notes: ["Say hello"], hidden: false, pictures: 1 });
+    expect(got.slides[0]).toEqual({ n: 1, title: "Spring trip", parts: [{ t: "lines", lines: [{ text: "Meet at ten", level: 0 }, { text: "Bring boots", level: 1 }] }, { t: "table", rows: [["Day", ""]], head: false }], notes: ["Say hello"], hidden: false, pictures: 1 });
     expect(got.slides[1]).toMatchObject({ n: 2, hidden: true, title: "", parts: [] });
-    expect(slideText(got.slides[0]!)).toBe("Slide 1: Spring trip\nMeet at ten\n  Bring boots\nDay\t\nNotes: Say hello");
+    expect(slideText(nth(got.slides, 0))).toBe("Slide 1: Spring trip\nMeet at ten\n  Bring boots\nDay\t\nNotes: Say hello");
   });
   it("a slide that is damaged does not take the others with it", async () => {
     const parts = deck([{ shapes: shape("title", ["One"]) }, { shapes: shape("title", ["Two"]) }]);

@@ -43,7 +43,11 @@ export const relId = (el: Element): string | undefined => Array.from(el.attribut
 export const flag = (el: Element | undefined): boolean | undefined => el ? !/^(0|false|off|none)$/i.test(attr(el, "val") ?? "1") : undefined;
 
 /** Letters nobody can see that make words read as other words: controls, direction overrides, tags, marks of no width. The joiners that scripts and emoji need stay. */
-export const clean = (s: string): string => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g, "");
+export const clean = (s: string): string => s.replace(/[\p{Cc}\p{Cf}]/gu, (letter) => {
+  const c = letter.codePointAt(0) ?? 0;
+  if (c < 0xa0) return c === 9 || c === 10 ? letter : "";
+  return c === 0x200b || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff || c >= 0xe0000 ? "" : letter;
+});
 
 /** Strict XML in, its root out. A document type or an entity is a trick here: refused before anything reads it. */
 export function parseXml(text: string): Element {

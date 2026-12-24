@@ -63,7 +63,7 @@ function OfficeView({ path, size, kind, copy, onWords }: KindProps) {
     if (doc.family === "word") {
       const { words, blocks, notes: foot, cut, hidden, changes } = doc.doc;
       can = blocks.length > 0;
-      facts.push(many(words, "word"));
+      if (!cut) facts.push(many(words, "word"));
       forCopy.current = () => ({ text: wordText(doc.doc), said: cut ? "Copied the part that is shown." : "Copied the text." });
       if (cut) notes.push("This document is long, so only its first part is shown.");
       if (changes) notes.push("It has tracked changes: added words are shown, removed ones are not.");
@@ -75,7 +75,7 @@ function OfficeView({ path, size, kind, copy, onWords }: KindProps) {
       facts.push(many(slides.length + more, "slide"));
       forCopy.current = () => ({ text: slides.map(slideText).join("\n\n"), said: more ? `Copied the text of the first ${many(slides.length, "slide")}.` : "Copied the text." });
       if (more) notes.push(`Showing the first ${many(slides.length, "slide")}.`);
-      if (out) notes.push(out === 1 ? "1 slide is hidden in the show. It is marked below." : `${many(out, "slide")} are hidden in the show. They are marked below.`);
+      if (out) notes.push(out === 1 ? "1 slide is left out of the show, and marked Hidden below." : `${many(out, "slide")} are left out of the show, and marked Hidden below.`);
       page = slides.length ? <SlidesView name={name} deck={doc.deck} /> : <EmptyPanel fill icon="file" title="There are no slides in this file" />;
     } else {
       can = true;
@@ -89,9 +89,9 @@ function OfficeView({ path, size, kind, copy, onWords }: KindProps) {
     if (await copy(got.text)) mini.ui.toast(got.said); else mini.ui.toastError("Files could not copy the text.");
   };
   return <div class="pv kd">
-    <div class="preview-meta"><span class="pv-line">{facts.join(" · ")}</span>{can && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyWords()}>Copy text</Button>}</div>
+    <div class="preview-meta"><span class="pv-line" role="status">{facts.join(" · ")}</span>{can && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyWords()}>Copy text</Button>}</div>
     {notes.length > 0 && <p class="kd-note">{notes.join(" ")}</p>}
-    {kind.closed ? <EmptyPanel fill icon="lock" title={`${kind.word} not shown`} body={kind.closed} announce />
+    {kind.closed ? <EmptyPanel fill icon="file" title={`${kind.word} not shown`} body={kind.closed} announce />
       : state.kind === "reading" ? <EmptyPanel fill kind="loading" title={`Reading ${name}`} />
       : state.kind === "failed" ? <EmptyPanel fill icon="file" title={`Files can't show this ${appOf(kind.family)[0]} file`} body={state.message} announce
         action={state.retry ? { label: "Try again", icon: "refresh", onClick: () => setTurn(turn + 1) } : undefined} />

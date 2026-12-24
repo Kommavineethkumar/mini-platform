@@ -16,7 +16,7 @@ const wordsOf = (runs: readonly Run[], loud = false): ComponentChildren[] => run
   if (run.u) out = <u>{out}</u>;
   if (run.i) out = <em>{out}</em>;
   if (run.b && !loud) out = <strong>{out}</strong>;
-  return run.to ? <a class="kd-link" title={run.to}>{out}</a> : out;
+  return run.to ? <span class="kd-link" title={run.to}>{out}</span> : out;
 });
 
 /** Lines of a list, the deeper ones inside the line they stand under. */
