@@ -329,7 +329,7 @@ export function MenuBarPopover() {
                     <Icon name="right" size={14} />
                   </button>
                 )}
-                <PickUp model={model} />
+                <PickUp model={model} onHere={() => { setView("chat"); requestAnimationFrame(() => input.current?.focus()); }} />
                 {fresh && modes.length > 0 && (
                   <section class="mb-sec" aria-label="Try one of these">
                     <h2 class="mb-h">Try one of these</h2>
