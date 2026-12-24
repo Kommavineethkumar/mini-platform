@@ -4,10 +4,13 @@ import { Button, Empty, Icon } from "@mini/kit";
 import type { Recipe } from "../core";
 import { scheduleThese, usesAgent } from "../gallery";
 import { scheduleWords } from "../routineWords";
+import { watchesPage } from "../watchPage";
 import type { ActionInfo } from "./api";
+import { useLab } from "./useLab";
 
 export function RoutineOffers({ recipes, actions, onOffer, onBrowse }: { recipes: readonly Recipe[]; actions: readonly ActionInfo[]; onOffer: (r: Recipe) => void; onBrowse: () => void }) {
-  const offers = scheduleThese({ recipes, actions, routines: [] });
+  const watching = useLab("labsPageWatch");
+  const offers = scheduleThese({ recipes: watching ? recipes : recipes.filter((r) => !watchesPage(r)), actions, routines: [] });
   if (!offers.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<Button kind="primary" icon="wand" onClick={onBrowse}>Browse recipes</Button>} />;
   return (
     <Empty icon="clock" title="No routines yet" sub="A routine runs a recipe by itself while Mini is open. Choose one to set its days and time."

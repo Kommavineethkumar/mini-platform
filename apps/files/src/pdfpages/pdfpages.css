@@ -38,7 +38,7 @@
 .pdfp-pages .papers-card[data-held] .papers-page { background: var(--raised); }
 .pdfp-tick, .pdfp-count { position: absolute; left: var(--sp-15); top: var(--sp-15); display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: var(--r-round); }
 .pdfp-tick { background: var(--raised); box-shadow: var(--card-lift); color: var(--faint, var(--muted)); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
-.papers-card[data-on] .pdfp-tick, .pdfp-count { background: var(--sys-accent); color: var(--on-accent); opacity: 1; }
+.papers-card[data-on] .pdfp-tick, .pdfp-count { background: var(--accent-fill); color: var(--on-accent); opacity: 1; }
 .papers-page:hover:not(:disabled) > .pdfp-tick { opacity: 1; }
 .pdfp-count { padding: 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .pdfp-pages .papers-under { position: relative; gap: var(--sp-15); }

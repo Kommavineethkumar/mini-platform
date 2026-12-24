@@ -1,6 +1,6 @@
 // The rules of the team's shared things: what may be in the room, who may do what, and how it is said.
 import { describe, expect, it } from "vitest";
-import { askKey, askOf, backBy, clean, entryProblem, type Entry, handTo, type Item, leftOver, mayHand, mayTake, needsMe, rowsOf, rowText, sameWords, search, setDown, stateText, sumText, tell } from "../src/equipment";
+import { askKey, askOf, backBy, book, BOOK_MAX, booked, bookProblem, clean, entryProblem, type Entry, firstFree, handTo, type Item, leftOver, mayBook, mayHand, mayTake, mayUnbook, needsMe, rowsOf, rowText, sameItem, sameWords, search, setDown, spanText, stateText, sumText, tell, unbook } from "../src/equipment";
 
 const DAY = "2026-12-24";
 const asha = { id: "u1", name: "Asha", manages: false }, ben = { id: "u2", name: "Ben", manages: false }, boss = { id: "u9", name: "Root", manages: true };
@@ -47,14 +47,70 @@ describe("having a thing", () => {
     expect(entryProblem("i:1", many)).toBeNull();
     expect(backBy(one, "").holder).not.toHaveProperty("back");
     expect(sameWords(one, drill)).toBe(true);
+    // The Portal gives the fields back in an order of its own.
+    expect(sameItem({ ...drill, owner: { name: "Asha", id: "u1" } }, drill)).toBe(true);
+    expect(sameItem(one, drill)).toBe(false);
   });
   it("lets anyone take a free thing, unless whoever looks after it is asked first", () => {
-    expect(mayTake(drill, ben)).toBe(true);
-    expect(mayTake({ ...drill, ask: true }, ben)).toBe(false);
-    expect(mayTake({ ...drill, ask: true }, asha)).toBe(true);
+    expect(mayTake(drill, ben, DAY)).toBe(true);
+    expect(mayTake({ ...drill, ask: true }, ben, DAY)).toBe(false);
+    expect(mayTake({ ...drill, ask: true }, asha, DAY)).toBe(true);
     const out = handTo(drill, ben, DAY);
-    expect(mayTake(out, asha)).toBe(false);
+    expect(mayTake(out, asha, DAY)).toBe(false);
     expect([mayHand(out, ben), mayHand({ ...out, ask: true }, ben), mayHand({ ...out, ask: true }, asha), mayHand({ ...out, ask: true }, boss)]).toEqual([true, false, true, true]);
+  });
+});
+
+describe("booking days", () => {
+  const later = book(book(drill, ben, "2027-01-03", "2027-01-05", DAY), asha, "2026-12-26", "2026-12-26", DAY);
+  it("keeps them in order, and lets nobody book a day twice", () => {
+    expect(later.next?.map((b) => [b.name, spanText(b, DAY)])).toEqual([["Asha", "26 Dec"], ["Ben", "3 to 5 Jan"]]);
+    expect(spanText({ from: "2026-12-30", to: "2027-01-02" }, DAY)).toBe("30 Dec to 2 Jan");
+    expect(entryProblem("i:1", later)).toBeNull();
+    expect(bookProblem(later, "2026-12-27", "2027-01-02", asha, DAY)).toBe("");
+    expect(bookProblem(later, "2027-01-05", "2027-01-08", asha, DAY)).toBe("Ben has booked 3 to 5 Jan. Pick other days.");
+    expect(bookProblem(later, "2027-01-01", "2027-01-09", ben, DAY)).toBe("You have booked 3 to 5 Jan. Pick other days.");
+    for (const [from, to] of [["", ""], ["2026-12-23", "2026-12-24"], ["2026-12-28", "2026-12-27"], ["2027-12-24", "2027-12-26"], ["2027-02-01", "2027-04-02"]] as const) expect(bookProblem(later, from, to, asha, DAY), from).not.toBe("");
+    let full: Item = drill;
+    for (let i = 0; i < BOOK_MAX; i++) full = book(full, ben, `2027-01-${10 + i}`, `2027-01-${10 + i}`, DAY);
+    expect(entryProblem("i:1", full)).toBeNull();
+    expect(bookProblem(full, "2027-02-01", "2027-02-01", ben, DAY)).toContain("many times");
+    const days = later.next ?? [];
+    for (const next of [[], [...days].reverse(), [days[0], days[0]], [{ ...days[0], to: "2026-12-25" }], [{ ...days[0], why: "" }].map((b) => ({ ...b, from: "soon" }))]) expect(entryProblem("i:1", { ...drill, next }), JSON.stringify(next)).not.toBeNull();
+  });
+  it("offers the first day nobody has it", () => {
+    expect([firstFree(drill, ben, DAY), firstFree(later, ben, DAY), firstFree(later, ben, "2026-12-25"), firstFree(later, ben, "2027-01-02")]).toEqual(["2026-12-25", "2026-12-25", "2026-12-27", "2027-01-06"]);
+    const out = backBy(handTo(later, asha, "2026-12-26"), "2027-01-02");
+    expect([firstFree(out, ben, "2026-12-26"), firstFree(out, asha, "2026-12-26")]).toEqual(["2027-01-06", "2026-12-27"]);
+  });
+  it("says so where the thing is read", () => {
+    expect(stateText(later, asha, DAY)).toBe("Free until 26 Dec, then booked by you");
+    expect(stateText(later, asha, "2026-12-27")).toBe("Free until 3 Jan, then booked by Ben");
+    expect(stateText(later, asha, "2027-01-04")).toBe("Ben has booked it until 5 Jan");
+    expect(stateText(later, asha, "2026-12-26")).toBe("You have booked it for today");
+    expect(stateText(book(drill, ben, "2027-03-01", "2027-03-01", DAY), asha, DAY)).toBe("Free");
+  });
+  it("keeps the thing for whoever booked today, and turns their days into the day it is back", () => {
+    const on = "2027-01-03";
+    expect([mayTake(later, asha, on), mayTake(later, ben, on), mayTake(later, asha, "2027-01-02")]).toEqual([false, true, true]);
+    expect([needsMe(row(later, ben), ben, on), needsMe(row(later, asha), asha, on)]).toEqual(["booked", null]);
+    const out = handTo(later, ben, on);
+    expect(out.holder).toEqual({ ...who(ben), since: on, back: "2027-01-05" });
+    expect(out).not.toHaveProperty("next");
+    // Taken by somebody else before: the booking stays, and the one who has it hears of it the day before.
+    const lent = handTo(later, asha, DAY);
+    expect(booked(lent, DAY)).toHaveLength(2);
+    expect([needsMe(row(lent), asha, DAY), needsMe(row(lent), asha, "2027-01-02"), needsMe(row(lent), asha, on)]).toEqual([null, "next", "next"]);
+  });
+  it("is taken away by whoever booked, or whoever looks after the thing", () => {
+    const [mine, bens] = later.next ?? [];
+    if (!mine || !bens) throw new Error("no bookings");
+    expect([mayUnbook(later, bens, ben), mayUnbook(later, bens, asha), mayUnbook(later, bens, boss), mayUnbook(later, mine, ben)]).toEqual([true, true, true, false]);
+    expect(unbook(unbook(later, bens, DAY), mine, DAY)).toEqual(drill);
+    expect([mayBook(drill, ben), mayBook({ ...drill, ask: true }, ben), mayBook({ ...drill, ask: true }, asha)]).toEqual([true, false, true]);
+    // Days that are over go away with the next change, and the words of a thing never touch its days.
+    expect(book(later, ben, "2027-01-10", "2027-01-10", "2027-01-08").next).toHaveLength(1);
+    expect(tell(later, { name: "Big drill", place: "", about: "", ask: false }).next).toEqual(later.next);
   });
 });
 

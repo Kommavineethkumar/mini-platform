@@ -23,22 +23,24 @@ import f18 from "./dev.mini.island/icon.svg?raw";
 import f19 from "./dev.mini.keepintouch/icon.svg?raw";
 import f20 from "./dev.mini.moldable/icon.svg?raw";
 import f21 from "./dev.mini.notes/icon.svg?raw";
-import f22 from "./dev.mini.platform/icon.svg?raw";
-import f23 from "./dev.mini.portal/icon.svg?raw";
-import f24 from "./dev.mini.reader/icon.svg?raw";
-import f25 from "./dev.mini.recipes/icon.svg?raw";
-import f26 from "./dev.mini.remote/icon.svg?raw";
-import f27 from "./dev.mini.schedule/icon.svg?raw";
-import f28 from "./dev.mini.sharedcosts/icon.svg?raw";
-import f29 from "./dev.mini.spending/icon.svg?raw";
-import f30 from "./dev.mini.sysmon/icon.svg?raw";
-import f31 from "./dev.mini.tables/icon.svg?raw";
-import f32 from "./dev.mini.teamboard/icon.svg?raw";
-import f33 from "./dev.mini.terminal/icon.svg?raw";
-import f34 from "./dev.mini.theme-dusk/icon.svg?raw";
-import f35 from "./dev.mini.trips/icon.svg?raw";
-import f36 from "./dev.mini.vault/icon.svg?raw";
-import f37 from "./dev.mini.voice/icon.svg?raw";
+import f22 from "./dev.mini.people/icon.svg?raw";
+import f23 from "./dev.mini.platform/icon.svg?raw";
+import f24 from "./dev.mini.portal/icon.svg?raw";
+import f25 from "./dev.mini.reader/icon.svg?raw";
+import f26 from "./dev.mini.recipes/icon.svg?raw";
+import f27 from "./dev.mini.remote/icon.svg?raw";
+import f28 from "./dev.mini.schedule/icon.svg?raw";
+import f29 from "./dev.mini.sharedcosts/icon.svg?raw";
+import f30 from "./dev.mini.spending/icon.svg?raw";
+import f31 from "./dev.mini.sysmon/icon.svg?raw";
+import f32 from "./dev.mini.tables/icon.svg?raw";
+import f33 from "./dev.mini.teamboard/icon.svg?raw";
+import f34 from "./dev.mini.terminal/icon.svg?raw";
+import f35 from "./dev.mini.testing/icon.svg?raw";
+import f36 from "./dev.mini.theme-dusk/icon.svg?raw";
+import f37 from "./dev.mini.trips/icon.svg?raw";
+import f38 from "./dev.mini.vault/icon.svg?raw";
+import f39 from "./dev.mini.voice/icon.svg?raw";
 
 /** Each app's icon in this pack, as SVG text, by app id. */
 export const ICONS: Readonly<Record<string, string>> = {
@@ -64,20 +66,22 @@ export const ICONS: Readonly<Record<string, string>> = {
   "dev.mini.keepintouch": f19,
   "dev.mini.moldable": f20,
   "dev.mini.notes": f21,
-  "dev.mini.platform": f22,
-  "dev.mini.portal": f23,
-  "dev.mini.reader": f24,
-  "dev.mini.recipes": f25,
-  "dev.mini.remote": f26,
-  "dev.mini.schedule": f27,
-  "dev.mini.sharedcosts": f28,
-  "dev.mini.spending": f29,
-  "dev.mini.sysmon": f30,
-  "dev.mini.tables": f31,
-  "dev.mini.teamboard": f32,
-  "dev.mini.terminal": f33,
-  "dev.mini.theme-dusk": f34,
-  "dev.mini.trips": f35,
-  "dev.mini.vault": f36,
-  "dev.mini.voice": f37,
+  "dev.mini.people": f22,
+  "dev.mini.platform": f23,
+  "dev.mini.portal": f24,
+  "dev.mini.reader": f25,
+  "dev.mini.recipes": f26,
+  "dev.mini.remote": f27,
+  "dev.mini.schedule": f28,
+  "dev.mini.sharedcosts": f29,
+  "dev.mini.spending": f30,
+  "dev.mini.sysmon": f31,
+  "dev.mini.tables": f32,
+  "dev.mini.teamboard": f33,
+  "dev.mini.terminal": f34,
+  "dev.mini.testing": f35,
+  "dev.mini.theme-dusk": f36,
+  "dev.mini.trips": f37,
+  "dev.mini.vault": f38,
+  "dev.mini.voice": f39,
 };
