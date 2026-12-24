@@ -115,15 +115,19 @@ function runsOf(out: unknown): Run[] | null {
   return list.filter(isObj).map((r) => ({ id: text(r.id, 200), status: text(r.status, 20), startedAt: count(r.startedAt), endedAt: count(r.endedAt) }));
 }
 
-interface First { id: string; at: number; title: string; busy: boolean; /** Only the person sees it. */ own: boolean; more: number }
-/** The first event that starts tomorrow. One that began earlier and still runs is not "first tomorrow". */
+interface First { id: string; at: number; title: string; busy: boolean; /** Only the person sees it. */ own: boolean; /** From midnight to midnight, as in Schedule. */ whole: boolean; more: number; /** The whole days beside it, by name. */ allDay: string[] }
+/**
+ * The person's first event that starts tomorrow. One that began earlier and still runs is not "first tomorrow", and neither is one of
+ * other people. A whole day has no hour: it is first only when nothing with a time is there.
+ */
 export function firstTomorrow(out: unknown, now: number): First | null {
   const day = dayAfter(now);
   const list = (isObj(out) && Array.isArray(out.events) ? out.events : []).filter(isObj).flatMap((e) => {
-    const at = localTime(e.start);
-    return at !== null && dayOf(at) === day ? [{ id: text(e.id, 200), at, title: text(e.title) || "An event", busy: e.busy === true, own: e.private === true || e.busy === true }] : [];
+    const at = localTime(e.start), whole = String(e.start).endsWith("T00:00") && String(e.end).endsWith("T00:00");
+    return at !== null && dayOf(at) === day && (e.mine ?? e.yours) !== false ? [{ id: text(e.id, 200), at, title: text(e.title) || "An event", busy: e.busy === true, own: e.private === true || e.busy === true, whole }] : [];
   }).sort((a, b) => a.at - b.at);
-  return list.length ? { ...list[0], more: list.length - 1 } : null;
+  const timed = list.filter((e) => !e.whole), whole = list.filter((e) => e.whole), first = timed[0] ?? whole[0];
+  return first ? { ...first, more: Math.max(0, timed.length - 1), allDay: whole.filter((e) => e !== first).map((e) => e.title) } : null;
 }
 /** Schedule answers a read it cannot do with one plain sentence instead of an error. */
 export const problemOf = (out: unknown): string => (isObj(out) ? text(out.problem) : "");
@@ -179,7 +183,8 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   const first = f ? (f.busy ? input.next?.items?.find((i) => i.time === f.at)?.title : undefined) ?? f.title : "";
   // The first thing tomorrow can be the time set aside for a task that is due then: that task is said once, with its time.
   const same = f?.own ? then.find((t) => sameName(first, t.title)) : undefined, rest = then.filter((t) => t !== same);
-  if (f) next.push({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${first}`, ...(same || f.more ? { note: [same ? "Due tomorrow" : "", f.more ? `${f.more} more after it` : ""].filter(Boolean).join(", ") } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { eventId: f.id, day: tomorrow } } : {}) } });
+  const about = f ? [same ? "Due tomorrow" : "", f.more ? `${f.more} more after it` : "", !f.allDay.length ? "" : f.whole ? `${f.allDay.length} more all day` : `all day: ${f.allDay.join(", ")}`].filter(Boolean).join(", ") : "";
+  if (f) next.push({ id: "first", icon: "cal", text: `${f.whole ? "All day" : clockOf(f.at)}: ${first}`, ...(about ? { note: about } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { eventId: f.id, day: tomorrow } } : {}) } });
   if (rest.length) next.push({ id: "due-tomorrow", icon: "kanban", text: `${cut ? "At least " : ""}${rest.length} ${same ? "more " : ""}${rest.length === 1 ? "task" : "tasks"} due tomorrow`, open: { app: BOARD_APP, view: "main", ...oneOf(rest, (t) => ({ task: t.id })) } });
 
   const unknown = (...ids: SourceId[]) => ids.some((id) => silent.has(id));

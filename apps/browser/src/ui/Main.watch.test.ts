@@ -61,7 +61,7 @@ describe("where it is offered", () => {
 describe("the command bar", () => {
   it("opens the form for the page in front, and the watch that is there", async () => {
     await open();
-    expect(await runPaletteAction("browser.page.watch.v1", user)).toEqual({ ok: true, message: "" });
+    expect(await runPaletteAction("browser.page.watch.v1", user)).toEqual({ ok: true });
     expect(watchAsk.value).toMatchObject({ url: URL_ });
     watched.value = [one()];
     await runPaletteAction("browser.page.watch.v1", user);
@@ -72,8 +72,8 @@ describe("the command bar", () => {
     await act(async () => { await runPaletteAction("browser.watched.open.v1", user); });
     await settle();
     expect(activeTab.value?.url).toBe(WATCHED_URL);
-    // The page's code loads when it is first shown, which takes as long as it takes.
-    await vi.waitFor(async () => { await settle(20); expect(document.querySelector('[data-testid="watched-pages"]')).toBeTruthy(); }, { timeout: 4000 });
+    // The page's own code loads the first time it opens, which takes longer than a moment on a busy computer.
+    await vi.waitFor(() => act(() => { expect(document.querySelector('[data-testid="watched-pages"]')).toBeTruthy(); }), 4000);
     await act(async () => { await dispatch({ type: "activate", id, now: Date.now() } as TabAction); });
     watched.value = [one(), one({ id: "w_bbbbbbbb", ask: "when it says “Open”" })];
     await act(async () => { await runPaletteAction("browser.page.watch.v1", user); });

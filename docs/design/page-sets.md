@@ -28,6 +28,7 @@ loaded and waiting as one tab group when they sit down.
 | A slow page, or no network | It is let go after 30 seconds and tried once more at the time. After that it loads when it is opened |
 | A page that needs a sign-in | It is the person's own page with their own sign-in. One that has run out shows the site's sign-in page |
 | The clocks change, or the person travels | 9:00 is 9:00 on the clock on the wall |
+| The computer's clock was ahead and is put right | The set opens again at its next time by the right clock |
 | Private tabs | Cannot be in a set: a set is kept, and a private tab leaves nothing behind |
 
 ## How it works
