@@ -28,13 +28,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .shape-pick .tool-ico, .canvas-app .layers .tool-ico { color: var(--muted); }
 .canvas-app .bar[data-narrow] .tool-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
-/* A note with an answer to give: its words on the left, its button on the right, what it is about below. */
-.canvas-app div.cap-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); }
-.canvas-app div.cap-note > span { flex: 1 1 20em; }
-.canvas-app div.cap-note > details { flex-basis: 100%; }
-.canvas-app .cap-note > p { margin: 0 0 var(--sp-15); }
-.canvas-app .cap-note > textarea.inp { display: block; height: auto; min-height: 0; max-width: 60em; padding-block: var(--sp-15); line-height: 1.4; resize: none; }
-.canvas-app .cap-note > textarea.inp + .btn { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
 /* The notes under the toolbar share one slot; the rest wait behind a quiet "Show N more notes". */
 /* Offline is a calm line, not a warning: the board keeps working and sends the changes later. */
 .canvas-app .board-offline { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); font-size: var(--fs-sm); }
@@ -56,7 +49,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary::-webkit-details-marker { display: none; }
 .canvas-app :is(details.set-disc, details.chat-note) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-2) 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
 .canvas-app :is(details.set-disc, details.chat-note)[open] > summary::before { transform: rotate(45deg); }
-.canvas-app .cap-note > details.set-disc > summary { color: var(--ink2); }
 .canvas-app :is(details.set-disc, details.chat-note) > summary:hover { color: var(--ink); }
 /* One surface (labs): where else the selected sticky lives */
 .canvas-app .surface-strip { flex: none; margin: 0; min-inline-size: 0; border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); }
@@ -802,5 +794,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The Add pill (Labs, pour) shares the top middle with these notes: it waits under the note, not half hidden behind it.
    The colour bar moves with the selection, so where it covers the pill the pill fades out until the bar has gone. */
 .canvas-app:has(:is(.vote-pill, .focus-pill, .follow-pill, .spotlight-pill, .find-bar)) .pour-dock { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
-.canvas-app:has(.focus-pill):has(.vote-pill) .pour-dock { top: calc(var(--sp-3) * 3 + (var(--row) + var(--sp-2)) * 2); }
+.canvas-app:has(:is(.focus-pill, .find-bar) ~ .vote-pill, .find-bar ~ .focus-pill) .pour-dock { top: calc(var(--sp-3) * 3 + (var(--row) + var(--sp-2)) * 2); }
 .canvas-app:has(.colour-bar[data-over-add]) .pour-dock:not([data-open], [data-thirsty], :focus-within) .pour-pill { opacity: 0; pointer-events: none; }
+/* A note with an answer to give: its words on the left, its button on the right, what it is about below. */
+.canvas-app div.cap-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); }
+.canvas-app div.cap-note > span { flex: 1 1 20em; }
+.canvas-app div.cap-note > details { flex-basis: 100%; }
+.canvas-app .cap-note > p { margin: 0 0 var(--sp-15); }
+.canvas-app .cap-note > textarea.inp { display: block; height: auto; min-height: 0; max-width: 60em; padding-block: var(--sp-15); line-height: 1.4; resize: none; }
+.canvas-app .cap-note > textarea.inp + .btn { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
+.canvas-app .cap-note > details.set-disc > summary { color: var(--ink2); }
