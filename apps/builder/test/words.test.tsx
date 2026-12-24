@@ -58,6 +58,7 @@ describe("where the new words land", () => {
   it("leaves words to the model that the script puts back as it draws", () => {
     const page = (script: string) => `<h1>Tasks</h1><button class="b" id="add" type="button">New task</button><script type="application/json">{"x":"New task"}</script><script>${script}</script>`;
     const changed = (script: string) => "html" in retext(page(script), "New task", "Add a task");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the words of an app's own script
     expect(changed('$("add").textContent = `New ${one}`;')).toBe(false);
     expect(changed('document.getElementById("add").innerText = busy ? "Adding" : label;')).toBe(false);
     expect(changed('document.querySelector("#add").innerHTML = label;')).toBe(false);
