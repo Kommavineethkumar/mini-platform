@@ -1,8 +1,4 @@
-// @vitest-environment happy-dom
-// "The bar knows the pane", previews (Labs: labs.bar, command.html#bar, BUILD.md row 15): with the bar open over a pane,
-// selecting a pane or layout command the shell can describe draws its result as a ghost over the panes, in the palette's
-// own scrim. Nothing runs until Return. App actions declare no preview, so they draw none; with the lab off, none at all.
-import { keyWord } from "@mini/kit";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enterWord } from "@mini/kit";
 import { h, render } from "preact";

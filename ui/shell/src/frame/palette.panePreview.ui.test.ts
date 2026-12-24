@@ -1,12 +1,4 @@
-// @vitest-environment happy-dom
-// "The bar knows the pane", a dry run in the pane (Labs: labs.bar, command.html#bar "the result is previewed in the pane
-// before you commit", CONTRACT § 5 "A dry run in the pane"): with the bar anchored to a pane, arrowing onto one of that
-// pane's own app's actions that declares a preview and changes nothing outside the app asks the app's frame to draw the
-// result in its pane (`bar.preview`), with the plain input typed so far. The app's answer (`bar.preview.shown`) is said
-// in the ghost line and the detail. Moving off, closing and running take it away (`bar.preview.end`) first; nothing runs
-// until Return. Never for another app's action, one that sends data out or deletes, one with a secret in its input, a
-// floating palette or with the lab off.
-import { formatShortcut } from "@mini/kit";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatShortcut } from "@mini/kit";
 import { h, render } from "preact";

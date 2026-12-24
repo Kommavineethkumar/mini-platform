@@ -8,8 +8,6 @@ import { act } from "preact/test-utils";
 import { MiniApiError } from "@mini/sdk";
 
 // The keys a tooltip names, as this platform calls them.
-const ALT = isApplePlatform() ? "Option" : "Alt";
-const CTRL = isApplePlatform() ? "Cmd- or Ctrl" : "Ctrl";
 
 const store = new Map<string, unknown>();
 const startCall = vi.hoisted(() => vi.fn());

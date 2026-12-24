@@ -10,7 +10,6 @@ import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
-const ALT = isApplePlatform() ? "Option" : "Alt";
 
 function must<T>(x: T | null | undefined): T {
   if (x == null) throw new Error("expected a value");

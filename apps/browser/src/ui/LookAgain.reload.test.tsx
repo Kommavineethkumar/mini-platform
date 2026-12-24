@@ -12,7 +12,6 @@ import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "../co
 import type { SnapshotKv } from "../core/lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
-const ALT = isApplePlatform() ? "Option" : "Alt";
 
 // A missing element should fail the test with a clear message.
 function must<T>(value: T | null | undefined, what = "value"): T {

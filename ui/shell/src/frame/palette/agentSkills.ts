@@ -9,7 +9,7 @@
 //
 // These are shell → app commands (CONTRACT § 5) the Agent answers with `mini.handle`; they are not catalog actions, so no
 // agent and no other app can call them. The list never leaves the device and the model sees nothing new.
-import { keyWord, enterWord } from "@mini/kit";
+import { enterWord } from "@mini/kit";
 import type { PaletteItem } from "../../state/rank";
 import { matches } from "../../state/crossSearch";
 import { callFrame, frameById } from "../bridge";

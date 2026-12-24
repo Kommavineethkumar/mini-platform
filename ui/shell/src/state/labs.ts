@@ -66,10 +66,6 @@ export const DASHBOARD_APP = "dev.mini.dashboard";
 
 // The keys in a lab's words, as the platform writes them: a Mac reads what it always did, everyone else reads "Ctrl+Shift+D".
 const MAC = isApplePlatform();
-const key = (mac: string, chord: string): string => (MAC ? mac : formatShortcut(chord));
-const CTRL = MAC ? "Control" : "Ctrl";
-const ALT = MAC ? "Option (Alt)" : "Alt";
-const ENTER = MAC ? "Return" : "Enter";
 
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;

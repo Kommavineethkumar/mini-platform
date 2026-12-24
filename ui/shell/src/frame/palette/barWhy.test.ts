@@ -1,5 +1,5 @@
 // "The bar knows the pane": why a row sits where it does (command.html#bar, "Verb ranking must stay explainable").
-import { keyWord, enterWord } from "@mini/kit";
+import { enterWord } from "@mini/kit";
 import { describe, expect, it } from "vitest";
 import type { PaletteItem } from "../../state/rank";
 import { OWN_GROUP_KEY } from "./bar";

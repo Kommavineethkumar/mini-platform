@@ -14,7 +14,6 @@
 
 import { formatShortcut } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { isApplePlatform } from "@mini/kit";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import type { EditReceipt } from "./edits";
 import { canvasTextMeasure } from "./exportImage";

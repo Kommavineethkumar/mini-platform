@@ -6,7 +6,6 @@
 // Only the person's own visits wear a chip (an Agent tab never keeps text), each in the profile it was visited in, and only pages
 // Look again may keep. One local read per page, never a request to the site.
 import { altName } from "./keyNames";
-import { isApplePlatform } from "@mini/kit/src/platform";
 import { barChipText, barCount, barKey, type BarChange } from "./lookAgainBar";
 import { mayKeep, normalisePageUrl } from "./lookAgain";
 import type { HistoryEntry } from "./types";

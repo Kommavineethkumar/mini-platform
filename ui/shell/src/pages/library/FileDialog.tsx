@@ -4,7 +4,6 @@
 // file input gives a name without one.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, fileManagerName } from "@mini/kit";
-import { onLinux } from "../../state/desktopWords";
 import { validatePackagePath } from "./paths";
 import { baseName, packageLine, readDrop, sniffPackage } from "./drop";
 import { current } from "../../state/environments";

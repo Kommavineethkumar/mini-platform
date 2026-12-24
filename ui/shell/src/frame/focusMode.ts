@@ -6,8 +6,6 @@ import { isApplePlatform } from "@mini/kit";
 import { announce } from "../state/announce";
 import { isRuntimeWindow, sidebarHidden, sidebarSheet } from "../state/store";
 import { layoutMode } from "../state/layoutMode";
-import { shortcutOs } from "../state/shortcuts";
-import { spokenChord } from "../state/shortcutsModel";
 import { focusOrigin, returnFocus } from "./focusReturn";
 
 export const FOCUS_MODE_SHORTCUT = "Mod+Shift+\\";

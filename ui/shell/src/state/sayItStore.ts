@@ -1,14 +1,4 @@
-// Say it, see it (Labs, labs.sayit), the runtime: the command bar's spoken mode. Opening it asks the Voice app to listen and to keep
-// the words for the bar (`voice.sayit`, @mini/types/sayIt), follows Voice's published session (`voice.session`, through the link broker)
-// to show the words as they come and the plan they make (sayIt.ts), and runs the plan's step only when the person confirms: "do it" said
-// in a following turn, Return, or the button. A step that would reach someone, spend, delete, send data out or have the Agent send
-// something is never run from here: confirming opens the bar's own review of it or puts the words in the Agent's message box.
-// Speech is recognised by whatever Voice already uses; this file adds no network calls. With the switch off nothing here listens.
-//
-// Undo for 10 minutes (sayItUndo.ts): what a confirmed plan ran is kept in this window's memory for ten minutes, and its steps
-// with a known reverse can be taken back from the bar's Done line, the command bar ("Undo what I said") or by saying "undo that".
-// Only the person's own press or words run it, once; each reverse is checked again just before it runs.
-import { keyWord } from "@mini/kit";
+
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { enterWord } from "@mini/kit";
 import { parseVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";

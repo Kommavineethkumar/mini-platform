@@ -12,7 +12,6 @@ import { DEFAULT_SETTINGS, type HistoryEntry, type Settings, type Tab, type Tabs
 import type { SnapshotKv } from "../core/lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
-const ALT = isApplePlatform() ? "Option" : "Alt";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });

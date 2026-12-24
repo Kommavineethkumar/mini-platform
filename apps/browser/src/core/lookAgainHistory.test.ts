@@ -5,7 +5,6 @@ import { isApplePlatform } from "@mini/kit";
 import { HISTORY_LOOKUPS, historyForgetLabel, historyForgetQuestion, historyLookups, historyOpensAtChange, historyRowTitle } from "./lookAgainHistory";
 
 // The keys a tooltip names, as this platform calls them.
-const ALT = isApplePlatform() ? "Option" : "Alt";
 
 const you = (url: string, profile?: string) => ({ url, by: "you" as const, ...(profile ? { profile } : {}) });
 

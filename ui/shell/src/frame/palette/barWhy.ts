@@ -2,7 +2,7 @@
 // Pure: why a row sits where it does in the window's bar, in a few plain sentences for the row's detail. It reads only
 // what the bar already ranked with (the section the row is in, what was typed, the pane's app, this device's usage
 // count) and never changes the order, runs anything or keeps anything.
-import { keyWord, enterWord } from "@mini/kit";
+import { enterWord } from "@mini/kit";
 import { KIND_TITLE, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
 import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";

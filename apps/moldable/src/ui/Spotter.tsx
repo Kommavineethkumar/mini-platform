@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Dialog, Kbd, formatShortcut, isApplePlatform } from "@mini/kit";
+import { Dialog, Kbd, formatShortcut, } from "@mini/kit";
 import { rank, type Candidate, type Ranked } from "../core/spotter";
 import type { SurfaceProps } from "../services";
 import { useDebounced } from "./hooks";

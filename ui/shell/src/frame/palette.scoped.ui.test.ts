@@ -1,8 +1,4 @@
-// @vitest-environment happy-dom
-// Search this workspace (SRC-20): scoped to the workspace in front, results grouped under each app's name with its icon
-// and count, a "Scoped to <workspace>" label and "Search everything" to widen. The Agent's skills as rows (SRC-21):
-// with the Agent's pane focused, its skills are rows, and choosing one asks that pane to start it.
-import { keyWord } from "@mini/kit";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enterWord } from "@mini/kit";
 import { h, render } from "preact";

@@ -1,10 +1,4 @@
-// Say it, see it (Labs, labs.sayit; docs/design/mini-vision/command.html#chips), the pure model: spoken words become a concrete action
-// Mini understood ("Open Notes beside Browser", "Start a 25-minute focus block"), with the parts it filled in as slots the person can
-// change, and the step that confirming it would take. Matching is a few word rules against Mini's own command list on this device: no
-// model and nothing sent. A plan that would reach another person, spend, delete, send data out or have the Agent send something is
-// never a step that runs: it opens the existing review (the bar's own form and confirm, then the host's approval) or a draft.
-// The runtime (Voice's words, the bar, running the step) is sayItStore.ts; the bar is frame/SayItBar.tsx.
-import { keyWord } from "@mini/kit";
+
 
 import { enterWord } from "@mini/kit";
 

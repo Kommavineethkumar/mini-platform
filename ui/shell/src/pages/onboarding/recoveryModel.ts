@@ -1,5 +1,5 @@
 // Recovery-key step (D13) and the Locked screen: pure logic, unit tested in tests/recovery.test.ts.
-import { platformKind, type PlatformKind } from "@mini/kit";
+import { platformKind, } from "@mini/kit";
 import type { DataProtectionStatus } from "../../api/client";
 import { linuxDesktop } from "../../state/desktopWords";
 import { type Platform, platformOf } from "../settings/engineLogic";

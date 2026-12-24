@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The palette's calculator (P3), quicklinks (P5), cross-app results (P6) and combobox semantics (Z1), and the
 // launcher's combobox (Z1).
-import { keyWord, formatShortcut } from "@mini/kit";
+import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enterWord } from "@mini/kit";
 import { h, render } from "preact";
