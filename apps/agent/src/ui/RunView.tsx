@@ -9,6 +9,7 @@ import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, Lin
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
+import { whoTried } from "../core/guard";
 import type { ActionInfo, Run, RunAttempt, RunSkill, SkillInfo, Step } from "../core/types";
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
 import { sourceLabel } from "../core/skills";
@@ -690,7 +691,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}
         {run.guard?.flagged && (
           <Banner tone="warn" role="alert" icon="shield">
-            {run.guard.source ? `A page from ${run.guard.source}` : "A page"} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
+            {whoTried(run.guard.source)} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
           </Banner>
         )}
         {run.todo && run.todo.length > 0 && (planOn ? <PlanTodoList run={run} /> : <TodoList items={run.todo} expanded />)}

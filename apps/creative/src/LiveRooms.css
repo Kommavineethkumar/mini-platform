@@ -1,0 +1,72 @@
+/* Live now (Labs, LiveRooms.tsx): on Home, the sessions people are in right now. Kit tokens only.
+   - Each room is a small tile with a wash of its kind's colour, the live dot, faces in each person's colour and one line of
+     what someone is doing, with three dots that breathe. Hop in is the one button.
+   - A room rises in when it goes live, a face pops in when someone arrives, and a new "doing" slides up in place.
+   Reduced motion: rooms, faces and words appear without moving, and the dots hold still. */
+
+.creative-app.home .live-now {
+  box-sizing: border-box; max-width: var(--home-measure); margin: 0 var(--sp-3) var(--sp-3);
+  margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2));
+}
+.creative-app .live-now-head { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.creative-app .live-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+
+.creative-app .live-room {
+  position: relative; display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-25);
+  border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised));
+  background-image: linear-gradient(to bottom, var(--k-wash), transparent 70%); box-shadow: var(--c-card-sh, none);
+  animation: live-room-in var(--dur-enter) var(--ease, ease-out) both;
+  transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.creative-app .live-room:hover { border-color: var(--k); transform: translateY(-1px); }
+@keyframes live-room-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+
+.creative-app .live-room-top { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.creative-app .live-room-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); color: var(--ink); }
+.creative-app .live-room-since { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+
+/* The here line: a column of its own wherever it is carried (a Live now tile or a Welcome home tile). */
+.creative-app .here-line { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.creative-app .live-room-cards { position: relative; flex: none; margin-inline-start: auto; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+/* A card landing: "+1" floats up off the count and fades, and a soft wash of the kind's colour sweeps across the tile once. */
+.creative-app .live-room-plus {
+  position: absolute; inset-inline-end: 0; bottom: 100%; color: var(--k-ink, var(--ink)); font-weight: var(--fw-semibold);
+  pointer-events: none; animation: live-plus calc(var(--dur-slow) * 4) var(--ease, ease-out) both;
+}
+@keyframes live-plus { 0% { opacity: 0; transform: translateY(4px) scale(.8); } 20% { opacity: 1; transform: translateY(0) scale(1.1); } 100% { opacity: 0; transform: translateY(-10px) scale(1); } }
+.creative-app :is(.live-room, .live-tile) { overflow: hidden; }
+.creative-app .live-room-glow {
+  position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(100deg, transparent 20%, var(--k-wash) 50%, transparent 80%); background-size: 250% 100%;
+  animation: live-glow calc(var(--dur-slow) * 4) var(--ease, ease-out) both;
+}
+@keyframes live-glow { 0% { opacity: 0; background-position: 100% 0; } 25% { opacity: 1; } 100% { opacity: 0; background-position: 0 0; } }
+.creative-app .live-room-people { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.creative-app .live-room-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .live-faces { display: inline-flex; flex: none; }
+.creative-app .live-face {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin-inline-start: -6px; /* style-ok: faces overlap by a third */
+  border: 2px solid var(--raised); border-radius: var(--r-round); background: var(--peer, var(--fill2)); color: var(--on-peer);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); animation: live-face-in var(--dur-slow) var(--ease, ease-out) both;
+}
+.creative-app .live-face:first-child { margin-inline-start: 0; }
+.creative-app .live-face-more { background: var(--fill2); color: var(--muted); }
+@keyframes live-face-in { 0% { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1.15); } 100% { transform: none; } }
+
+.creative-app .live-room-doing { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; margin: 0; font-size: var(--fs-sm); color: var(--k-ink); animation: act-rise var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .live-room-doing-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .live-room-go { align-self: flex-start; margin-top: auto; }
+.creative-app .live-now-more { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app :is(.live-room, .live-face, .live-room-doing) { animation: none; }
+  .creative-app :is(.live-room-plus, .live-room-glow) { display: none; }
+  .creative-app .live-room:hover { transform: none; }
+}
+:root[data-motion="reduced"] .creative-app :is(.live-room, .live-face, .live-room-doing) { animation: none; }
+:root[data-motion="reduced"] .creative-app :is(.live-room-plus, .live-room-glow) { display: none; }
+:root[data-motion="reduced"] .creative-app .live-room:hover { transform: none; }
+@media (forced-colors: active) {
+  .creative-app .live-face { border-color: CanvasText; }
+  .creative-app .live-room:hover { border-color: Highlight; }
+}

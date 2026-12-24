@@ -4,6 +4,7 @@ import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import type { EntryOut, GroupFull, GroupRow } from "../src/answers";
+import { LIST_ROOM, roomOf } from "../src/team";
 import { type Made, TeamGroups } from "../src/teamRooms";
 import worker, { type Actions, type Undo } from "../src/worker";
 import { spendingBeside } from "./neighbour";
@@ -18,13 +19,18 @@ class Mini {
   readonly told: string[] = [];
   /** What the team was told that this person did. */
   readonly did: string[] = [];
-  readonly groups: TeamGroups;
+  groups!: TeamGroups;
   readonly spending = spendingBeside();
   private active: (on: boolean) => void = () => {};
   constructor(readonly person: Person) {
     this.host = createTestHost({ manifest, actions: this.spending.actions, ...(team.kind === "project" ? { context: { workspace: "local:ws_1", project: "p1" } } : {}) });
-    this.groups = new TeamGroups({ cap: this.host.ctx.cap, invoke: this.host.ctx.invoke, collab: person.collab, changed: () => {}, tell: (t) => this.told.push(t), did: (id, words) => this.did.push(`${id} ${words}`), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
+    this.again();
+  }
+  /** The app closed and opened again. */
+  again(): TeamGroups {
+    this.groups = new TeamGroups({ cap: this.host.ctx.cap, invoke: this.host.ctx.invoke, collab: this.person.collab, changed: () => {}, tell: (t) => this.told.push(t), did: (id, words) => this.did.push(`${id} ${words}`), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
     going.push(this.groups.start());
+    return this.groups;
   }
   look(on: boolean): void { this.active(on); }
   /** What the Agent, the launcher and a widget reach: the worker alone. */
@@ -167,10 +173,44 @@ describe("changes", () => {
   it("in a form that was open meanwhile do not write over a teammate's", async () => {
     const rent = only(await ben.full(flat)).id;
     ben.groups.show(flat);
-    const was = await until(() => ben.groups.readsNow(flat, rent));
+    const read = only(await ben.full(flat));
     await asha.here("sharedcosts.cost.update.v1", { id: rent, amount: 1000 });
-    expect(await said(ben.here("sharedcosts.cost.update.v1", { id: rent, what: "Rent May", amount: 900 }, { read: { id: rent, was } }))).toBe("Asha changed this while you had it open. Close it and look at it again.");
+    expect(await said(ben.here("sharedcosts.cost.update.v1", { id: rent, what: "Rent May", amount: 900 }, { read }))).toBe("Asha changed this while you had it open. Close it and look at it again.");
     expect(only(await ben.full(flat))).toMatchObject({ what: "Rent", amount: 1000 });
+    // Nor when the room was not open yet and the form shows an older copy.
+    const cara = mini("u3", "Cara");
+    await until(async () => (await cara.rows()).some((g) => g.id === flat && !g.shared?.notRead));
+    const older = only(await cara.full(flat));
+    await asha.here("sharedcosts.cost.update.v1", { id: rent, amount: 1100 });
+    expect(await said(cara.here("sharedcosts.cost.update.v1", { id: rent, amount: 950 }, { read: older }))).toBe("Asha changed this while you had it open. Close it and look at it again.");
+    // What does not change the entry does not stop it.
+    const now = only(await cara.full(flat));
+    await asha.here("sharedcosts.cost.add.v1", { group: flat, what: "Milk", amount: 30, paidBy: "Asha" });
+    expect(await said(cara.here("sharedcosts.cost.update.v1", { id: rent, amount: 950 }, { read: now }))).toBe("it went through");
+  });
+  it("are not undone when a teammate's went together with them", async () => {
+    const rent = only(await ben.full(flat)).id;
+    team.before = (room, who) => {
+      const row = who === "Ben" ? team.room(room).get(`e.${rent}`) : undefined;
+      if (row) { team.before = null; row.value = { ...row.value, note: "By bank" }; }
+    };
+    const { undo } = await ben.here("sharedcosts.cost.update.v1", { id: rent, what: "Rent May" });
+    ben.groups.show(flat);
+    await until(async () => only(await ben.full(flat)).note === "By bank");
+    expect(await said(ben.undo(undo))).toBe("A teammate changed this at the same moment, so it was not undone.");
+    expect(only(await ben.full(flat))).toMatchObject({ what: "Rent May", note: "By bank" });
+  });
+  it("reach a group that was opened before the list of groups was", async () => {
+    await asha.here("sharedcosts.cost.add.v1", { group: flat, what: "Candles", amount: 30, paidBy: "Asha" });
+    await until(async () => (await ben.whats(flat)).length === 2);
+    for (const stop of going.splice(0)) stop();
+    const room = team.room(roomOf(flat)), row = [...room.values()].find((r) => r.value.what === "Candles");
+    if (row) room.set(row.id, { ...row, value: { ...row.value, what: "Lamps" }, seq: 1000 });
+    const slow = ben.person.collab, first = slow.room;
+    slow.room = (async (name: string, o: never) => { if (name === LIST_ROOM) await later(40); return first(name, o); }) as typeof slow.room;
+    const again = ben.again();
+    again.show(flat);
+    await until(async () => (await ben.whats(flat)).includes("Lamps"));
   });
   it("to people, names and the archive are everyone's too", async () => {
     await ben.here("sharedcosts.person.save.v1", { group: flat, name: "Dan" });
@@ -200,7 +240,7 @@ describe("changes", () => {
 
   it("wait without a connection, and go out after it", async () => {
     ben.groups.show(flat);
-    await until(() => ben.groups.readsNow(flat, "x") === null);
+    await later(10);
     ben.person.now({ online: false });
     await ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Candles", amount: 30, paidBy: "Ben" });
     expect(await ben.whats(flat)).toContain("Candles");
@@ -214,13 +254,27 @@ describe("changes", () => {
   it("that were refused after a wait are said once", async () => {
     const rent = only(await ben.full(flat)).id;
     ben.groups.show(flat);
-    await until(() => ben.groups.readsNow(flat, rent));
+    await later(10);
     ben.person.now({ online: false });
     await ben.here("sharedcosts.entry.delete.v1", { id: rent });
     await asha.here("sharedcosts.cost.update.v1", { id: rent, amount: 1000 });
     ben.person.now({ online: true });
     await until(async () => (await ben.whats(flat)).includes("Rent"));
     expect(ben.told).toEqual(["Your change to “Rent” was not kept, because a teammate changed the group first. Look at it again."]);
+  });
+});
+
+describe("a payment", () => {
+  it("that two people write down at the same moment is there once", async () => {
+    await bothHave();
+    const owed = { group: flat, from: "Ben", to: "Asha", amount: 300, owed: true };
+    const both = await Promise.all([asha, ben].map((m) => said(m.here("sharedcosts.payment.add.v1", owed))));
+    expect(both.sort()).toEqual(["That is not owed any more, so nothing was written down. Look at who pays whom again.", "it went through"]);
+    asha.groups.show(flat);
+    await until(async () => (await asha.full(flat)).entries.length === 2);
+    const { undo } = await asha.here("sharedcosts.payment.add.v1", { ...owed, from: "Cara" });
+    await asha.undo(undo);
+    expect(await said(asha.here("sharedcosts.payment.add.v1", { ...owed, from: "Cara" }))).toBe("it went through");
   });
 });
 
@@ -475,6 +529,16 @@ describe("a cost that a teammate asks about", () => {
     await ben.undo(undo);
     await until(async () => !(await at(asha, rent))?.question);
     expect(ben.did.map((d) => d.replace(`${flat} `, ""))).toEqual(["asked about a cost", "took a change back"]);
+  });
+  it("is there again when the change that answered it is taken back", async () => {
+    await ben.here("sharedcosts.cost.question.v1", { id: rent, text: "It was 800" });
+    await until(async () => (await at(asha, rent))?.question);
+    const { undo } = await asha.here("sharedcosts.cost.update.v1", { id: rent, amount: 800 });
+    await until(async () => (await at(ben, rent))?.amount === 800);
+    expect((await at(ben, rent))?.question).toBeUndefined();
+    await asha.undo(undo);
+    await until(async () => (await at(ben, rent))?.amount === 900);
+    expect(await at(ben, rent)).toMatchObject({ question: { by: "Ben", text: "It was 800", mine: true } });
   });
   it("is answered by a change to it, and can be asked about again after a word that it is right", async () => {
     await ben.here("sharedcosts.cost.question.v1", { id: rent });

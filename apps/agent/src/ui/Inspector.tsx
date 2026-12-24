@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
+import { easyWords } from "../core/easy-steps";
 import { costLabel } from "../core/pricing";
 import { runModeWords } from "../core/chat-mode";
 import { runTrace } from "./trace-export";
@@ -75,6 +76,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
     ["Cost", costLabel(run.cost, run.costBudgetUsd)],
+    ...(run.easy ? [["Easy steps", easyWords(run.easy)] as [string, string]] : []),
     ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${ago(run.startedAt)}`],
   ];
   const cps = (conv?.checkpoints ?? []).slice().reverse();

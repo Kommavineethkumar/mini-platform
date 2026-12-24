@@ -17,8 +17,14 @@
 .backlog-chip-count { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .backlog-filters { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .backlog-filters .filters { align-items: end; }
-/* The chips stand level with the select beside them, not with its label. */
-.backlog-filters .filters > .backlog-chips { min-height: var(--field-h); }
+/* The energy chips have their name over them, as the selects beside them do. */
+.backlog-chips-name { flex: 1 0 100%; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.backlog-filters .filters > .backlog-chips { align-content: end; row-gap: var(--sp-2); padding-bottom: var(--sp-1); }
+/* In a narrow pane the two selects share the first line and the chips have the next. */
+@media (max-width: 620px) {
+  .backlog-filters .filters > label { flex: 1 1 0; margin: 0; }
+  .backlog-filters .filters > .backlog-chips { order: 1; flex: 1 0 100%; padding: 0; }
+}
 
 /* "New" badge: a small accent pill beside titles added in the last day. */
 .backlog-new { display: inline-block; margin-left: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); vertical-align: middle; }

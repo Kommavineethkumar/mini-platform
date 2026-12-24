@@ -366,10 +366,64 @@ describe("a teammate", () => {
     await says("Tram 28");
     await act(async () => { await asha.trips.stop(lisbon); });
     await until("no trip", () => !text().includes("Tram 28"));
+    await says("“Lisbon” is not shared with Mini HQ any more.");
     expect(text()).not.toContain("That trip is not there any more.");
     expect(shell.shown.at(-1)).toBeNull();
     await act(async () => { shell.opener?.(lisbon); });
     await says("That trip is not shared with you here, or not any more.");
+  });
+  it("edits what is there now, and does not save over what a teammate changed since", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Tram 28");
+    const item = [...team.room(`trip.${lisbon}`).keys()].find((k) => k.startsWith("p."))?.slice(2) ?? "";
+    const change = async (t: string) => { await act(async () => { await worker["trips.plan.update.v1"]({ trip: lisbon, item, text: t }, asha.trips.ctx()); }); await says(t); };
+    await press("More for Tram 28");
+    await change("Tram 12");
+    await press("Edit…");
+    const field = () => document.querySelector<HTMLInputElement>(".mini-dialog input");
+    expect(field()?.value).toBe("Tram 12");
+    await change("Tram 24");
+    await type("What", "Tram 12 early");
+    await press("Save changes");
+    expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toBe("Asha changed this while you had it open. Close it and look at it again.");
+    expect(JSON.stringify([...team.room(`trip.${lisbon}`).values()])).toContain("Tram 24");
+  });
+  it("keeps the dates they are typing when a teammate suggests some first", async () => {
+    await run(asha.host, "update", { trip: lisbon, from: "", to: "" });
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("Suggest dates");
+    await type("First day", "2030-06-01");
+    await act(async () => { await suggestDates(asha.trips.ctx(), lisbon, "2030-05-14", "2030-05-21"); });
+    await says("Which dates suit you?");
+    expect([...document.querySelectorAll<HTMLInputElement>(".mini-dialog input")].map((i) => i.value)).toEqual(["2030-06-01", "2030-06-01"]);
+  });
+  it("changes the trip right after opening it, or hears that there is no connection", async () => {
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    const again = async (room: (name: string, of: () => Promise<unknown>) => Promise<unknown>) => {
+      await act(async () => { render(null, root); });
+      const ben = team.person("u2", "Ben"), first = ben.collab.room.bind(ben.collab);
+      ben.collab.room = ((name: string, o: never) => room(name, () => first(name, o))) as never;
+      await open(ben, host, { trip: lisbon });
+      await press("More for Tram 28");
+      await press("Delete");
+    };
+    await again(() => Promise.reject(new Error("no")));
+    await says("This needs a connection to Mini HQ. Nothing was changed. Try again when you are online.");
+    expect(text()).toContain("Tram 28");
+    let go = (): void => {};
+    const wait = new Promise<void>((ok) => { go = ok; });
+    await again(async (name, of) => { if (name === "trips") await wait; return of(); });
+    expect(text()).not.toMatch(/Deleted: Tram 28|not shared|Open Trips/);
+    await act(async () => { go(); });
+    await says("Deleted: Tram 28");
   });
   it("who may only look reads which dates suit whom", async () => {
     await run(asha.host, "update", { trip: lisbon, from: "", to: "" });
