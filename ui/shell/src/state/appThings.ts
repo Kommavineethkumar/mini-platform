@@ -82,7 +82,10 @@ export function findThings({ q, sources, invoke, context, max, failed }: ThingAs
   const mine = ++turn;
   let going = 0;
   const waiting: (() => void)[] = [];
-  const place = (): Promise<void> => (going < THINGS_AT_ONCE ? (going++, Promise.resolve()) : new Promise((go) => waiting.push(go)));
+  const place = async (): Promise<void> => {
+    if (going < THINGS_AT_ONCE) going++;
+    else await new Promise<void>((go) => { waiting.push(go); });
+  };
   const leave = () => { const next = waiting.shift(); if (next) next(); else going--; };
   return sources.map(async (s) => {
     await place();
