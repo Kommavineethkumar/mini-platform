@@ -9,7 +9,7 @@ import { mini, type MiniPoint, type PointPartDef } from "@mini/sdk";
 export const RECIPES_POINT_PARTS: Readonly<Record<string, PointPartDef>> = {
   "routine-list": { label: "Routines", section: "settings", row: "notify", rows: ["labsRoutineWeek", "labsRunDetail"] },
   "routine-week": { label: "Week of routines", section: "settings", row: "labsRoutineWeek" },
-  "recipe-grid": { label: "Recipes", section: "settings", row: "labsPractice", rows: ["labsRecipeFile", "labsStepRetry", "labsRecipeIdeas"] },
+  "recipe-grid": { label: "Recipes", section: "settings", row: "labsPractice", rows: ["labsRecipeFile", "labsStepRetry", "labsRecipeIdeas", "labsPageWatch"] },
   "recipe-ideas": { label: "Ideas from what you repeat", section: "settings", row: "labsRecipeIdeas" },
 };
 

@@ -101,6 +101,8 @@ reopen.e2e.mjs
 schedule.e2e.mjs
 share-review.e2e.mjs
 skill-versions.e2e.mjs
+# Added 2026-12-24 with the Tests app: 12 checks against a small web API the script starts itself. Needs the packed Tests app (`pnpm build`).
+testing.e2e.mjs
 # Added in Phase 3 Task 6 (not from the baseline): 11 of 11 and exit 0 on three real-binary runs (round 0's 10-check
 # version: six runs). Its first check opens Terminal with default settings (WebGL here) and reads the prompt and a
 # command's output from xterm's buffer, plus a not-blank canvas; the rest open views with Renderer = dom and read the DOM

@@ -19,7 +19,7 @@ export function headingsToAddUnder(text: string): Heading[] {
  * and only when the last lines are a quote and the same citation to the letter: the same page of a PDF too. The citation
  * stays the last line, where Stream (the Agent app) reads it. Null when there is nothing to join.
  */
-function joinedText(current: string, c: Capture, mode: CaptureMode, line: string): string | null {
+export function joinedText(current: string, c: Capture, mode: CaptureMode, line: string): string | null {
   if (mode !== "clip" || c.quoted || cleanLine(line)) return null;
   const cite = c.doc ? docCitation(c) : provenanceLine(citation(c)), text = current.trimEnd();
   if (!cite || !text.endsWith(`\n${cite}`)) return null;
