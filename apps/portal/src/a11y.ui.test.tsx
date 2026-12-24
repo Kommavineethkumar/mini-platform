@@ -21,14 +21,14 @@ it("says each high-risk rule as a sentence, and names every control of its dialo
   expect(host.querySelector('[aria-label="High-risk action rules"] li')?.textContent).toBe("Sending mail needs an approver, answer within 4 hours.");
   await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Edit rule email.send"]')?.click(); });
   const dialog = document.querySelector('[role="dialog"]');
-  expect([...(dialog?.querySelectorAll("label") ?? [])].map((l) => l.textContent)).toEqual(["Action", "Applies to", "Decision", "Goes to", "Answer within (minutes)"]);
+  expect([...(dialog?.querySelectorAll("label") ?? [])].map((l) => l.textContent)).toEqual(["What the agent does", "Action", "Applies to", "Decision", "Goes to", "Answer within (minutes)"]);
   const press = (label: string) => act(async () => { [...(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))].find((b) => b.textContent === label)?.click(); });
   const type = (at: number, value: string) => act(async () => { const el = document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')[at]; if (!el) throw new Error("no field"); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
   // Nothing is kept while the action is missing.
   await type(0, " ");
   await press("Keep changes");
   expect(changed).not.toHaveBeenCalled();
-  expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("Name what the agent does");
+  expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("name the action");
   await type(0, "notes.delete");
   expect(document.querySelector(".portal-rule-says")?.textContent).toBe("Deleting notes needs an approver, answer within 4 hours.");
   await press("Keep changes");
