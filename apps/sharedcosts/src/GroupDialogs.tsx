@@ -1,5 +1,5 @@
 // The dialogs about a group itself: a new one, its name and currency, and its people.
-import { BusyButton, Button, Dialog, ErrorNote, Field, Select, useListMotion } from "@mini/kit";
+import { addName, BusyButton, Button, Dialog, ErrorNote, Field, PickContact, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { currencyOptions } from "./CostForm";
 import { andWords, NAME_MAX, splitNames } from "./group";
@@ -27,7 +27,8 @@ export function NewGroupDialog({ name: given = "", sub, currency: usual, trip, o
         {!use && <>
         <Field label="Name" value={name} placeholder="Weekend at the lake" invalid={!!error && !name.trim()} describedBy="group-says" onInput={(v) => { setError(null); setName(v); }} />
         <Field label="Who else is in it" value={typed} placeholder="Ana, Ben, Carla" invalid={!!error && !!name.trim() && !people.length} describedBy="group-says" onInput={(v) => { setError(null); setTyped(v); }}
-          hint={people.length ? `${andWords(["You", ...people])}: ${countWord(people.length + 1, "person", "people")}` : "Their names, with commas between. You are in it already."} />
+          hint={people.length ? `${andWords(["You", ...people])}: ${countWord(people.length + 1, "person", "people")}` : "Their names, with commas between. You are in it already."}
+          trailing={<PickContact onPick={(who) => { setError(null); setTyped((v) => addName(v, who)); }} />} />
         <Select label="Currency" value={currency} options={currencyOptions} onChange={setCurrency} />
         </>}
         <button type="submit" hidden>Save</button>
@@ -74,9 +75,9 @@ export function PeopleDialog({ desk, group: g, onNotMe, onClose }: { desk: Desk;
     if (name && name !== was && !(await run(id, () => costs.call("sharedcosts.person.save.v1", { group: g.id, person: id, name })))) return;
     setNames(({ [id]: _done, ...rest }) => rest);
   }
-  async function add(): Promise<void> {
-    if (!fresh.trim()) return;
-    if (await run("new", () => costs.call("sharedcosts.person.save.v1", { group: g.id, name: fresh }))) setFresh("");
+  async function add(name = fresh): Promise<void> {
+    if (!name.trim()) return;
+    if (await run("new", () => costs.call("sharedcosts.person.save.v1", { group: g.id, name }))) setFresh("");
     adding.current?.querySelector("input")?.focus();
   }
   const remove = async (id: string): Promise<void> => { if (await run(id, () => costs.call("sharedcosts.person.remove.v1", { group: g.id, person: id }))) adding.current?.querySelector("input")?.focus(); };
@@ -86,7 +87,8 @@ export function PeopleDialog({ desk, group: g, onNotMe, onClose }: { desk: Desk;
   return (
     <Dialog title="People" sub="Someone new joins new costs only. To count them in an older cost, edit it." width={420} typed={[fresh.trim()]} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <div ref={adding} class="add-person">
-        <Field label="Add a person" value={fresh} placeholder="Dan" onInput={(v) => { setError(null); setFresh(v.slice(0, NAME_MAX)); }} onEnter={() => void add()} invalid={error?.id === "new"} describedBy="person-says" />
+        <Field label="Add a person" value={fresh} placeholder="Dan" onInput={(v) => { setError(null); setFresh(v.slice(0, NAME_MAX)); }} onEnter={() => void add()} invalid={error?.id === "new"} describedBy="person-says"
+          trailing={<PickContact onPick={(name) => { setFresh(name.slice(0, NAME_MAX)); void add(name.slice(0, NAME_MAX)); }} />} />
         <Button onClick={() => void add()} disabled={!fresh.trim()}>Add</Button>
         <p id="person-says" class={error?.id === "new" ? "problem" : "hint"} role={error?.id === "new" ? "alert" : "status"}>{error?.id === "new" ? error.help : said}</p>
       </div>

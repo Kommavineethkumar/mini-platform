@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2946,6 +2946,10 @@
                   "type": "string",
                   "description": "“You” for the person"
                 },
+                "needsSomeoneToLookAfterIt": {
+                  "type": "boolean",
+                  "description": "Only when whoever looks after it wants somebody else to: any teammate who may change the list can take that over"
+                },
                 "askFirst": {
                   "type": "boolean",
                   "description": "Whoever looks after it hands it out"
@@ -3231,7 +3235,7 @@
       "key": "tellAtOnce",
       "type": "boolean",
       "title": "Tell me at once what is for me",
-      "description": "A notice when a teammate asks for something you hand out, hands you something, answers your ask, or says that something you look after does not work. Only while Belongings is open behind another app.",
+      "description": "A notice when a teammate asks for something you hand out, hands you something, answers your ask, looks after something in your place, or says that something you look after does not work. Only while Belongings is open behind another app.",
       "default": true
     }
   ],

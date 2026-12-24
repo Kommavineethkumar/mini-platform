@@ -16,7 +16,7 @@ const GLYPHS: Partial<Record<BookingType, JSX.Element>> = {
 };
 export function TypeIcon({ type = "other", size = 16 }: { type?: BookingType; size?: number }) {
   const glyph = GLYPHS[type];
-  return glyph ? <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{glyph}</svg> : <Icon name="bookmark" size={size} />;
+  return glyph ? <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{glyph}</svg> : <Icon name="bookmark" size={size} />;
 }
 
 /** Facts on one muted line. When it wraps, the dot stays behind at the end of the line. It is only drawn: a screen reader hears a comma. */

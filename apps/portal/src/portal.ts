@@ -1,3 +1,5 @@
+import type { ConversationKind } from "@mini/types";
+import { parseFound, type Found } from "./foundMessages";
 import type { Mark, Marked } from "./marks";
 import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
@@ -2228,6 +2230,11 @@ function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
 }
 
 const marksOf = (raw: unknown): Mark[] => (Array.isArray(raw) ? raw : []).flatMap((m) => (typeof m?.emoji === "string" && Array.isArray(m.by) && m.by.length ? [{ emoji: m.emoji, by: m.by.map(String) }] : []));
+/** The messages that hold every word of `q`, newest first, of the conversations this person is in; `null` on a portal that cannot look. */
+export async function searchMessages(targetAccount: string, o: string, q: string, { kind, limit }: { kind?: ConversationKind | undefined; limit: number }): Promise<Found | null> {
+  const r = await orMissing(readForExplicitCheck<unknown>(targetAccount, `/orgs/${enc(o)}/conversations/search${qs({ q, kind, limit })}`));
+  return r ? parseFound(r) : null;
+}
 /** The marks on up to `limit` messages after `since`, asked now and never from the cache; `null` on a portal without them. */
 export const messageMarks = async (targetAccount: string, o: string, conversation: string, since: number, limit: number): Promise<{ canReact: boolean; canChange: boolean; reactions: Marked[] } | null> => {
   const r: any = await orMissing(readForExplicitCheck(targetAccount, `/orgs/${enc(o)}/conversations/${enc(conversation)}/reactions${qs({ since, limit })}`));

@@ -40,7 +40,7 @@ export function RowsDialog({ m, set, onClose }: { m: Tests; set: Collection; onC
           {!read && table.lost && <Banner tone="warn" title="Passwords and keys were not kept.">Their cells are empty now. Paste the table again to use them.</Banner>}
           <div class="ts-grid-box"><table class="ts-peek"><thead><tr>{names.map((n) => <th key={n} scope="col">{n}</th>)}</tr></thead><tbody>{table.rows.slice(0, 4).map((r, i) => <tr key={i}>{names.map((n, j) => <td key={n} data-empty={r[j] ? undefined : ""}><span class="ell">{shown(table, j, r[j] ?? "")}</span></td>)}</tr>)}</tbody></table></div>
           {table.rows.length > 4 && <p class="ts-hint">And {table.rows.length - 4} more.</p>}
-          {!names.some((n) => used.has(n)) && <p class="ts-hint ts-tip"><Icon name="info" size={13} />No request uses these names yet. Write <code>{`{{${first}}}`}</code> in an address, a header, a body or a check.</p>}
+          {!names.some((n) => used.has(n)) && <p class="ts-hint ts-tip"><Icon name="info" size={14} />No request uses these names yet. Write <code>{`{{${first}}}`}</code> in an address, a header, a body or a check.</p>}
         </>}
         {!table && <p class="ts-hint">Up to {MAX_ROWS} rows. Use a value by its name, like <code>{"{{email}}"}</code>, in a request, and in a check, like status is <code>{"{{expected}}"}</code>.</p>}
       </div>
