@@ -255,6 +255,7 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .histpick .histfoot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); padding: var(--sp-05) var(--sp-1) 0; border-top: 1px solid var(--hair); flex: none; }
 
 .pastepre { margin: 0; max-height: 240px; overflow: auto; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); background: var(--term-bg); color: var(--term-ink); font: var(--fs-sm)/var(--lh) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .pastepre { border: 1px solid CanvasText; } }
 /* The paste question: every line numbered, so a long line that wraps is not read as two commands. */
 .pastepre .pl { display: block; position: relative; min-height: 1lh; padding-inline-start: var(--sp-8); counter-increment: pl; }
 .pastepre { counter-reset: pl; }
@@ -589,6 +590,7 @@ b, strong { font-weight: var(--fw-semibold); }
 @media (hover: none) { .term .chatview .chat-copy { opacity: 1; } }
 .term .chatview { position: absolute; }
 .term .chatview .chat-latest { position: absolute; left: 50%; bottom: calc(100% + var(--sp-2)); /* over the composer, however tall a long message makes it */ transform: translateX(-50%); z-index: 1; /* style-ok: over the messages it scrolls to, inside the chat view's own layer */ border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
+@media (forced-colors: active) { .term .chatview :is(.chat-tool, .chat-field, .chat-latest) { border: 1px solid CanvasText; } }
 .term .chatview .chat-latest .btn { border-radius: var(--r-pill); }
 /* Forced colours drop author fills, so the marks that are only a fill take a system colour (after the rules they replace). */
 @media (forced-colors: active) {
