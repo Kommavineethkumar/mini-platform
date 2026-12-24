@@ -195,6 +195,9 @@ export function App() {
   const [findOpen, setFindOpen] = useState(false);
   /** Find opened the side panel for its results: closing Find closes it again. */
   const findBroughtSide = useRef(false);
+  /** What the panel showed before Find turned it to its results: it shows that again once Find is closed. */
+  const tabBeforeFind = useRef<"outline" | "pages">("outline"), tabNow = useRef(tab);
+  tabNow.current = tab;
   // Presentation belongs to this document and this opening, even if the person exits and immediately tries again.
   const [presented, setPresented] = useState<{ generation: number; visit: number } | null>(null);
   const presentVisit = useRef(0);
@@ -663,7 +666,7 @@ export function App() {
       if (start) { start.focus(); start.select(); return; }
       const generation = session.state.generation;
       L.findOpen = true; setFindOpen(true);
-      if (widthRef.current >= 760) { if (!L.sidebar) findBroughtSide.current = true; setTab("results"); L.sidebar = true; setSidebar(true); }
+      if (widthRef.current >= 760) { if (!L.sidebar) findBroughtSide.current = true; if (tabNow.current !== "results") tabBeforeFind.current = tabNow.current; setTab("results"); L.sidebar = true; setSidebar(true); }
       setTimeout(() => {
         const field = findRef.current;
         if (!field || session.state.generation !== generation || doc?.activeElement !== focused) return;
@@ -1346,6 +1349,8 @@ export function App() {
     setFindText("");
     // The results panel came with Find and goes with it; one the person opened, or turned to another tab, stays.
     if (findBroughtSide.current && tab === "results") { layers.current.sidebar = false; setSidebar(false); }
+    // Without a search its results are an empty tab.
+    if (tab === "results") setTab(tabBeforeFind.current);
   };
   useEffect(() => { if (!sidebar) findBroughtSide.current = false; }, [sidebar]);
   const [findComposing, setFindComposing] = useState(false);
