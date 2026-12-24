@@ -64,7 +64,7 @@ export function HyperMap() {
     const box = boxOf(l.target) ?? boxOf({ kind: "window" });
     if (box) groups.set(k, { box, labels: [l] });
   }
-  const summary = labels.length ? `Hyper map: ${labels.map((l) => `${spokenChord(l.chord, shortcutOs)}, ${l.title}`).join("; ")}.` : "No Hyper chords are set.";
+  const summary = labels.length ? `Hyper shortcuts: ${labels.map((l) => `${spokenChord(l.chord, shortcutOs)}, ${l.title}`).join("; ")}.` : "No Hyper shortcuts are set.";
   return (
     <div class="hyper-map" data-testid="hyper-map">
       <span class="sr-only" role="status" aria-live="polite">{summary}</span>
@@ -77,7 +77,7 @@ export function HyperMap() {
           </div>
         </div>
       ))}
-      {!labels.length && <div class="hm-empty" aria-hidden="true">No Hyper chords yet. Record one in Settings › Shortcuts.</div>}
+      {!labels.length && <div class="hm-empty" aria-hidden="true">No Hyper shortcuts yet. Record one in Settings › Shortcuts.</div>}
     </div>
   );
 }
