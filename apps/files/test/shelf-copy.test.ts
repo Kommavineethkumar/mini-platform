@@ -78,6 +78,26 @@ describe("sharing", () => {
     await expect(shareFile(a, long("a"), "", () => stop.abort())).rejects.toThrow("workspace changed");
     expect(server.names().filter((n) => n === SHELF_ROOM)).toEqual([]);
   });
+  it("still knows which file it came from when Files closes before the answer is back", async () => {
+    const a = await deskOf(amy);
+    // It arrives, and a teammate has it, while the page and its rooms go.
+    let closed = false;
+    const list = Object.assign(Object.create(a.list), { batch: async (ops: Parameters<ListRoom["batch"]>[0]) => { if (closed) throw new Error("closed"); await a.list.batch(ops); closed = true; } });
+    Object.defineProperty(list, "status", { get: () => closed ? "closed" : a.list.status });
+    await shareFile({ ...a, list }, text("one"), "").catch(() => {});
+    const [file] = listed(await deskOf(ben));
+    expect(a.device.all.mine).toEqual({ [file?.id ?? ""]: { path: "docs/plan.md", size: 3, mtime: 5 } });
+    // The next visit leaves the copy alone and can update it.
+    const again = await deskOf(amy);
+    await sweep({ ...again, device: a.device });
+    expect(await fetchCopy(opener(ben), copyRoom(file?.copy ?? ""), "ws1", file as SharedFile)).toEqual(text("one").bytes);
+  });
+  it("notes nothing about a file that was not shared", async () => {
+    const a = await deskOf(amy);
+    const full = Object.assign(Object.create(a.list), { batch: async () => { throw Object.assign(new Error("x"), { collabCode: "collab_too_large" }); } });
+    await shareFile({ ...a, list: full }, text("one"), "").catch(() => {});
+    expect(a.device.all.mine ?? {}).toEqual({});
+  });
   it("refuses someone who can only look", async () => {
     const a = await deskOf(amy);
     amy.setScope({ capabilities: { canRead: true, canWrite: false, canArrange: false } });
@@ -94,7 +114,7 @@ describe("opening", () => {
     server.drop("ws1", room, "p0000");
     await expect(fetchCopy(opener(ben), room, "ws1", out, undefined, 5)).rejects.toThrow("Part of this copy is missing");
     ben.online = false;
-    await expect(fetchCopy(opener(ben), room, "ws1", out)).rejects.toThrow("You're offline");
+    await expect(fetchCopy(opener(ben), room, "ws1", out)).rejects.toThrow("You are offline");
   });
 });
 

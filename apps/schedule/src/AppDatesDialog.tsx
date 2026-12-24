@@ -11,7 +11,7 @@ export function AppDatesDialog({ dates, now, onClose }: { dates: AppDates; now: 
     <Dialog title="Dates from your apps" sub="Pick the apps whose dates you want beside your events. Only you see them." width={440} onClose={onClose}
       footer={<><span class="grow" /><Button kind="primary" onClick={onClose}>Done</Button></>}>
       {apps === null ? <p class="ad-by" role="status">{dates.failed ? "Your apps could not be read. Close this and try again in a moment." : <><Spinner /> Looking at your apps…</>}</p>
-        : apps.length === 0 ? <p class="ad-by">None of your apps has dates to show yet. Trips, Bills, Chores, Keep in touch and Cookbook do, once they are installed.</p>
+        : apps.length === 0 ? <p class="ad-by">None of your apps has dates to show yet. Trips, Bills, Chores, Keep in touch, Cookbook and Belongings do, once they are installed.</p>
         : <ul class="ad-list" aria-label="Apps with dates">
             {apps.map((a) => {
               const on = picked.includes(a.appId);

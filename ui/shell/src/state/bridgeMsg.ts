@@ -22,7 +22,7 @@ import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/b
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
-import { PLACE_ROOM } from "@mini/types/places";
+import { PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
@@ -34,6 +34,7 @@ import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type P
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
+import { OTHERS_ASKED, OTHERS_OPEN, parseOthersAsked, parseOthersOpen, type OthersAskedMessage, type OthersOpenMessage } from "./otherSchedulesMsg";
 import { type ClearRect, parseKeepClear } from "./keepClear";
 import { GRAVITY_SPOTS, parseGravitySpots, type GravitySpotsMessage } from "./gravitySpotsMsg";
 
@@ -139,6 +140,9 @@ export type AppMessage =
   | GravityPlaceMessage
   /** Gravity (labs): how far down its page each place the Browser keeps is, a coarse share only (state/gravitySpotsMsg.ts). */
   | GravitySpotsMessage
+  /** Your events from other workspaces (labs): the days a Schedule view shows, and a press on "Open in …" (state/otherSchedulesMsg.ts). */
+  | OthersAskedMessage
+  | OthersOpenMessage
   /** Kin (labs): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail, the tab and the shell's token only (frame/kinBrowser.ts). */
   | { type: "kin.open"; tabId: string; ref: string }
   /** Projects (labs): the person pressed on an environment the Agent proposed; the shell only opens its sheet with it (frame/projectEnvFrames.ts). */
@@ -206,6 +210,9 @@ export type AppMessage =
   // looking). Answered with `places.count.result {re, count}` and `places.read.result {re, answer}`.
   | { type: "places.count"; id: string }
   | { type: "places.read"; id: string; room: string }
+  // One thing of the app's own taken to a place the person chooses in the shell's dialog (state/takeStore.ts). Answered with
+  // `places.take.result {re, answer}`.
+  | ({ type: "places.take"; id: string } & TakeAsk)
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -291,6 +298,30 @@ const stainOrigin = (v: unknown): v is string => typeof v === "string" && /^[a-z
 export const movedPath = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 4096
   && ![...v].some((ch) => { const c = ch.charCodeAt(0); return c < 0x20 || c === 0x7f; })
   && v.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+
+const TAKE_VIEW = /^[A-Za-z][A-Za-z0-9._-]{0,39}$/;
+/** One line of an app's text as the shell's own dialog shows it: no control or direction characters, cut to `max` characters. */
+const dialogLine = (v: string, max: number): string => [...v.slice(0, max * 4).replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ").trim()].slice(0, max).join("");
+/** `places.take`'s `what`; null when a field is not what it says. Lines past the ones shown are not read. */
+function takeWhat(v: unknown): TakeWhat | null {
+  if (!isObj(v) || typeof v.title !== "string") return null;
+  const title = dialogLine(v.title, TAKE_TITLE_MAX);
+  if (!title || (v.lines !== undefined && !Array.isArray(v.lines)) || (v.count !== undefined && !(Number.isSafeInteger(v.count) && (v.count as number) >= 0))) return null;
+  const given = (v.lines ?? []).slice(0, TAKE_LINES_MAX);
+  if (!given.every((l) => typeof l === "string")) return null;
+  const lines = given.map((l) => dialogLine(l, TAKE_LINE_MAX)).filter(Boolean);
+  return { title, ...(lines.length ? { lines } : {}), ...(v.count !== undefined ? { count: v.count as number } : {}) };
+}
+/** `places.take`'s `params` as the JSON they are, so nothing else travels with them; null when they are no plain object or too large. */
+function plainParams(v: unknown, most: number): Record<string, unknown> | null {
+  if (Object.prototype.toString.call(v) !== "[object Object]") return null;
+  try {
+    const json = JSON.stringify(v);
+    if (json.length > most || new TextEncoder().encode(json).length > most) return null;
+    const plain: unknown = JSON.parse(json);
+    return isObj(plain) ? plain : null;
+  } catch { return null; }
+}
 
 export interface RawEvent { data: unknown; source: unknown; origin: string }
 
@@ -543,6 +574,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parseGravityFront(d);
     case GRAVITY_SOON: // Gravity (labs): the events on now or soon in Schedule, read only from Schedule with the lab on (frame/gravityBrowser.ts)
       return parseGravitySoon(d);
+    case OTHERS_ASKED: // Your events from other workspaces (labs): read only from Schedule with the lab on, answered to that view alone (frame/otherScheduleFrames.ts)
+      return parseOthersAsked(d);
+    case OTHERS_OPEN: // The same: only a place that view was told about opens
+      return parseOthersOpen(d);
     case GRAVITY_PLACE: // Gravity (labs): the pinned item a pane shows, read only from Notes, the Editor and the Reader with the lab on (frame/gravityBrowser.ts)
       return parseGravityPlace(d);
     case GRAVITY_SPOTS: // Gravity (labs): how far down its page each kept spot is, read only from the Browser with the lab on (frame/gravityBrowser.ts)
@@ -702,6 +737,13 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
     case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
       return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
+    case "places.take": {
+      const view = typeof d.view === "string" && TAKE_VIEW.test(d.view) ? d.view : undefined, what = takeWhat(d.what);
+      if (!id || !view || !what || (d.carries !== "words" && d.carries !== "shape")) return null;
+      const params = plainParams(d.params, d.carries === "shape" ? TAKE_SHAPE_BYTES_MAX : TAKE_PARAMS_BYTES_MAX);
+      if (!params) return null;
+      return { type: "places.take", id, view, params, carries: d.carries, what };
+    }
     case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
       if (d.note === null) return { type: "beside.note", note: null };
       if (!isObj(d.note)) return null;

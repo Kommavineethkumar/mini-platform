@@ -14,4 +14,12 @@ What the built-in loop (`apps/agent/src/core/loop.ts`) does when a job of many s
 
 - **In the model's window.** At 60% the long results of older steps give way to their first lines. At 75% the older turns are summarised, and when that is not enough (the job under way fills the window by itself) what is over of this job is too: its own message, the person's words during it and the newest steps stay whole. It happens again only after the run has grown by a tenth of the window. When the provider refuses a request as too long, the size it refused becomes the window for the rest of the run, so a model whose window Mini does not know works as well.
 - **What gave way can be read back.** The full text is kept with the run (`core/old-results.ts`), and the stub, or the list that goes with a summary, names the reference for `read_output`. A web page's text stays marked as one, in the stub and when it is read back. It is deleted with the chat.
+- **The person can read and correct the summary** in any chat: Inspector, Context, "Kept from earlier messages" (`ui/KeptLines.tsx`). A line they change or add is marked as theirs and comes through every later summary. The Live board's own controls use the same lines.
 - **In storage.** One value may take 1 MiB. The stored copy of a long run gives up detail of its oldest steps, in this order: the text around a change, what the step returned, the change, what it was given. Every step stays, with its title, how it ended and its error. The stored copy of a chat cuts what its oldest steps returned and were given. The run at work keeps everything in memory.
+
+## How a job ends
+
+- **An answer cut off at its length limit** is carried on, up to three times, as one piece. Not when the model's window was full, and not for an outside agent.
+- **Open items on the checklist.** The model is asked once about items it never got to or left under way, and again only after it has finished some since. Items marked blocked, a reply that asks the person something, and a list left from an earlier task are left alone.
+- **Commands still running in the background** are named once: wait for them, stop them, or say that they are meant to go on. One that ended while the model wrote is told of.
+- **The step limit.** The model hears when three calls are left. At the limit it has one reply without tools, so its last results are read and the person gets an account. The run still ends as stopped at its limit, with Continue.

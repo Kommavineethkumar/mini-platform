@@ -1,3 +1,4 @@
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, shortcutTitle } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
@@ -103,6 +104,8 @@ export interface HeaderProps {
   share?: ComponentChildren;
   /** Send the open app to Creative or Canvas ("Send to…", core/handoff.ts). */
   onSend?: (to: "creative" | "canvas") => void;
+  /** Put a link to the open app on a Board task. Absent where Mini is not there, and for an app that is not kept yet. */
+  onToTask?: () => void;
 }
 
 /**
@@ -151,6 +154,7 @@ export function Header(p: HeaderProps) {
               <MenuItem icon="left" onClick={() => setSending(false)}>Back</MenuItem>
               <MenuSep />
               {SEND_ROWS.map((r) => <MenuItem key={r.to} icon={r.icon} onClick={() => { close(); p.onSend?.(r.to); }}>{r.label}</MenuItem>)}
+              {p.onToTask && <MenuItem icon={TASK_LINK_ICON} onClick={() => { close(); p.onToTask?.(); }}>{TASK_LINK_LABEL}</MenuItem>}
             </>
           ) : <>
           {everyday.map((r) => <MenuItem key={r.label} icon={r.icon} onClick={pick(r.to)}>{r.label}</MenuItem>)}

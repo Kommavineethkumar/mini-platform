@@ -7,7 +7,7 @@ import { answer, BUILDER, check, must, plan, replies, run, sleep, team, until } 
 await run(async () => {
   const { all: [asha] } = await team(["Asha"]);
   const { view } = asha, builder = () => asha.frame(BUILDER), side = () => view.locator(".pj-list"), head = () => view.locator(".pj-head");
-  const words = async (l) => (await l.first().innerText()).replace(/\s+/g, " ");
+  const words = async (l) => (await l.first().textContent()).replace(/\s+/g, " ");
   const personal = (await asha.call("GET", "/contexts")).local[0];
   await asha.call("PUT", "/contexts/active", { workspace: personal.id });
   await asha.call("PUT", "/settings", { "labs.projects": true });
@@ -43,7 +43,7 @@ await run(async () => {
     await builder().locator("textarea").first().press("Enter");
     await until("the first version", async () => (await words(builder().locator("header"))).includes("Version 1"), 30000);
     await until("the app in the project", async () => (await words(side())).includes("Packing"));
-    must(!(await builder().locator("body").innerText()).includes("Lisbon"), "what the project is for shows in the chat");
+    must(!(await builder().locator("body").textContent()).includes("Lisbon"), "what the project is for shows in the chat");
     await asha.picture("4-made");
   });
   await check("added to Mini, the app itself is on the project's band", async () => {

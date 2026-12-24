@@ -16,13 +16,15 @@ import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from 
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
 import { uniqueId } from "./core/visual";
-import { MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";
+import type { LauncherAnswer } from "@mini/types/launcher";
+import { appsFound, MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";
 
 export type BuilderActions = {
   "builder.widget.drafts.v1": { input: Record<string, never> | undefined; output: BuilderWidget };
   "builder.drawing.look.v1": { input: DrawingLookInput; output: DrawingLookOutput };
   "builder.draft.create.v1": { input: DraftCreateInput; output: DraftCreateOutput };
   "builder.apps.list.v1": { input: { find?: string } | undefined; output: { apps: AppRow[]; more: number } };
+  "builder.launcher.apps.v1": { input: { query?: string }; output: LauncherAnswer };
   "builder.app.change.v1": { input: { app: string; change: string }; output: AppChangeOutput };
   "builder.app.take.v1": { input: TakeInput; output: TakeOutput };
   "builder.app.copies.v1": { input: { workspace: string; app: string }; output: { copies: CopyRow[] } };
@@ -61,6 +63,9 @@ export default defineWorker<BuilderActions>({
   },
   async "builder.apps.list.v1"(input, ctx) {
     return listApps(kvOf(ctx), input);
+  },
+  async "builder.launcher.apps.v1"(_input, ctx) {
+    return appsFound(projectRows(await get(ctx, PROJECTS_KEY)));
   },
   async "builder.app.change.v1"(input, ctx) {
     return keepChange(kvOf(ctx), input);

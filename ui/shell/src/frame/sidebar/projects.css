@@ -119,14 +119,6 @@
 .pj-go { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit, 28px); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-medium); }
 .pj-go:hover { filter: brightness(1.07); }
 
-/* ---- what can be made in the project: in the panel that adds things, and in a project with nothing in it, on the sidebar's own colours */
-.pj-make { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2) var(--sp-2); }
-.pj-make > button { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit, 28px); padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
-.pj-make > button:hover { background: var(--press); }
-.pj-empty .pj-make { padding: 0; }
-.pj-empty .pj-make > button { background: var(--sb-fill2); color: var(--sb-label); }
-.pj-empty .pj-make > button:hover { background: var(--accent-fill); color: var(--on-accent); }
-
 /* ---- pop-ups */
 .pj-mi { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; } /* the name in it is a .t, cut by the menu row's own rule */
 .pj-cant { margin: 0; padding: var(--sp-1) var(--sp-25) var(--sp-2); color: var(--ink2); font-size: var(--fs-meta); }
@@ -153,3 +145,11 @@
 
 :root[data-motion="reduced"] .pj-list { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pj-list { animation: none; } }
+
+/* ---- what can be made in the project: in the panel that adds things, and in a project with nothing in it, on the sidebar's own colours */
+.pj-make { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2) var(--sp-2); }
+.pj-make > button { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit, 28px); padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.pj-make > button:hover { background: var(--press); }
+.pj-empty .pj-make { padding: 0; }
+.pj-empty .pj-make > button { background: var(--sb-fill2); color: var(--sb-label); }
+.pj-empty .pj-make > button:hover { background: var(--accent-fill); color: var(--on-accent); }

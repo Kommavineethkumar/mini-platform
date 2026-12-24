@@ -13,6 +13,7 @@ import {
 import type { Entry, Item, Person } from "./model";
 import type { Room } from "./rooms";
 import "./buildAlong.css";
+import { onDevice } from "./kept";
 
 /** Creative's `labsBuildAlong` setting, followed live; off when Creative is not hosted. */
 export function useAlongLab(): boolean {
@@ -29,10 +30,10 @@ const FAILED = "The build-along was not changed. Try again.";
 /** A private try, kept on this device only until it is shown. */
 const tryKey = (session: string, step: number): string => `creative.along.try.${session}.${step}`;
 function readTry(session: string, step: number): string {
-  try { return localStorage.getItem(tryKey(session, step)) ?? ""; } catch { return ""; }
+  try { return onDevice.getItem(tryKey(session, step)) ?? ""; } catch { return ""; }
 }
 function writeTry(session: string, step: number, text: string): void {
-  try { if (text.trim() === "") localStorage.removeItem(tryKey(session, step)); else localStorage.setItem(tryKey(session, step), text); } catch { /* storage off */ }
+  try { if (text.trim() === "") onDevice.removeItem(tryKey(session, step)); else onDevice.setItem(tryKey(session, step), text); } catch { /* storage off */ }
 }
 
 /** A person's dot: their initials in their colour. */

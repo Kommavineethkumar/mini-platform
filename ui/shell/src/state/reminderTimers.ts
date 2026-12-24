@@ -7,6 +7,7 @@ import { lockedNow, presenting } from "./audience";
 import { screenShared } from "./glanceSafeStore";
 import { activityState, receiveActivity, shellActivities } from "./islandActivities";
 import { ADD_MS, ADD_TIME, CANCEL, NEAR_MS, REMINDERS_APP, REMINDER_FIRE, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, timerName, type Timer } from "./reminderTimersModel";
+import { dropHabits } from "./reminderWent";
 import { appById, eventTaps, navigate, toast } from "./store";
 
 const known = signal<Timer[]>([]);
@@ -24,7 +25,7 @@ export async function readReminderTimers(): Promise<void> {
   reading = true;
   try {
     const r = await api.invoke({ action: REMINDER_LIST, input: {} });
-    if (r.status === "ok") known.value = readTimers(r.output);
+    if (r.status === "ok") { known.value = readTimers(r.output); dropHabits(r.output); }
   } catch { /* the countdown stays as it is; the reminder itself still comes */ } finally {
     reading = false;
     if (again) { again = false; void readReminderTimers(); }
