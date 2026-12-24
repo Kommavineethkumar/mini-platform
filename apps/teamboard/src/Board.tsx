@@ -12,6 +12,7 @@ import { AssignedAgentPlanReview, type ReadPlanFeedbackDraft } from "./AssignedA
 import type { CompletionReference, TaskReview } from "./portal";
 import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
+import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
 import { boardDoneColumn, reviewMoveReason } from "./core";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
@@ -699,6 +700,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   useEffect(() => { try { mini.ui?.setTitle?.(viewTitle, "Board"); } catch { /* not hosted */ } }, [viewTitle]);
 
   const meId = me?.id ?? "";
+  const openBy = useOpenTasksBy(presenceRoom, meId);
   const can = data?.can ?? { write: false, delete: false, columns: false };
   const tasks = data?.tasks ?? [];
   const people = data?.people ?? [];
@@ -1763,6 +1765,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
+          <OpenBy.Provider value={openBy}>
           {columns.map((c) => (
             <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} quietDays={quiet.days} since={sinceOnly} several={several}
               roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
@@ -1771,6 +1774,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
               onOpen={(t) => setOpenId(t.id)} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
+          </OpenBy.Provider>
         </div>
       )}
       </div>}
@@ -2227,6 +2231,7 @@ function Card({ task, completed, alsoOn = "", quietDays, since, several, cardDef
           {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} ${task.commentCount === 1 ? "comment" : "comments"}`}><Icon name="chat" size={12} /> {task.commentCount}<span class="sr-only"> {task.commentCount === 1 ? "comment" : "comments"}</span></span>}
         </span>}
       </span>}
+      <CardFaces taskId={task.id} />
     </button>
     <PickBox several={several} task={task} />
     {isBotTask(task) && <BotRun taskId={task.id} />}
