@@ -365,7 +365,7 @@ export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Dat
 
 /** Rule suggestion for "Make a rule..." from an event. */
 export function ruleFromEvent(e: ActivityEvent): { actionPattern: string; actorKind: "user" | "agent" | "external" | "any"; where: string } {
-  const pattern = e.action ?? (e.detail?.capability ? `cap:${e.detail.capability}${e.detail.op ? "." + e.detail.op : ""}` : "*");
+  const pattern = e.action ?? (e.detail?.capability ? `cap:${e.detail.capability}${e.detail.op ? `.${e.detail.op}` : ""}` : "*");
   const kind = e.actor.kind === "agent" ? "agent" : e.actor.kind === "external" ? "external" : e.actor.kind === "user" ? "user" : "any";
   const where = typeof e.detail?.site === "string" ? e.detail.site : typeof e.detail?.host === "string" ? e.detail.host : "*";
   return { actionPattern: pattern, actorKind: kind, where };
