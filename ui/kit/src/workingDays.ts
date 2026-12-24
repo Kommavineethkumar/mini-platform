@@ -4,7 +4,6 @@
 //
 // No Schedule here, an older one, the switch off, no hours set, or no answer: then nothing is known, and an app goes on by the
 // common hours (or the weekend where the person is) exactly as it does without this.
-import { useEffect, useState } from "preact/hooks";
 
 export const WORKING_HOURS = "schedule.hours.read.v1";
 
@@ -39,43 +38,5 @@ export function readWorkingDays(out: unknown): WorkingDays {
     // A day with hours none of which can be read is not a day off.
     if (off === true || parts.length > 0) known.set(day, off === true ? { off: true, parts: [] } : { off: false, parts });
   }
-  return known;
-}
-
-/** The part of an app's `mini` this uses. The kit never imports @mini/sdk. */
-export interface WorkingDaysHost {
-  cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
-  call(action: string, input: unknown): Promise<unknown>;
-  on(name: "visibility", fn: (visible: boolean) => void): (() => void) | undefined;
-}
-
-/** Asks for some days, once it is known that Schedule can say. Never rejects. */
-export async function askWorkingDays(m: WorkingDaysHost, from: string, to: string): Promise<WorkingDays> {
-  try {
-    const listing = await m.cap("actions.invoke", "list", {});
-    const actions = Array.isArray(listing) ? listing : rec(listing).actions;
-    if (!Array.isArray(actions) || !actions.some((a) => rec(a).id === WORKING_HOURS)) return NO_WORKING_DAYS;
-    return readWorkingDays(await m.call(WORKING_HOURS, { from, to }));
-  } catch { return NO_WORKING_DAYS; }
-}
-
-const same = (a: WorkingDays, b: WorkingDays): boolean => JSON.stringify([...a]) === JSON.stringify([...b]);
-
-/** The days `from` to `to`, asked for when they are first of use and again whenever the app is shown: the hours are set elsewhere. */
-export function useWorkingDays(m: WorkingDaysHost, on: boolean, from: string, to: string): WorkingDays {
-  const [known, setKnown] = useState<WorkingDays>(NO_WORKING_DAYS);
-  useEffect(() => {
-    if (!on) { setKnown(NO_WORKING_DAYS); return; }
-    let live = true, turn = 0;
-    const read = () => {
-      const mine = ++turn;
-      void askWorkingDays(m, from, to).then((next) => { if (live && mine === turn) setKnown((was) => (same(was, next) ? was : next)); });
-    };
-    read();
-    let off: (() => void) | undefined;
-    try { off = m.on("visibility", (visible) => { if (visible) read(); }); } catch { /* not hosted: asked once */ }
-    window.addEventListener("focus", read);
-    return () => { live = false; off?.(); window.removeEventListener("focus", read); };
-  }, [m, on, from, to]);
   return known;
 }
