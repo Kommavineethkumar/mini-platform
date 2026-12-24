@@ -1,15 +1,19 @@
-// The headless half: the launcher's list of table files, and taking one off it. Reading, changing and saving a table happens in the
+// The headless half: the launcher's list of table files, the widget with the ones opened lately, and taking one off that list. Reading, changing and saving a table happens in the
 // view, on the person's own press; no action here (or in the view) answers with what is in a file.
-import type { LauncherAnswer } from "@mini/types";
+import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { Keep, type Store } from "./keep";
+import { Keep, type Recent, readRecent, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
 import { hostPath, requireTable } from "./policy";
 import { findTables, type Listed } from "./walk";
+import { recentTables } from "./widget";
 
 export type TablesActions = {
   "tables.launcher.open.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
-  "tables.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
+  "tables.forget.v1": { input: { path: string }; output: { forgotten: boolean; undo?: { action: string; input: { file: Recent }; title: string } } };
+  /** Takes back a `forget`: `file` is what it answered. */
+  "tables.remember.v1": { input: { file: unknown }; output: { kept: boolean } };
+  "tables.widget.recent.v1": { input: Record<string, never> | undefined; output: WidgetData };
 };
 
 /** The launcher waits 10 s for an answer, and a list that is there at once beats a complete one. */
@@ -42,6 +46,19 @@ export default defineWorker<TablesActions>({
     // A file with changes that are not saved stays on the list: it is the way back to them.
     if (!was || was.unsaved) return { forgotten: false };
     await keep.forget(path);
-    return { forgotten: true };
+    return { forgotten: true, undo: { action: "tables.remember.v1", input: { file: was }, title: "Put the table back on the list" } };
+  },
+
+  async "tables.remember.v1"(input, ctx) {
+    const file = readRecent(input?.file), path = requireTable(file?.path), keep = new Keep(storeOf(ctx));
+    // Opened again since: that is newer than what is put back.
+    if (!file || !isPerson(ctx) || await keep.recent(path)) return { kept: false };
+    const { unsaved: _none, ...rest } = file;
+    await keep.remember({ ...rest, path });
+    return { kept: true };
+  },
+
+  async "tables.widget.recent.v1"(_input, ctx) {
+    return recentTables(isPerson(ctx) ? await new Keep(storeOf(ctx)).recents(false) : [], Date.now());
   },
 });
