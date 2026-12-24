@@ -417,7 +417,7 @@ export type LabId =
   | "cleanpapers"
   | "widgetglance"
   | "repeatweek"
-  | "appdates" | "datetime" | "weekwent"
+  | "appdates" | "datetime" | "datedone" | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -2477,6 +2477,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsDateTime" },
   },
   {
+    id: "datedone",
+    name: "Tick off from Schedule",
+    sentence: "Press a chore, a bill you pay yourself or a day to say hello in Schedule and mark it done there. Its own app records it, and you can undo it. Needs Dates from your apps.",
+    where: "Schedule: press a date from another app",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsDateDone" },
+  },
+  {
     id: "weekwent",
     name: "Where the week went",
     sentence: "Where the week went says how many hours of the week shown were in events you host or are on, how that compares with the week before, the longest open stretch, and what took the most time.",
@@ -2654,8 +2661,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "notecomments",
     name: "Comments on the text",
-    sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. A teammate you name is told in their inbox. A comment stays with its words as the text changes, and is kept when they are removed.",
-    where: "Open note of a team: choose words and press \"Comment\", or More, \"Comments on the text\"",
+    sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. Or suggest a change: write other words, and a teammate accepts them into the note or declines. A teammate you name is told in their inbox, and so are you when somebody decides on your suggestion. A comment stays with its words as the text changes, and is kept when they are removed.",
+    where: "Open note of a team: choose words and press \"Comment\" or \"Suggest a change\", or More, \"Comments on the text\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteComments" },
   },
   {
