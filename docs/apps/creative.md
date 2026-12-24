@@ -180,6 +180,16 @@ Nothing here changes the cards, their lanes or their votes. A reason or a place 
 
 The idea comes from the decision tools teams use beside a vote (pros and cons lists, the impact and effort matrix); Creative takes them further by letting the room watch a choice tip and settle live, by showing disagreement instead of hiding it in an average, and by making the decision itself a moment the session keeps.
 
+### Labs: Game modes
+
+Off by default. Turn it on in Settings › Labs (`Game modes`) or in Creative's own settings. Whoever runs a session can start a game from More › `Play a game`, over the whole board or one lane. A game takes over the top of the session for everyone with the lab on, and can be made smaller to a one-line strip on your own screen. Picks and builds are kept apart from votes, so a game never changes a card's votes.
+
+- `Idea battle`: up to 12 cards meet two at a time, each card up to three times (every other card when there are four or fewer). Everyone picks one of the two; a match closes when its 20 seconds run out, or a moment after everyone here has picked. A level match is a draw. The leaders show as the battle goes, and it ends on a podium and the rest of the ladder.
+- `Bracket`: up to 16 cards in a knockout, seeded by votes (by the order they were written while votes are hidden), so the top two can only meet in the final and the top seeds get byes. A level match sends the higher seed through. It ends on one winner, with the runner-up and how many upsets there were.
+- `Hot seat`: one card per person who wrote (a few more when only one person did), each in the seat for a minute while everyone writes short builds on it (`And what if…`, up to 140 characters). It ends on every card with its builds.
+
+Two cards slide in face to face. Each pick shows as a dot in its person's colour, and a line under the cards leans towards the side ahead. A ring drains the time and pulses in the last seconds. When a match closes the winner rises and the other card tips back, and a close call, a landslide or an upset is called out. Builds land around the card in the hot seat in their writers' colours, and a bracket's winner gets a burst of colour. Under Reduce Motion everything appears in place. Screen readers hear each start, each result and the end once, and every card can be picked from the keyboard.
+
 ### Labs: Playful sessions
 
 Off by default. Turn it on in Settings › Labs (`Playful sessions`) or in Creative's own settings. It changes how a live session's reactions and greetings look; nothing new is saved to the board.
@@ -421,6 +431,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Invite people to a session (Labs) | `apps/creative/src/invite.ts` (the link, what it may carry, who can join), `InviteSheet.tsx`, `door.ts` and `KnockDoor.tsx` (Knock first), `door.css`, `invite.css`, `hop.ts` (Hop in, on for everyone), `App.tsx` (opening by link), `Session.tsx`; the shell's copy of the link rules in `ui/shell/src/state/openLink.ts`; the QR encoder in `ui/kit/src/qr.ts` |
 | Weigh up a choice (Labs) | `apps/creative/src/decide.ts` (questions, reasons, places, the view, hints and words), `DecideSpace.tsx`, `decide.css`, `model.ts` (`Item`, validation), `Session.tsx` |
+| Game modes (Labs) | `apps/creative/src/games.ts` (the game, pick and build entries, pairings, the bracket, standings and words), `GameStage.tsx`, `games.css`, `model.ts` (`Item`, validation), `Session.tsx` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
 | Idea maps (Labs) | `apps/creative/src/links.ts` (which links are drawn, the card list, the words and the tidy map layout), `LinksLayer.tsx` (the lines, the knob, the pills), `IdeaMap.tsx` (Tidy as a map), `links.css`, `model.ts` (`Item`, validation, a card's links go with it), `Session.tsx` |

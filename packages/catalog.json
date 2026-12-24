@@ -13447,6 +13447,13 @@
           "default": false
         },
         {
+          "key": "labsGames",
+          "type": "boolean",
+          "title": "Labs: Game modes",
+          "description": "Game modes in a Creative session: whoever runs it starts a game over the session's cards from More \u203a Play a game. Idea battle puts two cards face to face at a time and everyone picks the one they'd keep; the cards that win most rise to the top. Bracket knocks cards out two at a time, seeded by votes when they are not hidden, until one is left, and an upset is called as one. Hot seat gives each person's card a minute in the seat while everyone fires quick builds at it, which land around the card in each person's colour and stay with it. Picks are not votes and never change a card's count. Off by default; also in Settings \u203a Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
