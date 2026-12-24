@@ -26,6 +26,7 @@ import { inShell, openView, toast } from "./common";
 import { KeptAnswers } from "./KeptAnswers";
 import { UndoNote } from "./UndoNote";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
+import { AskedHere } from "./AskElsewhere";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
 import { MessageMenu } from "./MessageMenu";
@@ -1409,6 +1410,7 @@ export function Chat({ c }: { c: Controller }) {
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
         {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
+        {page === "chat" && conv && !conv.items.length && <AskedHere c={c} conv={conv} />}
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
         {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}

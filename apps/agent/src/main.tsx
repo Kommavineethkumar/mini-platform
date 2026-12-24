@@ -187,7 +187,8 @@ async function boot() {
   // "Tell the Agent it still fails", from Terminal: in the chat that worked on it.
   const ownChat = params.conversationId ?? (await c.chatOfLaunch(handed));
   await c.load({ conversationId: ownChat, openLast: !hasLaunch(handed) || !!params.conversationId });
-  if (handed.chat && ownChat) c.applyResult(handed); else c.applyLaunch(handed);
+  if (handed.elsewhere) await c.takeElsewhere(handed);
+  else if (handed.chat && ownChat) c.applyResult(handed); else c.applyLaunch(handed);
   if (!ownChat) c.sayNewChat(handed);
   // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
   c.applyReplayParams(init.view?.params);

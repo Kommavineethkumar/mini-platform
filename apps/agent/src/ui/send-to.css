@@ -13,3 +13,12 @@
 /* The list scrolls by itself, so what is said about it and its button stay in view. */
 .ag-send-todos { max-height: min(300px, 45vh); overflow: auto; overscroll-behavior: contain; margin: 0; padding: var(--sp-1) var(--sp-05); list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); overflow-wrap: anywhere; }
 .ag-send-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-15); }
+/* "Ask in another project…" (AskElsewhere.tsx) uses the same panel. Its list scrolls by itself, under the field that finds a place. */
+.ag-send-places { max-height: min(410px, 55vh); overflow: auto; overscroll-behavior: contain; }
+.ag-send-places > .ag-send-row { flex: none; }
+.ag-send-find { width: 100%; box-sizing: border-box; min-height: var(--hit); margin-bottom: var(--sp-05); }
+.ag-send-say { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+/* Where a chat with nothing in it yet is, over its message box. */
+.ag-asked-here { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); }
+.ag-asked-here > svg { flex: none; }
+.ag-asked-here > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

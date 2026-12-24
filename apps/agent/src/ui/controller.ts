@@ -51,6 +51,7 @@ import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pag
 import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
+import { PROJECT_GONE, chatFor, projectGone } from "../core/askElsewhere";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
 import { splitFiles } from "../core/files";
@@ -169,6 +170,7 @@ import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
+import { placesOf } from "./places";
 import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
@@ -2366,8 +2368,29 @@ export class Controller {
    * question is not put back in the message box. Any other hand-off is returned as it is.
    */
   async claimArrival(l: Launch): Promise<Launch> {
-    if (!l.crossing) return l;
-    return (await claimCrossing(this.platform.store, l.crossing.id)) ? l : parseLaunch({});
+    const id = (l.crossing ?? l.elsewhere)?.id;
+    if (!id) return l;
+    return (await claimCrossing(this.platform.store, id)) ? l : parseLaunch({});
+  }
+
+  /**
+   * "Ask in another project…" (ui/AskElsewhere.tsx): the words that came here wait in a saved chat of their own, in the project the
+   * window is in, as "Use this project" makes one. So what waits in the new chat's box here stays as it is.
+   */
+  async takeElsewhere(l: Launch): Promise<void> {
+    if (!l.elsewhere) return;
+    const chat = chatFor(partId("conv"), Date.now(), this.mini.context, await placesOf(this));
+    try {
+      await this.store.saveConversation(chat);
+      // Its draft first: should the person have gone on to another chat by now, the words are in this one all the same.
+      await this.store.setDraft(chat.id, l.prefill);
+      if (!(await this.open(chat.id, undefined, { fresh: true })) || this.state.conv?.id !== chat.id) return;
+    } catch {
+      // Nothing could be saved: they wait after what is in the new chat's box.
+      this.enterNewChat(false);
+    }
+    this.applyLaunch(l);
+    if (projectGone(l.elsewhere, this.mini.context)) this.set({ info: PROJECT_GONE });
   }
 
   /**
@@ -2573,6 +2596,8 @@ export class Controller {
         } else if (parseReplayRunLaunch(args.params)) {
           // Replay (labs): the Trust ledger's "See it in Replay" names a run, not a chat; the Agent finds its chat.
           void this.openReplayRun(args.params);
+        } else if (launch.elsewhere) {
+          void this.claimArrival(launch).then((l) => this.takeElsewhere(l));
         } else if (launch.source === "customs" || launch.source === "project") {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
