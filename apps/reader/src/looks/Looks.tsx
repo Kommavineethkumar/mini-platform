@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, LinkButton, peerHue, peerShape } from "@mini/kit";
 import { useSteady } from "../live/panelHooks";
+import { didReview } from "../live/useSharedReview";
 import type { Note, ReviewClient, ReviewView } from "../review";
 import { hueOf } from "../team/model";
 import { AskDialog } from "./AskDialog";
@@ -33,7 +34,8 @@ export function Looks(p: LooksProps) {
   const [asking, setAsking] = useState(false);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
-  const busy = useRef(false);
+  const busy = useRef(false), here = useRef(true);
+  useEffect(() => () => { here.current = false; }, []);
 
   const round = looks?.round, says = round ? summaryWords(round, room?.me.id) : "";
   const root = useRef<HTMLElement>(null), body = useRef<HTMLElement | null>(null);
@@ -65,7 +67,11 @@ export function Looks(p: LooksProps) {
   const answer = (s: Says | null, line = "") => {
     const hash = facts.hashes?.get(latest);
     if (s && !hash) return Promise.resolve();
-    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line } : null)).then(() => { setWriting(false); finished(); }, () => {});
+    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line } : null)).then(() => {
+      setWriting(false);
+      finished();
+      if (here.current) didReview(s === "good" ? "said it looks good" : s ? "said it needs changes" : "took back an answer");
+    }, () => {});
   };
 
   const t = round && tally(round), day = round ? roundDay(round, today) : "";
