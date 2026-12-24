@@ -46,7 +46,6 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         {/* Whoever just did it is the one who knows what the next person should. */}
         {doneByMe ? <Button haspopup="dialog" onClick={onNote}>{c.notes.some((n) => n.by.id === me.id) ? "Edit note" : "Leave a note"}</Button> : <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>}
         <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>
-        <span class="ch-grow" />
         <IconButton icon="more" label={`More for ${name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>}
       {(word || (mayWrite && (asks || iHelp))) && <div class="ch-hand">

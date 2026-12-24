@@ -7,6 +7,16 @@
 /* In a short window the open apps come first: their list keeps two rows and the cards below it scroll. */
 @media (max-height: 640px) { .sb-listwrap:has(~ .sb-widgets) { min-height: 80px; } }
 .sb-widgets { flex: 0 1 auto; margin: 0 var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); max-height: 42%; min-height: 0; }
+/* Its share is 42% of the sidebar when the list above needs the rest. What the list leaves free is the block's too, up to the height of
+   its cards: the list takes room first (`flex-grow`) and never more than its rows; what nobody needs stands between the two. In a
+   tight sidebar nothing changes: the block gives way as before, so what others placed here keeps its room, and many open apps give
+   way a little faster than it does. */
+@supports (max-height: max-content) {
+  .sb-widgets { flex: 1 1 42%; max-height: max-content; }
+  .sb-listwrap:has(~ .sb-widgets) { flex-grow: 1000000; max-height: max-content; }
+  .sb-listwrap:has(~ .sb-widgets) + * { margin-top: auto; }
+  .sb-openapps:has(~ .sb-widgets) { flex-shrink: 2.5; }
+}
 /* The block's heading is a section heading of the list above (.sb-sechead), lined up with it; the add button stands at its end. */
 .sw-head { display: flex; align-items: center; flex: none; margin: 0 calc(-1 * var(--sp-25)); padding-right: var(--sp-2); }
 .sw-head > .sb-secrow { flex: 1; min-width: 0; }
@@ -72,9 +82,8 @@
 .sw-dot[aria-selected="true"]::before { width: var(--sp-4); background: var(--sb-label, var(--ink)); }
 .sw-dot:focus-visible, .sw-flip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (forced-colors: active) { .sw-dot::before { background: CanvasText; } .sw-dot[aria-selected="true"]::before { background: Highlight; } }
-.sw-status { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
-.sw-status .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sw-status-wrap { align-items: flex-start; } .sw-status-wrap .t { white-space: normal; overflow: visible; }
+.sw-status { display: flex; align-items: flex-start; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
+.sw-status .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sw-status.warn { color: var(--warn-ink); } .sw-status.danger { color: var(--danger-ink); }
 .sw-status button { min-height: var(--hit-sm); border: 0; background: var(--sb-fill2); color: var(--sb-label); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-meta); padding: 1px 7px; flex: none; }
 .sw-fix { min-height: var(--hit-sm); border: 0; background: var(--sb-fill2); color: var(--sb-label); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-meta); padding: 1px 7px; flex: none; }
