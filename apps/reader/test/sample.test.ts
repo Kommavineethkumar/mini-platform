@@ -30,6 +30,9 @@ describe("the sample document", () => {
     expect(searchModel(model, "lantern").total).toBe(LANTERNS);
     expect(searchModel(model, `Reader finds ${LANTERNS} and lists`).total).toBe(1);
     expect(model.pages[2]?.blocks.some((b) => b.type === "table")).toBe(true);
+    // The larger lead under the title is one paragraph over its two lines, and the contents rows under it stay apart.
+    expect(model.pages[0]?.blocks.map((b) => b.text)).toContain("Four short pages to practise on. Each paragraph tells you one thing you can do, and you can do it on that very paragraph.");
+    expect(model.pages[0]?.blocks.map((b) => b.text)).toContain("Find a word 2");
     expect(model.pages[0]?.text).toContain("Move the pointer to the top of the page and it comes back.");
   });
 

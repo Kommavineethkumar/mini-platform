@@ -544,7 +544,9 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
     if (prev) {
       const flowChange = prev.flowGroup !== ln.flowGroup;
       const gap = flowChange ? Infinity : Math.abs(prev.y - ln.y);
-      const bigGap = flowChange || gap > bodyH * 1.8;
+      // Text set larger than the body (a lead under a title) has wider lines too: it is one paragraph by its own size.
+      const own = para.length && !heading && paraRole === "p" ? Math.min(ln.h, prev.h) : 0;
+      const bigGap = flowChange || gap > Math.max(bodyH * 1.8, own * 1.6);
       const roleChange = para.length > 0 && (paraRole !== "p") !== heading;
       const sizeShift = !heading && para.length > 0 && Math.abs(ln.h - paraScale * bodyH) > bodyH * 0.18;
       if ((bigGap || roleChange || sizeShift) && !isList) flushPara();
