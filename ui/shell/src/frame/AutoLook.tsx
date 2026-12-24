@@ -218,18 +218,18 @@ export function RuleList({ idPrefix, reorder = false }: { idPrefix: string; reor
               </span>
               {st.rule?.id === r.id && <span class="al-now">{st.paused ? "Paused" : "Now"}</span>}
               {reorder && <>
-                <button type="button" class="al-ic" aria-label={`Move ${ruleName(r, looks)} up`} title="Move up" disabled={i === 0} onClick={() => moveRule(r.id, -1)}><Icon name="up" size={11} /></button>
-                <button type="button" class="al-ic" aria-label={`Move ${ruleName(r, looks)} down`} title="Move down" disabled={i === rules.length - 1} onClick={() => moveRule(r.id, 1)}><Icon name="down" size={11} /></button>
+                <button type="button" class="al-ic" aria-label={`Move ${ruleName(r, looks)} up`} title="Move up" disabled={i === 0} onClick={() => moveRule(r.id, -1)}><Icon name="up" size={12} /></button>
+                <button type="button" class="al-ic" aria-label={`Move ${ruleName(r, looks)} down`} title="Move down" disabled={i === rules.length - 1} onClick={() => moveRule(r.id, 1)}><Icon name="down" size={12} /></button>
               </>}
-              <button type="button" class="al-ic" aria-label={`Edit ${ruleName(r, looks)}`} title="Edit" onClick={() => setEditing(r.id)}><Icon name="edit" size={11} /></button>
-              <button type="button" class="al-ic" aria-label={`Delete ${ruleName(r, looks)}`} title="Delete" onClick={() => { deleteRule(r.id); announce("Rule deleted."); }}><Icon name="x" size={11} /></button>
+              <button type="button" class="al-ic" aria-label={`Edit ${ruleName(r, looks)}`} title="Edit" onClick={() => setEditing(r.id)}><Icon name="edit" size={12} /></button>
+              <button type="button" class="al-ic" aria-label={`Delete ${ruleName(r, looks)}`} title="Delete" onClick={() => { deleteRule(r.id); announce("Rule deleted."); }}><Icon name="x" size={12} /></button>
             </li>
           ))}
         </ol>
       )}
       {editing === "new"
         ? <RuleEditor idPrefix={`${idPrefix}-new`} onDone={() => setEditing(null)} />
-        : <button type="button" class="al-btn add" disabled={full} title={full ? `You can keep ${AUTO_RULES_MAX} rules` : "Switch the Look by time, display, window width, focused app or workspace"} onClick={() => setEditing("new")}><Icon name="plus" size={11} />Add rule</button>}
+        : <button type="button" class="al-btn add" disabled={full} title={full ? `You can keep ${AUTO_RULES_MAX} rules` : "Switch the Look by time, display, window width, focused app or workspace"} onClick={() => setEditing("new")}><Icon name="plus" size={12} />Add rule</button>}
     </div>
   );
 }

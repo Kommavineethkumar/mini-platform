@@ -566,6 +566,49 @@ async fn the_person_rolls_a_new_version_back_and_it_is_recorded_as_their_choice(
     assert_eq!(t.host.run_auto_updates(t0 + 114 * HOUR).await, vec![ID.to_string()]);
 }
 
+/// What the newer version scheduled stays on hold after a rollback, and works again with the next version that has it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_schedule_of_the_version_rolled_back_waits_for_the_next_one_that_has_it() {
+    let with_reminder = |version: &str| {
+        let mut m = manifest(version, json!([{"id": "storage.kv"}, {"id": "schedule", "reason": "Remind you"}]));
+        m["actions"] = json!([{ "id": "devtestboard.remind.v1", "title": "Remind", "input": {"type": "object"}, "sideEffect": "local", "handler": "worker" }]);
+        package_of(m, "export default {};", &[])
+    };
+    let t = T::start_with(true).await;
+    t.install("1.0.0").await;
+    let (t, with_reminder) = (&t, &with_reminder);
+    let update = |version: &'static str| async move {
+        t.publish(with_reminder(version));
+        let (_, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+        if r["status"] == "review" {
+            t.sh("POST", "/api/v1/apps/install/confirm", Some(json!({ "reviewId": r["review"]["id"], "grants": ["schedule"] }))).await;
+        }
+        assert_eq!(t.version().await, version, "{r}");
+    };
+    update("1.0.1").await;
+    let (_, tok) = t.sh("POST", &format!("/api/v1/apps/{ID}/token"), Some(json!({}))).await;
+    let set = json!({ "id": "remind", "action": "devtestboard.remind.v1", "label": "Morning reminder", "every": 60 });
+    let (st, r) = call("POST", format!("{}/api/v1/cap/schedule/set", t.host.url()), tok["token"].as_str().unwrap(), Some(set)).await;
+    assert_eq!(st, 200, "{r}");
+    let due = r["schedule"]["nextAt"].as_i64().unwrap();
+    let runs = || async {
+        let (_, log) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+        log.as_array().unwrap().iter().filter(|e| e["kind"] == "schedule.run").map(|e| e["result"].clone()).collect::<Vec<_>>()
+    };
+
+    let (st, r) = t.roll_back(t.rollback_body().await).await;
+    assert_eq!((st, t.version().await.as_str()), (200, "1.0.0"), "{r}");
+    t.host.run_schedules(due).await;
+    t.host.run_schedules(due + HOUR).await;
+    assert_eq!(runs().await, Vec::<Value>::new(), "no run, and no failure for each time it came due");
+    assert_eq!(t.host.background().glance().routines, 0);
+
+    update("1.0.2").await;
+    assert_eq!(t.host.background().glance().routines, 1);
+    t.host.run_schedules(due + 2 * HOUR).await;
+    assert_eq!(runs().await.len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn only_the_person_can_ask_for_a_rollback() {
     use mini_store::TokenKind;

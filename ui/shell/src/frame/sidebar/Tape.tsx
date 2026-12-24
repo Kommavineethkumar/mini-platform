@@ -115,7 +115,7 @@ export function TapeList() {
         <p>{TAPE_OFF} {tapeKept(device())}</p>
       </div>
       <div class="tp-acts">
-        <button type="button" class="tp-chip" onClick={() => { rewindOpen.value = true; }}><Icon name="history" size={11} />Rewind the desk</button>
+        <button type="button" class="tp-chip" onClick={() => { rewindOpen.value = true; }}><Icon name="history" size={12} />Rewind the desk</button>
         <button type="button" class="tp-chip" onClick={() => forgetTapeSpan("hour")}>Forget this hour</button>
         <button type="button" class="tp-chip" onClick={() => forgetTapeSpan("today")}>Forget today</button>
       </div>
@@ -147,7 +147,7 @@ export function TapeList() {
                   </button>
                   {on && (
                     restorable(m)
-                      ? <button type="button" class="tp-step" onClick={() => step(m)}><Icon name="history" size={11} />Put the desk back like this</button>
+                      ? <button type="button" class="tp-step" onClick={() => step(m)}><Icon name="history" size={12} />Put the desk back like this</button>
                       : <p class="tp-note">Every pane here was private, so there is nothing to put back.</p>
                   )}
                 </li>

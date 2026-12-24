@@ -85,7 +85,7 @@ export function TagsPage(p: TagsPageProps) {
         <MenuItem icon="link" disabled={!free || rows.length < 2} onClick={go("join")}>Join with another tag…</MenuItem>
         {p.listed(row.tag) && <MenuItem icon="filter" onClick={() => { close(); p.showInList(row.tag); }}>Show in the notes list</MenuItem>}
         <MenuSep />
-        <MenuItem icon="x" danger disabled={!free} onClick={go("remove")}>Take it off all notes…</MenuItem>
+        <MenuItem icon="trash" danger disabled={!free} onClick={go("remove")}>Take it off all notes…</MenuItem>
       </>
     );
   };

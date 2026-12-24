@@ -34,7 +34,7 @@ const META = { fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" } as const;
 function Line({ s, source, change, was }: { s: PolicySentence; source?: string; change?: Change; was?: string }) {
   return (
     <li class="portal-row" data-sentence={s.id} data-change={change} style={{ alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-2) 0" }}>
-      <span aria-hidden="true" style={{ color: s.locks ? "var(--ink)" : "var(--muted)", paddingTop: "var(--sp-05)", flex: "none" }}><Icon name={s.locks ? "lock" : "info"} size={13} /></span>
+      <span aria-hidden="true" style={{ color: s.locks ? "var(--ink)" : "var(--muted)", paddingTop: "var(--sp-05)", flex: "none" }}><Icon name={s.locks ? "lock" : "info"} size={14} /></span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ ...TEXT, display: "block", color: s.isDefault && !change ? "var(--muted)" : undefined }}>{s.text}</span>
         {s.forYou && <span class="muted" style={{ ...META, display: "block" }}><b style={{ fontWeight: "var(--fw-medium)" }}>For you: </b>{s.forYou}</span>}

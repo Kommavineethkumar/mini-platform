@@ -62,6 +62,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .composer > section > [role="group"] > .entry-head > :nth-child(2) { flex: none; }
 .entry-head strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
 .entry time { font-size: var(--fs-sm); }
+.entry > .mini-went { margin-top: var(--sp-2); }
 .body h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .body h3:first-child { margin-top: 0; }
 .body p { margin: 0; }
@@ -291,7 +292,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .sign-said, .sign-open { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sign-said { display: flex; align-items: baseline; gap: var(--sp-1); min-width: 0; color: var(--muted); }
 .sign-said > span { min-width: 0; }
-.sign-said > svg { flex: none; align-self: flex-start; margin-block-start: var(--sp-05); }
+.sign-said > svg { flex: none; align-self: flex-start; margin-block-start: var(--icon-top-14); }
 .sign-said[data-say] { color: var(--ink2, var(--ink)); }
 .sign-said[data-say="signed"] > svg { color: var(--ok-ink); }
 .sign-said[data-say="not_ready"] > svg { color: var(--danger-ink); }
