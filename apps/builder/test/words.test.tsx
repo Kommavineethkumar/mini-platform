@@ -55,6 +55,17 @@ describe("where the new words land", () => {
     expect(retext("<ul><li>Done</li><li>Done</li></ul>", "Done", "Finished")).toEqual({ miss: "many" });
   });
 
+  it("leaves words to the model that the script puts back as it draws", () => {
+    const page = (script: string) => `<h1>Tasks</h1><button class="b" id="add" type="button">New task</button><script type="application/json">{"x":"New task"}</script><script>${script}</script>`;
+    const changed = (script: string) => "html" in retext(page(script), "New task", "Add a task");
+    expect(changed('$("add").textContent = `New ${one}`;')).toBe(false);
+    expect(changed('document.getElementById("add").innerText = busy ? "Adding" : label;')).toBe(false);
+    expect(changed('document.querySelector("#add").innerHTML = label;')).toBe(false);
+    expect(changed("btn.textContent = open ? 'Close' : 'New task';")).toBe(false);
+    expect(changed('$("add").addEventListener("click", add); $("other").textContent = "None"; if ($("add").textContent === "x") y();')).toBe(true);
+    expect("html" in retext(page('$("add").textContent = one;'), "Tasks", "Jobs")).toBe(true);
+  });
+
   it("reads only real changes from the frame", () => {
     expect(readRetext({ before: " Add  habit ", after: "New habit", path: "#add", kind: "button" }))
       .toEqual({ before: "Add habit", after: "New habit", path: "#add", kind: "button" });
