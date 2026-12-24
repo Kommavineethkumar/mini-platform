@@ -133,6 +133,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   termdrop: "Drop files on Terminal to paste where they are.",
   capitalwords: "Tells you in plain sentences how your hours changed from last week.",
   river: "See your day as a flowing line, with free time in between.",
+  findtime: "Offers times when everyone on an event is free, and says who is busy.",
+  holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",
+  secondclock: "Shows another city's time beside yours in the week and day.",
   pond: "Shows how hard each part of Mini is working, as a living picture.",
   moldtalk: "Say how a table or chart should change, and it changes.",
   policyread: "Read your organisation's rules in plain sentences.",
@@ -227,6 +230,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   rehearse: "A getting-started list that shows each step on your own screen.",
   fifteen: "Fill in one sentence during setup, and Mini arranges itself to match.",
   door: "Before you join an organisation, see what it can and cannot see.",
+  // Focus
+  focustasks: "Pick one of your own tasks to focus on, and open it when you finish.",
+  parkthought: "Put a thought aside during a block, and deal with it after.",
+  besthours: "Shows the hours and days when most of your focus blocks ran.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */
