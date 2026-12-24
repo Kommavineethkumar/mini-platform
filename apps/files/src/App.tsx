@@ -25,6 +25,7 @@ import { focusFell } from "./focus";
 import { useDraftKeep } from "./draftKeep";
 import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces";
 import { itemCount, jsonKind, kindWord } from "./previewWords";
+import { useAsk } from "./askfolder/useAsk";
 import { useCompare } from "./compare/useCompare";
 import { NOTE_KEY, useFolderNote } from "./foldernote/useFolderNote";
 import { labSwitchOn, useLabSwitch } from "./labSwitch";
@@ -807,6 +808,10 @@ export function App() {
   const recentSet = useMemo(() => new Set(recent), [recent]);
   // A listing longer than its box fades the row cut at an edge (.mini-scroll-fade); the key re-attaches when the list replaces the loading state.
   const listRef = useRef<HTMLDivElement>(null);
+  const ask = useAsk({ // Ask this folder (Labs: askfolder/)
+    folder: path, workspace: mini.context?.workspace, selection, preview, body: previewBody, covered: narrow && showPreview, uncover: () => setShowPreview(false), copy: (text) => copyText(text),
+    open: (file) => { setAutoFile(null); if (file !== selectionRef.current || !preview) void openFile(file, false, narrow ? "preview" : undefined); else showFilePreview(narrow); },
+  });
   const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortBy === "name" ? rows : sortEntries(rows, sortBy), list: listRef });
   const shown = useMemo(() => {
     if (searching) return result?.rows ?? [];
@@ -851,6 +856,7 @@ export function App() {
   }, [showPreview]);
   const findFile = useCallback(async () => {
     if (!canFind()) return { focused: false };
+    if (ask.leave()) await new Promise((done) => setTimeout(done, 0));
     const focused = narrow && showPreview
       ? await new Promise<boolean>(resolve => backToFiles("filter", resolve))
       : focusFilter();
@@ -1798,7 +1804,7 @@ export function App() {
     // In an empty folder there is nothing to select, so the preview does not ask for it.
     if (!selection) return folderNote.page || (!searching && folderConfirmed && entries.length === 0
       ? <EmptyPanel fill icon="reader" title="Nothing to preview yet" body="Add a file to this folder, then pick it to see it here." actions={folderNote.offer} />
-      : <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." actions={folderNote.offer} />);
+      : <EmptyPanel fill icon="reader" title={ask.panel ? "Sources open here" : "Choose a file to preview"} body={ask.panel ? "Press a file under your question to see where it says so." : "Select any file from the workspace list."} actions={folderNote.offer} />);
     if (previewError?.file === selection && previewError.request === previewRequest.current && previewError.workspace === mini.context?.workspace) {
       const { file, workspace, request, message } = previewError;
       return <EmptyPanel fill kind="error" class="error-note" title={`Could not read ${basename(file)}`} body={message}
@@ -1862,7 +1868,8 @@ export function App() {
   // Saved folders are rows of the same menu: the first few show, the rest wait behind "More…".
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   const sortRows: MoreRow[] = SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
-  const trashRows: MoreRow[] = [...space.rows, ...tidy.rows, { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
+  const tools = [...ask.rows, ...space.rows, ...tidy.rows]; // The menu stays about ten rows: two of these show, the rest wait behind “More…”.
+  const trashRows: MoreRow[] = [...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
   const folderItemRows: MoreRow[] = path ? [
@@ -1871,7 +1878,7 @@ export function App() {
     { key: "move-folder", label: "Move folder to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", path) },
     { key: "trash-folder", label: "Move folder to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(path) },
   ] : [];
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, tree.menu, sortRows, trashRows, bookmarkRows.slice(0, BOOKMARKS_SHOWN)]} extra={[...folderNote.rows, ...folderItemRows, ...bookmarkRows.slice(BOOKMARKS_SHOWN)]} /></>;
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, tree.menu, sortRows, trashRows, bookmarkRows.slice(0, BOOKMARKS_SHOWN)]} extra={[...tools.slice(2), ...folderNote.rows, ...folderItemRows, ...bookmarkRows.slice(BOOKMARKS_SHOWN)]} /></>;
   const crumbs = <>{path && <IconButton icon="left" label="Go to parent folder" onClick={(e) => {
     // The button goes away at the workspace root; keep focus on the bar instead of dropping it to the page.
     const button = e.currentTarget as HTMLElement;
@@ -1936,6 +1943,7 @@ export function App() {
       : <><header class="toolbar" data-mini-region="toolbar" data-mini-region-label="Toolbar"><div class="toolbar-grow" />{folderActions}</header>
         <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
     <div class="browser-body" data-mini-region="browser" data-mini-region-label="Browser">
+      {ask.panel}
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
         <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)}
           onCompositionStart={() => { composingSearch.current = true; setSearchComposing(true); }}

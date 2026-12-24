@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -88,6 +88,13 @@
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
     { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet and bounded file checkpoints on this device" },
+    {
+      "id": "actions.invoke",
+      "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question.",
+      "actions": [
+        "agent.ask.v1"
+      ]
+    },
     { "id": "shell.sidebar", "create": "Open another folder", "reason": "List the folders and files you have open in Mini's sidebar", "privacy": "private" }
   ],
   "settings": [
@@ -145,6 +152,13 @@
       "type": "boolean",
       "title": "Labs: The whole folder tree",
       "description": "Adds “Show as a tree” to the More menu in Files. Folders then open in place with their own arrow, or with the right and left arrow keys, so you can see several at once, and the folders of the open file open for you. Kept for each workspace. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAskFolder",
+      "type": "boolean",
+      "title": "Labs: Ask this folder",
+      "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Labs.",
       "default": false
     }
   ]

@@ -316,6 +316,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
   tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  askfolder: "Finds where your files talk about a question, and answers from there.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
