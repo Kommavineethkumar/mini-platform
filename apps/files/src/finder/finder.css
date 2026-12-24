@@ -1,0 +1,72 @@
+/* Find a file you half remember (Labs, labsFinder). The panel stands where the file list stands, a little wider, so a file opens beside it. */
+.browser-body:has(> .finder) > .file-column { display: none; }
+.finder { display: flex; flex-direction: column; flex: 0 0 clamp(340px, 44%, 480px); min-width: 0; min-height: 0; border-right: 1px solid var(--hair); background: var(--side); }
+.narrow .finder { flex: 1; border-right: 0; }
+
+.finder-top { display: flex; align-items: center; gap: var(--sp-15); flex: none; height: 38px; padding: 0 var(--sp-15) 0 var(--sp-3); }
+.finder h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.finder-kept { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.finder .finder-field { height: 34px; margin: 0 var(--sp-3) var(--sp-2); }
+.finder-chips { flex: none; padding: 0 var(--sp-3) var(--sp-25); }
+.finder-chip { display: inline-flex; min-width: 0; max-width: 100%; }
+/* A filter that is set: the ink of a chosen thing, with its own way out. */
+.chip.mini-chip.finder-on { background: var(--sel); box-shadow: inset 0 0 0 var(--bw) var(--hair2); font-weight: var(--fw-semibold); }
+.finder-n { margin-inline-start: var(--sp-05); color: var(--muted); font-weight: var(--fw-regular); }
+
+/* Before anything is asked. */
+.finder-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-3) var(--sp-4); }
+.finder-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.55; }
+.finder-hint em { font-style: normal; color: var(--ink2); }
+.finder-body h3 { margin: 0; padding: var(--sp-4) 0 var(--sp-1); font-family: inherit; letter-spacing: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.finder-body ul { margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style-type: ""; }
+.finder-saved { display: flex; align-items: center; border-radius: var(--c-row-r, var(--r-sm)); }
+.finder-pick { display: flex; align-items: center; gap: var(--sp-2); flex: 1; width: 100%; min-width: 0; min-height: 34px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.finder-pick > svg { flex: none; color: var(--muted); }
+.finder-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
+.finder-pick:focus-visible { background: var(--hover); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.finder-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.finder-undo { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 34px; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.finder-undo > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-wait { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); margin: 0; padding: var(--sp-6) 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* The files that fit. Rows stand at places of their own in a room as tall as all of them. */
+.finder-bar { display: flex; align-items: center; flex: none; min-height: 26px; padding: 0 var(--sp-3); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.finder-list { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-15); overflow-anchor: none; }
+.finder-list:focus { outline: none; }
+.finder-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
+.finder-room { position: relative; }
+.finder-head-row { position: absolute; inset-inline: 0; display: flex; align-items: flex-end; gap: var(--sp-15); box-sizing: border-box; padding: 0 var(--sp-2) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.finder-head-row .num { color: var(--faint); font-weight: var(--fw-regular); }
+.finder-row { position: absolute; inset-inline: 0; display: flex; align-items: flex-start; gap: var(--sp-2); box-sizing: border-box; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.finder-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.finder-row:is(.open, .at) { background: var(--c-row-sel-c, var(--sel)); }
+.finder-row > .ficon { height: calc(17px * var(--text-scale)); }
+.finder-what { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1; min-width: 0; }
+.finder-what > *, .finder-name { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-name { font-size: var(--fs-body); line-height: 1.3; }
+.finder-where, .finder-line { color: var(--muted); font-size: var(--fs-meta); line-height: 1.35; }
+.finder-line { color: var(--ink2); }
+.finder-row.open .finder-name { font-weight: var(--fw-medium); }
+.finder-facts { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-05); flex: none; min-width: 72px; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; white-space: nowrap; }
+.finder-row mark { padding: 0; border-radius: var(--r-xs); background: color-mix(in srgb, var(--warn) 24%, transparent); color: var(--ink); }
+
+/* What was looked at, always in sight, and what can be done with the file that is chosen. */
+.finder-foot { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: 38px; box-sizing: border-box; padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); }
+.finder-foot p { display: flex; align-items: flex-start; gap: var(--sp-15); flex: 1; min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.finder-foot .btn { flex: none; }
+.finder-foot .mini-linkbtn { flex: initial; }
+
+.finder-form { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-25); padding: var(--sp-2); }
+.finder-form > .btn { align-self: flex-end; }
+.finder-form p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; }
+.finder-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .finder :is(.finder-body, .finder-list) { animation: mini-fade var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) .finder-row { transition: background-color var(--dur-fast); }
+}
+@media (forced-colors: active) {
+  .finder { border-right: 1px solid CanvasText; }
+  .finder-row mark { background: Mark; color: MarkText; }
+  .finder-row:is(.open, .at) { outline: 2px solid Highlight; outline-offset: -2px; }
+}

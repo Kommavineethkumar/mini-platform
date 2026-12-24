@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { DayState, HabitView } from "../src/core";
 import { dateText, parseDate } from "../src/days";
-import { cheersFor, entryProblem, groups, lastDays, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, sharedOf, type SharedHabit, unlinked, wanted } from "../src/together";
+import { cheersFor, entryProblem, goalWords, groups, lastDays, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, sharedOf, type SharedHabit, timesIn, unlinked, wanted, weekDays } from "../src/together";
 
 const TODAY = parseDate("2026-12-24") as number, day = (back: number) => dateText(TODAY - back);
 const read: SharedHabit = { name: "Read", every: "day", days: [], times: 0, amount: 1, unit: "" };
@@ -10,6 +10,7 @@ const h = (id: string, value: Partial<SharedHabit> = {}, by = "asha"): RoomEntry
 const m = (id: string, by: string, done: number[] = [], o: { tag?: string; name?: string; since?: number; as?: string } = {}): RoomEntry =>
   ({ id: `m:${id}:${o.tag ?? "t1"}:${o.as ?? by}`, by, value: { name: o.name ?? by, since: day(o.since ?? 30), done: done.map(day) } });
 const c = (id: string, to: string, by: string, back = 0, as = by): RoomEntry => ({ id: `c:${id}:${to}:${as}`, by, value: { name: by, day: day(back) } });
+const goal = (id: string, times: number, by = "asha"): RoomEntry => ({ id: `g:${id}`, by, value: { times } });
 const view = (id: string, states: DayState[], o: Partial<HabitView> = {}): HabitView => ({
   id, name: "Read", every: "day", days: [], times: 0, amount: 1, unit: "", from: day(100), howOften: "Every day", status: "active", today: { due: true, state: "open", amount: 0 },
   week: { done: 0, of: 7 }, run: { count: 0, unit: "days", text: "" }, last30: { done: 0, text: "" }, note: "",
@@ -19,10 +20,10 @@ const links = (...list: Links["list"]): Links => ({ tag: "t1", list });
 const link = (habit: string, id: string, o: Partial<Links["list"][number]> = {}) => ({ habit, place: "p", id, since: day(30), made: false, ...o });
 
 describe("what may be in the room", () => {
-  it("takes the three kinds and nothing else", () => {
-    for (const e of [h("a"), h("a", { every: "days", days: ["mon"] }), h("a", { every: "week", times: 3 }), m("a", "x", [0, 1]), c("a", "x", "y")]) expect(entryProblem(e.id, e.value)).toBeNull();
+  it("takes the four kinds and nothing else", () => {
+    for (const e of [h("a"), h("a", { every: "days", days: ["mon"] }), h("a", { every: "week", times: 3 }), m("a", "x", [0, 1]), c("a", "x", "y"), goal("a", 12)]) expect(entryProblem(e.id, e.value)).toBeNull();
     for (const [id, value] of [["x:a", read], ["h:a", { ...read, name: " " }], ["h:a", { ...read, every: "days" }], ["h:a", { ...read, every: "week" }], ["h:a", { ...read, amount: 0 }], ["h:a", { ...read, name: "x".repeat(61) }],
-      ["m:a:t:x", { name: "x", since: "soon", done: [] }], ["m:a:t:x", { name: "x", since: day(1), done: Array(8).fill(day(0)) }], ["m:a:t:x", { name: "x", since: day(1), done: ["2026-02-31"] }], ["c:a:x:y", { name: "x" }], ["h:a", null]] as const) expect(entryProblem(id, value), id).not.toBeNull();
+      ["m:a:t:x", { name: "x", since: "soon", done: [] }], ["m:a:t:x", { name: "x", since: day(1), done: Array(8).fill(day(0)) }], ["m:a:t:x", { name: "x", since: day(1), done: ["2026-02-31"] }], ["c:a:x:y", { name: "x" }], ["h:a", null], ["g:a", { times: 0 }], ["g:a", { times: 1000 }], ["g:a", { times: 2.5 }]] as const) expect(entryProblem(id, value), id).not.toBeNull();
   });
 });
 
@@ -58,6 +59,22 @@ describe("what everyone sees", () => {
   it("counts the last 7 days, today last", () => {
     const [g] = groups([h("a"), m("a", "ben", [0, 2]), m("a", "zoe", [0, 7])], undefined);
     expect(g && lastDays(g, TODAY).map((d) => d.count)).toEqual([0, 0, 0, 0, 1, 0, 2]);
+  });
+  it("counts this week, Monday to Sunday, against the goal they set, and never says what is missing", () => {
+    // Today is a Thursday: three days back is Monday, and four is last week.
+    const [g] = groups([h("a"), goal("a", 5), m("a", "me", [0, 3, 4]), m("a", "ben", [1, 3, 6])], "me");
+    expect(g?.goal).toBe(5);
+    const week = weekDays(g as never, TODAY);
+    expect(week.map((d) => d.count)).toEqual([2, 0, 1, 1, 0, 0, 0]);
+    expect(timesIn(week)).toBe(4);
+    expect(noteWith(g as never, TODAY)).toBe("with ben, 4 of 5 together this week");
+    expect(goalWords(4, 5)).toBe("4 of 5 this week, between you");
+    expect(goalWords(5, 5)).toBe("You reached 5 this week, between you");
+    expect(goalWords(7, 5)).toBe("You reached 5 this week, between you, and went on to 7");
+  });
+  it("knows how often it is when everybody does it as often as they mean to", () => {
+    const most = (habit: Partial<SharedHabit>) => mostInWeek(groups([h("a", habit), m("a", "x"), m("a", "y")], undefined)[0] as never);
+    expect([most({}), most({ every: "days", days: ["mon", "thu"] }), most({ every: "week", times: 3 })]).toEqual([14, 4, 6]);
   });
   it("says who, in a line that stays short", () => {
     expect(names(["Asha", "Ben", "Cara"])).toBe("Asha, Ben and Cara");

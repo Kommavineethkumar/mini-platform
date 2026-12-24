@@ -4,8 +4,9 @@ import { ago, Banner, Button, Checkbox, Dialog, EmptyPanel, Field, Icon, LinkBut
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Mine } from "../../core/team/device";
 import { shareWords, TOO_LONG } from "../../core/team/jobs";
-import { type Choices, type Choice, cleanLine, encodeCopy, MAX_COPY_BYTES, MAX_TURNS, messages, NAME_MAX, NOTE_MAX, type SharedChat, type SharedTurn } from "../../core/team/shared";
+import { type Choices, type Choice, cleanLine, encodeCopy, MAX_COPY_BYTES, MAX_TURNS, messages, NAME_MAX, NOTE_MAX, type SharedChat, type SharedTurn, STANDS } from "../../core/team/shared";
 import { Markdown } from "../markdown";
+import { Stands } from "./Stands";
 import type { TeamHost } from "./useTeamChats";
 import "./team.css";
 
@@ -34,7 +35,7 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
       const { choices, before } = next, kept = new Set(before?.mine.kept);
       setTitle(before?.chat.title ?? (cleanLine(next.title, NAME_MAX) || "Chat"));
       setNote(before?.chat.note ?? "");
-      setTicked(new Set(choices.turns.filter((t) => !kept.has(t.id)).map((t) => t.id)));
+      setTicked(new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => !kept.has(id))));
       setFound({ title: next.title, choices, ...(before ? { before } : {}) });
     }, () => { if (live) setFound("This chat can't be opened right now. Try again in a moment."); });
     return () => { live = false; };
@@ -43,8 +44,9 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
   const ready = typeof found === "object" ? found : undefined;
   const turns = ready?.choices.turns ?? [];
   const going = useMemo(() => turns.filter((t) => ticked.has(t.id)), [turns, ticked]);
-  const size = useMemo(() => encodeCopy(going).length, [going]);
-  const hidden = going.reduce((n, t) => n + t.hidden, 0);
+  const stands = ready?.choices.stands, along = stands && ticked.has(STANDS) ? stands : undefined;
+  const size = useMemo(() => encodeCopy({ turns: going, stands: along?.items }).length, [going, along]);
+  const hidden = going.reduce((n, t) => n + t.hidden, along?.hidden ?? 0);
   const tooLong = size > MAX_COPY_BYTES || going.length > MAX_TURNS;
   const before = ready?.before, name = cleanLine(title, NAME_MAX);
   const known = useMemo(() => before && new Set([...before.mine.sent, ...before.mine.kept]), [before]);
@@ -61,7 +63,7 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
     try {
       const plain = going.map(({ who, text, at }): SharedTurn => ({ who, text, ...(at ? { at } : {}) }));
       const ids = going.map((t) => t.id);
-      const done = await host.send({ title: name, note: cleanLine(note, NOTE_MAX), turns: plain, mine: { chat: chatId, sent: ids, kept: turns.filter((t) => !ticked.has(t.id)).map((t) => t.id) } }, before?.chat, mine.signal);
+      const done = await host.send({ title: name, note: cleanLine(note, NOTE_MAX), turns: plain, ...(along ? { stands: along.items } : {}), mine: { chat: chatId, sent: along ? [...ids, STANDS] : ids, kept: [...turns.map((t) => t.id), STANDS].filter((id) => !ticked.has(id)) } }, before?.chat, mine.signal);
       const chat = done ?? before?.chat;
       if (chat && !mine.signal.aborted) onDone(chat, !!before && !!done);
     } catch (e) {
@@ -79,11 +81,15 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
         : <div class="tc-share">
           <Field label="Name" value={title} onInput={(text) => setTitle(text.slice(0, NAME_MAX))} disabled={sending} />
           <Field label="Note (optional)" value={note} onInput={(text) => setNote(text.slice(0, NOTE_MAX))} placeholder="What to look at first" disabled={sending} />
-          <p class="tc-says">Everyone in {host.team} can read the messages ticked below, with your name, this name and your note. Steps, files, pictures and attachments stay with you.</p>
+          <p class="tc-says">Everyone in {host.team} can read what is ticked below, with your name, this name and your note. Steps, files, pictures and attachments stay with you.</p>
+          {stands && <section class={along ? "tc-choice" : "tc-choice out"} aria-label="Where it stands">
+            <Checkbox checked={!!along} disabled={sending} onChange={(v) => tick(STANDS, v)} label={<span class="tc-who"><strong>Where it stands</strong><small>The checklist in this chat</small></span>} />
+            <div class="tc-words"><Stands items={stands.items} /></div>
+          </section>}
           <section class="tc-pick" aria-label="Messages to share">
             <div class="tc-pick-head">
               <h3>{all ? messages(turns.length) : `${going.length.toLocaleString("en-US")} of ${messages(turns.length)}`}</h3>
-              <Button size="sm" kind="ghost" disabled={sending} onClick={() => setTicked(new Set(all ? [] : turns.map((t) => t.id)))}>{all ? "Untick all" : "Tick all"}</Button>
+              <Button size="sm" kind="ghost" disabled={sending} onClick={() => setTicked((now) => new Set([...(all ? [] : turns.map((t) => t.id)), ...(now.has(STANDS) ? [STANDS] : [])]))}>{all ? "Untick all" : "Tick all"}</Button>
             </div>
             <ul class="tc-choices">{turns.map((t) => <Message key={t.id} turn={t} on={ticked.has(t.id)} fresh={!!known && !known.has(t.id)} disabled={sending} onTick={tick} />)}</ul>
           </section>
