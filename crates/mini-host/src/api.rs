@@ -1450,6 +1450,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
+    out.iter_mut().for_each(without_action_schemas);
     let payload = match unchecked {
         Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
         None => Value::Array(out),
@@ -1478,6 +1479,18 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
         return Ok(resp);
     }
     Ok(Json(payload).into_response())
+}
+
+/// A catalogue entry lists what an app's actions are called and do, not the shape of what each takes and gives back: those
+/// schemas are over half of the catalogue's bytes, nobody reads them before the app is installed, and an installed app's own
+/// manifest (`/apps`) has them.
+fn without_action_schemas(entry: &mut Value) {
+    for action in entry.pointer_mut("/manifest/actions").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(a) = action.as_object_mut() {
+            a.remove("input");
+            a.remove("output");
+        }
+    }
 }
 
 /// Which of the programs a catalogue entry says it needs (`?names=python3,npx`) are on this computer, found the way the
