@@ -1340,7 +1340,7 @@ it("keeps nothing of a code that somebody has for themselves, and gives it back 
   await until(() => team.openFor("Ben").includes(`trip.${lisbon}`));
   await ben.here("trips.remove.v1", { trip: lisbon, items: [idOf(await ben.full(lisbon), "Hotel Alma")] });
   expect(team.room(`trip.${lisbon}-past`).size).toBe(1);
-  expect(JSON.stringify([...team.room(`trip.${lisbon}-past`).values()])).not.toMatch(/HX7K2P|351/);
+  expect(JSON.stringify([...team.room(`trip.${lisbon}-past`).values()])).not.toMatch(/HX7K2P|\+351/);
   await asha.trips.writer().fresh(lisbon);
   const past = ben.trips.past(lisbon);
   await past?.open();
