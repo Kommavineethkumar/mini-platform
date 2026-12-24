@@ -47,6 +47,18 @@ export function probationLine(name: string, row: ProbationRow, now: number): str
   return `${name} ${row.version} is new. Mini is trying it out ${time} and keeps the version before it ready, in case it fails to start.`;
 }
 
+/** How long the version before is still kept, for a list under a line that says it is kept for a day. Empty when nobody knows. */
+export function keptLine(row: ProbationRow, now: number): string {
+  const left = hoursLeft(row, now);
+  return left === undefined ? "" : left <= 1 ? "less than an hour left" : `${left} hours left`;
+}
+
+/** The one line for several apps on probation: "8 apps were updated today." */
+export function severalLine(rows: readonly ProbationRow[], now: number): string {
+  const today = new Date(now).toDateString();
+  return `${rows.length} apps were updated ${rows.every((r) => typeof r.at === "number" && new Date(r.at).toDateString() === today) ? "today" : "in the last day"}.`;
+}
+
 // The installs already reported in this session: one report for each installed copy, not one for each view or reload.
 const reported = new Set<string>();
 const installKey = (a: Pick<ShellApp, "id" | "sha256" | "installedAt">) => `${a.id}|${a.sha256}|${a.installedAt}`;
