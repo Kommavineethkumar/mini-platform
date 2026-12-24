@@ -115,7 +115,7 @@ it("can recover a Team Board pane when loading the view fails once", async () =>
   try {
     await act(() => render(h(Lazy, { label: "Inbox pane" }), root));
     expect(load).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain("Could not open this Team Board view"));
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain("Could not open this Board view"));
     const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry");
     expect(retry).toBeDefined();
     await act(() => { retry?.click(); retry?.click(); });
