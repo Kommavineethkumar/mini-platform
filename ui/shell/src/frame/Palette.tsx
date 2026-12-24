@@ -119,12 +119,15 @@ import { Places, type Place, type PlaceHost } from "./picker/Place";
 import { liftNamed } from "./picker/named";
 import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
+import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
+import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { clipName, plainWords, readsAsCode, shortAddress, sizeWords } from "./palette/plainWords";
 import "./palette.css";
 import "./palette/bar.css";
 import "./palette/call.css";
 import "./palette/preview.css";
 import "./palette/reel.css";
+import "./palette/quickAdd.css";
 import "./picker/picker.css";
 
 /** The most hints the foot shows beside Return, Actions and Esc. */
@@ -793,6 +796,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const calc = useMemo(() => (scope === "all" ? calculate(q) : null), [q, scope]);
   const linkHits = useMemo(() => (scope === "all" && !locked ? matchQuicklinks(links, q) : []), [links, q, scope, locked]);
 
+  // A sentence that asks to make something ("lunch with Sam tomorrow 1pm"), read on this device; rows of their own (palette/quickAdd.ts).
+  const quick = useMemo(() => (scope === "all" && !locked && !scopedOn && !reelFocus && !calc && !pasted ? quickAddItems(q, actions, Date.now()) : []), [q, scope, locked, scopedOn, reelFocus, calc, pasted, actions]);
+
   // Recent answers from the pane (lab on): read only while the lab is on, so a palette with it off renders as before.
   const answerList = barOn && labBarAnswers.value ? barAnswers.value : NO_ANSWERS;
   // The bar's one undo (lab on): read only while the lab is on.
@@ -939,7 +945,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
     // Plain words for the pane's verbs (lab on, over a pane): "search ring" fills Search notes with "ring" (barWords.ts).
     const words = barApp && scope === "all" && !locked && query ? wordsItems(query, actions, barApp) : [];
-    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && !words.length && nothingMatches(r);
+    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && !words.length && !quick.length && nothingMatches(r);
     if (noMatch) r.push(webItem(query));
     // With nothing typed over an app's pane, what its actions answered lately from the bar (this session only).
     const now = Date.now();
@@ -948,7 +954,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : selRows, noMatch, answers, undo, skills, words };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane]);
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, quick]);
 
   const listed = useMemo(() => {
     if (scopedOn) return withScopedRecall(groupByApp(ranked.items, (id) => installedApps.get(id)?.manifest.name), "recall" in ranked ? ranked.recall ?? [] : [], scopedRecallTitle(wsName));
@@ -1016,10 +1022,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const alias = useMemo(() => (scope === "all" && !locked && !scopedOn ? aliasMatch(all, custom.aliases, q) : null), [all, custom, q, scope, locked, scopedOn]);
   const askedFor = standalone || locked ? null : paletteRow.value;
   const groups = useMemo((): PaletteGroup[] => {
-    if (alias) return leadRow(listed, alias.item, ALIAS_GROUP_KEY, "Alias");
+    if (alias) return placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, "Alias"), quick, q, 1);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
-    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : listed;
-  }, [listed, alias, askedFor, every, q]);
+    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeQuickAdd(listed, quick, q);
+  }, [listed, alias, askedFor, every, q, quick]);
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
@@ -1052,7 +1058,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.max(0, Math.min(sel, flat.length - 1))];
   searchSelection.current = sel > 0 ? cur?.id ?? null : null;
-  onReturn.current = cur && !LAST_RESORT.has(cur.kind) ? cur.id : null;
+  onReturn.current = cur && (!LAST_RESORT.has(cur.kind) || quickOf(cur)) ? cur.id : null;
   // Why the selected row is where it is (lab on, the window's bar): read from what the bar ranked with, never stored.
   const whyGroup = barOn && !locked && !reelFocus && cur ? groups.find((g) => g.items.includes(cur)) : undefined;
   // Nothing typed in one of the tabs: the row is there because everything of its kind is, which needs no reason.
@@ -1493,6 +1499,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const app = it.kind === "app" && !standalone ? appById.value.get((it.data as { appId: string }).appId) : undefined;
     if (app) out.push({ id: "sidebar", title: isPinned(app.id) ? "Unpin from the sidebar" : "Pin to the sidebar", icon: "pin", run: () => togglePin(app) });
     if (callOn && it.kind === "action") out.push({ id: "call", title: "Copy as a command line", icon: "term", run: () => copyCall(it) });
+    const quickRowOf = quickOf(it);
+    if (quickRowOf) { if (quickRowOf.ask) out.length = 0; out.push({ id: "change", title: quickRowOf.ask ? "Choose a time" : "Change it first", icon: "edit", key: "Tab", run: () => changeQuick(it) }); }
     if (q.trim() && agent) out.push({ id: "ask", title: "Ask the agent instead", icon: "agent", key: "Mod+Enter", run: askTyped });
     return locked ? out : [...out, ...commands.rowActions(it, {
       pinned: custom.pins.includes(it.id) || pinIds.includes(it.id), flipPin: () => flipPin(it),
@@ -1508,6 +1516,21 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     close();
     if (standalone) dispatchPalettePayload({ kind: "agent", text });
     else askAgent(text);
+  };
+
+  /** A quick-add row's parts in a form, filled in with what was understood; its button makes the row again and runs that. */
+  const changeQuick = (it: PaletteItem) => {
+    const row = quickOf(it);
+    if (!row) return;
+    const { fields: fs, values: vals } = quickForm(row.quick);
+    push({ kind: "form", title: row.action.title, icon: it.icon, appId: row.action.appId, note: row.lines.join(" ") || undefined, fields: fs, values: vals, submit: row.label, done: (given) => {
+      const now = Date.now(), next = quickFromForm(row.quick, given, now);
+      if (typeof next === "string") return next;
+      const made = quickRow(next, (id) => actions.find((a) => a.id === id), now);
+      if (!made) return "No app in Mini can make that now.";
+      if (!isRisky(row.action)) { run(made, { fromList: true }); return; }
+      push({ kind: "ask", title: row.action.title, icon: it.icon, appId: row.action.appId, sentence: `${riskSentence(row.action)} ${row.label}?`, submit: row.label, danger: row.action.sideEffect === "destructive", done: () => run(made, { asked: true }) });
+    } });
   };
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean; asked?: boolean } = {}) => {
@@ -1702,15 +1725,19 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       }
       case "verb": {
         const d = item.data as { action: ActionInfo; input: Record<string, unknown> };
+        const made = quickOf(item);
+        if (made?.ask) { changeQuick(item); return; }
+        const quickSaid = made ? { made: made.made, kind: made.quick.kind, appId: d.action.appId } : undefined;
         // A quick verb's action that sends data out or deletes asks once first, as its own row would (SRC-06).
         if (!opts.asked && isRisky(d.action)) {
-          setAsk({ itemId: item.id, sentence: riskSentence(d.action), label: `Run ${d.action.title}`, danger: d.action.sideEffect === "destructive", go: () => run(item, { ...opts, asked: true }) });
+          setAsk({ itemId: item.id, sentence: riskSentence(d.action), label: made?.label ?? `Run ${d.action.title}`, danger: d.action.sideEffect === "destructive", go: () => run(item, { ...opts, asked: true }) });
           return;
         }
-        if (tooLong({ kind: "action", actionId: d.action.id, title: d.action.title, input: d.input, ...(opts.asked ? { asked: true } : {}) })) return;
+        const pick = { kind: "action", actionId: d.action.id, title: d.action.title, input: d.input, ...(opts.asked ? { asked: true } : {}), ...(quickSaid ? { quick: quickSaid } : {}) };
+        if (tooLong(pick)) return;
         close();
-        if (standalone) dispatchPalettePayload({ kind: "action", actionId: d.action.id, title: d.action.title, input: d.input, ...(opts.asked ? { asked: true } : {}) });
-        else void runAction(d.action, d.input, opts.asked ? { asked: true, viaBar: true } : { viaBar: true });
+        if (standalone) dispatchPalettePayload(pick);
+        else void runAction(d.action, d.input, { ...(opts.asked ? { asked: true } : {}), viaBar: true, ...(quickSaid ? { made: quickSaid } : {}) });
         return;
       }
     }
@@ -1865,11 +1892,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       else runCommand(command);
     }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
+    else if (e.key === "Tab" && !e.shiftKey && cur && quickOf(cur)) { e.preventDefault(); changeQuick(cur); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); focusField(firstField.current); }
     else if (e.key === "Tab" && !e.shiftKey && canNarrow(cur)) { e.preventDefault(); setClue(true); }
   };
 
-  const footVerb =
+  const quickCur = quickOf(cur);
+  const footVerb = quickCur ? quickVerb(quickCur) :
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
       ? "copy"
@@ -1907,6 +1936,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     tabTo?.next && !q
       ? <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span>
       : fields.length > 0 && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> {fields.length === 1 ? "fill it in" : "fill in details"}</span>,
+    quickCur && !quickCur.ask && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> change it first</span>,
     reelOn && <span class="pal-tip"><Kbd>{`${formatShortcut("Alt+Up")}↓`}</Kbd> where to look</span>,
     agent && q.trim() && cur?.kind !== "agent" && <span class="pal-tip"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent</span>,
     !modHeld && pickTip,
@@ -2072,7 +2102,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </>
         );
       })()}
-      {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : "Runs as you, with the text you typed."}</div>}
+      {quickCur && <QuickAddDetail row={quickCur} verb={mainLabel()} asking={ask?.itemId === cur.id} onRun={() => run(cur)} onChange={() => changeQuick(cur)} />}
+      {cur.kind === "verb" && !quickCur && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : "Runs as you, with the text you typed."}</div>}
       {(() => {
         const ans = barOn ? answerOfItem(cur) : null;
         if (!ans) return null;
