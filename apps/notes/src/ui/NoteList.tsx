@@ -9,7 +9,7 @@ import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting } from "@mini/kit";
 import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
-import type { Note, NoteKind, NoteView, SearchHit } from "../core";
+import { LISTED, type Note, type NoteKind, type NoteView, type SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
@@ -38,7 +38,7 @@ export interface NoteListProps {
   load: () => Promise<void>; loadTrash: () => Promise<void>;
   room: NotesRoom | null; scope: CollabScope | null; team: boolean; personalCopy: boolean; readOnly: boolean; compact: boolean;
   workspace: Ref<string | undefined>;
-  sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>;
+  sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>; /** Open the import window; absent where importing does not apply. */ importNotes?: () => void;
   closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
   /** The shared notes a teammate changed since this person last read them (since/). */
   changedSince: ReadonlySet<string>;
@@ -155,7 +155,7 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, importNotes, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy, pick }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
   // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
@@ -178,7 +178,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : !inTrash && room?.status === "offline" && notes?.length === 0 && !error && !listError ? (
         <Empty icon="note" title="No cached notes to show" sub="Reconnect to check the shared library." />
       ) : !inTrash && notes?.length === 0 && !error && !listError ? (
-        <Empty icon="note" title="No notes yet" sub={team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
+        <Empty icon="note" title="No notes yet" sub={team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <><Button kind="primary" icon="plus" onClick={startNew}>New note</Button>{importNotes && <Button kind="ghost" icon="upload" onClick={importNotes}>Import notes…</Button>}</>} />
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
         <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
       ) : shown.length === 0 && quick && !error && !listError ? (
@@ -201,6 +201,8 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
           </div>
         ))
       )}
+      {/* After an import there are often more: the rest are not gone. */}
+      {!inTrash && !room && !query.trim() && !!shown?.length && (notes?.length ?? 0) >= LISTED && <p class="list-most muted">{`These are your latest ${LISTED} notes. Search finds the others.`}</p>}
     </>
   );
 }

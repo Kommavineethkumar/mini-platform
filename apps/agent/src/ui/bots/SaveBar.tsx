@@ -3,7 +3,7 @@
 import { Button } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 
-export function SaveBar({ title, label, waiting, busy, saveBlocked, running, saved, error, onSave, onDiscard }: {
+export function SaveBar({ title, label, waiting, busy, saveBlocked, running, saved, error, onSave, onDiscard, onCheck }: {
   /** The bot's name, for the note that it is working. */
   title: string;
   /** Save's own name for this tab, such as "Save profile". */
@@ -19,6 +19,8 @@ export function SaveBar({ title, label, waiting, busy, saveBlocked, running, sav
   /** Without it, Save is the submit button of the form around the bar. */
   onSave?: () => void;
   onDiscard: () => void;
+  /** Try the change on what the bot was given before; offered while something waits to be saved. */
+  onCheck?: () => void;
 }) {
   // Discard goes and Save turns off once nothing waits: the keyboard goes back to the box that was being changed. After a save
   // that failed it is back on Save.
@@ -53,6 +55,7 @@ export function SaveBar({ title, label, waiting, busy, saveBlocked, running, sav
       <div ref={bar} class="bs-savebar">
         {waiting && <span class="muted bs-unsaved" role="status">Unsaved changes</span>}
         {waiting && <Button onClick={onDiscard} disabled={busy}>Discard changes</Button>}
+        {waiting && onCheck && <Button onClick={onCheck} disabled={busy}>Check this change</Button>}
         <Button kind="primary" type={onSave ? "button" : "submit"} onClick={onSave} disabled={busy || saveBlocked || running || !waiting} title={running ? "Wait for the current run to finish" : undefined}>{busy ? "Saving…" : label}</Button>
       </div>
     </>
