@@ -13,6 +13,7 @@ import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
 import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
 import { inside, keeper, originStore } from "./story/origins";
+import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
@@ -236,10 +237,14 @@ function limitNumber(value: unknown, fallback: number, max: number) {
 }
 
 /** Bookmarks, Recent and checkpoints follow a renamed or moved file or folder (and anything inside it). False when some could not be updated. */
-const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> => retrackAll(ctx, inside(from, to), to);
+const retrack = async (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
+  !(await Promise.all([retrackAll(ctx, inside(from, to), to), followMark(ctx, from, to)])).includes(false);
 
 /** Where files came from (Labs: story/). */
 const origins = originStore(kv);
+
+/** Many at once, as a tidy moves them. */
+const retrackMany = async (ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> => !(await Promise.all([retrackAll(ctx, moved), followMarks(ctx, moved)])).includes(false);
 
 /** The same for many at once: `moved` answers where a path is now. */
 async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: string): Promise<boolean> {
@@ -406,10 +411,10 @@ async function stateOf(ctx: WorkerCtx, path: string): Promise<string | undefined
   return contentHash(seen.sort().join("\n"));
 }
 
-const writeMany = writeManyActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, kv });
+const writeMany = writeManyActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, moved: followMark, kv });
 const pageFiles = pageFileActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv, prune: (ctx) => pruneMany(kv, ctx), saved: (ctx, path, size, source) => origins.note(ctx, { path, ...origins.page(source), by: keeper(ctx), size }) });
 const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, slot: newSlot, kv });
-const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
+const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackMany, isConflict, kv, skipped: SKIPPED_FOLDERS });
 
 export default defineWorker<FilesActions>({
   ...tidy,
@@ -660,6 +665,8 @@ export default defineWorker<FilesActions>({
       try { await kv.remove(ctx, TRASH_PREFIX + id); await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
       throw error;
     }
+    // Its mark (flags/) goes to Trash and comes back with it.
+    await followMark(ctx, from, `${slot}/${name}`);
     try {
       const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY);
       const kept = recent?.filter((r) => r.path !== from && !r.path.startsWith(`${from}/`));
@@ -692,6 +699,7 @@ export default defineWorker<FilesActions>({
       if (!parent.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(folder), recursive: true });
     }
     const path = await renameToFreeName(ctx, `${slot}/${name}`, folder, leafOf(from), held.kind ?? item.kind);
+    await followMark(ctx, `${slot}/${name}`, path);
     try { await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     await origins.follow(ctx, inside(`${slot}/${name}`, path), path);
@@ -711,6 +719,7 @@ export default defineWorker<FilesActions>({
     }
     for (const key of await kv.keys(ctx, TRASH_PREFIX)) if (!left.has(key.slice(TRASH_PREFIX.length))) await kv.remove(ctx, key);
     if (!left.size) await origins.emptied(ctx);
+    await dropTrashed(ctx, left);
     if (left.size) throw new Error(`Files could not delete ${left.size} ${left.size === 1 ? "item" : "items"} from Trash. The rest of Trash was emptied.`);
     return { removed };
   },
