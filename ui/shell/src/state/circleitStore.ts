@@ -1,6 +1,19 @@
-
+// Circle it (Labs: labs.circleit), the store. A pen stroke reaches here as points: from an app frame (`ink.stroke`, which the
+// SDK sends only while the shell asked with `ink.watch`) or from the shell's own window (frame/CircleIt.tsx). When it ends it
+// is read (state/circleit.ts) against the panes on screen, and what Mini read is put to the person as a prompt with Do it and
+// Not that. Nothing acts before Do it. What Do it may do, and nothing else:
+//   loop      Notes (or the Editor) selects that block (`ink.pick`); the loop's prompt also offers "Ask the Agent about
+//             this", which opens the Agent with the block quoted as the person's draft question, never sent
+//   strike    Notes (or the Editor) cuts that block (`ink.cut`), through the same path as typing; Undo puts it back (`ink.uncut`)
+//   arrow     a patch cable is plugged from that paragraph of Notes (followed by Notes as it changes, `ink.follow`) into
+//             the other pane's input, through the same plugCable the ports use; the paragraph crosses now and again each
+//             time it changes, in place of what crossed before; Undo takes the crossing back and unplugs it
+//   scribble  the cables across that seam are unplugged; Undo plugs them back in
+// Arrows and scribbles need Patch cables (labs.cables) on, and say so when it is off. Everything is in this window's memory.
+// A result's Undo stays offered for UNDO_KEEP_MS after its prompt closes (a small Undo beside where the prompt was, the
+// command bar, and ⌘Z while the shell's focus is not in a field).
 import { batch, signal } from "@preact/signals";
-import { formatShortcut, } from "@mini/kit";
+import { formatShortcut } from "@mini/kit";
 import { broadcast, callFrame, frameById, handleCentrally } from "../frame/bridge";
 import { frameEl } from "../frame/layoutEdit/pointFrame";
 import { announce } from "./announce";

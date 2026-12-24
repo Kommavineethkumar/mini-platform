@@ -1,4 +1,4 @@
-
+// Search this workspace (SRC-20) and the Agent's skills as rows (SRC-21): the palette's pure helpers.
 import { describe, expect, it } from "vitest";
 import { enterWord } from "@mini/kit";
 import type { PaletteItem } from "../../state/rank";

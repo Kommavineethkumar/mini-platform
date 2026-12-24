@@ -37,7 +37,7 @@ import { PermissionLines } from "../library/InstallFlow";
 import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
-import { keyKeeper, needsRecovery, } from "./recoveryModel";
+import { keyKeeper, needsRecovery } from "./recoveryModel";
 import { labBackdrop } from "../../state/labSignals";
 import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";

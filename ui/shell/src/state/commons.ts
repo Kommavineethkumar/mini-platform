@@ -1,5 +1,10 @@
-
-
+// Standing in the Commons, the flat fallback (Labs, `labs.commons`; frontier.html#standing-room). The pure part: where each
+// pane of the screen stands around you in an Arc, a Ring or a Wall, which one you face at a given turn, how a turn steps from
+// card to card, where each card sits on the flat dial, a split pair standing as one card (a diptych), how the arrangement and
+// the turn are kept per Room, and the words the view says. No signals, no DOM.
+//
+// Angles are degrees, 0 straight ahead, negative to your left, wrapped to [-180, 180). The pane you face is the shell's
+// focused pane (state/store.ts `focusView`), the one signal ⌘K and everything that acts on "this pane" already follow.
 import { formatShortcut } from "@mini/kit";
 
 /** How the cards stand around you. */

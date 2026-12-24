@@ -1,4 +1,5 @@
-
+// Standing in the Commons, the pure part (state/commons.ts): where cards stand, which one you face, how a turn steps, where a card
+// sits on the flat dial, and what the view says about it and about who else is here.
 import { describe, expect, it } from "vitest";
 import { formatShortcut } from "@mini/kit";
 import {

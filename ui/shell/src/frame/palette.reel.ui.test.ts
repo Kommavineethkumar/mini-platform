@@ -1,4 +1,7 @@
-
+// @vitest-environment happy-dom
+// Reel (Labs: labs.reel): with the lab on, the command bar's first word rolls (⌥↑ / ⌥↓, a click or the wheel) to pick
+// where to look; a pill says the search is running, and what a stop finds lands as cards labelled with their app. With
+// the lab off the palette has no reel and asks every source as before.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatShortcut } from "@mini/kit";
 import { h, render } from "preact";

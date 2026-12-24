@@ -2,7 +2,7 @@
 // else is editing, and a panel to compare and recover drafts kept when a write could not land. Everything here is
 // keyboard-reachable: ↑/↓ choose a section, Enter edits it, Ctrl/⌘+Enter saves, Escape cancels.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom, formatShortcut, } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom, formatShortcut } from "@mini/kit";
 import { briefSession, briefShareProblem, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, splitSections, BriefShareRefused, type BriefArrangement, type BriefPublisher, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
 
 export interface BriefPanelProps {

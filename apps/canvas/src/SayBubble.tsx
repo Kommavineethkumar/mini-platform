@@ -1,4 +1,5 @@
-
+// Cursor chat (Labs, cursorSay.ts): the bubble you type beside your own pointer, and the ones others on the board are
+// typing beside theirs. Both live in the stage, over the board, and take no pointer: the board stays in reach under them.
 import type { JSX } from "preact";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isApplePlatform } from "@mini/kit";

@@ -1,4 +1,6 @@
-
+// @vitest-environment happy-dom
+// Cursor chat (Labs, cursorSay.ts, SayBubble.tsx): the words that ride beside a pointer, what travels in presence, and
+// the composer's keys: typing sends as you go, Enter lets go and lingers, Mod+Enter keeps a sticky, Escape takes it down.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isApplePlatform } from "@mini/kit";
 import { render } from "preact";
