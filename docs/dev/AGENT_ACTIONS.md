@@ -32,7 +32,7 @@ extend an action in the same change, and correct the row here.
 | App | Covered | Missing for the agent (most needed first) | State |
 | --- | --- | --- | --- |
 | Notes | Write, find, tick, tags in the text, versions, Trash | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
-| Board | Create, change, comment, plan, import | Read a task's comments; tasks of another project; milestone and risk; "waits on" | being added |
+| Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk | "Waits on" | open |
 | Schedule | List, create for one day, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
 | Keep in touch | All of a person's page | Morning reminder on or off | being added |
@@ -44,7 +44,7 @@ extend an action in the same change, and correct the row here.
 | Belongings | Things, loans, warranties | Morning reminder; photos from a file; the team's things | reminder being added |
 | Chores | A person's own chores | Morning reminder; a shared chore done or put off | being added |
 | Habits | A person's own habits | Evening reminder; habits kept together | reminder being added |
-| Check-ins | Draft and post | Read earlier ones; change or delete one's own; answer the team's questions | being added |
+| Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace | Answer the team's questions | open |
 | Focus | Start, pause, extend, end, totals | Clear names (nine actions share one description); weekly goal | names being fixed |
 | Capital | Plan, tick off, backlog, agent tasks | Rename or move a planned hour; allowed words for its inputs | being added |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
