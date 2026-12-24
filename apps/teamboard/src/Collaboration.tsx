@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
-import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
+import { Avatar, CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
+import { MentionText } from "./parts";
 import { onTaskChanges } from "./taskRefresh";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
@@ -196,12 +197,15 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
 export function BoardMentions({
   account,
   org,
+  people = [],
   onOpen,
   defaultOpen = false,
   onClosed,
 }: {
   account: string;
   org: string;
+  /** The people the board knows, to name who a mention points at. */
+  people?: readonly { id: string; name: string }[];
   onOpen(id: string, active: () => boolean): void | boolean | Promise<boolean | "routed">;
   /** Start open, as a panel the board's More menu opened (the load runs from this state, not from a toggle event). */
   defaultOpen?: boolean;
@@ -269,7 +273,7 @@ export function BoardMentions({
     } finally { scope.marking.delete(item.id); }
   };
   return (
-    <details ref={disclosure} class="collab-disclosure" onToggle={(e) => { const now = e.currentTarget.open; setOpen(now); if (!now) onClosed?.(); }} open={open}>
+    <details ref={disclosure} class="collab-disclosure set-disc tb-mentions" onToggle={(e) => { const now = e.currentTarget.open; setOpen(now); if (!now) onClosed?.(); }} open={open}>
       <summary>Mentions</summary>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
@@ -281,12 +285,15 @@ export function BoardMentions({
       {items?.length === 0 && !loadError && !loading && <p>No mentions yet.</p>}
       {items?.some(item => item.kind === "message") && <p class="muted">To open a message mention, go to Home → Needs you in Portal and choose Open message.</p>}
       {items?.map((item) => (
-        <p key={item.id}>
-          <b>{notificationWords(item).who}</b>
-          {item.kind === "message" ? " mentioned you in a message: " : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
-          {item.body}{" "}
+        <p key={item.id} class="tb-mention-row">
+          <span aria-hidden="true"><Avatar name={notificationWords(item).who || "?"} size={20} /></span>
+          <span class="tb-mention-text">
+            <b>{notificationWords(item).who}</b>
+            {item.kind === "message" ? " mentioned you in a message: " : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
+            <MentionText text={item.body ?? ""} people={people} />
+            {!item.readAt && <span class="tb-mention-new">{readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread"}</span>}
+          </span>
           {item.kind !== "message" && <button type="button" class="btn sm" onClick={() => void openTask(item)}>Open task</button>}
-          {!item.readAt && (readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread")}
         </p>
       ))}
     </details>

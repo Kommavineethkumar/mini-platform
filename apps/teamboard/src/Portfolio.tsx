@@ -189,7 +189,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
             <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => selectPortfolio(e.currentTarget.value)}>
               {listing.map((p) => <option value={p.id}>{denied.has(p.id) ? "Portfolio not available" : p.name}</option>)}
             </select>
-          ) : <h1 class="pf-title">{data?.portfolio.name ?? (error ? "Portfolio" : <Skeleton width={160} height={16} />)}</h1>}
+          ) : <h1 class="pf-title">{data?.portfolio.name ?? (error || listError ? "Portfolio" : <Skeleton width={160} height={16} />)}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
           {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
@@ -220,7 +220,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         }}>{detailRetry.checking ? "Checking portfolio details…" : "Retry portfolio details"}</Button>}
         {listError && <><ErrorNote error={listError} />{refreshListing("Retry portfolio list")}</>}
         {!data && !error && !listError && <Skeleton width={320} height={120} />}
-        {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onReveal={revealCommitment} />}
+        {data && timeline && rows.length > 0 && <PortfolioTimelineView timeline={timeline} selected={selected} onReveal={revealCommitment} />}
         {data && <PortfolioTable data={data} rows={rows} lead={!!lead} selected={selected} onSelect={setSelected} detailPhase={detailPhase} />}
         {data && lead && data.removedSince && (data.removedSince.items.length > 0 || data.removedSince.dependencies.length > 0) && (
           <section class="pf-removed" aria-label="Removed since the last review">
@@ -240,25 +240,59 @@ function reviewLine(data: PortfolioData): string {
   return data.review ? `Last reviewed ${when(data.review.reviewedAt)}` : "Not reviewed yet: nothing is marked as changed";
 }
 
+/** The row each marker sits on: commitments due on the same day go under each other, so none hides another. */
+export function markerRows(markers: readonly Pick<PortfolioMarker, "offset">[]): number[] {
+  const due = new Map<number, number>(); // how many already sit on each day
+  return markers.map(({ offset }) => {
+    const row = due.get(offset) ?? 0;
+    due.set(offset, row + 1);
+    return row;
+  });
+}
+
+/** Fades the edge of a sideways scroller that hides more (the CSS reads the two attributes), so a cut column reads as "scroll". */
+function useEdgeFade<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const cue = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    cue();
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(cue);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [cue]);
+  return { ref, onScroll: cue };
+}
+
 function PortfolioTimelineView({ timeline, selected, onReveal }: { timeline: PortfolioTimeline; selected: string | null; onReveal: (marker: PortfolioMarker, project: string) => void }) {
+  const fade = useEdgeFade<HTMLDivElement>();
   return (
-    <div class="tl-scroll pf-tl" role="group" aria-label="Timeline by project">
+    <div class="tl-scroll pf-tl" {...fade} role="group" aria-label="Timeline by project">
       <div class="tl-grid" style={{ "--days": timeline.days } as never}>
         <div class="tl-row tl-head-row">
           <div class="tl-label tl-corner"><span class="muted">Project</span></div>
           <div class="tl-track">
             {timeline.weeks.map((w) => <span class="tl-wk num" style={{ left: `calc(${w.offset} * var(--day))` }}>{w.label}</span>)}
+            <span class="tl-today-tag" style={{ left: `calc(${timeline.todayOffset} * var(--day) + var(--day) / 2)` }}>Today</span>
           </div>
         </div>
-        {timeline.lanes.map((lane) => (
-          <div class="tl-row" key={lane.projectId}>
+        {timeline.lanes.map((lane) => {
+          const rowsOf = markerRows(lane.markers);
+          return <div class="tl-row" key={lane.projectId}>
             <div class="tl-label"><span class="tl-name-btn">{lane.name}</span>{lane.undated.length > 0 && <span class="muted">{lane.undated.length} without a date</span>}</div>
-            <div class="tl-track pf-track">
-              {lane.markers.map((m) => (
+            <div class="tl-track pf-track" style={{ "--rows": Math.max(1, ...rowsOf.map((r) => r + 1)) } as never}>
+              {lane.markers.map((m, i) => (
                 <button
                   type="button" key={m.key}
                   class={`pf-mark${m.done ? " done" : ""}${m.late ? " late" : ""}${m.atRisk ? " risk" : ""}${selected === m.key ? " sel" : ""}`}
-                  style={{ left: `calc(${m.offset} * var(--day))` }}
+                  style={{ left: `calc(${m.offset} * var(--day) + var(--day) / 2)`, "--at": rowsOf[i] } as never}
                   aria-pressed={selected === m.key}
                   aria-label={`${m.title}, ${lane.name}, due ${shortDay(m.due)}${m.done ? ", done" : m.late ? ", late" : ""}${m.atRisk ? ", at risk" : ""}`}
                   title={`${m.title} · ${shortDay(m.due)}`}
@@ -267,8 +301,8 @@ function PortfolioTimelineView({ timeline, selected, onReveal }: { timeline: Por
               ))}
               <span class="tl-today" aria-hidden="true" style={{ left: `calc(${timeline.todayOffset} * var(--day) + var(--day) / 2)` }} />
             </div>
-          </div>
-        ))}
+          </div>;
+        })}
       </div>
     </div>
   );
@@ -287,11 +321,12 @@ function PortfolioTable({ data, rows, lead, selected, onSelect, detailPhase }: {
     next.focus();
     onSelect(next.dataset.key ?? "");
   };
+  const fade = useEdgeFade<HTMLDivElement>();
   if (!rows.length) return <EmptyPanel size="compact" icon={null} announce={!!detailPhase}
     title={detailPhase === "checking" ? "Checking shared commitments…" : detailPhase === "unavailable"
       ? "Could not confirm current shared commitments." : "Nothing is shared into this portfolio yet."} />;
   return (
-    <div class="pf-table-wrap" onKeyDown={onKeyDown as never}>
+    <div class="pf-table-wrap" {...fade} onKeyDown={onKeyDown as never}>
       <table class="tv pf-table">
         <caption class="tb-sr">Shared commitments across {data.projects.length} projects, with waits and risks. Use the up and down arrow keys to move between rows.</caption>
         <thead>
@@ -305,13 +340,13 @@ function PortfolioTable({ data, rows, lead, selected, onSelect, detailPhase }: {
         <tbody>
           {rows.map((r) => (
             <tr key={r.key} class={`${selected === r.key ? "sel" : ""}${r.causes.length || r.exposed ? " pf-risk" : ""}`}>
-              <td>{r.projectName}</td>
+              <td class="pf-c-project">{r.projectName}</td>
               <td class="tv-c-title"><button type="button" class="tv-open pf-open" data-key={r.key} data-share={r.item.shareId} data-project={r.item.projectId} aria-current={selected === r.key} onClick={() => onSelect(r.key)}>{r.item.title}</button><span class="muted pf-kind">{r.item.kind}</span></td>
               <td class="tv-c-due num">{r.item.due ? shortDay(r.item.due) : "No date"}</td>
               <td><Pill kind={r.status === "done" ? "ok" : r.status === "late" ? "danger" : "neutral"}>{r.status === "done" ? "Done" : r.status === "late" ? "Late" : "Open"}</Pill></td>
               {lead && <td>{r.changes.length ? r.changes.map((c) => <Pill kind="warn">{c}</Pill>) : <span class="muted">{data.review ? "No change" : "—"}</span>}</td>}
-              <td>{r.waitsOn.length ? r.waitsOn.join(", ") : <span class="muted">—</span>}</td>
-              <td>{r.blocks.length ? r.blocks.join(", ") : <span class="muted">—</span>}</td>
+              <td>{r.waitsOn.length ? <div class="pf-c-link">{r.waitsOn.join(", ")}</div> : <span class="muted">—</span>}</td>
+              <td>{r.blocks.length ? <div class="pf-c-link">{r.blocks.join(", ")}</div> : <span class="muted">—</span>}</td>
               {lead && (
                 <td>
                   {r.causes.map((c) => (

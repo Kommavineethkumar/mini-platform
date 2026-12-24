@@ -76,7 +76,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | Moldable | Each notebook page the person opened | New page |
 | Recipes | A recipe being written or changed and not saved yet, beside the running and recent ones | New recipe |
 | Board | An open task that is not one of the person's own, which have a row already | New task |
-| Terminal | Each session, as before: they all keep running in one view | New session |
+| Terminal | Each session, by its folder and the program that runs in it, counted when two read the same. They all keep running in one view | New session |
 
 **An app with one thing to show** has its one row, which is all it needs to be switched to: Dashboard, Schedule, Capital, Check-ins, Focus, Remote, Voice, Island and System Monitor each show one screen of the workspace. Vault lists nothing on purpose: leaving it hides what it showed. Portal's conversations are its own list.
 

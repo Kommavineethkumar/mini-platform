@@ -135,25 +135,49 @@ pub(crate) fn publish_project_proposal(tx: &mut Tx<'_>, author: &User, project: 
     publish_project_report(tx, author, project, "Task edit proposal", TASK_PROPOSAL_KIND, content, now)
 }
 
-fn publish_project_report(tx: &mut Tx<'_>, publisher: &User, project: &Project, title: &str, kind: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
-    let title = clean_title(title)?;
-    let found: Vec<(&str, redact::Finding)> =
-        redact::scan(&title).into_iter().map(|f| ("title", f)).chain(redact::scan(content).into_iter().map(|f| ("content", f))).collect();
-    if !found.is_empty() {
-        return Err(secrets_error(&found));
-    }
-    let row = SnapshotRow {
+fn save_new_snapshot(
+    tx: &mut Tx<'_>,
+    actor: &User,
+    row: SnapshotRow,
+    redactions: usize,
+) -> MiniResult<SnapshotRow> {
+    tx.insert_snapshot(&row)?;
+    audit(
+        tx,
+        Some(&row.org_id),
+        Some(actor),
+        "snapshot.create",
+        "snapshot",
+        &row.id,
+        json!({
+            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
+            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": redactions,
+        }),
+    )?;
+    Ok(row)
+}
+
+fn new_project_snapshot_row(
+    tx: &mut Tx<'_>,
+    actor: &User,
+    project: &Project,
+    title: String,
+    kind: &str,
+    content: String,
+    now: i64,
+) -> MiniResult<SnapshotRow> {
+    Ok(SnapshotRow {
         id: new_id("snap"),
         org_id: project.org_id.clone(),
         // An org-visible snapshot is opened by id; no link is ever handed out for this one.
         token_hash: super::hash_token(&random_token()),
         title,
         kind: kind.into(),
-        content: content.to_string(),
+        content,
         visibility: "org".into(),
         workspace_id: Some(project.workspace_id.clone()),
         project_id: Some(project.id.clone()),
-        created_by: publisher.id.clone(),
+        created_by: actor.id.clone(),
         created_at: now,
         expires_at: Retention::of(tx, &project.org_id, now)?.default_expiry(now),
         revoked_at: None,
@@ -163,21 +187,18 @@ fn publish_project_report(tx: &mut Tx<'_>, publisher: &User, project: &Project, 
         revision: 1,
         updated_at: None,
         updated_by: None,
-    };
-    tx.insert_snapshot(&row)?;
-    audit(
-        tx,
-        Some(&row.org_id),
-        Some(publisher),
-        "snapshot.create",
-        "snapshot",
-        &row.id,
-        json!({
-            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
-            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": 0,
-        }),
-    )?;
-    Ok(row)
+    })
+}
+
+fn publish_project_report(tx: &mut Tx<'_>, publisher: &User, project: &Project, title: &str, kind: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+    let title = clean_title(title)?;
+    let found: Vec<(&str, redact::Finding)> =
+        redact::scan(&title).into_iter().map(|f| ("title", f)).chain(redact::scan(content).into_iter().map(|f| ("content", f))).collect();
+    if !found.is_empty() {
+        return Err(secrets_error(&found));
+    }
+    let row = new_project_snapshot_row(tx, publisher, project, title, kind, content.to_string(), now)?;
+    save_new_snapshot(tx, publisher, row, 0)
 }
 
 /// One revision of a PDF under review (Prompt 32): an org-visible, project-scoped `document` snapshot, opened by id
@@ -188,41 +209,8 @@ pub(super) fn publish_document(tx: &mut Tx<'_>, author: &User, project: &Project
     if content.len() > MAX_CONTENT_BYTES {
         return Err(MiniError::invalid(format!("A shared revision is limited to {} KB, PDF and page text together.", MAX_CONTENT_BYTES / 1024)));
     }
-    let row = SnapshotRow {
-        id: new_id("snap"),
-        org_id: project.org_id.clone(),
-        token_hash: super::hash_token(&random_token()),
-        title,
-        kind: "document".into(),
-        content,
-        visibility: "org".into(),
-        workspace_id: Some(project.workspace_id.clone()),
-        project_id: Some(project.id.clone()),
-        created_by: author.id.clone(),
-        created_at: now,
-        expires_at: Retention::of(tx, &project.org_id, now)?.default_expiry(now),
-        revoked_at: None,
-        revoked_by: None,
-        pinned_at: None,
-        pinned_by: None,
-        revision: 1,
-        updated_at: None,
-        updated_by: None,
-    };
-    tx.insert_snapshot(&row)?;
-    audit(
-        tx,
-        Some(&row.org_id),
-        Some(author),
-        "snapshot.create",
-        "snapshot",
-        &row.id,
-        json!({
-            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
-            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": 0,
-        }),
-    )?;
-    Ok(row)
+    let row = new_project_snapshot_row(tx, author, project, title, "document", content, now)?;
+    save_new_snapshot(tx, author, row, 0)
 }
 
 pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: SnapshotIn, public_url: Option<&str>) -> MiniResult<Value> {
@@ -339,19 +327,7 @@ fn create_at_id(
         updated_at: None,
         updated_by: None,
     };
-    tx.insert_snapshot(&row)?;
-    audit(
-        tx,
-        Some(&org.id),
-        Some(user),
-        "snapshot.create",
-        "snapshot",
-        &row.id,
-        json!({
-            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
-            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": redactions,
-        }),
-    )?;
+    let row = save_new_snapshot(tx, user, row, redactions)?;
     let path = format!("/portal/v1/snapshots/{token}");
     Ok(json!({
         "snapshot": meta(tx, &row)?,

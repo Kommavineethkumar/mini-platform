@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
-import { changeMessage, GIVE_UP_MS, LOST_MS, MESSAGES_KEY, MESSAGES_MAX, messageLine, readMessages, RETRY_MS, spokenOf, unheard, unheardCount, UNHEARD_MAX, updateMessages, type BoxStore, type VoiceMessage } from "../src/core/messages";
+import { changeMessage, GIVE_UP_MS, LOST_MS, MESSAGES_KEY, MESSAGES_MAX, messageLine, readMessages, RETRY_MS, SHOWN_FIRST, shownFirst, spokenOf, unheard, unheardCount, UNHEARD_MAX, updateMessages, type BoxStore, type VoiceMessage } from "../src/core/messages";
 import { AT_ONCE, Messenger, type MessengerDeps } from "../src/session/messenger";
 import worker from "../src/worker";
 
@@ -206,5 +206,19 @@ describe("voice.message.v1", () => {
   it("is declared: a worker action, and its words expire with transcripts", () => {
     expect(manifest.actions.find((a) => a.id === "voice.message.v1")).toMatchObject({ handler: "worker", sideEffect: "local" });
     expect(manifest.retention).toContainEqual({ prefix: MESSAGES_KEY, class: "transcripts" });
+  });
+});
+
+describe("the messages shown at first", () => {
+  const old = (n: number, over: Partial<VoiceMessage> = {}) => msg({ id: `o${n}`, at: 1_000 - n, state: "answered", reply: "Yes.", heard: true, ...over });
+
+  it("are the newest few, with every new or unfinished one however old", () => {
+    const list = [...Array.from({ length: SHOWN_FIRST + 4 }, (_, i) => old(i)), old(90, { heard: false }), old(91, { state: "waiting" })];
+    expect(shownFirst(list).map((m) => m.id)).toEqual(["o0", "o1", "o2", "o3", "o90", "o91"]);
+  });
+
+  it("are all of them when only one would be left out", () => {
+    const list = Array.from({ length: SHOWN_FIRST + 1 }, (_, i) => old(i));
+    expect(shownFirst(list)).toHaveLength(SHOWN_FIRST + 1);
   });
 });
