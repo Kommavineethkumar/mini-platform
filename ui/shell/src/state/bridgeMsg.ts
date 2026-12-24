@@ -58,7 +58,8 @@ export type AppMessage =
   | { type: "sidebar.shows"; id: string | null }
   /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
   | { type: "shared.show"; item: SharedItem | null }
-  | { type: "shared.did"; words?: string }
+  /** The person changed the item on show, or the one named here (a row of a list). */
+  | { type: "shared.did"; words?: string; item?: SharedItem }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
@@ -380,8 +381,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
-      const words = parseDid(d.words);
-      return { type: "shared.did", ...(words ? { words } : {}) };
+      const words = parseDid(d.words), item = d.item === undefined ? undefined : parseSharedItem(d.item);
+      return item === null ? null : { type: "shared.did", ...(words ? { words } : {}), ...(item ? { item } : {}) };
     }
     case "ui/engineAction": {
       const request = parseEngineAction(d);

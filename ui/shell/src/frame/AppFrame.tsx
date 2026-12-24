@@ -716,7 +716,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
         case "shared.did": // also from a view just put aside: its save can end after that
-          sharedDid(it.id, msg.words);
+          sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
