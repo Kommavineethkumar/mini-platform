@@ -19,7 +19,7 @@ type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop";
 
 export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpen }: { data: TripOut; tab: Tab; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void }) {
   const { trip, packing } = data, { shared } = trip, { fixed } = desk;
-  const costs = useTripCosts(data, !sharing), tab: Tab = asked === "costs" && costs === null ? "plan" : asked;
+  const costs = useTripCosts(data, !sharing, asked === "costs"), tab: Tab = asked === "costs" && costs === null ? "plan" : asked;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const made = useRef<Made | undefined>(undefined);

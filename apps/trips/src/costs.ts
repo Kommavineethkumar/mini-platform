@@ -35,8 +35,9 @@ export function costOf(b: BookingOut, today: string, people: readonly Someone[] 
   return { what: b.title, ...(b.from && b.from <= today ? { date: b.from } : {}), ...(by ? { paidBy: by.you ? "me" : by.name } : {}) };
 }
 
-/** The costs of one trip. Null without Shared costs, undefined until that is known. Outside a team (`alone`), a team's groups stay out of sight. */
-export function useTripCosts(data: TripOut, alone: boolean): TripCosts | null | undefined {
+/** The costs of one trip. Null without Shared costs, undefined until that is known. They are read only while they are `shown`. Outside a team
+ *  (`alone`), a team's groups stay out of sight. */
+export function useTripCosts(data: TripOut, alone: boolean, shown: boolean): TripCosts | null | undefined {
   const here = useHere(APP), { trip, today, people = [] } = data;
   const [state, setState] = useState<Pick<TripCosts, "group" | "latest" | "error">>({ group: undefined, latest: [], error: "" });
   const turn = useRef(0);
@@ -51,14 +52,14 @@ export function useTripCosts(data: TripOut, alone: boolean): TripCosts | null | 
       if (mine === turn.current) setState((s) => ({ ...s, error: explain(e) }));
     }
   }, [trip.id, alone]);
-  // Another app's changes are not announced here. The costs are read again whenever the person comes back to this pane.
+  // Another app's changes are not announced here. The costs are read when the tab opens, and whenever the person comes back to it.
   useEffect(() => {
-    if (!here) return;
+    if (!here || !shown) return;
     void reload();
     const again = () => void reload(), offs = [mini.on("visibility", (visible) => { if (visible) again(); }), mini.on("context", again)];
     window.addEventListener("focus", again);
     return () => { turn.current++; window.removeEventListener("focus", again); for (const off of offs) off(); };
-  }, [here, reload]);
+  }, [here, shown, reload]);
   if (!here) return here === undefined ? undefined : null;
   const show = (params: Record<string, unknown>) => mini.ui.openView({ app: APP, view: "main", params });
   const forTrip = { id: trip.id, name: trip.name, people: people.filter((p) => !p.you).map((p) => p.name) };
