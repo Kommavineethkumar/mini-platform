@@ -62,6 +62,13 @@ describe("one task", () => {
   });
 });
 
+describe("eventShare", () => {
+  it("is a title, the words as notes and the way back, with no day or time", () => {
+    expect(eventShare("Dinner on Friday", "At eight.", chatBack("c1"))).toEqual({ intent: "create.event", data: { title: "Dinner on Friday", notes: "At eight.", back: chatBack("c1") } });
+    expect(eventShare("Dinner", "Dinner")).toEqual({ intent: "create.event", data: { title: "Dinner" } });
+  });
+});
+
 describe("the apps and the chat", () => {
   it("knows an app by its actions, and says nothing while there is no list", () => {
     expect([appHere([{ appId: "a" }], "a"), appHere([{ appId: "a" }], "b"), appHere([], "a"), appHere(undefined, "a")]).toEqual([true, false, undefined, undefined]);
