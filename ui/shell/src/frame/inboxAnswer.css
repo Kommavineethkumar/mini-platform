@@ -1,0 +1,14 @@
+/* An inbox row opened to be answered: under the row's own line, the whole width of the panel. */
+.inbox-row.answering { flex-wrap: wrap; background: var(--hover); }
+.inbox-answer { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-05) var(--sp-05) var(--sp-05); font-size: var(--fs-body); outline: none; }
+.inbox-answer p, .inbox-lines { margin: 0; overflow-wrap: anywhere; }
+/* A long comment scrolls here, so the box and its button stay in sight. */
+.inbox-quote { max-height: 9rem; overflow-y: auto; white-space: pre-wrap; }
+.inbox-lines { display: grid; gap: var(--sp-1); }
+.inbox-lines dt { font-size: var(--fs-meta); color: var(--muted); }
+.inbox-lines dd { margin: 0; }
+.inbox-says { font-size: var(--fs-meta); color: var(--muted); }
+.inbox-notice { font-size: var(--fs-sm); color: var(--warn-ink); }
+.inbox-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
+.inbox-foot > :first-child:not(:only-child) { margin-right: auto; }
+.inbox-said { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); max-width: 150px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ok-ink); }

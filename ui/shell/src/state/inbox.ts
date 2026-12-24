@@ -67,10 +67,10 @@ export async function refreshInbox(): Promise<void> {
 /**
  * `POST /orgs/{org}/notifications/{id}/read` for every unread notification about the same work as `key` (one row of the
  * inbox). They are marked read at once; any the portal refuses are put back. Read state lives on the portal, so it holds
- * across reopen, reconnect and other devices.
+ * across reopen, reconnect and other devices. `only`: the keys the person saw; one that arrived after that stays unread.
  */
-export async function markInboxRead(key: string): Promise<void> {
-  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null);
+export async function markInboxRead(key: string, only?: ReadonlySet<string>): Promise<void> {
+  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && (!only || only.has(i.key)));
   if (!unread.length) return;
   const at = Date.now();
   let next = inboxItems.peek();
