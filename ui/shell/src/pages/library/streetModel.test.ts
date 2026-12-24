@@ -114,7 +114,7 @@ describe("a shop's state", () => {
     expect(shopOf(entry({ name: "Focus", capabilities: [] }), TREE).touch).toEqual([]);
     expect(shopOf(entry({ name: "Focus" }), TREE).touch).toBeNull();
     // The host's catalogue keeps the list in the manifest.
-    expect(shopOf(entry({ name: "Focus", manifest: { capabilities: [{ id: "storage.kv", reason: "Keep sessions" }] } as never }), TREE).touch?.[0]?.title).toBe("Its own storage");
+    expect(shopOf(entry({ name: "Focus", manifest: { capabilities: [{ id: "storage.kv", reason: "Keep sessions" }] } } as never), TREE).touch?.[0]?.title).toBe("Its own storage");
   });
 
   it("says where it stands in a line for its door", () => {
