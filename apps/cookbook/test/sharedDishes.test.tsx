@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, params: undefined as ((p: unknown) => void) | undefined, show: vi.fn(), refuse: null as string | null,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", () => {
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
-    call, typed: () => ({ call }), on, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
+    call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: (fn: (p: unknown) => void) => { h.params = fn; return () => {}; }, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
     shared: { show: h.show, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
@@ -48,7 +48,7 @@ const dish = (id: string, more = {}, by = "Asha"): Promise<void> => put("dishes"
 const wish = (id: string, who: string): Promise<void> => put("dishes", wishKey(id, who.toLowerCase()), { name: who }, who.toLowerCase());
 const rows = (): string[] => [...document.querySelectorAll("[data-dish]")].map((r) => { const at = r.querySelector(".wished"); return [r.querySelector(".words")?.textContent, [...(at?.childNodes ?? [])].filter((n) => !(n as Element).classList?.contains("faces")).map((n) => n.textContent).join("")].filter(Boolean).join(": "); });
 const own = async (): Promise<string[]> => (await run<{ dishes: { name: string }[] }>("cookbook.dishes.search.v1", {})).dishes.map((d) => d.name);
-async function open(side?: "Yours" | "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); if (side) await press(side); }
+async function open(side?: "Yours" | "Shared"): Promise<void> { await act(async () => { render(<App />, root); }); await settle(); if (side) await press(side === "Shared" ? "Flat 4" : side); }
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
@@ -62,7 +62,7 @@ describe("whose dishes", () => {
     team.say({ ...team.scope(), kind: "personal" });
     await run("cookbook.dish.add.v1", dal);
     await open();
-    expect(has("Shared")).toBe(false);
+    expect(has("Flat 4")).toBe(false);
     await press("More for Dal");
     expect(has("Share with the team")).toBe(false);
     expect(team.state.opened).toEqual([]);
@@ -118,6 +118,18 @@ describe("whose dishes", () => {
     expect(text()).toContain("No dishes yet");
     expect(h.show.mock.calls.every(([what]) => what === null)).toBe(true);
   });
+  it("opens what the launcher or a widget names, on the side it belongs to", async () => {
+    const mine = await run<{ dish: { id: string } }>("cookbook.dish.add.v1", { name: "Onion tart", steps: ["Bake it."] });
+    await dish("a1");
+    await open("Yours");
+    const on = (e: HTMLElement): boolean => e.matches("[aria-selected=true], [aria-checked=true], [aria-pressed=true]");
+    const go = async (params: object) => { await act(async () => { h.params?.(params); }); await settle(); };
+    await go({ shared: "dish:a1" }); expect(text()).toContain("Wash the lentils.");
+    await go({ dish: mine.dish.id }); expect(text()).toContain("Bake it."); await press("All dishes"); expect(rows()).toEqual(["Onion tart"]);
+    await go({ shared: "shopping" }); expect(on(find("Flat 4"))).toBe(true);
+    await go({ tab: "shopping" }); expect(on(find("Yours"))).toBe(true);
+    await go({ shared: "no such thing" }); expect(text()).not.toContain("Wash the lentils.");
+  });
   it("opens one from a teammate's link, and says when it is gone", async () => {
     await dish("a1");
     await open("Yours");
@@ -149,7 +161,7 @@ describe("saying what one would like", () => {
   });
   it("puts it first for whoever plans the shared week, and is met once it is planned", async () => {
     await run("cookbook.dish.add.v1", { name: "Apple pie" }); await dish("a1"); await dish("a2", { name: "Beans" }); await wish("a1", "Asha");
-    await open(); await press("This week"); await press("Shared"); await press("Plan something for tomorrow");
+    await open(); await press("This week"); await press("Flat 4"); await press("Plan something for tomorrow");
     expect([...document.querySelectorAll("[role=option] .words")].map((e) => e.textContent)).toEqual(["Dal", "Beans", "Apple pie"]);
     await press("Dal");
     expect(text()).not.toContain("sees this dish as it is now");
@@ -166,7 +178,7 @@ describe("saying what one would like", () => {
     const id = team.all("dishes")[0]?.id.slice(2) ?? "";
     await wish(id, "Asha");
     await press("Yours"); await press("More for Dal"); await press("Plan for a day"); await press("Shared week"); await press("Add to plan");
-    await press("Shared");
+    await press("Flat 4");
     expect(rows()).toEqual(["Dal: Planned for today"]);
   });
 });
@@ -212,7 +224,7 @@ describe("when the dishes cannot be changed or reached", () => {
     expect(text()).toContain("You are offline. Share it when you are back online.");
     expect((find("Share 1 dish") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { team.setStatus("live"); }); await settle();
-    team.state.refuse = Object.assign(new Error("entry refused"), { code: "collab_forbidden" });
+    team.state.refuse = Object.assign(new Error("entry refused"), { code: "x", collabCode: "collab_forbidden" });
     await press("Share 1 dish");
     expect(text()).toContain("You can look at this cookbook but not change it.");
     expect(await own()).toEqual(["Dal"]);

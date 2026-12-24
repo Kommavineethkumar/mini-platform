@@ -144,7 +144,7 @@ describe("the panel's words", () => {
   it("speaks of the hallway its own way, and says when nothing was carried", () => {
     const empty = { notes: 0, results: 0, replies: 0, messages: 0 };
     const hall = carryingLines({ room: HALLWAY, here: empty, shared: empty, brought: [] });
-    expect(hall.lead).toBe("In the hallway, this run read only what belongs to no room.");
+    expect(hall.lead).toBe("Outside your rooms, this run read only what belongs to no room.");
     expect(hall.lines.map((l) => l.text)).toEqual(["Nothing from memory or earlier in this chat."]);
   });
 });

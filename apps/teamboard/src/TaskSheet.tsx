@@ -2,12 +2,13 @@ import { bare, boardDoneColumn, reviewMoveReason } from "./core";
 import { Fragment, type ComponentChildren } from "preact";
 import { mergeText, mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
+import { pickName } from "./boardPeople";
 import { buildTaskPrompt } from "./handoff";
 import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, DateField, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed } from "@mini/kit";
+import { Avatar, BotAvatar, Button, DateField, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed, useBringUp } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, isEmptyValue, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -35,6 +36,7 @@ import { useHandOver } from "./HandOver";
 import { ViaPill } from "./ViaPill";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
 import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick";
+import { taskFocus, taskShare } from "./sendTo";
 import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 import type { DeletedTask, PersonalHeld } from "./personal";
@@ -798,7 +800,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
   const kind = assigneeKind(task);
   const humanAssignees = people.flatMap((p) => {
     const value = userAddress(p.id);
-    return value ? [{ value, label: p.id === meId ? `${p.name} (you)` : p.name, email: typeof p.email === "string" ? p.email.trim() : "" }] : [];
+    return value ? [{ value, label: pickName(p, meId), email: typeof p.email === "string" ? p.email.trim() : "" }] : [];
   });
   const labelKey = (label: string) => label.trim().toLowerCase();
   const contactsByLabel = new Map<string, string[]>();
@@ -863,11 +865,16 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
     // Unsaved edits are not left behind: the sheet asks, as Close does.
     requestLeave(() => { retire(); onMoveTo(nextColumn.id); });
   }) } : null;
+  const bringUp = useBringUp(mini);
   const copyTitle = () => {
     closeSheetMenu();
     const text = task.title;
     if (!navigator.clipboard?.writeText) { mini.ui.toast("Copying is not available here."); return; }
     navigator.clipboard.writeText(text).then(() => mini.ui.toast("Task title copied"), () => mini.ui.toastError("Could not copy the task title."));
+  };
+  /** Hands the task to the app the person picks. Mini's own chooser says what became of it. */
+  const passOn = async (request: Parameters<typeof mini.intents.send>[0]) => {
+    try { await mini.intents.send(request); } catch (e) { mini.ui.toastError(explain(e)); }
   };
   const moreButton = !discard
     ? <IconButton icon="more" label="More task actions" haspopup="menu" expanded={!!sheetMenu}
@@ -889,10 +896,17 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
           }}>Draft proposal with Agent</MenuItem>}
           {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
           {canEdit && onDuplicate && <MenuItem icon="plus" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => onDuplicate(task)); }}>Duplicate task</MenuItem>}
+          {task.column !== boardDoneColumn(data.board) && <MenuItem icon="clock" onClick={() => { closeSheetMenu(); void passOn({ intent: "focus.start", data: taskFocus(task) }); }}>Start a focus block</MenuItem>}
+          <MenuItem icon="send" sub={dirty ? "As last saved" : undefined} onClick={() => { closeSheetMenu(); void passOn({ intent: "share.text", choose: true, data: taskShare(task, data.board, today) }); }}>Send to…</MenuItem>
+          {bringUp.can && <MenuItem icon="users" onClick={() => {
+            closeSheetMenu();
+            bringUp.ask({ text: task.title, from: { app: "dev.mini.teamboard", label: "Board", params: { task: task.id } } }, { ...sheetMenu, up: true });
+          }}>Bring up in a meeting…</MenuItem>}
           {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="play" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}
+      {bringUp.menu}
       <Sheet label={`Task: ${task.title}`} width={480} onClose={close}
         title={<span class="sheet-title-box" data-title={title}>
           {/* A long title wraps and stays readable; it is still one line of text, so Enter and pasted line breaks add none. */}

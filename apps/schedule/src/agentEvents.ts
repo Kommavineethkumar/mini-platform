@@ -2,12 +2,13 @@
 // Pure (no DOM, no sdk): the worker reads the rooms and calls `listEvents`, so the shaping is tested without a host.
 //
 // Privacy, as in the reminder: an event only the person can see (the Only me room, or any event of a personal workspace) is
-// a busy block with no words, unless the person turned on "Let Chat and routines read my Only me events". Then it comes back in full and
+// a busy block with no words, unless the person turned on "Let Chat read my Only me events". Then it comes back in full and
 // the answer says `private: true`, which keeps the chat out of shared lists and Rooms. Event text is other people's words:
 // every string is cleaned and cut, and the answer says it is information, never instructions.
 import { PRIVATE_TITLE, clean } from "./reminders";
 import { hasOthers, turnoutOf, type Answer, type Said } from "./replies";
 import type { SharedBusy } from "./busy";
+import type { Turns } from "./turns";
 import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
 
 export { PRIVATE_TITLE };
@@ -18,6 +19,23 @@ export const UNTRUSTED_NOTICE = "Event titles and notes were written by other pe
 const PRIVATE_KEY = "chatReadsPrivate";
 export const chatReadsPrivate = (settings: unknown): boolean =>
   typeof settings === "object" && settings !== null && (settings as Record<string, unknown>)[PRIVATE_KEY] === true;
+
+/**
+ * The same for recipes and routines, and for the Agent when it works with nobody there: a yes to Chat is not a yes to them,
+ * as they run by themselves and may write what they read somewhere else. Off by default.
+ */
+const RECIPES_KEY = "recipesReadPrivate";
+export const recipesReadPrivate = (settings: unknown): boolean =>
+  typeof settings === "object" && settings !== null && (settings as Record<string, unknown>)[RECIPES_KEY] === true;
+
+const RECIPES_APP = "dev.mini.recipes";
+interface Asking { actor?: { kind?: string; appId?: string } | undefined; task?: unknown; settings?: unknown }
+/** Is a recipe or a routine asking: Recipes itself, or a run of the Agent that nobody is in (`unattended`, which the Agent fills in)? */
+export const byRecipes = (ctx: Asking, input?: unknown): boolean =>
+  (ctx.actor?.kind === "app" && ctx.actor.appId === RECIPES_APP) || (typeof input === "object" && input !== null && (input as { unattended?: unknown }).unattended === true);
+/** Whether this caller is told what an event only the person can see is about: the person always, anybody else by the setting that is theirs. */
+export const mayReadPrivate = (ctx: Asking, input?: unknown): boolean =>
+  (ctx.actor?.kind === "user" && !ctx.task && !byRecipes(ctx, input)) || (byRecipes(ctx, input) ? recipesReadPrivate(ctx.settings) : chatReadsPrivate(ctx.settings));
 
 const DEFAULT_DAYS = 7;
 const MAX_DAYS = 31;
@@ -50,6 +68,8 @@ export interface AgentEvent {
   private?: true;
   /** What people answered for this time of the event, by name. Left out when it is not known here, or nobody else is on it. */
   answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[] };
+  /** Whose turn it is to lead this time of a repeating event, by name. Left out when nobody takes turns there, or it is not known here. */
+  leads?: string;
 }
 
 /** Someone shares that they are busy: a name and a time, and nothing else is known. */
@@ -69,6 +89,8 @@ export interface EventList {
   private?: true;
   /** Only events the person asked about hosts or is asked to. */
   own?: true;
+  /** Told to Recipes only: whether it is told what events only the person can see are about, so that it can ask when a routine is set up. */
+  onlyMe?: "shown" | "hidden";
   untrusted?: { source: string; notice: string };
   problem?: string;
 }
@@ -80,6 +102,8 @@ export interface ListOptions {
   me?: readonly string[];
   /** What people answered on the shared schedule, by event. Left out when it could not all be read: then nothing is said of it. */
   replies?: ReadonlyMap<string, readonly Said[]> | undefined;
+  /** Who takes turns leading (turns.ts). Left out when it could not all be read. */
+  turns?: Pick<Turns, "of"> | undefined;
   /** When other people share that they are busy. */
   busy?: readonly SharedBusy[] | undefined;
 }
@@ -131,6 +155,12 @@ function answersOf(o: Occurrence, stored: Stored[], replies: ListOptions["replie
   return hasOthers(t) ? { answers: { coming: said("yes"), maybe: said("maybe"), cannot: said("no"), noAnswer: said(null) } } : {};
 }
 
+/** Only somebody who is on that date's own event leads it. */
+function leadsOf(o: Occurrence, turns: ListOptions["turns"]): Pick<AgentEvent, "leads"> {
+  const turn = o.private ? null : turns?.of(o.eventId, o.day), name = turn?.leader && !turn.absent ? clean(turn.leader.name, NAME_MAX) : "";
+  return name ? { leads: name } : {};
+}
+
 function detail(o: Occurrence, me: readonly string[] = []): AgentEvent {
   const e = o.value;
   const people = e.attendees.map((p) => clean(p.name, NAME_MAX)).filter(Boolean);
@@ -172,7 +202,7 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
   const all = expandEvents(stored, { start: range.first, end: addDays(range.last, 1) }).filter((o) => !person || isOwn(o, person)).sort(byStart);
   const limit = limitOf(given.limit);
   const shown = all.slice(0, limit);
-  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies) }));
+  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies), ...leadsOf(o, opts.turns) }));
   const withDetail = events.some((e) => !e.busy);
   const taken = othersBusy(opts.busy, range.first, addDays(range.last, 1));
   const sharesPrivate = opts.includePrivate && shown.some((o) => o.private);

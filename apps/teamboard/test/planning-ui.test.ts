@@ -15,7 +15,7 @@ const sdk = vi.hoisted(() => {
   const kv = new Map<string, unknown>();
   const handlers = new Map<string, Set<(e: any) => void>>();
   return {
-    kv, handlers,
+    kv, handlers, openShared: [] as ((key: string) => void)[],
     mini: {
       context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
       view: { id: "main", params: undefined as unknown, slot: "full-page" },
@@ -24,6 +24,7 @@ const sdk = vi.hoisted(() => {
         set: vi.fn(async (key: string, value: unknown) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
       },
       ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
+      shared: { onOpen: (cb: (key: string) => void) => { sdk.openShared.push(cb); return () => { sdk.openShared.splice(sdk.openShared.indexOf(cb), 1); }; } },
       on: (type: string, cb: (e: any) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
         must(handlers.get(type), "handlers.get(type)").add(cb);
@@ -196,6 +197,25 @@ beforeEach(() => {
   installPortal();
 });
 afterEach(() => { render(null, host); sdk.kv.clear(); sdk.handlers.clear(); vi.clearAllMocks(); });
+
+it("opens the task a teammate's link names, here or on its own project's board, and says when it is not there", async () => {
+  await mount();
+  const open = async (key: string) => { await act(async () => { sdk.openShared[0]?.(key); }); await flush(); };
+  await open("task:a4");
+  await vi.waitFor(() => { if (!sheet()) throw new Error("not open yet"); }, { timeout: 5000 });
+  expect([...must(sheet()).querySelectorAll<HTMLInputElement>("input, textarea")].map((x) => x.value)).toContain("Loose task");
+  const impl = must(sdk.mini.portal.request.getMockImplementation());
+  sdk.mini.portal.request.mockImplementation(async (a: string, m: string, p: string, b?: unknown) => {
+    if (/tasks\/far$/.test(p)) return { task: mk("far", "Elsewhere", "todo", 1, { projectId: "prj_2" }) };
+    if (/tasks\/gone$/.test(p)) throw portalError("not_found", "No task");
+    return impl(a, m, p, b);
+  });
+  await open("task:far");
+  expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ view: "main", params: { task: "far" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } });
+  expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
+  for (const key of ["task:gone", "board:b1", "task:../a1"]) await open(key);
+  expect(sdk.mini.ui.toastError).toHaveBeenCalledTimes(3);
+});
 
 // ---------------------------------------------------------------- milestones
 
