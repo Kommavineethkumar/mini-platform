@@ -69,8 +69,9 @@ export interface TeamAppsUi {
 /**
  * `open` is the app on the working screen, and `viewing` the one that is looked at as a teammate sees it. `onOwn` opens the person's
  * own project that `is` names, with what the team said, and answers false when that project is not on this device.
+ * `looking` is an app of their own that they asked to see as the team does, with the comments on it.
  */
-export function useTeamApps(host: TeamHost, open: string | undefined, viewing: string | null, view: (key: string | null) => void, onOwn: (is: (projectId: string) => boolean) => Promise<boolean>): TeamAppsUi {
+export function useTeamApps(host: TeamHost, open: string | undefined, viewing: string | null, view: (key: string | null) => void, onOwn: (is: (projectId: string) => boolean) => Promise<boolean>, looking: string | null = null): TeamAppsUi {
   const [team, setTeam] = useState<TeamApps | null>(null);
   const [, redraw] = useState(0);
   const [seen, setSeen] = useState<Record<string, number>>({});
@@ -106,7 +107,7 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   // A key is a teammate's word: the view looks it up in the list, and says so when the app is not there.
   useEffect(() => host.shared?.onOpen((k) => { if (TEAM_KEY.test(k)) view(k); }), [host]);
   // One's own app is opened to be worked on, not to be looked at, wherever it was pressed.
-  const mine = Boolean(viewing && item?.mine);
+  const mine = Boolean(viewing && viewing !== looking && item?.mine);
   useEffect(() => {
     if (!mine || !team || !viewing) return;
     let gone = false;
