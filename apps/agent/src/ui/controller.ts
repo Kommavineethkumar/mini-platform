@@ -14,6 +14,7 @@ import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
+import { answerParam } from "../core/usedIn";
 import { SEAM_CHAT_GONE, SEAM_ITEM_GONE, seamItemOf, showSeamItem } from "./chatPlace";
 import type { ProjectDraftReview } from "./ProjectDraftChoice";
 import type { ReviewFixOutcome } from "./PlanReviewCards";
@@ -2572,7 +2573,7 @@ export class Controller {
             if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
-            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
+            if (shown && this.state.conv?.id === id) { this.showAnswer(args.params); this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
         } else if (parseReplayRunLaunch(args.params)) {
@@ -8994,6 +8995,12 @@ export class Controller {
     await this.changeKeptAnswers((l) => dropAnswer(l, was));
     const { chat, item, text, at } = was;
     this.offerUndo("Removed from kept answers", () => this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text, at })));
+  }
+
+  /** Opened from "Used in" (view param `answer`, core/usedIn.ts): the thread of the chat on screen goes to that answer. */
+  showAnswer(params: unknown): void {
+    const at = answerParam(params);
+    if (at && this.state.conv?.id === at.chat) this.set({ keptOpen: at });
   }
 
   /** Open the chat a kept answer is in; the thread then scrolls to it (Chat.tsx). */
