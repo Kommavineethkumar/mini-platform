@@ -10,6 +10,7 @@ import { hintText } from "./CommandMenu";
 import { KIND_NAME } from "./kinds";
 import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
+import type { OrderSide } from "./stacking";
 import { ToolIcon } from "./toolIcons";
 
 /** One row: its words, the key that does the same, and what it does. */
@@ -29,7 +30,7 @@ export interface ContextActs {
   /** Paste with its middle where the menu was opened. */
   paste(): void;
   duplicate(): void;
-  order(side: "front" | "back"): void;
+  order(side: OrderSide): void;
   copyLink(): void;
   remove(): void;
   zoomToSelection(): void;
@@ -56,8 +57,8 @@ const editLabel = (doc: Doc, id: ShapeId): string => {
 /** The rows of one menu in groups, and those that wait behind its "More…". */
 export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
 
-/** The rows for a selection; a view-only board keeps the ones that change nothing. */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean }, a: ContextActs): ContextMenu {
+/** The rows for a selection; a view-only board keeps the ones that change nothing. Opened in Layers (`inList`), there is no "here" to paste. */
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
@@ -74,12 +75,16 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     label: "Change shape…", run: () => {},
     choices: RESHAPE_KINDS.map((k) => ({ label: KIND_NAME[k], shape: k, now: k === kind, run: () => a.reshape(k) })),
   }] : [];
-  return { more: [...change, ...around, ...off, ...same, zoom], groups: [
+  const steps: ContextRow[] = [
+    { label: "Bring forward", keys: "Shift+]", run: () => a.order("forward") },
+    { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
+  ];
+  return { more: [...steps, ...change, ...around, ...off, ...same, zoom], groups: [
     only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : [],
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
       copy,
-      { label: "Paste here", keys: "Mod+V", run: a.paste },
+      { label: o.inList ? "Paste" : "Paste here", keys: "Mod+V", run: a.paste },
       { label: "Duplicate", keys: "Mod+D", run: a.duplicate },
     ],
     [

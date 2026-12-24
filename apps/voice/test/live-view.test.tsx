@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
+import { stillHeard } from "../src/core/errors";
 import { readSettings } from "../src/core/settings";
 import type { Host } from "../src/platform/host";
 import { Main, meterScale } from "../src/ui/Main";
@@ -34,7 +35,7 @@ function fakeHost(agent: boolean | null = true): Host {
     packs: async () => { throw new Error("no packs"); },
     pack: async () => { throw new Error("no packs"); },
     browserVoice: false,
-    forgetRecent: async () => {},
+    forgetRecent: async () => {}, forgetOne: async () => null, putBackOne: async () => {},
     ...extra.host,
   };
 }
@@ -242,6 +243,33 @@ describe("Live screen at rest", () => {
     const talk = el.querySelector('[data-mini-region="talk"]');
     expect(talk?.textContent).toContain("Works while Mini is the active window.");
     expect(talk?.querySelector("[title]")?.getAttribute("title")).toContain("Wayland does not allow it.");
+  });
+});
+
+describe("a card for something that can be tried again", () => {
+  const press = async (el: HTMLElement, text: string) => { await act(async () => { must(buttonByText(el, text)).click(); }); };
+  const heardCalls = () => { const calls: unknown[][] = []; voice.call = async (...a: unknown[]) => { calls.push(a); return { ok: true }; }; return calls; };
+  it("sends words that did not go out again as they are, or lets the person say them again", async () => {
+    const calls = heardCalls();
+    const el = await mount({ phase: "error", face: "error", heard: "Book the small room at 3", error: { kind: "send", message: "Could not hand that to the Agent." } });
+    expect(el.textContent).toContain("Book the small room at 3");
+    calls.length = 0; // it asked for all of the words, for Copy words
+    await press(el, "Send again");
+    await press(el, "Say it again");
+    expect(calls).toEqual([["retry"], ["orb"]]);
+  });
+  it("offers Say it again beside Try again only while the recording is still there", async () => {
+    const calls = heardCalls();
+    const error = { kind: "transcribe" as const, message: "The speech provider took too long." };
+    const el = await mount({ phase: "error", face: "error", error: stillHeard(error) });
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain("Voice still has what you said, for 5 minutes");
+    await press(el, "Try again");
+    await press(el, "Say it again");
+    expect(calls).toEqual([["retry"], ["orb"]]);
+    await act(() => render(null, el)); el.remove();
+    const gone = await mount({ phase: "error", face: "error", error });
+    expect(buttonByText(gone, "Try again")).toBeDefined();
+    expect(buttonByText(gone, "Say it again")).toBeUndefined();
   });
 });
 

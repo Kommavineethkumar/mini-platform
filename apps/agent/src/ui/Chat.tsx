@@ -1,9 +1,9 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
@@ -12,6 +12,7 @@ import type { ChatFilter, Controller, UiState } from "./controller";
 import { pageStarters, type PageStarter } from "./composerAdd";
 import { foreignRunWords } from "./uiState";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
+import { UnreadReply } from "./UnreadReply";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
@@ -34,6 +35,7 @@ import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { JumpToLatest } from "./JumpToLatest";
 import { RunPreview } from "./Porthole";
 import { FindInChat } from "./FindInChat";
+import { keptWords } from "./keptWords";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
@@ -93,15 +95,28 @@ function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: bo
   );
 }
 
+/** Edits closed before they were sent, by chat and message. */
+const unsentEdits = keptWords<string>();
+
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
 const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay, menu, forkBlocked }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean; /** The ⋯ menu (Copy, Fork from here) is offered. */ menu?: boolean; /** Why Fork from here waits, when it does. */ forkBlocked?: string }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(it.text);
   const [busy, setBusy] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
+  const editKey = `${c.state?.conv?.id ?? ""}/${it.id}`;
+  // Cancel, Escape, or a run that starts closes the box; what was changed in it is there when it opens again.
+  const [restored, setRestored] = useState(false);
+  const noteId = useId();
+  const write = (value: string) => { setText(value); unsentEdits.set(c, editKey, value === it.text || !value.trim() ? undefined : value); };
+  const edit = () => {
+    const kept = unsentEdits.get(c, editKey);
+    setText(kept ?? it.text);
+    setRestored(kept !== undefined);
+    setEditing(true);
+  };
   useEffect(() => {
     if (!editing) return;
-    setText(it.text);
     const el = ta.current;
     if (el) {
       el.focus();
@@ -136,22 +151,23 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     setBusy(true);
     const ok = await c.editAndResend(it.id, text);
     setBusy(false);
-    if (ok) { messageBox()?.focus({ preventScroll: true }); setEditing(false); }
+    if (ok) { unsentEdits.set(c, editKey, undefined); messageBox()?.focus({ preventScroll: true }); setEditing(false); }
   };
   if (editing) {
     return (
       <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {images.length > 0 && <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} />)}</div>}
         {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>}
-        <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
-          onInput={(e) => setText(e.currentTarget.value)}
+        <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" aria-describedby={noteId} rows={3} value={text} disabled={busy}
+          onInput={(e) => write(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
             else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
           }} />
         <div class="msg-edit-acts">
-          <span class="muted">Sends it again from here: the replies after it are replaced.</span>
+          <span id={noteId} class="muted">{restored && "Your unsent edit is back. "}Sends it again from here: the replies after it are replaced.</span>
+          {restored && <LinkButton disabled={busy} onClick={() => { write(it.text); setRestored(false); ta.current?.focus(); }}>Undo my edit</LinkButton>}
           <span style={{ flex: 1 }} />
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
           <Button size="sm" kind="primary" type="submit" disabled={busy || !text.trim()}>{busy ? "Sending…" : "Save & resend"}</Button>
@@ -170,7 +186,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
               <IconButton icon="branch" size={13} label="Branch from this message: try it another way and keep this thread" onClick={() => void c.branchChatFromItem(it.id, { edit: true })} />
             </span>
           )}
-          {canEdit && <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} />}
+          {canEdit && <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={edit} />}
           {menu && <MessageMenu c={c} itemId={it.id} text={it.text} what="message" {...(forkBlocked ? { forkBlocked } : {})} />}
         </span>
       )}
@@ -366,7 +382,7 @@ const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "
 
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
 
-function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
+function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor }: { onArchived?: (cv: ConversationSummary) => void; c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
   // Counts the delete confirmation's loads: what it lists changes its height, so the menu is placed again.
   const [loaded, setLoaded] = useState(0);
@@ -388,6 +404,12 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
     void fn();
     onClose();
   };
+  const archive = async () => {
+    try {
+      await c.archive(cv.id, !cv.archived);
+      if (!cv.archived) onArchived?.(cv);
+    } catch (e) { c.set({ error: e instanceof Error ? e.message : String(e) }); }
+  };
   const choices = s.contexts ?? [];
   return createPortal(
     <>
@@ -402,7 +424,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
             <button type="button" role="menuitem" class="mrow" onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={13} />Export as Markdown</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
-            <button type="button" role="menuitem" class="mrow" onClick={done(() => c.archive(cv.id, !cv.archived))}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={done(archive)}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
             <button type="button" role="menuitem" class="mrow danger" onClick={() => onKind("delete")}><span class="l"><Icon name="trash" size={13} />Delete…</span></button>
           </>
         )}
@@ -481,7 +503,7 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
   );
 }
 
-const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void }) {
+const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
   const sess = s.sessions[cv.id];
@@ -510,11 +532,11 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
         </button>
       )}
       {!renaming && <span class="del"><IconButton icon="more" size={13} label={`Actions for chat ${cv.title}`} haspopup="menu" expanded={!!menu} onClick={() => setMenu({ id: cv.id, kind: "menu" })} /></span>}
-      {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} running={!!sess?.running} anchor={row.current} />}
+      {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} onArchived={onArchived} running={!!sess?.running} anchor={row.current} />}
     </div>
   );
 }, (prev, next) => {
-  if (prev.c !== next.c || prev.cv !== next.cv || prev.onPicked !== next.onPicked) return false;
+  if (prev.c !== next.c || prev.cv !== next.cv || prev.onPicked !== next.onPicked || prev.onArchived !== next.onArchived) return false;
   const id = next.cv.id;
   const prevCur = prev.s.conv?.id === id;
   const nextCur = next.s.conv?.id === id;
@@ -535,6 +557,45 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   }
   return true;
 });
+
+/** How long the note about an archived chat stays, unless the pointer or the keyboard is on it. */
+const ARCHIVED_NOTE_MS = 10_000;
+
+/** Says that a chat was archived, under the list its row left, and puts it back (pinned again, if it was). */
+function ArchivedNote({ c, cv, onDone, onLeave }: { c: Controller; cv: ConversationSummary | undefined; onDone: () => void; /** The note goes with the keyboard on it: focus goes to the chat's row, or near it. */ onLeave: (id: string) => void }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const holds = () => !!el.current?.contains(document.activeElement);
+  useEffect(() => {
+    if (!cv) return;
+    setBusy(false);
+    const timer = setInterval(() => { if (!el.current?.matches(":hover") && !holds()) onDone(); }, ARCHIVED_NOTE_MS);
+    return () => clearInterval(timer);
+  }, [cv]);
+  const undo = async () => {
+    if (!cv || busy) return;
+    setBusy(true);
+    try {
+      await c.archive(cv.id, false);
+      if (cv.pinned) await c.pin(cv.id, true);
+      onLeave(cv.id);
+      onDone();
+    } catch (e) {
+      setBusy(false);
+      c.set({ error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  // The region stays while it is empty, so a screen reader hears the words that arrive in it.
+  return (
+    <div role="status" class="ag-archived-note">
+      {cv && <div ref={el}>
+        <span title={cv.title}>Archived “{cv.title}”</span>
+        <Button size="sm" label={`Undo archiving ${cv.title}`} onClick={() => void undo()}>Undo</Button>
+        <IconButton icon="x" size={12} label="Dismiss" onClick={() => { onLeave(cv.id); onDone(); }} />
+      </div>}
+    </div>
+  );
+}
 
 const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"]];
 
@@ -582,8 +643,13 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const composingNow = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const chatRows = useRovingRows(".row, .hit, .list-head.toggle");
+  // The chat just archived here, as its row was: said at the foot of the list, with Undo.
+  const [archivedNow, setArchivedNow] = useState<ConversationSummary>();
+  // Enter in the search box opens the first match. Pressed before the matches are in, it waits for them (the search it
+  // was pressed for); more typing, or leaving the box, takes it back.
+  const enterFor = useRef<string>();
   const [project, setProject] = useState("");
-  const onSearch = (v: string) => { setQ(v); clearTimeout(timer.current); };
+  const onSearch = (v: string) => { enterFor.current = undefined; setQ(v); clearTimeout(timer.current); };
   const projectKey = (x: ConversationSummary) => x.projectId && x.projectWorkspace ? JSON.stringify([x.projectWorkspace, x.projectId]) : x.project || x.projectId || "";
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
@@ -645,6 +711,44 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const query = q.trim();
   const search = s.search.query === query && s.search.scopeKey === eligibleKey ? s.search : undefined;
   const currentSearch = () => !composingNow.current && search !== undefined && c.state.search === search && searchInput.current?.value.trim() === query;
+  // What a search with no match did not look through, and the way to look there too.
+  const leftOut = filter !== "all" || project ? { why: "Only the chats picked above were searched.", action: "Search all chats" }
+    : !s.showArchived && archived.length ? { why: "Archived chats were not searched.", action: "Search archived chats too" } : undefined;
+  const searchAll = () => {
+    if (filter !== "all") c.setChatFilter("all");
+    setProject("");
+    c.setShowArchived(true);
+    // The button goes as the search starts again: the keyboard goes on in the search box.
+    searchInput.current?.focus();
+  };
+  const openHit = (id: string) => { void c.open(id); onPicked?.(); };
+  useEffect(() => {
+    const top = enterFor.current === query && currentSearch() ? search?.hits : undefined;
+    if (!top) return;
+    enterFor.current = undefined;
+    if (top[0] && document.activeElement === searchInput.current) openHit(top[0].id);
+  }, [search]);
+  const searchKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || composingNow.current || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key === "ArrowDown") {
+      const first = chatRows.current?.querySelector<HTMLElement>(".conv-open, .hit, .list-head.toggle");
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
+    } else if (e.key === "Enter" && query) {
+      e.preventDefault();
+      const top = currentSearch() ? search?.hits : undefined;
+      if (top?.[0]) openHit(top[0].id);
+      else if (!top) enterFor.current = query;
+    }
+  };
+  /** Up from the first row goes back to the search box; everywhere else in the list it is the row above (`useRovingRows`). */
+  const backToSearch = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowUp" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!chatRows.current?.querySelector(".row, .hit, .list-head.toggle")?.contains(e.target as Node) || (e.target as Element).closest("input")) return;
+    e.preventDefault();
+    searchInput.current?.focus();
+  };
   const retrySearch = () => {
     if (!search?.failed || !currentSearch()) return;
     clearTimeout(timer.current);
@@ -657,7 +761,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     list.length > 0 && (
       <>
         <div class="list-head" data-flip-key={`head:${title}`}>{title}</div>
-        {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} />)}
+        {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
       </>
     );
   return (
@@ -672,7 +776,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       </div>
       <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
         <input ref={searchInput} class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} style={{ width: "100%", height: 26 }}
-          onInput={(e) => onSearch(e.currentTarget.value)}
+          onInput={(e) => onSearch(e.currentTarget.value)} onKeyDown={searchKey}
           onCompositionStart={() => { composingNow.current = true; clearTimeout(timer.current); setComposing(true); }}
           onCompositionEnd={(e) => { composingNow.current = false; onSearch(e.currentTarget.value); setComposing(false); }} />
         {(projects.length > 0 || missingProject) && (
@@ -695,7 +799,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           </div>
         )}
       </div>
-      <div ref={chatRows} style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
+      <div ref={chatRows} onKeyDownCapture={backToSearch} style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
         {listRead ? (
           <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
             {listRead.phase === "checking" ? <span role="status">Reading saved chats…</span> : <>
@@ -714,10 +818,13 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           ) : !search || search.hits === null ? (
             <div class="muted" role="status" style={{ fontSize: textPx(12.5), padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
           ) : search.hits.length === 0 ? (
-            <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-15) var(--sp-35)" }}>No chat matches “{query}”.</div>
+            <div class="ag-search-none">
+              <div class="muted" role="status">No chat matches “{query}”.{leftOut && ` ${leftOut.why}`}</div>
+              {leftOut && <Button size="sm" onClick={searchAll}>{leftOut.action}</Button>}
+            </div>
           ) : (
             search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
-              <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) { void c.open(h.id); onPicked?.(); } }}>
+              <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) openHit(h.id); }}>
                 <span class="t">{byId.get(h.id)?.title ?? h.title}</span>
                 {h.excerpt && <span class="s">{h.excerpt}</span>}
               </button>
@@ -740,10 +847,15 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
                 <Icon name={s.showArchived ? "down" : "right"} size={10} />Archived ({archived.length})
               </button>
             )}
-            {s.showArchived && archived.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} />)}
+            {s.showArchived && archived.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
           </>
         )}
       </div>
+      <ArchivedNote c={c} cv={archivedNow && byId.get(archivedNow.id)?.archived ? archivedNow : undefined}
+        onDone={() => setArchivedNow(undefined)} onLeave={(id) => {
+          const rows = chatRows.current;
+          (rows?.querySelector<HTMLElement>(`[data-flip-key="${CSS.escape(id)}"] .conv-open`) ?? rows?.querySelector<HTMLElement>('[tabindex="0"]') ?? searchInput.current)?.focus();
+        }} />
     </nav>
   );
 }
@@ -1149,8 +1261,10 @@ export function Chat({ c }: { c: Controller }) {
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
                   </div>
-                ) : (
+                ) : s.session.running && it.runId === s.session.runId ? (
                   <Skeleton key={it.id} width="50%" />
+                ) : (
+                  <div key={it.id} data-item={it.id} {...later(i)}><UnreadReply c={c} id={it.runId} /></div>
                 ),
               )}
               {/* Where the run is working, live: only once it is in an app, and floating at the edge while scrolled away. */}

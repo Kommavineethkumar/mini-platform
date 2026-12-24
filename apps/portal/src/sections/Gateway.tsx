@@ -327,9 +327,9 @@ function BudgetComparison({ base, current, draft, workspaces }: {
   const budget = (amount: number | null) => amount === null ? "Invalid amount" : amount === 0 ? "No limit" : formatUsd(amount);
   return <Section title="Compare AI budgets" sub="Read-only. This comparison does not apply your draft or show provider settings.">
     {rows.length ? <div style={{ overflowX: "auto" }}>
-      <table aria-label="AI budget comparison" style={{ width: "100%", textAlign: "left" }}>
+      <table class="tbl" aria-label="AI budget comparison">
         <thead><tr><th scope="col">Budget</th><th scope="col">Previously reviewed</th><th scope="col">Saved on Portal</th><th scope="col">Your draft</th></tr></thead>
-        <tbody>{rows.map(r => <tr key={r.id}><th scope="row">{r.name}</th><td>{budget(r.reviewed)}</td><td>{budget(r.saved)}</td><td>{budget(r.amount)}</td></tr>)}</tbody>
+        <tbody>{rows.map(r => <tr key={r.id}><th scope="row" style={{ color: "var(--ink)" }}>{r.name}</th><td>{budget(r.reviewed)}</td><td>{budget(r.saved)}</td><td>{budget(r.amount)}</td></tr>)}</tbody>
       </table>
     </div> : <p>There’s no difference in the budgets shown here.</p>}
   </Section>;
