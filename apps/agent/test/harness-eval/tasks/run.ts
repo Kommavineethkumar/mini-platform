@@ -68,7 +68,7 @@ export async function runTask(task: EvalTask | Job, o: How = {}): Promise<Score>
   } finally { close(); }
 }
 
-async function play(task: Pick<EvalTask, "id" | "says" | "newChatFrom" | "mode" | "options" | "play" | "reaches">, group: Group, w: World, check: (e: Ended) => Check[] | Promise<Check[]>, o: How): Promise<Score> {
+async function play(task: Pick<EvalTask, "id" | "says" | "newChatFrom" | "mode" | "options" | "play" | "helper" | "reaches">, group: Group, w: World, check: (e: Ended) => Check[] | Promise<Check[]>, o: How): Promise<Score> {
   const player = new Player();
   /** A helper is a run of its own, with a script of its own: one player for each, known by the task it was given. */
   const helpers = new Map<string, Player>();
