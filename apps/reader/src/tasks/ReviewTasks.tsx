@@ -7,7 +7,8 @@ import { shownKeys } from "../keys";
 import { didReview } from "../live/useSharedReview";
 import { nextOpen, openComments } from "../looks/model";
 import type { Note, ReviewView } from "../review";
-import { commentLink, type Known, NOT_THERE, type Person, TITLE_MAX, titleOf, whatTheBoardSees } from "./model";
+import type { TaskLife } from "../reviewwork/seam";
+import { commentLink, type Known, type Mark, NOT_THERE, type Person, TITLE_MAX, titleOf, whatTheBoardSees } from "./model";
 import { openWords, resolvedWords, type Show } from "./resolve";
 import { type ReviewTasks as Tasks, useReviewTasks } from "./useReviewTasks";
 
@@ -36,13 +37,15 @@ export interface TasksApi {
   bar(revision: number, onNote: (note: Note) => void): ComponentChildren;
   /** Changes with what the rows say, which can arrive by itself. */
   stamp: string;
-  /** What the team says of the comments; both undefined while that cannot be told. */
+  /** What the team says of the comments; undefined, like the two below, while that cannot be told. */
   known: Known | undefined;
+  /** What a comment says of its task; undefined while that cannot be told. */
+  marks: ((comment: string) => Mark | null) | undefined;
   progress: Progress | undefined;
 }
 
 /** Draws nothing: it keeps the room open, and gives App what the panel and an agent are told. */
-export function ReviewTasks({ view, say, onApi }: { view: ReviewView; say(words: string): void; onApi(api: TasksApi | null): void }) {
+export function ReviewTasks({ view, say, resolves = true, life = null, onApi }: { view: ReviewView; /** Comments can be resolved: `labsReviewMarks` is on. With `labsReviewWork` alone there are only the tasks. */ resolves?: boolean; say(words: string): void; /** How each task stands now (Labs; reviewwork/). */ life?: TaskLife | null; onApi(api: TasksApi | null): void }) {
   const tasks = useReviewTasks(view);
   const [show, setShow] = useState<Show>("open");
   const [unfolded, setUnfolded] = useState(false);
@@ -75,19 +78,20 @@ export function ReviewTasks({ view, say, onApi }: { view: ReviewView; say(words:
   const latest = useRef({ view, resolved });
   latest.current = { view, resolved };
 
-  const progress: Progress | undefined = tasks?.known ? {
+  const progress: Progress | undefined = resolves && tasks?.known ? {
     open, show, setShow, unfolded, setUnfolded, resolved, tasked, at, setAt, leaving,
     step: (revision, back) => nextOpen(listed(revision), view.comments.find((n) => n.id === at), revision, back),
   } : undefined;
   const listed = (revision: number) => openComments(view.comments, (id) => resolved(id) || (show === "untasked" && tasked(id)), revision);
-  const stamp = tasks ? JSON.stringify([tasks.known, tasks.mayMake, tasks.where, show, unfolded, at, trouble, view.comments.map((n) => [n.id, tasks.mark(n.id), tasks.gone(n.id), tasks.done(n.id), tasks.state(n.id)])]) : "";
+  const stamp = tasks ? JSON.stringify([resolves, tasks.known, tasks.mayMake, tasks.where, life?.stamp, show, unfolded, at, trouble, view.comments.map((n) => [n.id, tasks.mark(n.id), tasks.gone(n.id), tasks.done(n.id), tasks.state(n.id)])]) : "";
   useLayoutEffect(() => {
     onApi(tasks && {
       stamp, progress,
       known: tasks.known ? { mark: markOf, done: tasks.done, resolved: resolvedOf } : undefined,
-      row: (note) => <div class="note-foot">
+      marks: tasks.known ? markOf : undefined,
+      row: (note) => !resolves ? <TaskRow view={view} note={note} tasks={tasks} life={life} say={say} /> : <div class="note-foot">
         {tasks.known && <StateLine note={note} tasks={tasks} />}
-        <TaskRow view={view} note={note} tasks={tasks} say={say} />
+        <TaskRow view={view} note={note} tasks={tasks} life={life} say={say} />
         {tasks.mayMake && <Settle note={note} resolved={resolved(note.id)} why={trouble?.id === note.id ? trouble.why : ""} onPress={(row) => void settle(note, !resolved(note.id), row)} />}
       </div>,
       bar: (revision, onNote) => progress && view.comments.length > 0 && <OpenBar progress={progress} notes={view.comments} listed={listed(revision)} revision={revision} onNote={onNote} />,
@@ -136,7 +140,7 @@ function OpenBar({ progress: p, notes, listed, revision, onNote }: { progress: P
 
 interface Draft { title: string; to: Person | null }
 
-function TaskRow({ view, note, tasks, say }: { view: ReviewView; note: Note; tasks: Tasks; say(words: string): void }) {
+function TaskRow({ view, note, tasks, life, say }: { view: ReviewView; note: Note; tasks: Tasks; life: TaskLife | null; say(words: string): void }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
@@ -185,7 +189,7 @@ function TaskRow({ view, note, tasks, say }: { view: ReviewView; note: Note; tas
   return (
     <div class="note-task" ref={root}>
       {form && draft ? <TaskForm note={note} tasks={tasks} draft={draft} busy={busy} why={why} onDraft={setDraft} onGo={() => void go()} onCancel={() => { setDraft(null); setWhy(""); }} />
-        : mark?.is === "made" ? <p class="note-task-made"><Icon name="check" size={13} /><span>{tasks.done(note.id) ? "Task done" : "Task made"}</span><Button size="sm" kind="ghost" busy={opening} label={`Open the task made from ${note.author.name}’s comment`} onClick={() => void open()}>Open</Button></p>
+        : mark?.is === "made" ? <p class="note-task-made">{life?.of(mark.task) ?? <><Icon name="check" size={13} /><span>{tasks.done(note.id) ? "Task done" : "Task made"}</span></>}<Button size="sm" kind="ghost" busy={opening} label={`Open the task made from ${note.author.name}’s comment`} onClick={() => void open()}>Open</Button></p>
           : mark ? <p class="note-status">{by(mark.by)} making a task</p>
             : <>
               {gone && <p class="note-status">{NOT_THERE}</p>}

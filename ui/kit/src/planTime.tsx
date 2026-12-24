@@ -4,16 +4,18 @@
 import { useEffect, useState } from "preact/hooks";
 import { Icon, MenuSep, Popover, Segmented, Skeleton } from "./components";
 import { LENGTHS, LENGTH_LABEL, OFFERED, OPEN_TIME, offerOf, readTimes, slotWords, type Length, type Slot } from "./planTimeModel";
+import type { IconName } from "./icons";
 import "./planTime.css";
 
 export const PLAN_WIDTH = 288;
 const LENGTH_ITEMS = LENGTHS.map((l) => ({ value: l, label: LENGTH_LABEL[l] }));
 
-export function TimesPanel({ at, label, length, onLength, due = "", today, ask, onPick, onForm, onClose }: {
+export function TimesPanel({ at, label, length, onLength, due = "", today, ask, onPick, onForm, also, onClose }: {
   at: { x: number; y: number }; /** What the panel is called: "Plan time for this task". */ label: string; length: Length; onLength: (l: Length) => void;
   /** `YYYY-MM-DD` when the thing is due: what is open before it goes first. */ due?: string; today: string;
   /** Another app's action, or null when it gave no answer that counts. */ ask: (action: string, input: unknown) => Promise<unknown>;
-  onPick: (s: Slot) => void; onForm: (first: Slot | undefined) => void; onClose: () => void;
+  onPick: (s: Slot) => void; onForm: (first: Slot | undefined) => void;
+  /** One more way, below what is said of this one's audience: an event for others. */ also?: { label: string; icon: IconName; run: (first: Slot | undefined) => void } | undefined; onClose: () => void;
 }) {
   // undefined while they are looked for, null when Schedule gave no answer. An answer for another length is dropped.
   const [found, setFound] = useState<{ length: Length; times: Slot[] | null }>();
@@ -61,6 +63,12 @@ export function TimesPanel({ at, label, length, onLength, due = "", today, ask, 
           <button type="button" class="mi" onClick={() => onForm(first)}><Icon name="cal" size={14} /><span>Pick a time in Schedule</span></button>
         </div>
         <p>It goes on your Schedule. Only you see it.</p>
+        {also && <>
+          <MenuSep />
+          <div class="plan-times">
+            <button type="button" class="mi" onClick={() => also.run(first)}><Icon name={also.icon} size={14} /><span>{also.label}</span></button>
+          </div>
+        </>}
       </div>
     </Popover>
   );

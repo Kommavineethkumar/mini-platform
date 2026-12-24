@@ -83,6 +83,26 @@ comment has a task, again when Reader is looked at again, and every minute while
 * **The key.** A shared item's key for a review is its id. `<review>~<comment>` names a comment in it. `onOpen` takes both; Reader still names the
   item by the review alone, so there is one discussion for a review. A Reader from before this says that such a link leads to no review.
 
+## Seen through (Labs, `labsReviewWork`, `apps/reader/src/reviewwork/`)
+
+A switch of its own, off by default. It brings *Make a task…* along when *Review notes on the page* is off, and gives an agent nothing more.
+
+* **The line under the comment** says "Task · In progress", who has it and the day it is due, in place of "Task made". Done has a tick.
+* **The marker on the page** (with *Review notes on the page* on) gets a tick beside its number once every comment on that passage is settled.
+* **Under the panel's title**, once a comment has a task: one small segment for each comment, by page, filled when it is settled, and "4 of 9
+  settled". Where the gaps are is where work is left. *Settled* means that its task is done, and nothing else: resolving a comment is
+  counted on its own ("3 open"), and having had the last word is not it. When all are, "Everything in this review is settled." shows in one visit, and is not said again
+  for the same number of comments (`mini.reader.reviewwork.v1:<workspace>:<review>`, that number, on this device).
+* **More › Go over it together…**, with two or more open comments (none that is settled or resolved) and Schedule here: Schedule's own new event form, filled in with "Go over “<review>”",
+  the open comments as numbered lines (page, who, up to 160 characters each, 1,900 in all), its next open time, three minutes a comment
+  (15 to 60), and the way back to the review. The person adds people and presses Create there. Reader makes nothing.
+* **Where it looks.** `teamboard.tasks.list.v1` with `{ limit: 500 }`, only when a comment has a task: on opening, on coming back into sight and when a
+  comment gets a task. Never on a timer. The account, organisation, workspace and project in front are compared with the review's before and after,
+  and the answer has to be a project's board. With no answer, or a list so long that a task may be left out, the line is "Task made" again
+  and nothing is counted.
+* **Known limit.** Which task belongs to a comment is a teammate's word (above). One who writes another task's id there makes that task's
+  state show. Board cuts the notes it lists, so the link in them is not always there to check it by.
+
 ## For agents
 
 `reader.review.comments.v1` (`none`) lists the comments of the review that is open in Reader: page, passage, words, who, replies, whether it is
@@ -101,8 +121,10 @@ review", "shared a new revision" (once the review is the item on show), "made a 
 
 * Whether Board is turned on here is not known to Reader (it may not list other apps' actions). *Open* then gets Mini's own notice that Board
   is not here; the task is on the Portal's board all the same.
-* Which column a task is in is not shown in Reader, only that it is done. Board has it, one press away.
+* Which column a task is in is shown only with *See a review through* on. Without it Reader says only that the task is done.
+* The two switches count apart: "3 open" is what nobody resolved, "4 of 9 settled" is whose tasks are done.
 * Old entries of resolved comments are not tidied away. The room holds 2000 of these and the tasks' together; then Reader says it is full.
+* The form has no due date, and suggests nobody.
 * A review that is not open is not read for an agent.
 
 ## Verified
@@ -111,5 +133,6 @@ review", "shared a new revision" (once the review is the item on show), "made a 
 once, a lost answer, offline, a viewer, forged entries, another project, the switch off, a link to a comment, the action) and
 `review-tasks.two-people.integration.test.tsx` (the real SDK, Portal and board). Resolving: `review-resolve.test.ts` (the rules),
 `review-resolve.ui.test.tsx` (two Readers: both press, an answer, a comment in use, the keys, the choice, a viewer, offline, a hostile entry) and
-`review-resolve.two-people.integration.test.tsx`. How it looks in the window, in both themes and at 360 px, was
-not looked at with these changes.
+`review-resolve.two-people.integration.test.tsx`. *Seen through*: `review-work.test.ts` (the rules, and Schedule's own reader of what is sent) and
+`review-work.ui.test.tsx` (two people's Readers over a fake room and Board). How any of it looks in the window, in both themes and at 360 px,
+was not looked at with these changes.

@@ -9,8 +9,9 @@ export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "goBack" | "toggleView" | "cycleMode" | "toggleHdr"
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
   | "present" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts";
-/** A key that is not a command of the Reader's own: it works while presenting, with its lab on (stage/). */
-export type BindingId = CommandId | "blackScreen" | CommentKeyId;
+/** Keys that are not commands of the Reader's own: each works with its lab on, one while presenting (stage/), one on the pages (cutout/),
+ *  two with a review open (tasks/). */
+export type BindingId = CommandId | "blackScreen" | "cutOut" | CommentKeyId;
 /** With `labsReviewMarks` on and a review of the project in front open (tasks/). */
 export type CommentKeyId = "nextComment" | "prevComment";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
@@ -66,7 +67,10 @@ export const COMMENT_KEYS: readonly KeyBinding<CommentKeyId>[] = [
   { id: "nextComment", keys: ["."], label: "Next open comment", group: "Navigate" },
   { id: "prevComment", keys: [","], label: "Previous open comment", group: "Navigate" },
 ];
-const keysOf = (id: BindingId): string[] => (id === BLACK_SCREEN.id ? BLACK_SCREEN : [...BINDINGS, ...COMMENT_KEYS].find((x) => x.id === id))?.keys ?? [];
+/** Labs, `labsCutOut`, as the one above. */
+export const CUT_OUT: KeyBinding<"cutOut"> = { id: "cutOut", keys: ["x"], label: "Cut out a figure", group: "Tools", view: "page" };
+const LABS: readonly KeyBinding<BindingId>[] = [BLACK_SCREEN, CUT_OUT, ...COMMENT_KEYS];
+const keysOf = (id: BindingId): string[] => (LABS.find((x) => x.id === id) ?? BINDINGS.find((x) => x.id === id))?.keys ?? [];
 
 interface Parsed { mod: boolean; shift: boolean; alt: boolean; key: string }
 
