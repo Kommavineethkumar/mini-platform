@@ -53,9 +53,9 @@ const S = {
   layoutMode: { section: "general", row: "layout-mode", title: "Layout mode", sub: "The full workspace, or one surface." },
   myLayout: { section: "general", row: "my-layout", title: "My layout", sub: "Your spacing, sizes, order and what shows." },
   // What shows in the top bar (the hub's "a band that is too busy"): each changes in place only with Change it in place (labs.pointlive).
-  topbarSearch: { section: "appearance", row: "topbar-search", title: "Search entry", sub: "Shows Search in the top bar. It opens the same bar as the shortcut." },
-  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Relay chip", sub: `Devices connected to this Mini at a glance. Hidden, ${REMOTE_LABEL} stays in Controls.` },
-  topbarVoice: { section: "appearance", row: "topbar-voice", title: "Voice button", sub: "Starts Voice from the top bar. Hidden, the talk shortcut still works." },
+  topbarSearch: { section: "appearance", row: "topbar-search", title: "Search in the top bar", sub: "Shows Search in the top bar. It opens the same bar as the shortcut." },
+  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Remote sessions in the top bar", sub: `Devices connected to this Mini at a glance. Hidden, ${REMOTE_LABEL} stays in Controls.` },
+  topbarVoice: { section: "appearance", row: "topbar-voice", title: "Voice button in the top bar", sub: "Starts Voice from the top bar. Hidden, the talk shortcut still works." },
   topbarAlerts: { section: "notifications", row: "topbar-alerts", title: "Alerts in the top bar", sub: "Short alerts from apps you allowed." },
 } satisfies Record<string, PartSetting>;
 

@@ -83,7 +83,7 @@ describe("the Trust ledger when its first read fails", () => {
     nothingChanged();
   });
 
-  it("never says there are no lasting yeses when the rules hold none", async () => {
+  it("never says there are no lasting permissions when the rules hold none", async () => {
     await mount();
     expect(card()).not.toBeNull();
     expect(root.textContent).not.toContain("Nothing yet");

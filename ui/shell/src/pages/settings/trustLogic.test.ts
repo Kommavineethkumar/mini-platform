@@ -39,7 +39,7 @@ describe("ledger lines", () => {
     expect(ledgerLines([rule({ id: "a" })], struck, NOW)).toHaveLength(1);
   });
 
-  it("shows yeses by default and ask and deny lines under Blocked", () => {
+  it("shows permissions by default and ask and deny lines under Blocked", () => {
     const lines = ledgerLines([rule({ id: "a" }), rule({ id: "d", decision: "deny" }), rule({ id: "k", decision: "ask" })], [], NOW);
     expect(viewLines(lines, "yes").map((l) => l.ref.id)).toEqual(["a"]);
     expect(viewLines(lines, "blocks").map((l) => l.ref.id).sort()).toEqual(["d", "k"]);
@@ -71,13 +71,13 @@ describe("struck lines", () => {
 });
 
 describe("words", () => {
-  it("counts yeses and the ones with no end", () => {
+  it("counts permissions and the ones with no end", () => {
     const lines = ledgerLines([rule({ id: "a" }), rule({ id: "b" })], [], NOW);
     expect(summary(lines, NOW)).toBe("2 permissions, 2 show no end");
     expect(summary([], NOW)).toBe("No permissions yet.");
   });
 
-  it("counts a group's struck lines apart from its yeses, as the summary does", () => {
+  it("counts a group's struck lines apart from its permissions, as the summary does", () => {
     const [a, b] = ledgerLines([rule({ id: "a" }), rule({ id: "b" })], [], NOW);
     const struck = { ...b!, status: "revoked" as const };
     expect(groupCount([a!, b!])).toBe("2");
@@ -404,7 +404,7 @@ describe("Export", () => {
   });
 });
 
-describe("legacy yeses", () => {
+describe("legacy permissions", () => {
   const legacy = (o: Partial<HostTrustLine> = {}) => one({ expiresAt: null, endsWith: undefined, legacy: true, status: "active", ...o });
   it("are the person's own allow rules with no end, as the host marks them", () => {
     expect(isLegacyLine(legacy())).toBe(true);
@@ -932,7 +932,7 @@ describe("the ledger when its first read fails (round two hundred and fifty)", (
     expect(STILL_FAILING).toBe("The list still cannot load.");
   });
 
-  it("counts only what the rules hold, and never says there are no lasting yeses", () => {
+  it("counts only what the rules hold, and never says there are no lasting permissions", () => {
     const one = ledgerLines([rule()], [], NOW);
     expect(loadFailedText(one, "yes", NOW)).toBe("Until the list loads, only the 1 permission from your rules is shown.");
     const two = ledgerLines([rule(), rule({ id: "r2", actionPattern: "mail.send.v1" }), rule({ id: "b", decision: "deny", actionPattern: "files.delete.v1" })], [], NOW);

@@ -128,7 +128,7 @@ describe("the empty Trust ledger's link to how modes work", () => {
     nothingChanged();
   });
 
-  it("is offered only while the list of yeses is empty", async () => {
+  it("is offered only while the list of permissions is empty", async () => {
     lines = [line("rule:m1"), line("rule:b1", { decision: "deny", action: "mail.delete.v1", kind: "delete" })];
     await mountSettings();
     expect(root.querySelectorAll("li.tl-row:not(.static)").length).toBe(1);

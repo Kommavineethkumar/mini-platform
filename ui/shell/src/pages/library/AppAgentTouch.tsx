@@ -42,12 +42,12 @@ interface Recent { yes: AppAgentYes; undoing?: boolean }
 
 export function AppAgentTouch(props: {
   appId: string; appName: string; actions: readonly AppActionLike[];
-  /** Told which yeses reach this app each time they are read, so the page can mark the actions they cover. */
+  /** Told which permissions reach this app each time they are read, so the page can mark the actions they cover. */
   onYeses?: (yeses: AppAgentYes[]) => void;
   /** Open one line in the Trust ledger (Settings), for a yes this page can't revoke with Undo. */
   onOpenLine?: (lineId: string) => void;
   api?: AgentApi; notify?: Notify;
-  /** A new value reads the ledger again: "Don't allow any of it" above struck or put back yeses here. */
+  /** A new value reads the ledger again: "Don't allow any of it" above struck or put back permissions here. */
   readAgain?: unknown;
 }) {
   const client: AgentApi = props.api ?? api;
@@ -245,7 +245,7 @@ function AskFirst(props: {
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>
             {appAskFirstStruckText(appName, asked.struck)} You can undo this for 10 minutes, or restore each one from What you've allowed.
           </span>
-          <Button size="sm" disabled={asked.undoing} onClick={() => props.onUndo(asked)} label={`Undo: put back the ${n === 1 ? "yes" : `${n} yeses`} you just revoked in ${appName}`}>
+          <Button size="sm" disabled={asked.undoing} onClick={() => props.onUndo(asked)} label={`Undo: put back the ${n === 1 ? "permission" : `${n} permissions`} you just revoked in ${appName}`}>
             {asked.undoing ? "Undoing…" : "Undo"}
           </Button>
         </div>
@@ -266,7 +266,7 @@ function AskFirst(props: {
             </Button>
           )}
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="app-unused-text">
-            {appUnusedText(appName, unused)}{narrower ? " The yeses agents use stay." : ""}
+            {appUnusedText(appName, unused)}{narrower ? " What agents do use stays allowed." : ""}
           </span>
         </div>
       )}

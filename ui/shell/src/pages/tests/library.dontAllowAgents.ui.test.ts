@@ -56,7 +56,7 @@ describe("the agent part of the press, in words", () => {
     expect(p.strike.map((y) => y.hold.line.id)).toEqual(["rule:r1", "rule:r2"]);
     expect(p.stay.map((s) => s.yes.hold.line.id)).toEqual(["rule:r3", "rule:r4"]);
     expect(dontAllowAgentStayText("Notes", p.stay)).toBe(
-      "Agents keep 2 yeses here: Agent's yes for Create note (set by your organisation) and Agent's yes for every app's actions (it reaches past Notes, so revoke it on its own line).",
+      "Agents keep 2 permissions here: Agent's permission for Create note (set by your organisation) and Agent's permission for every app's actions (it reaches past Notes, so revoke it on its own line).",
     );
     expect(dontAllowAgentStayText("Notes", [])).toBe("");
   });
@@ -66,18 +66,18 @@ describe("the agent part of the press, in words", () => {
     const [del, all] = dontAllowAgents(yesesOf(LINES)).strike;
     expect(dontAllowText("Notes", strike)).toBe("Takes back what you allowed when Notes asked: Network. It asks again next time, and you can undo this for 10 minutes.");
     expect(dontAllowText("Notes", strike, [del, all])).toBe(
-      "Takes back what you allowed when Notes asked: Network, and Agent's yes for Delete note and Claude Code's yes for Notes, which let agents use Notes without asking. Notes and agents ask again next time, and you can undo this for 10 minutes.",
+      "Takes back what you allowed when Notes asked: Network, and Agent's permission for Delete note and Claude Code's permission for Notes, which let agents use Notes without asking. Notes and agents ask again next time, and you can undo this for 10 minutes.",
     );
     expect(dontAllowText("Notes", [], [all])).toBe(
-      "Takes back Claude Code's yes for Notes, which lets an agent use Notes without asking. Agents ask you again next time, and you can undo this for 10 minutes.",
+      "Takes back Claude Code's permission for Notes, which lets an agent use Notes without asking. Agents ask you again next time, and you can undo this for 10 minutes.",
     );
-    expect(dontAllowText("Notes", [], [del, all, del])).toContain("Takes back 3 yeses, which let agents");
+    expect(dontAllowText("Notes", [], [del, all, del])).toContain("Takes back 3 permissions, which let agents");
     expect(dontAllowLabel("Notes", strike, [del, all])).toBe(
-      "Don't allow any of it: revoke 1 permission and 2 agent yeses so Notes asks before it uses Network and agents ask before they use Notes. You can undo it for 10 minutes.",
+      "Don't allow any of it: revoke 1 permission and 2 agent permissions so Notes asks before it uses Network and agents ask before they use Notes. You can undo it for 10 minutes.",
     );
     expect(dontAllowLabel("Notes", [], [del])).toBe("Don't allow any of it: revoke 1 agent yes so agents ask before they use Notes. You can undo it for 10 minutes.");
     expect(dontAllowStruckText("Notes", strike, [del, all])).toBe("Notes can no longer reach Network, and agents will ask before they use Notes. Notes asks again next time.");
-    expect(dontAllowStruckText("Notes", [], [all])).toBe("Claude Code will ask before it uses Notes. 1 yes revoked.");
+    expect(dontAllowStruckText("Notes", [], [all])).toBe("Claude Code will ask before it uses Notes. 1 permission revoked.");
     expect(dontAllowRestoredText("Notes", strike, 1, undefined, { back: [del, all], of: 2 })).toBe("Notes can reach Network again. Agents can use Notes without asking again.");
     expect(dontAllowRestoredText("Notes", strike, 1, "It ended.", { back: [all], of: 2 })).toBe(
       "Put back 2 of the 3 you revoked. Notes can reach Network again. Claude Code can use Notes without asking again. It ended.",
@@ -150,12 +150,12 @@ function mountHarness(host: ReturnType<typeof fakeHost>) {
   return { notify, draw, onAgents };
 }
 
-describe("the press with agent yeses", () => {
-  it("strikes the app's permissions, then the agent yeses here, and one Undo puts back exactly those lines", async () => {
+describe("the press with agent permissions", () => {
+  it("strikes the app's permissions, then the agent permissions here, and one Undo puts back exactly those lines", async () => {
     const host = fakeHost([grant("g1", "net.fetch", "request"), grant("g2", "host.fs", "user")], LINES);
     const { notify, draw, onAgents } = mountHarness(host);
     expect(testid("dont-allow-stay")?.textContent).toContain("Files was allowed when you installed it, so it stays.");
-    expect(testid("dont-allow-stay")?.textContent).toContain("Agents keep 2 yeses here");
+    expect(testid("dont-allow-stay")?.textContent).toContain("Agents keep 2 permissions here");
     await act(async () => { must(button("Don't allow any of it"), "press").click(); });
     await flush(); draw();
     expect(host.calls).toEqual(["strike grant:g1", "strike rule:r1", "strike rule:r2"]);
@@ -173,15 +173,15 @@ describe("the press with agent yeses", () => {
     expect(testid("dont-allow-done")).toBeNull();
   });
 
-  it("with only agent yeses here, the press still shows and takes back just those", async () => {
+  it("with only agent permissions here, the press still shows and takes back just those", async () => {
     const host = fakeHost([grant("g2", "host.fs", "user")], LINES);
     const { notify, draw } = mountHarness(host);
-    expect(testid("dont-allow-text")?.textContent).toMatch(/^Takes back Agent's yes for Delete note and Claude Code's yes for Notes/);
+    expect(testid("dont-allow-text")?.textContent).toMatch(/^Takes back Agent's permission for Delete note and Claude Code's permission for Notes/);
     await act(async () => { must(button("Don't allow any of it")).click(); });
     await flush(); draw();
     expect(host.calls).toEqual(["strike rule:r1", "strike rule:r2"]);
     expect(host.grants.map((g) => g.id)).toEqual(["g2"]);
-    expect(notify).toHaveBeenCalledWith("Agents will ask before they use Notes. 2 yeses revoked.", expect.objectContaining({ action: "Undo" }));
+    expect(notify).toHaveBeenCalledWith("Agents will ask before they use Notes. 2 permissions revoked.", expect.objectContaining({ action: "Undo" }));
   });
 
   it("the toast's Undo and the line's are one undo: each line is restored once", async () => {
@@ -220,7 +220,7 @@ describe("the Library page", () => {
     grants, settings: {},
   });
 
-  it("with the lab on: one press takes the app's permission and the agents' yeses, Agents in this app reads again, and Undo puts both back", async () => {
+  it("with the lab on: one press takes the app's permission and the agents' permissions, Agents in this app reads again, and Undo puts both back", async () => {
     labTouch.value = true;
     const host = fakeHost([grant("g1", "net.fetch", "request")], LINES);
     vi.spyOn(api, "app").mockImplementation(async () => app(host.grants) as never);

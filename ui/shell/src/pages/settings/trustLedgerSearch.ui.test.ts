@@ -121,7 +121,7 @@ describe("a search that finds nothing in the list on screen", () => {
     expect(note()).toBeNull();
   });
 
-  it("keeps the empty Yeses words for a ledger with no yeses and no search", async () => {
+  it("keeps the empty Permissions words for a ledger with no permissions and no search", async () => {
     lines = lines.filter((l) => l.decision !== "allow");
     await mount();
     expect(note()).toBeNull();
@@ -287,7 +287,7 @@ describe("a search that matches struck or ended lines", () => {
     expect(summaryText()).toBe("2 rules match “notes”. Change them in Rules below.");
   });
 
-  it("names a struck block found from Yeses, and once Show Blocked is pressed", async () => {
+  it("names a struck block found from Permissions, and once Show Blocked is pressed", async () => {
     lines = [line({ id: "rule:b1", ref: { store: "rule", id: "b1" }, decision: "deny", kind: "delete", action: "notes.purge.v1", where: "*", whereLabel: "Anywhere", status: "revoked", revokedAt: Date.now() - 60_000 })];
     await mount();
     typeSearch("purge");
@@ -345,7 +345,7 @@ describe("the words for a search that finds nothing, while the person types", ()
     expect(said()).toBe("Showing 2 rules that match “notes”.");
   });
 
-  it("says a press that leaves nothing at once: Yeses pressed with a search standing", async () => {
+  it("says a press that leaves nothing at once: Permissions pressed with a search standing", async () => {
     await mount();
     act(() => { must(tab("Blocked")).click(); });
     typeSearch("notes");

@@ -252,7 +252,7 @@ export function isUnusedHold(h: AgentHold, now = Date.now(), use?: AgentUse): bo
   return !!l.fromHost && (l.ref.store === "rule" || l.ref.store === "request") && !isHarnessLine(l);
 }
 
-/** The yeses the press would strike: the ones "Ask me first for all of it" would, that went unused. Reads only. */
+/** The permissions the press would strike: the ones "Ask me first for all of it" would, that went unused. Reads only. */
 export function unusedPlan(holds: Readonly<Record<string, readonly AgentHold[]>>, now = Date.now(), use?: AgentUse): AgentHold[] {
   return askFirstPlan(holds).strike.filter((h) => isUnusedHold(h, now, use));
 }
@@ -265,7 +265,7 @@ const unusedItem = (h: AgentHold, now: number): string => {
   return `${h.name} on ${tileName(h.cap)} (${typeof at === "number" && h.line.uses !== 0 ? `last used ${daysAgo(at, now)} days ago` : "not used"})`;
 };
 
-/** The line beside the press: which yeses no agent used in 30 days. Empty when none. */
+/** The line beside the press: which permissions no agent used in 30 days. Empty when none. */
 export function unusedText(unused: readonly AgentHold[], now = Date.now()): string {
   if (!unused.length) return "";
   const head = unused.length === 1 ? `1 permission was not used by any agent in the last ${USE_WINDOW_DAYS} days` : `${unused.length} permissions were not used by any agent in the last ${USE_WINDOW_DAYS} days`;

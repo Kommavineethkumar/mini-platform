@@ -334,7 +334,7 @@ describe("Export", () => {
   });
 });
 
-describe("legacy yeses (step 13)", () => {
+describe("legacy permissions (step 13)", () => {
   const legacy = (id: string) => line({ id: `rule:${id}`, ref: { store: "rule", id }, action: `notes.${id}.v1`, expiresAt: null, endsWith: undefined, legacy: true, status: "active" });
 
   it("shows the banner and gives every legacy yes 30 days in place, in one call", async () => {
@@ -427,7 +427,7 @@ describe("a link to one line (the mark left after a permission, spec 5.9)", () =
 });
 
 describe("the expiring banner (spec 6.11)", () => {
-  it("counts the yeses that end within 3 days and can be renewed", async () => {
+  it("counts the permissions that end within 3 days and can be renewed", async () => {
     lines = [line(), line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, action: "notes.edit.v1" }), line({ id: "rule:r3", ref: { store: "rule", id: "r3" }, expiresAt: Date.now() + 40 * DAY, status: "active" })];
     await mount();
     // Round two hundred and forty-four: the banner has its own Renew, so its words no longer send the person to each row's menu.

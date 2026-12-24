@@ -242,22 +242,22 @@ describe("Ask me first in Notes, from the sheet", () => {
     const host = fakeHost([], LEDGER());
     sheet(host);
     await flush();
-    expect(press().getAttribute("title")).toBe("Revoke 2 yeses so agents ask before they use Notes. Yeses for every app stay. You can undo it for 10 minutes.");
+    expect(press().getAttribute("title")).toBe("Revoke 2 permissions so agents ask before they use Notes. Permissions for every app stay. You can undo it for 10 minutes.");
     expect(testid("pane-ask-first-text")?.textContent).toBe("Agents keep working, and ask you before they use Notes.");
-    expect(testid("pane-ask-first-stay")?.textContent).toContain("Agent's yes for every app's actions (it reaches past Notes");
+    expect(testid("pane-ask-first-stay")?.textContent).toContain("Agent's permission for every app's actions (it reaches past Notes");
     expect(testid("pane-ask-first-stay")?.textContent).toContain("set by your organisation");
     expect(testid("pane-touch-agents")?.textContent).toContain("The press below takes back the ones that reach only Notes.");
     expect(host.calls).toEqual([]);
   });
 
-  it("strikes only Notes' own yeses, and one Undo kept after the sheet closes puts back exactly those, once", async () => {
+  it("strikes only Notes' own permissions, and one Undo kept after the sheet closes puts back exactly those, once", async () => {
     const host = fakeHost([], LEDGER());
     const notify = sheet(host);
     await flush();
     await act(async () => { press().click(); });
     await flush();
     expect(host.calls).toEqual(["strike rule:r1", "strike rule:r2"]);
-    expect(notify).toHaveBeenCalledWith("Agents will ask before they use Notes. 2 yeses revoked.", expect.objectContaining({ action: "Undo", ttl: 10_000 }));
+    expect(notify).toHaveBeenCalledWith("Agents will ask before they use Notes. 2 permissions revoked.", expect.objectContaining({ action: "Undo", ttl: 10_000 }));
     expect(testid("pane-ask-first-done")?.textContent).toContain("You can undo this for 10 minutes, here or on the app's Library page.");
     // Nothing left to strike here: the press goes, and the agents line now names only what stays.
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Ask me first in Notes")).toBe(false);
@@ -270,7 +270,7 @@ describe("Ask me first in Notes, from the sheet", () => {
     await act(async () => { undoBtn().click(); });
     await flush();
     expect(host.calls).toEqual(["strike rule:r1", "strike rule:r2", "restore rule:r1", "restore rule:r2"]);
-    expect(notify).toHaveBeenLastCalledWith("Put back 2 yeses. Agents can use Notes without asking again.");
+    expect(notify).toHaveBeenLastCalledWith("Put back 2 permissions. Agents can use Notes without asking again.");
     expect(testid("pane-ask-first-done")).toBeNull();
     // The toast's Undo is the same one, so it puts back nothing more.
     const onAction = notify.mock.calls[0][1].onAction as () => void;
@@ -290,7 +290,7 @@ describe("Ask me first in Notes, from the sheet", () => {
     act(() => render(h(AppAgentTouch, { appId: APP, appName: "Notes", actions: ACTIONS, api: host as never, notify }), root));
     await flush();
     const done = must(testid("app-ask-first-done"));
-    expect(done.textContent).toContain("Agents will ask before they use Notes. 2 yeses revoked.");
+    expect(done.textContent).toContain("Agents will ask before they use Notes. 2 permissions revoked.");
     await act(async () => { must(done.querySelector<HTMLButtonElement>("button")).click(); });
     await flush();
     expect(host.calls).toEqual(["strike rule:r1", "strike rule:r2", "restore rule:r1", "restore rule:r2"]);
@@ -305,7 +305,7 @@ describe("Ask me first in Notes, from the sheet", () => {
     await flush();
     expect(host.calls).toEqual(["strike rule:r1"]);
     expect(root.textContent).toContain("The host said no.");
-    expect(testid("pane-ask-first-done")?.textContent).toContain("Agent will ask before it uses Notes. 1 yes revoked.");
+    expect(testid("pane-ask-first-done")?.textContent).toContain("Agent will ask before it uses Notes. 1 permission revoked.");
   });
 
   it("drops the Undo after 10 minutes, and offers no press when no yes here can be struck", async () => {
@@ -393,18 +393,18 @@ describe("Ask me first for what went unused, from the sheet", () => {
   const narrower = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Ask me first for what went unused");
   const testid = (id: string) => root.querySelector(`[data-testid="${id}"]`);
 
-  it("names the unused yeses, strikes only those on a press, and one Undo puts back exactly those", async () => {
+  it("names the unused permissions, strikes only those on a press, and one Undo puts back exactly those", async () => {
     const host = fakeHost([], LEDGER());
     const notify = sheet(host);
     await flush();
     expect(testid("pane-unused-text")?.textContent).toBe(
-      "2 yeses here were not used by any agent in the last 30 days: Agent's yes for Create note (not used) and Agent's yes for Delete note (last used 45 days ago). The yeses agents use stay.");
-    expect(must(narrower()).getAttribute("title")).toContain("Yeses in use stay. You can undo it for 10 minutes.");
+      "2 permissions here were not used by any agent in the last 30 days: Agent's permission for Create note (not used) and Agent's permission for Delete note (last used 45 days ago). The permissions agents use stay.");
+    expect(must(narrower()).getAttribute("title")).toContain("Permissions in use stay. You can undo it for 10 minutes.");
     expect(host.calls).toEqual([]);
     await act(async () => { must(narrower()).click(); });
     await flush();
     expect(host.calls).toEqual(["strike rule:r6", "strike rule:r7"]);
-    expect(notify).toHaveBeenCalledWith("Agent will ask before it uses Notes. 2 yeses revoked.", expect.objectContaining({ action: "Undo" }));
+    expect(notify).toHaveBeenCalledWith("Agent will ask before it uses Notes. 2 permissions revoked.", expect.objectContaining({ action: "Undo" }));
     // The yes in use stays, and the full press still offers it.
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Ask me first in Notes")).toBe(true);
     await act(async () => { must(root.querySelector<HTMLButtonElement>("[data-testid=pane-ask-first-done] button")).click(); });
@@ -418,11 +418,11 @@ describe("Ask me first for what went unused, from the sheet", () => {
     sheet(host);
     await flush();
     expect(narrower()).toBeUndefined();
-    expect(testid("pane-unused-text")?.textContent).toContain("2 yeses here were not used by any agent in the last 30 days");
-    expect(testid("pane-unused-text")?.textContent).not.toContain("The yeses agents use stay.");
+    expect(testid("pane-unused-text")?.textContent).toContain("2 permissions here were not used by any agent in the last 30 days");
+    expect(testid("pane-unused-text")?.textContent).not.toContain("The permissions agents use stay.");
   });
 
-  it("says nothing about unused yeses when every yes is in use", async () => {
+  it("says nothing about unused permissions when every yes is in use", async () => {
     sheet(fakeHost([], [ledgerLine("rule:r1")]));
     await flush();
     expect(testid("pane-unused")).toBeNull();

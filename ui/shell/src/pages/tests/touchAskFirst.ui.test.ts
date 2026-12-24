@@ -37,7 +37,7 @@ const LINES: HostTrustLine[] = [
 describe("ask me first for all of it, the data", () => {
   const holds = () => agentHolds(hostLedgerLines(LINES, NOW));
 
-  it("strikes only yeses whose very line comes back, and leaves the rest with why", () => {
+  it("strikes only permissions whose very line comes back, and leaves the rest with why", () => {
     const plan = askFirstPlan(holds());
     expect(plan.strike.map((x) => x.line.id)).toEqual(["rule:r1", "rule:r2"]);
     expect(plan.stay.map((x) => x.line.id)).toEqual(["harness:h1:0", "rule:r3"]);
@@ -122,7 +122,7 @@ describe("Ask me first for all of it", () => {
     expect(calls).toEqual([]);
   });
 
-  it("one press strikes exactly the undoable yeses; one Undo puts back exactly those, once", async () => {
+  it("one press strikes exactly the undoable permissions; one Undo puts back exactly those, once", async () => {
     const { api, calls } = fakeApi();
     const { notify } = await mount(api);
     act(() => { byText("Ask me first for all of it").click(); });

@@ -57,7 +57,7 @@ describe("agents on the map, the data", () => {
     expect(at("Task", { source: "harness", kind: "other", who: { kind: "harness", name: "Codex" } })).toBeUndefined();
   });
 
-  it("counts only yeses that apply now and are given to an agent, a guest, a harness or anyone", () => {
+  it("counts only permissions that apply now and are given to an agent, a guest, a harness or anyone", () => {
     expect(lines().filter(isAgentYes).map((l) => l.id)).toEqual(["rule:r1", "rule:r2", "harness:h1:0", "rule:r3"]);
     const holds = agentHolds(lines());
     expect(Object.keys(holds).sort()).toEqual(["actions.invoke", "host.process", "net.fetch", "vault"]);

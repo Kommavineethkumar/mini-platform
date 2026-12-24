@@ -47,7 +47,7 @@ const holds = (lines = LINES) => agentHolds(hostLedgerLines(lines, NOW));
 const ids = (hs: readonly { line: { id: string } }[]) => hs.map((x) => x.line.id).sort();
 
 describe("what went unused, the data", () => {
-  it("picks only strikable yeses given 30 days ago or more that no agent used in 30 days", () => {
+  it("picks only strikable permissions given 30 days ago or more that no agent used in 30 days", () => {
     const hs = holds();
     expect(ids(askFirstPlan(hs).strike)).toEqual(["rule:never", "rule:new", "rule:stale", "rule:uncounted", "rule:used"]);
     expect(ids(unusedPlan(hs, NOW))).toEqual(["rule:never", "rule:stale"]);
@@ -153,7 +153,7 @@ describe("Ask me first for what went unused", () => {
     expect(calls).toEqual([]);
   });
 
-  it("strikes only the unused yeses; one Undo puts back exactly those, once; nothing is granted", async () => {
+  it("strikes only the unused permissions; one Undo puts back exactly those, once; nothing is granted", async () => {
     const { api, calls } = fakeApi();
     const { notify } = await mount(api);
     act(() => { byText("Ask me first for what went unused").click(); });

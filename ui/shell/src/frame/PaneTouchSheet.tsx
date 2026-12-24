@@ -51,7 +51,7 @@ export type PaneTouchApi = RevokeApi & {
 /** The line under the title. */
 export const PANE_TOUCH_SUB = "Press a lit area to revoke it. Where Mini can put it back, Undo lasts 10 minutes. Nothing here allows anything new.";
 
-/** The agent yeses that reach the app now, or nothing when the ledger can't be read. Reads only. */
+/** The agent permissions that reach the app now, or nothing when the ledger can't be read. Reads only. */
 export function paneAgentYeses(lines: readonly HostTrustLine[] | null | undefined, a: Pick<InstalledApp, "id" | "manifest">, now = Date.now()): AppAgentYes[] | undefined {
   return lines ? appAgentYeses(hostLedgerLines([...lines], now), a.id, a.manifest.actions ?? []) : undefined;
 }
@@ -190,7 +190,7 @@ function PaneAskFirst(props: {
       {asked && (
         <div data-testid="pane-ask-first-done" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>{paneAskedText(appName, asked.struck)}</span>
-          <Button size="sm" disabled={asked.undoing} onClick={() => { void undo(asked); }} label={`Undo: put back the ${n === 1 ? "yes" : `${n} yeses`} you just revoked in ${appName}`}>
+          <Button size="sm" disabled={asked.undoing} onClick={() => { void undo(asked); }} label={`Undo: put back the ${n === 1 ? "permission" : `${n} permissions`} you just revoked in ${appName}`}>
             {asked.undoing ? "Undoing…" : "Undo"}
           </Button>
         </div>
@@ -211,7 +211,7 @@ function PaneAskFirst(props: {
             </Button>
           )}
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="pane-unused-text">
-            {appUnusedText(appName, unused)}{narrower ? " The yeses agents use stay." : ""}
+            {appUnusedText(appName, unused)}{narrower ? " What agents do use stays allowed." : ""}
           </span>
         </div>
       )}
