@@ -253,7 +253,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.9.0",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -463,7 +463,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.8.0",
+    "version": "1.8.1",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
