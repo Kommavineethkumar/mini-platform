@@ -3513,6 +3513,150 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.sendTeammate.v1",
+      "title": "Send this page to a teammate",
+      "description": "Shows who you can send the page in the front tab to, from the reading list of the team in front. Nothing is sent until you have picked someone and confirmed it. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to choose who gets it" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.teamAdd.v1",
+      "title": "Add this page to the team reading list",
+      "description": "Shows the page in the front tab, to add it to the reading list of the team in front with a word on why. Nothing is shared until you press Add. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to add to the team reading list" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.teamWatch.v1",
+      "title": "Watch this page with the team",
+      "description": "Shows the page in the front tab, to have it watched for changes together with the team in front. Nothing is shared until you press Watch page. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to watch with the team" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.teamLink.v1",
+      "title": "Make a team short link for this page",
+      "description": "Shows the page in the front tab, to give it a short name the team in front can type, such as go/handbook. Nothing is shared until you press Add. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to give a short name" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.outOfDate.v1",
+      "title": "Tell the team this page is out of date",
+      "description": "Shows the page in the front tab, to say that it is out of date and which page to use instead. Nothing is shared until you press Tell the team. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the page, for you to say what to use instead" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.site.teamNote.v1",
+      "title": "Leave the team a note about this site",
+      "description": "Shows the site of the front tab, to leave a note that teammates see when they open it. Nothing is shared until you press Add. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the site, for you to write the note" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.page.readAloud.v1",
       "title": "Read this page aloud",
       "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
