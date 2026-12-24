@@ -56,7 +56,10 @@ it("shows the map in place of the list with the switch on", async () => {
   expect(pty.dataset.state).toBe("lit");
   expect(pty.hasAttribute("data-amber")).toBe(true);
   expect(pty.textContent).toContain(hereWords("Open terminal sessions on this computer"));
-  expect(map.querySelector<HTMLElement>('[data-cap="host.process"]')!.dataset.state).toBe("dim");
+  // What it can't reach is one line until the button under it lights the whole map.
+  expect(map.querySelector('[data-cap="host.process"]')).toBeNull();
+  act(() => map.querySelector<HTMLButtonElement>(".cmap-more")?.click());
+  expect(map.querySelector<HTMLElement>('[data-cap="host.process"]')?.dataset.state).toBe("dim");
   expect(map.querySelector<HTMLElement>('[data-cap="storage.kv"]')!.textContent).toContain("Automatic.");
 });
 

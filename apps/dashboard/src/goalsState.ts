@@ -1,6 +1,7 @@
 // Team goals: the shared room behind the card (teamRoom.ts opens and keeps it), and what this person does in it: one more, a number
 // typed, done or not, and the goals themselves. How the entries add up is in core/goals.ts. ui/Goals.tsx draws the card,
 // ui/GoalPanel.tsx one goal with its steps, ui/GoalDialog.tsx writes one.
+import type { CollabUnsentWrite } from "@mini/sdk";
 import { signal } from "@preact/signals";
 import { typedAs } from "./core/amounts";
 import { uid } from "./core/doc";
@@ -67,17 +68,16 @@ export class TeamGoals extends TeamRoom<GoalsValue> {
   find(key: string): Goal | undefined { return this.list().find((g) => g.key === key); }
   noRoom(): string | null { return noRoomFor(this.list(), this.rows.value?.length ?? 0); }
 
-  protected override conflict(id: string, theirs: unknown): void {
+  protected override conflict(id: string, theirs: RoomEntry | undefined): void {
     const [kind, key = ""] = id.split("."), title = this.find(key)?.title;
     if (kind === "now" && title) this.store.say(`Someone else set “${title}” while you were offline, so theirs was kept. Look whether it is still right.`, "info");
-    if (kind === "goal") this.store.say(theirs ? "Someone else changed the same goal while you were offline, so theirs was kept." : "Someone else removed a goal you changed while you were offline.", "info");
+    if (kind === "goal") this.store.say(theirs && !(theirs.value as GoalValue).gone ? "Someone else changed the same goal while you were offline, so theirs was kept." : "Someone else removed a goal you changed while you were offline.", "info");
   }
-  /** Changes the Portal would not take after all: say so once, and let them go. The words of a new goal are kept. */
-  protected unsent(r: Room<GoalsValue>): void {
-    const lost = r.unsent().filter((w) => !w.id.startsWith("sum.") && w.op === "set"), added = lost.flatMap((w) => (w.id.startsWith("goal.") && !r.get(w.id) && goalsProblem(w.id, w.value) === null ? [w.value as GoalValue] : [])).at(-1);
+  /** Changes the Portal would not take after all: say so once. The words of a new goal are kept. */
+  protected unsent(r: Room<GoalsValue>, all: readonly CollabUnsentWrite[]): void {
+    const lost = all.filter((w) => !w.id.startsWith("sum.") && w.op === "set"), added = lost.flatMap((w) => (w.id.startsWith("goal.") && !r.get(w.id) && goalsProblem(w.id, w.value) === null ? [w.value as GoalValue] : [])).at(-1);
     if (added && !this.draft.peek()) this.draft.value = { title: added.title, target: added.target === undefined ? "" : typedAs(added.target), unit: added.unit ?? "", at: added.start ? typedAs(added.start) : "", day: added.day ?? "" };
     if (lost.length) this.store.say(added ? `“${added.title}” did not reach your team. Its words are kept for when you add a goal again.` : "Some of what you did on the team's goals did not reach your team. Look at the numbers again.", "warn");
-    void r.discardUnsent().catch(() => {});
   }
 
   // ---------------------------------------------------------------- moving a goal on

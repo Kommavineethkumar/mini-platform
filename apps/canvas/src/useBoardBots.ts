@@ -49,6 +49,8 @@ export function useBoardBots(o: {
   kv: Kv | undefined; frameName(id: ShapeId): string;
   /** What is in a thread's frame when a bot fires, so the bot sees what it is asked about. */
   board?(frame: ShapeId, pinned?: ShapeId): BoardView | null;
+  /** The names teammates are asked under in a comment (asks.ts). */
+  people?(): readonly string[];
 }): BoardBotsView {
   const { on, mini: m, room, kv } = o;
   const [, bump] = useState(0);
@@ -80,7 +82,7 @@ export function useBoardBots(o: {
     return () => { off(); offReplies(); offReplaced(); engine.close(); };
   }, [engine, room]);
 
-  useEffect(() => { engine?.observe(o.entries, o.frameName, o.board); }, [engine, o.entries, engine?.bots]);
+  useEffect(() => { if (engine) engine.people = o.people?.() ?? []; engine?.observe(o.entries, o.frameName, o.board); }, [engine, o.entries, engine?.bots]);
 
   if (!engine || !m) return OFF;
   return {

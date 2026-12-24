@@ -121,6 +121,6 @@ it("exports the whole board from the menu", async () => {
   await more("Export tasks");
   const [name, csv] = must(h.save.mock.calls[0]);
   expect(name).toMatch(/^My board \d{4}-\d\d-\d\d\.csv$/);
-  expect(csv).toContain("Explore the files in this workspace,To do,");
+  expect(csv).toContain("Move this card to Doing,To do,");
   expect(h.toast).toHaveBeenCalledWith(`Exported 3 tasks to ${name}`);
 });

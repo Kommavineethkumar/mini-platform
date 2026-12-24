@@ -54,16 +54,16 @@ export function LineToNote({ noteId, workspace }: { noteId: string; workspace: s
   };
   if (step.is === "none") return null;
   if (step.is === "offer") return <button ref={button} type="button" class="sec-btn quiet" onClick={() => show({ is: "writing" })}><Icon name="note" size={13} />Add a line to the note</button>;
-  if (step.is === "added") return <p ref={said} class="note-line-said" tabIndex={-1} role="status">Added to the end of the note.</p>;
+  if (step.is === "added") return <p ref={said} class="line-note-said" tabIndex={-1} role="status">Added to the end of the note.</p>;
   const adding = step.is === "adding";
-  return <form class="note-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-    <div class="note-line-row">
+  return <form class="line-note" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+    <div class="line-note-row">
       <input ref={field} class="inp" aria-label="A line for the note" placeholder="What came of it?" maxLength={LINE_MAX} autocomplete="off" enterkeyhint="done" value={text} readOnly={adding}
         onInput={(e) => setText(e.currentTarget.value)}
         onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && !adding) { e.preventDefault(); e.stopPropagation(); show({ is: "offer" }); } }} />
       <button type="submit" class="sec-btn" disabled={adding || !text.trim()}>{adding ? "Adding…" : "Add"}</button>
     </div>
-    {step.is === "adding" && step.asking && <p class="note-line-said" role="status">Waiting for your answer in Requests.</p>}
+    {step.is === "adding" && step.asking && <p class="line-note-said" role="status">Waiting for your answer in Requests.</p>}
     {step.is === "writing" && step.problem && <p class="error" role="alert">{step.problem}</p>}
   </form>;
 }

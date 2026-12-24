@@ -149,7 +149,7 @@ it("a block that came from a note offers one line for it, written only on Add", 
   expect(find("Add a line to the note")).toBeUndefined();
   await press("Finish early");
   await press("Add a line to the note");
-  const field = () => root.querySelector<HTMLInputElement>(".note-line input");
+  const field = () => root.querySelector<HTMLInputElement>(".line-note input");
   expect(document.activeElement).toBe(field());
   const write = async (text: string) => { await act(async () => { const f = field(); if (f) { f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); } }); await flush(); };
   await write("  Sections 2 and 3  are done ");
@@ -159,8 +159,8 @@ it("a block that came from a note offers one line for it, written only on Add", 
   await press("Add");
   expect(added).toHaveLength(2);
   expect(added[1]).toEqual({ id: "n_1", text: "Sections 2 and 3 are done", expectedWorkspace: "local:one" });
-  expect(root.querySelector(".note-line-said")?.textContent).toBe("Added to the end of the note.");
-  expect(document.activeElement?.className).toBe("note-line-said");
+  expect(root.querySelector(".line-note-said")?.textContent).toBe("Added to the end of the note.");
+  expect(document.activeElement?.className).toBe("line-note-said");
 });
 
 it("offers no line without Notes, nor for a page", async () => {
