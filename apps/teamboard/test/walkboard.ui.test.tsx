@@ -224,3 +224,16 @@ it("is not offered on an empty board, and shows every task whatever the board's 
   expect(view()?.querySelector('[data-lab-task="a"]')).toBeTruthy();
   expect(view()?.textContent).toContain("The board's filters do not apply here.");
 });
+
+it("does not send the keyboard to a card behind it when the task it was on goes away", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  await mount(); await start();
+  const mine = view()?.querySelector<HTMLElement>('[data-lab-task="a-next"]');
+  mine?.focus();
+  expect(document.activeElement).toBe(mine);
+  tasks = tasks.filter((t) => t.id !== "a-next");
+  await refresh();
+  expect(view()?.querySelector('[data-lab-task="a-next"]')).toBeNull();
+  // Nothing outside the walk has it: the next Tab comes back into the walk.
+  expect(document.activeElement).toBe(document.body);
+});

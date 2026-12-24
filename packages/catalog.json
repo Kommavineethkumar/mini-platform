@@ -9321,7 +9321,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed. Without it, Builder drafts from its own templates."
+          "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed, and keep the board kits you make with Canvas. Without it, Builder drafts from its own templates and saves a kit as a file."
         },
         {
           "id": "portal.api",
@@ -9571,7 +9571,7 @@
           "type": "boolean",
           "title": "Labs: No-code view",
           "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (select a part, edit text, style), comparing versions, ideas from your app, lining up changes and asking without changing.",
-          "default": false
+          "default": true
         },
         {
           "key": "labsFirstLook",
@@ -9732,6 +9732,13 @@
           "type": "boolean",
           "title": "Labs: Build together from Creative",
           "description": "A build session in Creative on this device can ask Builder to make what the group chose, after you press Build it there. Everyone in the session watches the steps, the part being changed and a sketch of the app's screen. When you press Finish there, the app keeps who made it together. Only words are shared, never the app's code or your other apps.",
+          "default": false
+        },
+        {
+          "key": "labsBoardKits",
+          "type": "boolean",
+          "title": "Labs: Board kits",
+          "description": "New offers Board kit: your own colours, words, small objects and starting boards for the boards the Agent draws in Canvas. Describe an object or a scene and your model draws it. Use a kit on your boards on this device, save it as a file, or, when Builder is open in a team workspace or project, press Share to put it there for everyone with this switch on. Turning this off keeps the kits you made; while one is in use, New still offers Board kit so that you can stop using it.",
           "default": false
         }
       ],
@@ -10260,6 +10267,170 @@
             },
             "required": [
               "forgotten"
+            ]
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.kit.save.v1",
+          "title": "Keep a board kit",
+          "description": "Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kit": {
+                "type": "object",
+                "description": "The kit: v (1), id and name, and any of colors, words, objects and scenes."
+              },
+              "use": {
+                "type": "boolean",
+                "description": "true: draw boards with it from now on."
+              }
+            },
+            "required": [
+              "kit"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "saved": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "saved"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.kit.list.v1",
+          "title": "List the board kits",
+          "description": "The board kits on this device, and the id of the one that boards are drawn with now (null: Mini's own).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "inUse": {
+                "type": "boolean",
+                "description": "true: only the one in use."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kits": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "using": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "broken": {
+                "type": "array",
+                "description": "Kits that this version cannot read. They can be removed.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kits",
+              "using"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.kit.use.v1",
+          "title": "Choose the board kit",
+          "description": "Chooses the kit that boards are drawn with from now on. Without an id: Mini's own look and objects. Boards that are already drawn keep theirs.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "using": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "using"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.kit.remove.v1",
+          "title": "Remove a board kit",
+          "description": "Takes a board kit off this device. Boards drawn with it stay as they are.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "removed"
             ]
           },
           "sideEffect": "destructive",
@@ -18351,14 +18522,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "sha256": "0f6afbfc65cf6989360ab438833f370664beb44779af0164d6379cd36e38a2e6",
     "size": 862179,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19068,7 +19239,8 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "Show the PDFs you pin in Mini's sidebar",
+          "create": "Open a PDF",
+          "reason": "Show the PDFs you have open and the ones you pin in Mini's sidebar",
           "privacy": "private"
         }
       ],
@@ -19120,6 +19292,13 @@
           "type": "boolean",
           "title": "Labs: Copy a table as cells",
           "description": "Point at a table in a PDF, or use More › Tables in this PDF, to look over its cells, then copy them for a spreadsheet or save them as a CSV file. Works for tables with or without lines, and says when the columns are a guess. A table that is a picture is not found. Read on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsReferences",
+          "type": "boolean",
+          "title": "Labs: See what a reference points to",
+          "description": "Rest on a reference such as Table 3, Section 4.2, Appendix B, footnote 7 or [12] to see what it points to: the caption, the heading and its first lines, the note or the source, with its page and a way there and back. The reading view marks the first use on each page. A card comes only when the PDF has exactly one match, and references are read in English only. Found on this device. Off by default; also in Settings › Labs.",
           "default": false
         }
       ]

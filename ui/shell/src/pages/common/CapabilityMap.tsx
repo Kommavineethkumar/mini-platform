@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
+import { OWN_FOCUS, focusIsLost } from "./keepPlace";
 import {
   TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, putBackText, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas,
   holdersText, useStateOf, useSummary, useText,
@@ -138,7 +139,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
             if (/^(Tab|Arrow|Home$|End$)/.test(e.key)) setFocused((e.target as Element | null)?.closest?.("[data-cap]")?.getAttribute("data-cap") ?? undefined);
           }}
           onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setFocused(undefined); }}>
-          <div class="cmap-areas" {...grid.props}>
+          <div class="cmap-areas" {...grid.props} {...OWN_FOCUS}>
             {areas.map((a) => (
               // biome-ignore lint/a11y/useSemanticElements: an area of the map, not a form; a fieldset brings a form's box and disabled semantics
               <div class="cmap-area" role="group" aria-labelledby={`${uid}-${a.id}`}>
@@ -195,12 +196,12 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
   const undoRef = useRef<HTMLButtonElement>(null);
   const hasUndo = Boolean(recent?.onUndo);
   // The pressed tile turns from a button into a plain tile once the grant is gone, which drops focus on the page: the
-  // inline Undo takes it, so the keyboard stays where the person was.
+  // inline Undo takes it, or the tile itself when there is no undo, so the keyboard stays where the person was.
+  const plainRef = useRef<HTMLDivElement>(null);
+  const revoked = Boolean(recent) && t.state !== "lit";
   useEffect(() => {
-    if (!hasUndo) return;
-    const a = document.activeElement;
-    if (!a || a === document.body) undoRef.current?.focus();
-  }, [hasUndo]);
+    if ((hasUndo || revoked) && focusIsLost()) (undoRef.current ?? plainRef.current)?.focus();
+  }, [hasUndo, revoked]);
   const after = recent && (
     <span class="cmap-undo" data-testid="cmap-undo">
       <span>Revoked</span>
@@ -291,7 +292,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
       </li>
     );
   }
-  return <li class="cmap-cell" data-grid-cell><div {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
+  return <li class="cmap-cell" data-grid-cell><div ref={plainRef} {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
 }
 
 /**

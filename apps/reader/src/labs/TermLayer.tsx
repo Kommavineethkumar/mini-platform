@@ -1,10 +1,11 @@
 // "Terms explained" (Labs): the small card with a term's own definition, on the pages and in the reading view. It comes when the
 // pointer rests on a term, when a marked one takes focus, and when one is pressed; nothing on the page is marked until then but
-// the first use on each page of the reading view. It also holds the way back after going to a definition.
+// the first use on each page of the reading view. It also holds the way back after going to a definition. What a reference points
+// to (references.ts) comes in the same card.
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, placeCard } from "@mini/kit";
-import type { Definition, Term, TermIndex } from "./terms";
+import type { Definition, Term, TermIndex, TermUse } from "./terms";
 import type { LabsApi } from "./useReaderLabs";
 
 /** How long the pointer rests on a term before its card comes, and how long the card waits once it has left. */
@@ -50,7 +51,23 @@ export function termAt(doc: CaretDoc, index: TermIndex, x: number, y: number): S
   if (!run || !here) return null;
   // The caret falls after the last letter as easily as before it.
   const use = index.at(run.text, here.at + offset) ?? (offset > 0 ? index.at(run.text, here.at + offset - 1) : null);
-  if (!use) return null;
+  return use && spotOf(doc, node as Text, run, use, x, y);
+}
+
+/** The reference under a link the PDF put over its own words: the link takes the caret, so the words are looked for under it. */
+export function referenceUnder(doc: Document, index: TermIndex, x: number, y: number): Spot | null {
+  const span = doc.elementsFromPoint?.(x, y).find((e) => e.closest(".textLayer") && e.firstChild?.nodeType === TEXT), node = span?.firstChild as Text | undefined;
+  const run = node && runOf(node);
+  if (!run) return null;
+  for (const use of index.uses(run.text)) {
+    const at = use.term.reference ? spotOf(doc, node, run, use, x, y) : null;
+    if (at) return at;
+  }
+  return null;
+}
+
+/** A use's boxes on screen, or null when the point is not on them. */
+function spotOf(doc: Document, node: Text, run: NonNullable<ReturnType<typeof runOf>>, use: TermUse, x: number, y: number): Spot | null {
   const rects: Rect[] = [];
   for (const n of run.nodes) {
     const from = Math.max(use.start, n.at) - n.at, to = Math.min(use.end, n.at + n.node.length) - n.at;
@@ -114,7 +131,7 @@ export function TermLayer({ api, index, stage, root }: { api: LabsApi; index: Te
       raf = requestAnimationFrame(() => {
         raf = 0;
         // Not while the person selects or pans.
-        const at = e.buttons === 0 && idle(e) ? termAt(doc, index, e.clientX, e.clientY) : null;
+        const at = e.buttons !== 0 ? null : idle(e) ? termAt(doc, index, e.clientX, e.clientY) : (e.target as Element).closest(".linkLayer") ? referenceUnder(doc, index, e.clientX, e.clientY) : null;
         const now = cardNow.current;
         if (at) {
           if (now && now.spot.term === at.term) { clearTimeout(timer.current); return; }
@@ -199,7 +216,7 @@ export function TermLayer({ api, index, stage, root }: { api: LabsApi; index: Te
     <>
       {spot && box && !spot.el && spot.rects.map((r, i) => <span key={i} class="term-under" aria-hidden="true" style={{ left: `${r.x - box.left}px`, top: `${r.y - box.top + r.h}px`, width: `${r.w}px` }} />)}
       {card && (
-        <div ref={cardRef} class="term-card" role="dialog" aria-label={`${card.spot.term.term}, as this PDF defines it`} data-mini-region="term" data-mini-region-label="Definition"
+        <div ref={cardRef} class="term-card" role="dialog" aria-label={card.spot.term.reference ? `What ${card.spot.term.term} points to` : `${card.spot.term.term}, as this PDF defines it`} data-mini-region="term" data-mini-region-label={card.spot.term.reference ? "Reference" : "Definition"}
           style={{ width: `${width}px`, left: `${at?.x ?? 0}px`, top: `${at?.y ?? 0}px`, visibility: at ? undefined : "hidden" }}
           onPointerEnter={() => clearTimeout(timer.current)} onPointerLeave={() => { if (card.how === "rest") later(() => close(), CLOSE_MS); }}
           onFocusOut={(e) => { const to = e.relatedTarget; if (to instanceof Node && !cardRef.current?.contains(to) && to !== card.spot.el) close(); }}>
@@ -239,8 +256,8 @@ function TermCard({ term, onGo }: { term: Term; onGo(d: Definition): void }): JS
         {term.definitions.map((d, i) => (
           <div key={i} class="term-def">
             {d.long && <p class="term-long">{d.long}</p>}
-            <p class={d.long ? "labs-sub" : undefined}><Defined text={d.text} term={term.term} /></p>
-            <div class="term-foot"><span class="labs-sub">Page {d.label}</span><Button size="sm" kind="ghost" onClick={() => onGo(d)} label={many ? `Go to the definition on page ${d.label}` : undefined}>Go to definition</Button></div>
+            {d.text && <p class={d.long ? "labs-sub" : undefined}><Defined text={d.text} term={term.term} /></p>}
+            <div class="term-foot"><span class="labs-sub">Page {d.label}</span><Button size="sm" kind="ghost" onClick={() => onGo(d)} label={many ? `Go to the definition on page ${d.label}` : undefined}>{term.reference ? "Go there" : "Go to definition"}</Button></div>
           </div>
         ))}
       </div>

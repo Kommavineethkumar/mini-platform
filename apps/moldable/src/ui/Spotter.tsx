@@ -41,6 +41,7 @@ function SpotterDialog(p: Props) {
     p.onClose();
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return; // Enter and the arrows belong to the input method while it is open
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (flat.length) {

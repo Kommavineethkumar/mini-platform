@@ -41,6 +41,7 @@ import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
 import { MoreOptions } from "../settings/SettingsUi";
+import { OWN_FOCUS, focusIsLost } from "../common/keepPlace";
 import { labCountFor } from "../settings/labsGroups";
 import { isAppLabKey, isFoldedKey, libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
@@ -390,7 +391,7 @@ export function AppSettings(props: {
             <div class="card lib-touch" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               {trialNote && <UpdateTrialNote note={trialNote} />}
               {undrawnSays && (
-                <div class="app-areas-note" data-areas-note="" data-testid="areas-note">
+                <div {...OWN_FOCUS} class="app-areas-note" data-areas-note="" data-testid="areas-note">
                   <p>{undrawnSays}</p>
                   {props.openLedger && <UndrawnLedger appId={a.id} appName={m.name} areas={undrawn} opened={props.focus?.at} open={props.openLedger} toast={props.toast} onRestored={(back) => { setRestored({ areas: back }); void app.reload(); }} />}
                 </div>
@@ -655,7 +656,7 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
  */
 export function landAfterRestore(doc: Document, areas: readonly string[]): HTMLElement | null {
   const active = doc.activeElement;
-  if (active && active !== doc.body && active.isConnected) return null;
+  if (active && !focusIsLost(doc)) return null;
   const sec = doc.querySelector<HTMLElement>('[data-app-section="granted"]');
   if (!sec) return null;
   const clean = (s: string) => s.replace(/["\\]/g, "");

@@ -91,7 +91,7 @@ class PaneObserver {
 vi.stubGlobal("ResizeObserver", PaneObserver);
 const { App } = await import("../src/App");
 // The panels are fetched when one first opens; on a busy machine that first fetch alone can outlast a wait below.
-await Promise.all([import("../src/labs/LabPanels"), import("../src/labs/TermLayer"), import("../src/labs/terms")]);
+await Promise.all([import("../src/labs/LabPanels"), import("../src/labs/TermLayer"), import("../src/labs/terms"), import("../src/labs/references")]);
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -904,5 +904,103 @@ describe("copy a table as cells", () => {
     await key("Escape");
     await settle();
     expect(presenting()).toBe(false);
+  });
+});
+
+describe("what a reference points to", () => {
+  const CAPTION = "Table 3: Income by region", TEXT = "As Table 3 shows, income grew. The Service Fees of Table 3 are fixed.", DEF = "“Service Fees” means the sums in schedule 2.";
+  const card = () => host.querySelector<HTMLElement>(".term-card");
+  const marks = () => [...host.querySelectorAll<HTMLElement>("[data-term]")].map((m) => m.textContent);
+  /** The marks are drawn with the page, and the layer that hears them a turn later. */
+  const marked = async (...want: string[]) => { await vi.waitFor(() => expect(marks()).toEqual(want), { timeout: 5000, interval: 20 }); await settle(80); };
+  const doc = () => read([CAPTION, DEF], [TEXT, "See Table 9, and section 12 of the Act."]);
+  const originals = { range: document.createRange, under: document.elementsFromPoint };
+  afterEach(() => { Object.assign(document, { createRange: originals.range, elementsFromPoint: originals.under }); });
+  const key = (el: Element | null, k: string) => act(async () => { must(el).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 40)); });
+
+  it("marks nothing and adds no row to More while it is off, and turns on and off with the PDF open", async () => {
+    await doc();
+    await resize(360);
+    const plain = host.querySelector('.rpage[data-page="2"]')?.innerHTML;
+    expect(marks()).toEqual([]);
+    await set({ labsReferences: "true" });
+    expect(marks()).toEqual([]);
+    await set({ labsReferences: true });
+    await marked("Table 3");
+    await press(host.querySelector<HTMLElement>("[data-term]"));
+    expect(card()).toBeTruthy();
+    await set({});
+    expect(card()).toBeNull();
+    expect(host.querySelector('.rpage[data-page="2"]')?.innerHTML).toBe(plain);
+    await press(byLabel("More"));
+    expect(byText("Terms in this PDF")).toBeNull();
+  });
+
+  it("shows the caption on focus, goes there from the keyboard, and comes back", async () => {
+    await set({ labsReferences: true });
+    await doc();
+    await resize(360);
+    await marked("Table 3");
+    await act(() => { session().goto(2); });
+    const mark = must(host.querySelector<HTMLElement>("[data-term]"));
+    await act(() => { mark.focus(); });
+    expect(card()?.getAttribute("aria-label")).toBe("What Table 3 points to");
+    expect(card()?.textContent).toContain(CAPTION);
+    expect(card()?.textContent).toContain("Page 1");
+    await key(mark, "Enter");
+    expect(document.activeElement?.textContent).toBe("Go there");
+    await press(document.activeElement as HTMLElement);
+    expect(card()).toBeNull();
+    expect(host.querySelector("[data-lit]")?.textContent).toBe(CAPTION);
+    expect(session().state.page).toBe(1);
+    await press(byText("Back to page 2"));
+    expect(session().state.page).toBe(2);
+    expect(host.querySelector(".term-back")).toBeNull();
+    // Turned off after going there, it leaves no light behind that nothing could put out.
+    await press(host.querySelector<HTMLElement>("[data-term]"));
+    await press(byText("Go there"));
+    expect(host.querySelector("[data-lit]")).toBeTruthy();
+    await set({});
+    expect(host.querySelector(".term-back")).toBeNull();
+    expect(host.querySelector("[data-lit]")).toBeNull();
+  });
+
+  it("with Terms explained on too, opens one card at a time, and keeps the terms when it is turned off", async () => {
+    await set({ labsReferences: true, labsTerms: true });
+    await doc();
+    await resize(360);
+    await marked("Table 3", "Service Fees");
+    const [table, fees] = [...host.querySelectorAll<HTMLElement>("[data-term]")];
+    await press(table);
+    expect(card()?.textContent).toContain("Go there");
+    await press(fees);
+    expect(host.querySelectorAll(".term-card")).toHaveLength(1);
+    expect(card()?.textContent).toContain("Go to definition");
+    // The list of terms holds terms alone.
+    await openMore("Terms in this PDF");
+    expect(status()).toBe("1 term");
+    await set({ labsTerms: true });
+    await marked("Service Fees");
+  });
+
+  it("shows the card over a link the PDF put on the reference, and leaves the press to the link", async () => {
+    await set({ labsReferences: true });
+    await doc();
+    await settle(60);
+    const layer = must(host.querySelector(".textLayer"));
+    const words = must(layer.querySelector("span")), link = document.createElement("a"), over = document.createElement("div");
+    words.textContent = "as Table 3 shows";
+    over.className = "linkLayer";
+    over.append(link);
+    must(layer.parentElement).append(over);
+    const box = { left: 100, top: 100, width: 40, height: 10, right: 140, bottom: 110, x: 100, y: 100 };
+    Object.assign(document, { createRange: () => ({ setStart() {}, setEnd() {}, getClientRects: () => [box] }), elementsFromPoint: () => [link, layer, words] });
+    const at = (type: string, x: number) => act(async () => { link.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 105 }), { pointerType: "mouse" })); await new Promise((r) => setTimeout(r, 420)); });
+    await vi.waitFor(async () => { await at("pointermove", 110); expect(card()?.textContent).toContain(CAPTION); }, { timeout: 5000, interval: 20 });
+    await at("pointermove", 300);
+    expect(card()).toBeNull();
+    await at("click", 110);
+    expect(card()).toBeNull();
+    over.remove();
   });
 });

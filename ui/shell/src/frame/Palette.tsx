@@ -1440,6 +1440,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const host: PlaceHost = {
     stays: !standalone,
     manifest: (appId) => appById.value.get(appId)?.manifest,
+    ours: (appId) => (appById.value.get(appId) as { firstParty?: boolean } | undefined)?.firstParty === true,
     action: async (appId, id) => {
       const a = actions.find((x) => x.appId === appId && x.id === id);
       return a && fetched === null ? fullAction(a, fullList.current) : a ?? null;
