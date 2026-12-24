@@ -18,3 +18,10 @@ at its passage has to be searched for by hand, so the apps share one shape for t
   address may.
 * **A quote is a hint, not a promise.** The page may have changed. The app that opens it looks for the words, and when they
   are not there it says so and shows the page anyway.
+
+## Where each app keeps one
+
+* **Canvas** (`apps/canvas/src/shapeSource.ts`): the optional field `source` on a shape. On a board other people can open only a page
+  is written there; every other kind is taken off each edit before it is written and kept on this device, by board and shape
+  (`mini.canvas.sources.v1`, the newest 500). Reading follows the same rule, so a path another build wrote on a shared board is never
+  offered. A shape whose source does not read stands without one.
