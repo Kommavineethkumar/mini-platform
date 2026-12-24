@@ -923,7 +923,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           }
           break;
         case "unsaved":
-          markUnsaved(it.id, msg.on);
+          markUnsaved(it.id, msg.on, live.current.app.id);
           break;
         case "old.unsaved":
           setOldUnsaved((cur) => (cur === "reading" ? cur : msg.reading ? "reading" : "saving"));
