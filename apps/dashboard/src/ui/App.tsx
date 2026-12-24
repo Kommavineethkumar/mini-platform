@@ -206,7 +206,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {m?.t === "io" && dialogsMod && <dialogsMod.IODialog />}
         {m?.t === "reset" && dialogsMod && <dialogsMod.ResetDialog />}
         {m?.t === "presets" && dialogsMod && <dialogsMod.PresetsDialog />}
-        {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} />}
+        {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} add={m.add} />}
       </div>
     </StoreCtx.Provider>
   );

@@ -1,51 +1,17 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, IconButton, Select, TextArea } from "@mini/kit";
+import { Button, Dialog, Field, Icon, TextArea } from "@mini/kit";
 import { builtinSpec, type QuickLink } from "../core/builtins";
-import { exportDoc, parseImport, type Imported } from "../core/doc";
+import { exportDoc, parseImport, uid, type Imported } from "../core/doc";
+import { finishLinks, newLink } from "../core/links";
 import { PRESETS } from "../core/presets";
 import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
 import type { Instance } from "../core/types";
 import { modal, useStore } from "./ctx";
+import { LinksEditor, focusAddress, targetName } from "./LinksEditor";
 import { SchemaForm } from "./SchemaForm";
 
-const CORE_PAGES = [["library", "Library"], ["requests", "Requests"], ["activity", "Activity"], ["map", "Map"], ["settings", "Settings"], ["vault", "Vault"]] as const;
-const LINK_ICONS = ["agent", "grid", "bell", "history", "map", "gear", "note", "globe", "folder", "star", "book", "term", "code", "kanban", "mail", "cal"];
-/** The words a person sees for each link icon; the stored value stays the icon's name. */
-const LINK_ICON_LABEL: Record<string, string> = {
-  agent: "Agent", grid: "Apps", bell: "Bell", history: "History", map: "Map", gear: "Gear", note: "Note", globe: "Web",
-  folder: "Folder", star: "Star", book: "Book", term: "Terminal", code: "Code", kanban: "Board", mail: "Mail", cal: "Calendar",
-};
-
-function LinksEditor({ links, onChange }: { links: QuickLink[]; onChange: (l: QuickLink[]) => void }) {
-  const store = useStore();
-  const [apps, setApps] = useState<{ id: string; name: string }[]>([]);
-  useEffect(() => { store.host.summary().then((s) => setApps(s.apps)).catch(() => {}); }, []);
-  const update = (i: number, patch: Partial<QuickLink>) => onChange(links.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  const targets = [...CORE_PAGES.map(([v, n]) => ({ value: `core|${v}`, label: `${n} (Mini page)` })), ...apps.filter((a) => !a.id.startsWith("core")).map((a) => ({ value: `${a.id}|main`, label: a.name })), { value: "url|", label: "A website…" }];
-  return (
-    <div class="lk-ed">
-      {links.map((l, i) => {
-        const cur = l.url !== undefined ? "url|" : `${l.app}|${l.view ?? "main"}`;
-        // A target missing from the list (another view, or an app that is not listed yet): its app's name when known, the id last.
-        const known = apps.find((a) => a.id === l.app)?.name ?? CORE_PAGES.find(([v]) => l.app === "core" && v === l.view)?.[1];
-        const opts = targets.some((t) => t.value === cur) ? targets : [{ value: cur, label: known ?? `${l.app} · ${l.view ?? "main"}` }, ...targets];
-        return (
-          <div class="lk-row" key={l.id}>
-            <Select value={l.icon ?? "box"} width={92} options={LINK_ICONS.map((n) => ({ value: n, label: LINK_ICON_LABEL[n] ?? n }))} onChange={(v) => update(i, { icon: v })} />
-            <Field value={l.title} placeholder="Title" onInput={(v) => update(i, { title: v })} />
-            <Select value={cur} options={opts} onChange={(v) => { const [a, view] = v.split("|"); update(i, a === "url" ? { url: l.url ?? "https://", app: undefined, view: undefined } : { app: a, view, url: undefined }); }} />
-            {l.url !== undefined && <Field value={l.url} placeholder="https://" onInput={(v) => update(i, { url: v })} />}
-            <IconButton icon="trash" label={`Remove ${l.title || "link"}`} onClick={() => onChange(links.filter((_, j) => j !== i))} />
-          </div>
-        );
-      })}
-      <div><Button size="sm" icon="plus" onClick={() => onChange([...links, { id: `l${Date.now().toString(36)}`, title: "", icon: "star", app: "core", view: "library" }])}>Add link</Button></div>
-    </div>
-  );
-}
-
 /** Per-instance settings: the widget's own input schema, or the built-in editors. */
-export function SettingsDialog({ instance }: { instance: Instance }) {
+export function SettingsDialog({ instance, add }: { instance: Instance; /** Quick links: start on a new row. */ add?: boolean }) {
   const store = useStore();
   const spec = instance.ref.t === "builtin" ? builtinSpec(instance.ref.id) : undefined;
   const decl = store.decl(instance);
@@ -53,12 +19,26 @@ export function SettingsDialog({ instance }: { instance: Instance }) {
   const fields = useMemo(() => fieldsOf(schema), [instance.id]);
   const [raw, setRaw] = useState<Raw>(() => initialValues(fields, instance.input));
   const [title, setTitle] = useState(instance.title ?? "");
-  const [links, setLinks] = useState<QuickLink[]>(() => (Array.isArray(instance.input?.links) ? (instance.input!.links as QuickLink[]) : []));
+  const [links, setLinks] = useState<QuickLink[]>(() => {
+    const have = Array.isArray(instance.input?.links) ? (instance.input.links as QuickLink[]) : [];
+    return add || !have.length ? [...have, newLink(uid("l"))] : have;
+  });
+  const [tried, setTried] = useState(false);
+  const done = useMemo(() => finishLinks(links, (l) => targetName(store, l)), [links]);
+  // A row opened for a new link is where the typing goes, once the dialog has taken the focus.
+  useEffect(() => {
+    const last = links.at(-1);
+    if (spec?.settings !== "links" || last?.url !== "") return;
+    const t = setTimeout(() => focusAddress(last.id), 0);
+    return () => clearTimeout(t);
+  }, []);
   const built = useMemo(() => buildInput(fields, raw), [fields, raw]);
   const name = store.titleOf({ ...instance, title: undefined });
   const save = () => {
     if (Object.keys(built.errors).length) return;
-    const input = spec?.settings === "links" ? { ...instance.input, links: links.filter((l) => l.title.trim() && (l.url ? /^https?:\/\//i.test(l.url) : l.app)) } : fields.length ? built.value : instance.input;
+    const wrong = spec?.settings === "links" ? Object.keys(done.errors)[0] : undefined;
+    if (wrong) { setTried(true); focusAddress(wrong); return; }
+    const input = spec?.settings === "links" ? { ...instance.input, links: done.links } : fields.length ? built.value : instance.input;
     store.asOne(`${name} has its old settings again.`, instance.id, () => {
       store.setSettings(instance.id, input && Object.keys(input).length ? input : undefined);
       if (title.trim() !== (instance.title ?? "")) store.rename(instance.id, title.trim());
@@ -70,7 +50,7 @@ export function SettingsDialog({ instance }: { instance: Instance }) {
     <Dialog title={`${name} settings`} width={spec?.settings === "links" ? 640 : 460} onClose={() => (modal.value = null)}
       footer={<><Button onClick={() => (modal.value = null)}>Cancel</Button><Button kind="primary" disabled={Object.keys(built.errors).length > 0} onClick={save}>Save</Button></>}>
       <Field label="Title on the dashboard" value={title} placeholder={name} onInput={setTitle} />
-      {spec?.settings === "links" ? <LinksEditor links={links} onChange={setLinks} /> : <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} />}
+      {spec?.settings === "links" ? <LinksEditor links={links} errors={tried ? done.errors : {}} onChange={setLinks} onEnter={save} /> : <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} />}
     </Dialog>
   );
 }

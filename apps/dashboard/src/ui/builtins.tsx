@@ -295,20 +295,24 @@ export async function openLink(store: Store, l: QuickLink) {
 
 function Links({ inst }: { inst: Instance }) {
   const store = useStore();
-  const links = (Array.isArray(inst.input?.links) ? inst.input!.links : []) as QuickLink[];
+  const links = (Array.isArray(inst.input?.links) ? inst.input.links : []) as QuickLink[];
+  const scroller = useScrollCue<HTMLDivElement>([links.length]);
+  const own = !store.fixed.value && !!store.doc.value?.items.some((i) => i.id === inst.id);
   if (!links.length) {
-    const own = !store.fixed.value && !!store.doc.value?.items.some((i) => i.id === inst.id);
     return <EmptyPanel size="compact" fill icon="link" title="No links yet." body="Add links to the apps and sites you use most."
       actions={own ? <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst }; }}>Add links</Button> : undefined} />;
   }
   return (
-    <div class="links" role="list">
+    <div class="links dash-scroll" ref={scroller}>
+      <div class="lk-all" role="list">
       {links.map((l) => (
         <button type="button" role="listitem" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
           <span class="lk-ic"><Icon name={l.icon && l.icon.length < 20 ? l.icon : l.url ? "globe" : "box"} size={15} /></span>
           <span class="lk-t">{l.title}</span>
         </button>
       ))}
+      </div>
+      {own && <button type="button" class="lk lk-add" aria-label="Add a link" title="Add a link" aria-haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst, add: true }; }}><Icon name="plus" size={14} /></button>}
     </div>
   );
 }
