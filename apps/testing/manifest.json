@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.testing",
   "name": "Tests",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Send a request to a web API, read the answer, and turn what you see into checks that pass or fail. Then run the whole set again with one press.",
   "icon": "icon.svg",
@@ -126,6 +126,13 @@
       "default": false
     },
     {
+      "key": "labsPretend",
+      "type": "boolean",
+      "title": "Labs: Pretend server",
+      "description": "Let a collection stand in for the real server, at an address only this computer can reach, while Tests is open. Your own program gets the answers you kept, and you can make it slow, failing or down on purpose and see every call that comes in. Only you can start it, never an agent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAgentRuns",
       "type": "boolean",
       "title": "Labs: Let the Agent run your tests",
@@ -140,7 +147,8 @@
     { "id": "shell.views", "reason": "Open the Browser to show what a page check did, and Vault when it is locked" },
     { "id": "schedule", "reason": "Run a collection by itself at the times you choose, while Mini is open" },
     { "id": "notify", "reason": "Tell you when a collection that runs by itself starts failing or works again" },
-    { "id": "storage.kv", "reason": "Keep your requests, checks and the last results on this device. Passwords and keys you type are not kept" }
+    { "id": "net.listen", "reason": "Answer your own program in the place of a server you test against, when you press Start. Only this computer can reach it, and it stops when Tests closes" },
+    { "id": "storage.kv", "reason": "Keep your requests, checks, the last results and the answers you choose to keep on this device. Passwords and keys you type are not kept" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.1-beta.2"
