@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.97.0",
-    "sha256": "25d1da7fb6c353e851dde8106eecae7be6357982ed72d16365f08b821d3405d8",
-    "size": 3051302,
+    "sha256": "74a102065b57d7de72115d7cf61b8240d144aa4f1bbd7d25d5527af62f29d3c2",
+    "size": 3054856,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -6699,8 +6699,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.8.1",
-    "sha256": "0f385d98ef6809a38065073aaea6613471ae11be55b26142763ea54b059db8e5",
-    "size": 430248,
+    "sha256": "2f0ca3a47ff9b4a3c1371d1ec12397068e31931d33a3f5a9388374f5e3678396",
+    "size": 398855,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -9037,8 +9037,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.23.0",
-    "sha256": "45fd7876b7a9e124bd303712aaa7afe6289f11bc97713abea0b8faa8aea701b6",
-    "size": 364893,
+    "sha256": "8b7326c5a0d52a2f5ec31afd1e6910bc12e73afff20e9d587ce8d5be92a4e317",
+    "size": 331685,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -12491,8 +12491,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.30.0",
-    "sha256": "c37b46debefcc0f827bf701b34466bf602ed74902290365f12cbe424f55f0941",
-    "size": 351609,
+    "sha256": "06b95b5b219ca5f58c19f6629eafb80b05eb88ce5aa101301181be4c343aba10",
+    "size": 351615,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -19737,8 +19737,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.99.0",
-    "sha256": "7324103e09d5c2cd455f358c0ea421f2fe6237cfbac27c64673f25bfcd0b5451",
-    "size": 1880395,
+    "sha256": "d0c4c26065c0707501170677027e10182c3c1d6501e61ef26d976c3b02ca9cc9",
+    "size": 1923471,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -26562,8 +26562,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.19.0",
-    "sha256": "8295b5ae3089d32e00a9f5efd788a0870a66c18803781d60e930e847b1726fd8",
-    "size": 1310184,
+    "sha256": "992bd1f57573a94ee0620f1b920cde40218f2377ec7bd46103f9184ff7943fb3",
+    "size": 1313196,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -27904,8 +27904,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.34.1",
-    "sha256": "65085650e6a4006eace8b2fd3c6c5bcdbe90a803a029dd1632fbcedd499a69d5",
-    "size": 1022300,
+    "sha256": "87dc010a2807b32c79f322bc96a39f2399900423786c3ccddad708e5997feef0",
+    "size": 1022524,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -30006,8 +30006,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.16.0",
-    "sha256": "4c0d4e4c4f5aa7a5be0dffa2842aa791171f7758a0b9cff5416dc55373e0e56f",
-    "size": 332437,
+    "sha256": "7e2d500ba29b21a320d3d8106bb7bb2788b82169fc80364402d2bb8a270c23da",
+    "size": 297446,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -30129,6 +30129,10 @@
               "startTime": {
                 "type": "string",
                 "description": "When the hour starts, as HH:MM on a 24-hour clock in the person's own time."
+              },
+              "once": {
+                "type": "boolean",
+                "description": "Leave it out when the same intention is planned within that hour already. A widget sends it, so a second press on its card plans nothing."
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -31232,8 +31236,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.25.0",
-    "sha256": "429f312f7ee91e4fe2a8fa97243579bdfdf6997d718f2b23865229b6f8acdf0a",
-    "size": 422076,
+    "sha256": "aae93a3dd4ee25f26211d3601baf98346222fe1bbdb074c3d9193a544b61de02",
+    "size": 398175,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -32171,8 +32175,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.27.0",
-    "sha256": "3610a3250ed3381e28d96deefbc0e734d6e12b2ca59fef564385f3397698873f",
-    "size": 309648,
+    "sha256": "bf64b2139a8e6f5982a9e07ebc51da5977bcc142af6d09302eb99d9a8eb93b2e",
+    "size": 309655,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -35152,8 +35156,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.30.2",
-    "sha256": "2bc30b3a823f63040d44dae28ffae47664813716e06e92f39e160debfc692675",
-    "size": 369970,
+    "sha256": "ef3301c9a0b5e56257d166f7d1f9ab43ead7d9e7b5ee0a41523b062b7e15143a",
+    "size": 370126,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -39177,8 +39181,8 @@
   {
     "packageId": "dev.mini.countdowns",
     "version": "0.1.0",
-    "sha256": "63dc551f7ada937f93665f51b0a22f350e6f363634b1defa35daddd118e2b58c",
-    "size": 268456,
+    "sha256": "d5e0dd1807e3cdf6175cdaf0738208a64fb3007baaec69c5ee1475b3bea17f6f",
+    "size": 229722,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.countdowns",
@@ -40025,8 +40029,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.40.1",
-    "sha256": "0f760330360f0bdef9c5157c851c5170eb12844b7cadddf1cfb9de5a9c39e107",
-    "size": 931175,
+    "sha256": "e8eb5aa04de1d21b638668b58c1842b43f883e21687ad3d6fe05a1038482eb62",
+    "size": 933444,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -40897,8 +40901,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.36.0",
-    "sha256": "a06364bab3f4595be6d6a2c3debbe6082002e67360ca3c52d2ba9a59e5e3ac95",
-    "size": 665890,
+    "sha256": "d352fbcffa3de554ad46ea7da3d906f043ee677be6957dbaf8096789b2f9d5a0",
+    "size": 583806,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -41778,7 +41782,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done or moving it to another day"
+          "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done, moving it to another day or making a note of your week"
         },
         {
           "id": "activity.read",
@@ -41786,7 +41790,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead"
+          "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead, and Notes from Your week in review"
         }
       ],
       "widgets": [
@@ -41848,6 +41852,13 @@
           "type": "boolean",
           "title": "Labs: The week ahead",
           "description": "A card at the top of the Dashboard shows your week in one look: the rest of this week until Thursday noon, then the coming one. One sentence says what matters most, and each working day says how full it is with your meetings and planned time, and which of your Board tasks are due. It says when due work does not fit, by the task lengths you gave. Press a day to open it in Schedule, or a task to open it on Board. With Fit my tasks on in Schedule, one button finds time for what has none. Hide it until the next week with one press. It only reads. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWeekreview",
+          "type": "boolean",
+          "title": "Labs: Your week in review",
+          "description": "From noon of your last working day until Monday noon, a card at the top of the Dashboard shows the week that ends: the Board tasks and to-dos you finished, what your meetings decided, the time you focused or logged in Capital, and what is still open. Untick a line to leave it out. Write it up in Notes makes one note of the lines you see, for you to edit and send; pressing again opens that note and never changes it. Copy puts the same on the clipboard. Only your own work, and nothing is sent to anyone. Hide it until the next week with one press. While it is open, The week ahead and Wrap up the day wait behind one button each. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -41922,8 +41933,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.21.0",
-    "sha256": "b9bff9ff1997f48c1ba2037f97d1a742f785b6ec39192faff8fa03b93ace91cd",
-    "size": 1523294,
+    "sha256": "d72cf9a2baaad9590569dee1ab1a02aabfbf0f8de0fdc33d339d4a9d5c675f18",
+    "size": 1489683,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -43418,8 +43429,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.1",
-    "sha256": "07c70ee6295b38834cc154e19f4c76cbc55a2ce67a31c6cf5d14a80d64ce9a3c",
-    "size": 256713,
+    "sha256": "d1ff4094afe10f16d581ef49559acd35668acb59556bba1e7a9d77434ee3c9dc",
+    "size": 219734,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -43511,8 +43522,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.29.0",
-    "sha256": "2b0d39453f086e532d13fdad2677f7de82ff056adaa4d0787d5adf9f236489fa",
-    "size": 1454401,
+    "sha256": "ff18bc05837b47fa008f6d774eec9ab3d0236d76ab6fd98172f070ba7b7e7d5c",
+    "size": 1456506,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -47602,8 +47613,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.23.0",
-    "sha256": "0ad7adad3fcaea50e0922c6d6b7c078a4d45c895d816df39ea24c6a1bc21af8a",
-    "size": 360983,
+    "sha256": "c1c487cfe4ca7f9a23249b4ccfd6b7419ee7961d92f5aa201165ce17b2bb8f2a",
+    "size": 325830,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -51629,8 +51640,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.32.0",
-    "sha256": "1123074919bb295e3bf4117f7a8761463d11554211a4b4822b2820afde73afa6",
-    "size": 374324,
+    "sha256": "d8bd92619395c7d0aea5aca1d65dd40f273e3929b8717feea5962a18e0a87923",
+    "size": 343926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -53392,34 +53403,49 @@
             "dashboard"
           ],
           "preview": {
-            "kind": "progress",
+            "kind": "metric",
             "title": "Focus",
-            "subtitle": "12 min left",
-            "progress": {
-              "value": 13,
-              "max": 25,
-              "label": "12 min left"
+            "value": 50,
+            "unit": "min",
+            "caption": "focused today",
+            "days": {
+              "text": "4 h 40 min in 7 days, usually about 3 h 30 min",
+              "from": "2026-12-18",
+              "bars": [
+                50,
+                0,
+                25,
+                75,
+                25,
+                55,
+                50
+              ],
+              "values": [
+                "50 min",
+                "0 min",
+                "25 min",
+                "1 h 15 min",
+                "25 min",
+                "55 min",
+                "50 min"
+              ]
             },
             "actions": [
               {
-                "id": "focus.session.pause.v1",
-                "label": "Pause",
-                "icon": "pause"
+                "id": "focus.session.start.v1",
+                "label": "Start 25 min",
+                "icon": "play"
               },
               {
-                "id": "focus.session.extend.v1",
-                "label": "Add 5 min"
-              },
-              {
-                "id": "focus.session.complete.v1",
-                "label": "Finish"
+                "id": "focus.session.start.v1",
+                "label": "Start 50 min"
               }
             ],
             "glance": {
-              "text": "12 min left",
+              "text": "50 min today",
               "icon": "clock"
             },
-            "markdown": "Focus · 12m left"
+            "markdown": "Focus · Idle"
           },
           "privacy": "private",
           "options": [
@@ -53513,8 +53539,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.19.0",
-    "sha256": "c48712b7e146e782981815efa4289ca2eb3748bc8e2c59bfcb22a7770b2b6d42",
-    "size": 291605,
+    "sha256": "cef5ca00816fff9309b75aa972ccd1b2c61ae35e53304a32ecc5b92896f53833",
+    "size": 291609,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -57453,8 +57479,8 @@
   {
     "packageId": "dev.mini.invoices",
     "version": "0.1.0",
-    "sha256": "03a83d4cfa0c81b46e30bfcef8ce983635202d2f46947d8a6bbe5664d051d1e4",
-    "size": 305657,
+    "sha256": "8c859e9f8cb7743789030e22eb0620762bd64e7f89cfd2fb2952d2a697136949",
+    "size": 267229,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.invoices",
@@ -61525,8 +61551,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.4.0",
-    "sha256": "7b3015abbcccbb7de9f66852323dd0bc503037de947e699917068f1390120bde",
-    "size": 198088,
+    "sha256": "30083bb0f0f1f8a3d7a40a58e9e23d382c2913c22d32d277becbcd05e2505aa8",
+    "size": 242720,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -61617,8 +61643,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.11.0",
-    "sha256": "29b366be4d5980602deb743d8f175670810a9cbd360d4d8a067c98b067eae21e",
-    "size": 315009,
+    "sha256": "0ce4f1109907321cb22cd2ee1c750252c08ca8c804bba9bd8b8ca01f14fd2959",
+    "size": 275545,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -65304,8 +65330,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.28.2",
-    "sha256": "4f5745f6be740342701c1955676b87aa1690fdc8f25db552efe40f20ffaffdd4",
-    "size": 431396,
+    "sha256": "72b8b3814f2b72ccefcfb5d0eb6d4ce844550c83c2a6e205e6b3cac188b6d07d",
+    "size": 431604,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -65940,8 +65966,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.74.0",
-    "sha256": "9c5a5dcfbe3b2db1338f09eebbda5daaf9d004897abd46b90f5b4a3ccc57f7b3",
-    "size": 1096833,
+    "sha256": "6f295ef3abf5805cb2c13145a18337490bb9f12e4015def8e6c59bb2bf634a59",
+    "size": 1096818,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -70646,8 +70672,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.10.0",
-    "sha256": "3a8e2c72745196b28baa83707ca7595b51ab630635cf45292c6ede0e857df912",
-    "size": 381224,
+    "sha256": "0721c66fc6d3402edf203f6fbb495bf60bdde2c422d4a5d281bb85de835221fa",
+    "size": 351144,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -82673,8 +82699,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.34.0",
-    "sha256": "30f7e123ad6a31b02eea83b572affdad20f0447aad56e7c2b470190375969713",
-    "size": 882971,
+    "sha256": "71447d603e40207ac949a67ba8562dda15955dece4babb26418e9cabcef4b8a1",
+    "size": 979927,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -83302,7 +83328,9 @@
           "preview": {
             "kind": "list",
             "title": "Organisation",
-            "subtitle": "Acme · Admin",
+            "value": 6,
+            "unit": "to review",
+            "subtitle": "to review",
             "items": [
               {
                 "title": "Members",
@@ -83374,7 +83402,7 @@
               }
             ],
             "footer": {
-              "text": "Open the Portal",
+              "text": "Open the Portal · Acme",
               "open": {
                 "app": "dev.mini.portal",
                 "view": "main"
@@ -83495,8 +83523,8 @@
   {
     "packageId": "dev.mini.qrcodes",
     "version": "0.1.0",
-    "sha256": "f2dc8f81e336789af1a99f730728c6579c974f17e259f460b6584965aeeaec73",
-    "size": 268566,
+    "sha256": "6337add28571d7104009e4bca8edfd038289768dfad48e0222f03927642316be",
+    "size": 232501,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.qrcodes",
@@ -84157,8 +84185,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.25.1",
-    "sha256": "724846cedd403011ec3b9aef2eeebb2171951b5cf0fc20c838edd42c6964aa66",
-    "size": 1500086,
+    "sha256": "e3b042009bad6f21ca8e358f15e8c589aa88d4e7ad44a2a6d4fe9032f376aa83",
+    "size": 1365601,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -85676,8 +85704,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.35.0",
-    "sha256": "d9666b2c4cc3a716ffa469deda73395afe041f99d2ba64eec003a728cb54013e",
-    "size": 662069,
+    "sha256": "eccef532f23431d5d1cd4fa5473209cc414e01be05dc20baf3dd305ae5cd609a",
+    "size": 662261,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -89217,8 +89245,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.28.0",
-    "sha256": "2f5dab2f5becbc70216acf57dabde75fc7cb69e747030683ba4af432aa54f166",
-    "size": 386102,
+    "sha256": "682386cbfb33c9fada76f1e2e4630dfad9660d09a140a7f884333b7108b90554",
+    "size": 429544,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -89228,7 +89256,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
+      "description": "Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -89506,7 +89534,7 @@
           "key": "followActiveByDefault",
           "type": "boolean",
           "title": "Follow active app automatically",
-          "description": "Remote's Touch Bar shows the app you are using. Turn off to keep it on the app you chose last.",
+          "description": "Remote shows the app you are using. Turn off to keep it on the app you chose last.",
           "default": true
         },
         {
@@ -89562,8 +89590,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.82.1",
-    "sha256": "edf209a8c52070eec60113d769da8e81b3bb848abe42d997ffdd681071f62e68",
-    "size": 641149,
+    "sha256": "f1aba357165ea8cb3309c7c1a446fefb467effff8331cf39f4928f028c871962",
+    "size": 641155,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -93201,8 +93229,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.22.0",
-    "sha256": "19abb160dafd14225cf999d1e0aadd9757031673484c431b4210d1c7ce6fd7a3",
-    "size": 401990,
+    "sha256": "4ce9c4278cbe6ef1a450c7dfbbb7147010878a3d7f7ad4e9698b9a533cd356e1",
+    "size": 365342,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -100487,8 +100515,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.8.0",
-    "sha256": "251baf2767a4bf271d479439492bf7665d3b844093f409888426b738492e5a7b",
-    "size": 326557,
+    "sha256": "8774364533bd1a2eb74dc290ef4dd5f9df723016f6ad7b76589c793ea9712522",
+    "size": 288917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -102940,8 +102968,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.5.0",
-    "sha256": "a1c7d61cd4e042708ea3f9a656da8fb4c09e2f8127a054cc88e1df9291e884fc",
-    "size": 259484,
+    "sha256": "ea0507c4a12bbdf6277f2401f1de7580ef7c11de411ac83174a1c3047b85d350",
+    "size": 297903,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -103412,8 +103440,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.15.0",
-    "sha256": "203d63e86a81ea0e4c92ff036d828213c728c5d26198434c149b6905c92fe295",
-    "size": 574464,
+    "sha256": "8c087ac7c1be8534cff7761124ae72c450c3db902d3889b6bac4074771f07233",
+    "size": 575013,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -104616,8 +104644,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.51.0",
-    "sha256": "d896f1db555c5ef709b74fd83c08e588422d69e5af96965019837df8c4a65692",
-    "size": 815739,
+    "sha256": "29fe74c96696efc2c38bbd57ae23fd12fee5d5cffa3a1c4303863e5e83567a2d",
+    "size": 822210,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -106521,6 +106549,254 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "teamboard.forms.list.v1",
+          "title": "List request forms",
+          "description": "Lists a team board’s request forms with the questions each one asks, where its requests go and who will see the answers, and in mine what you asked for with them and the column it is in now. Use this to ask a team for something, or to say how a request is going. To send one, use teamboard.request.send.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "title": "Project",
+                "description": "A project id from teamboard.projects.list.v1, in this workspace. Left out, the board that is open."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "forms": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "about": {
+                      "type": "string"
+                    },
+                    "closed": {
+                      "type": "boolean",
+                      "description": "it takes no requests for now"
+                    },
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "question": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "needed": {
+                            "type": "boolean"
+                          },
+                          "choices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "question",
+                          "kind",
+                          "needed"
+                        ]
+                      }
+                    },
+                    "goesTo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the column its requests start in"
+                    },
+                    "givenTo": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "who gets them, by name"
+                    },
+                    "seenBy": {
+                      "type": "string",
+                      "description": "who will see the answers, in words"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "questions",
+                    "seenBy"
+                  ]
+                }
+              },
+              "mine": {
+                "type": "array",
+                "description": "your own requests, the open ones first",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "type": "string",
+                      "description": "task id"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "form": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    },
+                    "at": {
+                      "type": "number",
+                      "description": "when it was asked, ms time"
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "title",
+                    "form",
+                    "column",
+                    "done",
+                    "at"
+                  ]
+                }
+              },
+              "canSend": {
+                "type": "boolean",
+                "description": "false when you may only view this board"
+              }
+            },
+            "required": [
+              "forms",
+              "mine",
+              "canSend"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.request.send.v1",
+          "title": "Send a request with a form",
+          "description": "Answers a team board’s request form in the person’s name. It makes a task there that they follow until it is done, and everyone who can open that board sees the answers. Use this to ask a team for something it has a form for; read the form first with teamboard.forms.list.v1. For a task without a form, use teamboard.task.create.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "form": {
+                "type": "string",
+                "title": "Form",
+                "description": "A form’s id or name, from teamboard.forms.list.v1"
+              },
+              "answers": {
+                "type": "object",
+                "title": "Answers",
+                "description": "One answer for each question, keyed by the question’s id or its words. Dates as YYYY-MM-DD, today or tomorrow, a choice by its words, a tick box true or false. Every question that is needed has to be answered: ask the person for what they have not said"
+              },
+              "fields": {
+                "type": "object",
+                "description": "Custom fields that this board needs on every task, keyed by field id or name. teamboard.fields.list.v1 lists them."
+              },
+              "project": {
+                "type": "string",
+                "title": "Project",
+                "description": "A project id from teamboard.projects.list.v1, in this workspace. Left out, the board that is open."
+              }
+            },
+            "required": [
+              "form",
+              "answers"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "column": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "column"
+                ]
+              },
+              "follows": {
+                "type": "boolean",
+                "description": "whether the person follows the task now"
+              },
+              "listed": {
+                "type": "boolean",
+                "description": "whether it is under Your requests"
+              },
+              "seenBy": {
+                "type": "string",
+                "description": "who sees the answers, in words"
+              }
+            },
+            "required": [
+              "task",
+              "follows",
+              "listed",
+              "seenBy"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.launcher.forms.v1",
+          "title": "Find request forms in the launcher",
+          "description": "The board’s request forms as a screen of Mini’s launcher. To read them, use teamboard.forms.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "launcher": {
@@ -106553,6 +106829,19 @@
             "input": {
               "mine": true
             }
+          },
+          {
+            "id": "request",
+            "title": "Make a request",
+            "subtitle": "Fill in one of this team’s request forms",
+            "icon": "hand",
+            "keywords": [
+              "request form",
+              "ask a team",
+              "form"
+            ],
+            "mode": "screen",
+            "action": "teamboard.launcher.forms.v1"
           },
           {
             "id": "add",
@@ -107247,8 +107536,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.37.0",
-    "sha256": "99af08c03c56a86c3928d568312379d84b8e96864564c20c50789d348b8725be",
-    "size": 899251,
+    "sha256": "3c081984e38073512163d98d837a770539833b31ab87baa0dc1982fa2372f1aa",
+    "size": 812215,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -108936,8 +109225,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.4.0",
-    "sha256": "8ddca971c694e67bac4ee3c2766eacbecf46e456245c6b10ee57775a3bde0e0f",
-    "size": 293445,
+    "sha256": "a56469ceefd5068ef51fc6d73231ee8d1da5663a4040a4280c0325ff3f76b4b4",
+    "size": 337667,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -109461,8 +109750,8 @@
   {
     "packageId": "dev.mini.texttools",
     "version": "0.1.0",
-    "sha256": "ceb5c6cc36b03bb6deb321aa0fff70f33f92fbe4a3257ac0d15ea929b57fb82b",
-    "size": 268987,
+    "sha256": "6e2d1868c0f22e28956cf750c818cb880912570781419887d00920da4d581280",
+    "size": 230259,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.texttools",
@@ -110076,8 +110365,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.28.0",
-    "sha256": "fb26ceb72d67b4c25ea549dea3208c809e5d0fd44fd0483566fa170cf4a1e08e",
-    "size": 395084,
+    "sha256": "cb82c7fd0930c697d472120c3c9e9235fa965cca411621df03945a0adbb72125",
+    "size": 395090,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -115312,7 +115601,7 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.13.0",
-    "sha256": "1886f0652d891f936e068af03a16500e77fefff481d5e04470b18692b9ad6420",
+    "sha256": "0c697ba4554bff766acb0374815e1b67873b64532844af67da8cead2ad820b62",
     "size": 269519,
     "manifest": {
       "schema": "mini.app/v1",
@@ -115483,8 +115772,8 @@
   {
     "packageId": "dev.mini.vehicles",
     "version": "0.1.0",
-    "sha256": "e5a8a681078ea22092eb0310752cd5e6a819cf5ba2c716a7c597e345e5cac2ea",
-    "size": 279648,
+    "sha256": "ee72e54d43d3c2b04783d577493b49d43c685d807025f86a8fff2f45157b0539",
+    "size": 240987,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vehicles",
@@ -116477,8 +116766,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.23.0",
-    "sha256": "ce5b95befcd7e1226f8df6644ed28fd1773941bb1feb5c3facc3cc4841adfa11",
-    "size": 329523,
+    "sha256": "324cace9ad50d97f3957487ea3e1e1f2404af63b6faf030a44af5c20b3d38ae7",
+    "size": 380957,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -116784,6 +117073,10 @@
             "properties": {
               "changed": {
                 "type": "boolean"
+              },
+              "undo": {
+                "type": "null",
+                "description": "Nothing changed, so there is nothing to take back."
               }
             }
           },
@@ -117273,8 +117566,8 @@
   {
     "packageId": "dev.mini.watchread",
     "version": "0.1.1",
-    "sha256": "988624c5da1ea94baf938872d1d278fcb8e16fcac56f50b9ee0cc4b44e29553d",
-    "size": 294614,
+    "sha256": "a36c57e76323953792d6e641b8dec145de4111654d963c9249be679d62354dc6",
+    "size": 256270,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.watchread",
@@ -119354,8 +119647,8 @@
   {
     "packageId": "dev.mini.workouts",
     "version": "0.1.0",
-    "sha256": "4c7eb16652fbaec6ca03c66160f6cc0400e2d5128fec7bd3c7afc98e0dce457e",
-    "size": 306190,
+    "sha256": "4528a11ce4e364f807159a686d30b47cf3c8355fb0df598e72823483d2dd063b",
+    "size": 268359,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.workouts",
