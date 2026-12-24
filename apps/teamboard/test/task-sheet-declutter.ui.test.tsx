@@ -65,7 +65,7 @@ async function show(initial: Task, can: Partial<BoardData["can"]> = {}) {
 }
 const details = (summary: string) => [...root.querySelectorAll("details")].find(d => d.querySelector(":scope > summary")?.textContent?.trim() === summary);
 
-it("keeps a quiet task calm: empty optional fields and blockers folded, the More menu holds only Copy title", async () => {
+it("keeps a quiet task calm: empty optional fields and blockers folded, the footer keeps one primary and a More menu", async () => {
   await show(task);
   const more = must(details("More details"), "More details fold");
   expect(more.open).toBe(false);

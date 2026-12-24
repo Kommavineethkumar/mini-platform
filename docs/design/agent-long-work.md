@@ -1,0 +1,17 @@
+# Long work: how the Agent keeps a job going
+
+What the built-in loop (`apps/agent/src/core/loop.ts`) does when a job of many steps meets trouble. The test jobs that show each case are in `apps/agent/test/harness-eval/long-work.ts`.
+
+## When something drops out
+
+- **The model cannot be reached, or is busy.** Three quick tries, then the fallback model when there is one. A run that has already done work then keeps trying for up to ten minutes, at most every half minute, or when the provider says to. Only calls that gave no sign at all are tried this way, because those cost nothing: a reply that breaks off or falls silent is asked for three times. A used-up quota is not waited for. Stop and a new message end the wait at once. A run that has done nothing yet fails after the quick tries, since asking again loses nothing.
+- **A reply breaks off inside a tool call.** It is asked for again. Nothing in a reply runs before all of the reply is here, so nothing can run twice. An outside agent (Claude Code, Codex, ACP) that has reported work is never asked again.
+- **Mini closes while the model is answering.** On Resume the reply is asked for again without a question, when the provider is one that Mini names and only asks for words. For an outside agent, or a call that named no provider, the person is still asked.
+- **The tool list does not load.** It is asked for three times over a second and a half.
+- **A read fails for a passing reason** (a timeout, a busy app). It goes once more by itself. A call that changes something never does.
+
+## A job of any length fits
+
+- **In the model's window.** At 60% the long results of older steps give way to their first lines. At 75% the older turns are summarised, and when that is not enough (the job under way fills the window by itself) what is over of this job is too: its own message, the person's words during it and the newest steps stay whole. It happens again only after the run has grown by a tenth of the window. When the provider refuses a request as too long, the size it refused becomes the window for the rest of the run, so a model whose window Mini does not know works as well.
+- **What gave way can be read back.** The full text is kept with the run (`core/old-results.ts`), and the stub, or the list that goes with a summary, names the reference for `read_output`. A web page's text stays marked as one, in the stub and when it is read back. It is deleted with the chat.
+- **In storage.** One value may take 1 MiB. The stored copy of a long run gives up detail of its oldest steps, in this order: the text around a change, what the step returned, the change, what it was given. Every step stays, with its title, how it ended and its error. The stored copy of a chat cuts what its oldest steps returned and were given. The run at work keeps everything in memory.

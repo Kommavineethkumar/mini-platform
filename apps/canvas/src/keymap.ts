@@ -141,7 +141,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (k === "f" && e.shiftKey && !mod && !e.altKey && onStage && a.focusKey?.("toggle")) { e.preventDefault(); return; }
       // Mod+Alt+C and Mod+Alt+V: by the key's place, since Option on a Mac types another letter.
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
-      if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      // Not with Shift: ⇧⌘D is no key of the board, and the shell may keep it here (Zoom out to the desk, a lab).
+      if (mod && k === "d" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
       if (mod && k === "g" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.frame?.(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }

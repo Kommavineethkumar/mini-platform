@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // Two people and one who may only look, with a real Portal and a real Mini each: Asha asks for a file in Files, Ben answers with one
-// from his own folder and then shares two at once, and Asha's and Vic's pages say so. Skipped without MINI_E2E_BINARY
+// from his own folder and then shares two at once, and Asha's and Vic's pages say so. Then Ben updates a file and says what changed,
+// Asha brings the copy she saved up to date, and Ben brings the version before back. Skipped without MINI_E2E_BINARY
 // (tools/e2e/two-people.ts says how to run it).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Mini } from "@mini/sdk";
@@ -20,7 +21,7 @@ async function openFiles(mini: Mini) {
   const root = document.body.appendChild(document.createElement("div"));
   render(h(App, {}), root);
   // The chunks a page opens later belong to this copy of the app too.
-  await Promise.all([import("../src/shelf/ShelfSheet"), import("../src/shelf/ShareDialog"), import("../src/shelf/ShareMany"), import("../src/shelf/ChooseFile")]);
+  await Promise.all([import("../src/shelf/ShelfSheet"), import("../src/shelf/ShareDialog"), import("../src/shelf/ShareMany"), import("../src/shelf/ChooseFile"), import("../src/shelf/UpdateDialog")]);
   const button = (text: string, scope: ParentNode = document.body) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => !b.disabled && (b.textContent?.trim() === text || b.getAttribute("aria-label") === text));
   const press = async (text: string, scope?: ParentNode) => { (await until(`the button ${text}`, () => button(text, scope))).click(); };
   const type = async (sel: string, value: string) => { const field = await until(sel, () => document.querySelector<HTMLInputElement>(sel)); field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
@@ -28,6 +29,7 @@ async function openFiles(mini: Mini) {
     root, button, press, type,
     row: (name: string) => until(`the file ${name}`, () => [...root.querySelectorAll<HTMLElement>('[role="option"]')].find((r) => r.querySelector(".file-name")?.textContent === name)),
     openShelf: async () => { await press("More", root); (await until("Shared files", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.includes("Shared files")))).click(); await until("the sheet", () => document.querySelector(".shelf-split, .mini-empty-panel")); },
+    pane: () => document.querySelector(".shelf-pane")?.textContent ?? "",
     needed: () => document.querySelector(".shelf-needed")?.textContent ?? "",
     files: () => [...document.querySelectorAll(".shelf-row strong")].map((s) => s.textContent),
     close: async () => { render(null, root); root.remove(); await until("no dialog left", () => !document.querySelector(".mini-sheet, .mini-dialog")); },
@@ -97,4 +99,98 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a request, the file that answers it, an
     await vic.close();
     room.close(); list.close();
   } finally { vi.doUnmock("@mini/sdk"); rmSync(folder, { recursive: true, force: true }); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an update with what changed, a saved copy brought up to date, and the version before back again", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const [hers, his] = ["asha", "ben"].map((who) => mkdtempSync(join(tmpdir(), `mini-${who}-files-`))) as [string, string];
+  const V1 = "Kickoff on Monday\nReview on Friday\n", V2 = "Kickoff on Tuesday\nReview on Friday\n";
+  try {
+    writeFileSync(join(his, "dates.txt"), V1);
+    for (const [who, folder] of [["Asha", hers], ["Ben", his]] as const) await t.of(who).call("PUT", "/team/workspace-folder", { context: t.of(who).context, folder });
+    const [ma, mb, mv] = await Promise.all(["Asha", "Ben", "Vic"].map((who) => t.of(who).mini(APP, { labsShelf: true }))) as [Mini, Mini, Mini];
+    const list = await mv.collab.room("shelf", { presenceMs: 0 }), versions = await mv.collab.room("shelf-versions", { presenceMs: 0 });
+
+    let ben = await openFiles(mb);
+    (await ben.row("dates.txt")).click();
+    await until("the file open", () => ben.root.textContent?.includes("Kickoff on Monday"));
+    await until("the dialog", async () => {
+      if (document.querySelector(".mini-dialog")) return true;
+      for (const more of [...ben.root.querySelectorAll<HTMLButtonElement>("button[aria-haspopup=menu]")]) {
+        more.click();
+        const share = await until("a row", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith("Share with")), 400).catch(() => undefined);
+        if (share) { share.click(); return until("it", () => document.querySelector(".mini-dialog")); }
+        more.click();
+      }
+      return false;
+    });
+    await ben.press("Share file");
+    await until("the file with Vic", () => list.entries().length === 1);
+    await ben.close();
+    const file = async (page: Awaited<ReturnType<typeof openFiles>>) => { await page.openShelf(); (await until("the row", () => document.querySelector<HTMLElement>(".shelf-row"))).click(); };
+
+    let asha = await openFiles(ma);
+    await file(asha);
+    await asha.press("Save a copy");
+    await until("her copy", () => asha.pane().includes("Saved as dates.txt"));
+    await asha.close();
+
+    writeFileSync(join(his, "dates.txt"), V2);
+    ben = await openFiles(mb);
+    await file(ben);
+    await ben.press("Update shared copy…");
+    await until("what differs", () => document.querySelector(".mini-dialog ins")?.textContent === "Tuesday");
+    expect(versions.entries()).toEqual([]);
+    await ben.type(".mini-dialog input", "New kickoff day");
+    await ben.press("Update shared copy");
+    await until("version 2 with Ben", () => ben.pane().includes("Version 2: New kickoff day"));
+    await until("both with Vic", () => versions.entries().length === 1 && (list.entries()[0]?.value as { version: number } | undefined)?.version === 2);
+    // Where the file is on his computer is in neither.
+    expect(JSON.stringify([list.entries(), versions.entries()])).not.toContain(his);
+    await ben.close();
+
+    asha = await openFiles(ma);
+    await file(asha);
+    await until("the line", () => asha.pane().includes("Version 2: New kickoff day"));
+    await asha.press("See what changed");
+    await until("her copy against his", () => /Your copy.*Version 2/.test(document.querySelector(".cmp-cards")?.textContent ?? "") && document.querySelector(".cmp-text ins")?.textContent === "Tuesday");
+    await asha.press("Update my copy");
+    await until("her copy, new", () => asha.pane().includes("Your copy dates.txt is now version 2."));
+    expect(readFileSync(join(hers, "dates.txt"), "utf8")).toBe(V2);
+    await asha.press("Undo");
+    await until("her copy, as before", () => asha.pane().includes("Your copy is as it was before."));
+    expect(readFileSync(join(hers, "dates.txt"), "utf8")).toBe(V1);
+    // Her own words are never written over.
+    writeFileSync(join(hers, "dates.txt"), `${V1}Bring cake\n`);
+    await asha.press("Update my copy");
+    await asha.press("Keep both");
+    await until("both of them", () => asha.pane().includes("saved beside your copy as dates 2.txt"));
+    expect([readFileSync(join(hers, "dates.txt"), "utf8"), readFileSync(join(hers, "dates 2.txt"), "utf8")]).toEqual([`${V1}Bring cake\n`, V2]);
+    await asha.close();
+
+    ben = await openFiles(mb);
+    await file(ben);
+    await ben.press("Look at version 1");
+    await until("version 1", () => document.querySelector(".shelf-inside")?.textContent?.includes("Monday"));
+    await ben.press("Bring it back…");
+    await ben.press("Bring it back");
+    await until("it is back", () => ben.pane().includes("Version 1 is back, as version 3."));
+    expect(readFileSync(join(his, "dates.txt"), "utf8")).toBe(V2);
+    await until("version 3 with Vic", () => (list.entries()[0]?.value as { version: number } | undefined)?.version === 3);
+    // Two versions stay: the first one's bytes went, once version 3 was there.
+    const [now, before, ...more] = await until("two versions", () => { const all = (versions.entries()[0]?.value as { versions: { copy: string; pieces: number }[] } | undefined)?.versions; return all?.length === 2 ? all : undefined; });
+    expect(more).toEqual([]);
+    for (const v of [now, before]) { const copy = await mv.collab.room(`shelf-copy-${v?.copy}`, { presenceMs: 0 }); await until("its bytes", () => copy.entries().length === v?.pieces); copy.close(); }
+    await ben.close();
+
+    const vic = await openFiles(mv);
+    (await until("Shared files", () => [...vic.root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Shared files")))).click();
+    (await until("the row", () => document.querySelector<HTMLElement>(".shelf-row"))).click();
+    await until("the line for Vic", () => vic.pane().includes("Version 3: Brought back version 1"));
+    await vic.press("Look at version 2");
+    await until("version 2", () => document.querySelector(".shelf-inside")?.textContent?.includes("Tuesday"));
+    expect(vic.button("Bring it back…")).toBeUndefined();
+    await vic.close();
+    list.close(); versions.close();
+  } finally { vi.doUnmock("@mini/sdk"); for (const folder of [hers, his]) rmSync(folder, { recursive: true, force: true }); await t.end(); }
 }, 90_000);

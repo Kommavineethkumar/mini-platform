@@ -9,6 +9,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./csv": "./src/csv.ts",
+    "./day": "./src/day.ts",
+    "./html": "./src/html.ts",
     "./ics": "./src/ics.ts",
     "./text": "./src/text.ts",
     "./unzip": "./src/unzip.ts",
@@ -16,7 +18,8 @@
     "./bigZip": "./src/bigZip.ts",
     "./jsonItems": "./src/jsonItems.ts",
     "./save": "./src/save.ts",
-    "./drop": "./src/drop.tsx"
+    "./drop": "./src/drop.tsx",
+    "./preview": "./src/preview.tsx"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",

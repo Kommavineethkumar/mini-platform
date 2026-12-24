@@ -21,8 +21,8 @@ import { altName, modChord } from "./keyNames";
 import { addSeen, allSeen, readSeenIds, seenAmong, unseenCount, unseenSuffix } from "./lookAgainSeen";
 
 /** The Reload control's name and tooltip when it looks again (the Browser's own bar, and the shell's band through `toolbar.state.reload`). */
-export const LOOK_AGAIN_LABEL = "Look again: reload and show what changed since you last looked";
-export const lookAgainTitle = (): string => `Look again (${modChord("R")}): reload and show what changed. ${altName()}-click to only reload.`;
+export const LOOK_AGAIN_LABEL = "Reload and show what changed since you last looked";
+export const lookAgainTitle = (): string => `Reload and show what changed (${modChord("R")}). ${altName()}-click to only reload.`;
 
 /** How long a version is kept after it was last seen. */
 export const KEEP_MS = 30 * 24 * 60 * 60 * 1000;

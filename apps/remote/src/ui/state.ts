@@ -10,6 +10,7 @@ import {
   summarize, togglePin as togglePinModel,
   type ActionLayout, type FocusPref, type FollowSource, type Pins, type RemoteSummary, type Target,
 } from "../model";
+import { livePhones, phonesEnd } from "../phones";
 import { presenceCheck, type PresenceCheck } from "../presence";
 
 // ---------------------------------------------------------------- stores
@@ -144,6 +145,13 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const [conn, setConn] = useState<ConnState>("connecting");
   const [connError, setConnError] = useState<string | undefined>();
   const [pairing, setPairing] = useState<PairingStatus | null>(null);
+  // A phone goes from the list when its time is over, though the host still names it (phones.ts).
+  const phoneEnd = phonesEnd(pairing);
+  useEffect(() => {
+    if (phoneEnd === null) return;
+    const t = setTimeout(() => setPairing((p) => livePhones(p, Date.now())), Math.max(0, phoneEnd - Date.now()) + 50);
+    return () => clearTimeout(t);
+  }, [phoneEnd]);
   const [rawSettings, setRawSettings] = useState<Record<string, unknown> | null>(initialSettings);
   const [slot, setSlot] = useState<string | null>(initialSlot);
   const [visible, setVisible] = useState(true);
@@ -201,7 +209,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   useEffect(() => source.start({
     command:setCommandLifecycle,
     snapshot: (s) => { setSnapshot(s); setLoaded(true); },
-    pairing: (p) => setPairing(p),
+    pairing: (p) => setPairing(livePhones(p, Date.now())),
     state: (c, e) => { setConn(c); setConnError(e); if (c === "unpaired") setLoaded(false); },
     slot: (s) => setSlot(s),
     settings: (s) => setRawSettings(s),
@@ -248,7 +256,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     setCommandLifecycle(r.ok ? "completed" : "failed");
     if (r.ok) {
       mark(key, "ok");
-      if (r.status === "pending") say("Waiting for approval — it is in Needs You.", "info");
+      if (r.status === "pending") say("Waiting for approval. It is in Needs you.", "info");
     } else {
       mark(key, "err");
       say(r.error?.message ?? "That did not work.", "err");

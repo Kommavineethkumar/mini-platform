@@ -81,6 +81,10 @@ describe("with the labs off", () => {
     expect(t.changed).not.toHaveBeenCalled();
     // The prompt marks and the last output the pane already had still work.
     expect(t.session.lastOutput()).toContain("row 59");
+    // Not the prompt drawn after it, on its own row or on the last one of an output that ends without a new line.
+    expect(t.session.lastOutput()?.endsWith("a.c:3:5: error: x")).toBe(true);
+    await t.feed(ran("printf half", "one\r\nhalf"));
+    expect(t.session.lastOutput()).toBe("one\nhalf");
   });
 });
 

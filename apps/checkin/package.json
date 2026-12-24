@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@mini/bring": "workspace:*",
+    "@mini/briefs": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*",

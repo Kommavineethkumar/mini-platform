@@ -5,7 +5,7 @@
 .lg mark { background: color-mix(in srgb, var(--warn) 28%, transparent); color: inherit; border-radius: var(--r-2xs); }
 
 .lg-bar { display: flex; flex: none; align-items: center; gap: var(--sp-15); min-height: calc(var(--hit) + var(--sp-25)); padding: 0 var(--sp-2) 0 var(--sp-3); }
-.lg-find { display: flex; flex: 0 1 320px; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-05) 0 var(--sp-2); box-sizing: border-box; border-radius: var(--r-sm); background: var(--field); box-shadow: var(--pill-shadow); color: var(--muted); cursor: text; }
+.lg-find { display: flex; flex: 0 1 320px; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-05) 0 var(--sp-2); box-sizing: border-box; border-radius: var(--r-sm); background: var(--field); box-shadow: var(--field-ring); color: var(--muted); cursor: text; }
 .lg-find:focus-within { outline: 2px solid var(--focus-ring); }
 .lg-find svg { flex: none; }
 .lg-none svg { color: var(--ok-ink); }

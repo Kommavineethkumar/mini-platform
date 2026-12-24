@@ -47,6 +47,20 @@ describe("Capital chrome", () => {
     expect(mocks.setTitle).toHaveBeenLastCalledWith("Today", "Capital");
   });
 
+  it("scrolls the open section into the middle of a bar that is too narrow for all of them", async () => {
+    hostInShell(true);
+    // Every tab is 100 wide in a bar 250 wide.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const nav = this.closest("nav"), at = nav && this !== nav ? [...nav.children].indexOf(this) * 100 - nav.scrollLeft : 0;
+      return new DOMRect(at, 0, this === nav ? 250 : 100, 20);
+    });
+    await mount();
+    if (tab("More")) await act(async () => { tab("More").click(); });
+    await act(async () => { tab("Agent queue").click(); });
+    expect(host.querySelector("nav")?.scrollLeft).toBe(225);
+    vi.restoreAllMocks();
+  });
+
   it("in the shell drops the duplicate masthead, keeps the section bar, and retitles on navigation", async () => {
     hostInShell(true);
     await mount();
@@ -77,7 +91,7 @@ it("sends one exact Capital-to-Focus start and does not mistake an approval for 
     await act(() => { start.click(); start.click(); });
     expect(mocks.send).toHaveBeenCalledTimes(1);
     expect(mocks.send).toHaveBeenCalledWith({ intent: "focus.start", data: {
-      title: "Draft", minutes: 60, linkedHourId: "hour-fixture", category: "Writing", expectedWorkspace: "local:one",
+      title: "Draft", minutes: 60, linkedHourId: "hour-fixture", category: "Writing", expectedWorkspace: "local:one", back: { view: "main", params: { closeHourId: "hour-fixture" } },
     } });
     expect(start.disabled).toBe(true);
     await act(async () => { finish({ ok: false, status: "pending", handler: "dev.mini.focus" }); });
@@ -98,7 +112,7 @@ it("downloads one Capital JSON export and ignores an unfinished export after lea
   const setError = vi.fn();
   const view = () => <BackupView hours={[]} call={call} actAll={async () => 1} onTookBack={async () => {}} setError={setError} />;
   const exportButton = () => {
-    const button = [...host.querySelectorAll("button")].find(item => item.textContent === "Export JSON");
+    const button = [...host.querySelectorAll("button")].find(item => item.textContent === "Save a backup");
     if (!button) throw new Error("Expected the JSON export button");
     return button;
   };

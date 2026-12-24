@@ -130,7 +130,7 @@ export function keptAsListed(list: StainKeptList): StainKeptList {
 
 /** The row's main words: the value as the host shows it, or, for a site's overflow, what it means. */
 export function keptTitle(e: StainKept): string {
-  return e.display ?? `More ${KIND_NAMES[e.kind].many} than Stain keeps`;
+  return e.display ?? `More ${KIND_NAMES[e.kind].many} than Mini keeps`;
 }
 
 /** The row's second line: its kind, when it was seen, and whether its page showed more of its kind than is kept. */
@@ -155,7 +155,7 @@ export function keptSpoken(e: StainKept): string {
 
 /** What the status line says after one row is forgotten; `left` counts what Stain still keeps, the rows not shown included. */
 export function forgotSaid(e: StainKept, left: number): string {
-  return `Forgot ${keptSpoken(e)}. ${left > 0 ? `Stain still keeps ${left}.` : "Stain keeps nothing now."}`;
+  return `Forgot ${keptSpoken(e)}. ${left > 0 ? `Mini still keeps ${left}.` : "Mini keeps nothing from web pages now."}`;
 }
 
 /** How a row's value and a mark's value are compared: case-blind, without spaces (a card or routing number never matches). */
@@ -182,7 +182,7 @@ export function keptRowFor(entries: readonly StainKept[], focus: { value: string
 }
 
 /** What the status line says when a mark's value is not in the list. */
-export const notKeptSaid = (origin: string): string => `This value from ${origin} is not in the list now. Stain keeps what the Agent read for a day.`;
+export const notKeptSaid = (origin: string): string => `This value from ${origin} is not in the list now. Mini keeps what the Agent read on web pages for a day.`;
 
 /**
  * What the status line says once "Forget this value" went through (round ninety-two). `listed`: the list still has the value's
@@ -192,7 +192,7 @@ export const markForgotSaid = (origin: string, listed = false): string =>
   `Forgot this value from ${origin} in notes and files.${listed ? " The list still keeps what the Agent read." : ""}`;
 
 /** What the status line says when "Forget this value" is pressed while the lab is off: nothing is asked or changed. */
-export const markLabOffSaid = "Stain is off, so nothing was forgotten.";
+export const markLabOffSaid = "“Warn before web text is sent” is off, so nothing was forgotten.";
 
 /** How long Undo stays after "Forget this value" went through, once it no longer has the keyboard (round ninety-five). */
 export const MARK_UNDO_MS = 10_000;
@@ -204,7 +204,7 @@ export const markBackSaid = (origin: string): string => `Marked this value from 
 export const markGoneSaid = "It can no longer be undone. The value stays forgotten.";
 
 /** What the status line says when Undo is pressed while the lab is off: nothing is asked or changed. */
-export const markUndoLabOffSaid = "Stain is off, so nothing was marked again.";
+export const markUndoLabOffSaid = "“Warn before web text is sent” is off, so nothing was marked again.";
 
 /**
  * The value to ask the Agent to forget with a row: the pressed mark's own value for its row, else the row's shown value.
@@ -226,20 +226,20 @@ export const KEPT_UNDO_MS = 10_000;
 
 /** The Undo's name: what it brings back (a card or routing number by its kind, never its digits). */
 export const keptUndoLabel = (which: StainKept | "all"): string =>
-  which === "all" ? "Undo: keep everything Stain kept again" : `Undo: keep ${keptSpoken(which)} again`;
+  which === "all" ? "Undo: keep everything kept from web pages again" : `Undo: keep ${keptSpoken(which)} again`;
 
 /** What the status line says once Undo brought a row back; `left` counts what Stain keeps now, the rows not shown included. */
-export const keptBackSaid = (e: StainKept, left: number): string => `Kept ${keptSpoken(e)} again. Stain keeps ${left}.`;
+export const keptBackSaid = (e: StainKept, left: number): string => `Kept ${keptSpoken(e)} again. Mini keeps ${left}.`;
 
 /** What the status line says once Undo brought everything back. */
-export const keptBackAllSaid = (left: number): string => `Kept everything again. Stain keeps ${left}.`;
+export const keptBackAllSaid = (left: number): string => `Kept everything again. Mini keeps ${left}.`;
 
 /** What the status line says when Undo came too late (past two minutes, or a later forget replaced it). */
 export const keptGoneSaid = (which: StainKept | "all"): string =>
   `It can no longer be undone. ${which === "all" ? "Everything stays forgotten." : "It stays forgotten."}`;
 
 /** What the status line says when Undo is pressed while the lab is off: nothing is asked or changed. */
-export const keptUndoLabOffSaid = "Stain is off, so nothing was kept again.";
+export const keptUndoLabOffSaid = "“Warn before web text is sent” is off, so nothing was kept again.";
 
 /** The words before a value's Opens (round one hundred and seven). */
 export const PLACES_LEAD = "The Agent put it in";
@@ -286,7 +286,7 @@ export function keptMatches(e: StainKept, words: string): boolean {
 
 /** Round two hundred and six: what the line under the find box says while words are typed in it. */
 export function keptFoundSaid(shown: number, of: number, words: string): string {
-  if (shown === 0) return `Nothing Stain kept matches “${words.trim()}”. Clear the search to see all ${of}.`;
+  if (shown === 0) return `Nothing kept from web pages matches “${words.trim()}”. Clear the search to see all ${of}.`;
   return shown === of ? `All ${of} match.` : `${shown} of ${of} match.`;
 }
 
@@ -576,7 +576,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       if (which === "all") {
         load.set({ entries: [], more: 0 });
         setWords("");
-        setSaid("Forgot everything Stain kept.");
+        setSaid("Forgot everything kept from web pages.");
         // Round two hundred: nothing is left, so the keyboard goes to the Undo just offered, else Close.
         askFocus(keptId ? "kept-undo" : -1);
       } else {
@@ -713,7 +713,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   const empty = !load.loading && !load.error && list.entries.length === 0;
   return (
     <>
-      <Sheet title="What Stain kept" label="What Stain kept" onClose={onClose} scrim={scrim}
+      <Sheet title="What Mini kept from web pages" label="What Mini kept from web pages" onClose={onClose} scrim={scrim}
         sub="What the Agent read on web pages in the last day. A request that sends one of these on says which page it came from."
         footer={<>
           <Button class="stain-kept-close" onClick={onClose}>Close</Button>
@@ -722,7 +722,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
         <div ref={box} data-stain-kept tabIndex={-1} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", outline: "none" }}>
           {load.loading && !load.data && <div class="muted" role="status">Loading…</div>}
           {load.error && <ErrorNote error={load.error} />}
-          {empty && <Empty icon="shield" title="Stain has kept nothing" sub="When the Agent reads a web page, its addresses, amounts and numbers show here for a day." />}
+          {empty && <Empty icon="shield" title="Nothing kept from web pages" sub="When the Agent reads a web page, its addresses, amounts and numbers show here for a day." />}
           {finding && (
             <div data-stain-kept-find ref={findBox} onKeyDown={(e) => { if (e.key === "Escape" && words !== "" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setWords(""); } }}>
               <Field type="search" icon="search" ariaLabel="Find a value or site" placeholder="Find a value or site" value={words} onInput={setWords}
@@ -769,7 +769,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
         </div>
       </Sheet>
       {confirming && (
-        <ConfirmDialog title="Forget everything Stain kept?" danger confirm="Forget all" busy={busy} error={error}
+        <ConfirmDialog title="Forget everything kept from web pages?" danger confirm="Forget all" busy={busy} error={error}
           sub={`${filtered && shownEntries.length < list.entries.length ? `${forgetAllFoundSaid(list.entries.length + list.more, shownEntries.length)} ` : ""}Mini's own record forgets them, and their marks in notes and files go too. The Agent still marks values its chats read on a page. You can undo it right after.`}
           onConfirm={() => void forget("all")} onClose={() => { setConfirming(false); setError(undefined); }} />
       )}
@@ -794,8 +794,8 @@ function KeptOpener({ quiet, onClose }: { quiet: boolean; onClose?: () => void }
   return (
     <div data-stain-kept-opener={quiet ? "card" : "labs"} style={quiet ? undefined : { margin: "0 0 var(--sp-25)" }}>
       {quiet
-        ? <LinkButton tone="muted" size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Stain kept</LinkButton>
-        : <Button size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Stain kept</Button>}
+        ? <LinkButton tone="muted" size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Mini kept from web pages</LinkButton>
+        : <Button size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Mini kept from web pages</Button>}
       {quiet
         ? <Portal><div class="ac-kept-layer">{open && <StainKeptSheet scrim onClose={close} />}</div></Portal>
         : open && <StainKeptSheet onClose={close} places={readStainPlaces} placesAgain={rereadStainPlaces} />}

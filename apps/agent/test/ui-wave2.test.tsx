@@ -1299,10 +1299,10 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     const { c, views } = await setup();
     const req = run("run_req", { status: "waiting", steps: [{ id: "st", kind: "tool", action: "notes.delete.v1", title: "Delete a note", status: "waiting", request: "req_9", startedAt: 1, input: { id: "n1" } }], segments: [{ type: "step", stepId: "st" }] });
     await act(() => render(<RunBody run={req} c={c} />, root));
-    await act(() => { btn("Review")!.click(); });
+    await act(() => { btn("Review to allow or deny")!.click(); });
     expect(views).toContainEqual({ app: "core", view: "requests", params: { id: "req_9" } });
     const shell = shellWindow();
-    await act(() => { btn("Review")!.click(); });
+    await act(() => { btn("Review to allow or deny")!.click(); });
     expect(sent(shell)).toEqual([{ mini: 1, type: "request.review", requestId: "req_9" }]);
     expect(views.filter((v) => v.view === "requests").length).toBe(1); // no navigation away
   });
@@ -2382,7 +2382,8 @@ describe("the hero card of a new chat", () => {
     await show(c);
     expect(root.querySelector(".composer.hero")).toBeNull();
     expect(root.querySelector(".hero-chip")).toBeNull();
-    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.disabled).toBe(true);
+    // The box is open: a message written now waits there for a model (no-model.ui.test.tsx).
+    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.disabled).toBe(false);
   });
 });
 

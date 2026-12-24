@@ -35,7 +35,7 @@ export const listenToasts = (): (() => void) => mini.on("command", ({ name, args
   pressed.act();
 });
 
-export interface Place { workspace: string | undefined; desk: Desk; asker: Asker; disk: Disk; keep: Keep; gate: Gate }
+export interface Place { workspace: string | undefined; desk: Desk; asker: Asker; disk: Disk; keep: Keep; gate: Gate; /** A line with an Undo on it. */ undo(text: string, act: () => void): void }
 const door = hostModel();
 const places = new Map<string | undefined, Place>();
 
@@ -54,14 +54,14 @@ export function placeOf(workspace: string | undefined): Place {
     stat: watched(real.stat), read: watched(real.read), list: watched(real.list), create: watched(real.create),
     append: watched(real.append), rename: watched(real.rename), remove: real.remove,
   };
+  const toast = (text: string, label?: string, act?: () => void): void => { button = label && act ? { label, act } : undefined; mini.ui.toast(text, label); };
   const desk = new Desk({
-    disk, keep, dayFirst: dayFirst(),
-    toast: (text, label, act) => { button = label && act ? { label, act } : undefined; mini.ui.toast(text, label); },
+    disk, keep, dayFirst: dayFirst(), toast,
     toastError: (text) => mini.ui.toastError(text),
     quiet: () => typeof document === "undefined" || !document.querySelector(".tb-field.open"),
   });
   gate.subscribe(() => { desk.folderTaken = gate.closed; });
-  const place = { workspace, desk, asker: new Asker({ desk, door }), disk, keep, gate };
+  const place = { workspace, desk, asker: new Asker({ desk, door }), disk, keep, gate, undo: (text: string, act: () => void) => toast(text, "Undo", act) };
   places.set(workspace, place);
   return place;
 }

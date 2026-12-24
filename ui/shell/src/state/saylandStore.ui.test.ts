@@ -61,7 +61,7 @@ describe("the digest the phone matches against", () => {
       { id: "rm_ferry001", name: "Ferry research", words: ["timetable"] },
     ] });
     const state = buildRemoteState({ items: [], focused: null, focusedItemId: null, titles: {}, activities: [], statusItems: [], nameOf: (x) => x, locked: true, widgetsWhenLocked: "redact", presenting: false, sayland: sayDigest.value }, null);
-    expect(state.statusItems).toEqual([{ appId: SAYLAND_STATUS, appName: "Say it, land it", icon: "mic", sayland: sayDigest.value }]);
+    expect(state.statusItems).toEqual([{ appId: SAYLAND_STATUS, appName: "Thoughts from your phone", icon: "mic", sayland: sayDigest.value }]);
     labSayLand.value = false;
     expect(sayDigest.value).toBeNull();
     expect(buildRemoteState({ items: [], focused: null, focusedItemId: null, titles: {}, activities: [], statusItems: [], nameOf: (x) => x, locked: false, widgetsWhenLocked: "redact", presenting: false, sayland: sayDigest.value }, null).statusItems).toEqual([]);
@@ -152,5 +152,36 @@ describe("a capture from the phone", () => {
     await flush();
     expect(bridge.calls).toEqual([]);
     expect(sayState.value.results[0]).toMatchObject({ state: "held", reason: "Notes is not installed in this workspace on your computer." });
+  });
+});
+
+describe("a link the person chose to open on their computer", () => {
+  const LINK = "https://ferry.example/times?day=fri";
+  const BROWSER = "dev.mini.browser";
+  const open = (patch: Partial<CaptureWire> = {}) => capture({ id: "sl_link", to: "browser", line: LINK, room: null, roomName: "", ...patch });
+
+  it("is offered only where the Browser is, and opens there as a tab, once", async () => {
+    expect(sayDigest.value?.can).toBeUndefined();
+    apps.value = [...apps.value, app(BROWSER, "Browser")];
+    expect(sayDigest.value?.can).toEqual(["open"]);
+    takeFromPhone(open());
+    takeFromPhone(open());
+    await flush();
+    const tabs = layout.value.items.filter((i) => i.appId === BROWSER);
+    expect(tabs.map((i) => i.params)).toEqual([{ url: LINK }]);
+    expect(bridge.calls).toEqual([]);
+    expect(lastToast()?.text).toBe("From your phone: opened ferry.example.");
+    expect(sayDigest.value?.results).toEqual([expect.objectContaining({ id: "sl_link", state: "landed", to: "browser" })]);
+  });
+  it("opens nothing else, nothing with the lab off, and says when there is no Browser", async () => {
+    takeFromPhone(open());
+    await flush();
+    expect(sayDigest.value?.results).toEqual([expect.objectContaining({ id: "sl_link", state: "held", reason: "the Browser is not installed in this workspace on your computer." })]);
+    apps.value = [...apps.value, app(BROWSER, "Browser")];
+    for (const line of ["javascript:alert(1)", "file:///etc/passwd", "mini://open?app=dev.mini.agent", "https://bank.example@elsewhere.test"]) takeFromPhone(open({ id: "sl_bad", line }));
+    labSayLand.value = false;
+    takeFromPhone(open({ id: "sl_off" }));
+    await flush();
+    expect(layout.value.items.some((i) => i.appId === BROWSER)).toBe(false);
   });
 });

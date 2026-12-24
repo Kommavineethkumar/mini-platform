@@ -56,7 +56,7 @@ describe("the Journal sidebar", () => {
     expect(journal.value.entries).toEqual([]);
     draw();
     expect(root.textContent).toContain("Mini · Journal");
-    expect(root.querySelector(".jr-empty")?.textContent).toBe("Nothing is kept yet. Drafts dissolve at midnight.");
+    expect(root.querySelector(".jr-empty")?.textContent).toBe("Nothing is kept yet. Drafts are deleted at midnight.");
   });
 
   it("drafts a dashed entry from the room, apps and titles, and keeps only origin and path", () => {
@@ -66,7 +66,7 @@ describe("the Journal sidebar", () => {
     const li = root.querySelector<HTMLElement>(".jr-e")!;
     expect(li.classList.contains("draft")).toBe(true);
     expect(li.querySelector("p")?.textContent).toBe("Audit queue with Browser and Editor side by side");
-    expect(li.querySelector(".jr-k")?.textContent).toBe("Draft · dissolves tonight unless kept");
+    expect(li.querySelector(".jr-k")?.textContent).toBe("Draft · deleted tonight unless kept");
     expect(li.querySelector('[role="group"]')?.getAttribute("aria-label")).toMatch(/^Entry at /);
     expect(JSON.stringify(journal.value)).not.toContain("utm");
     const chip = li.querySelector<HTMLButtonElement>(".jr-chip")!;

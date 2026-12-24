@@ -6,7 +6,7 @@ import { HistoryList } from "./HistoryList";
 import { ImportBackup } from "./ImportBackup";
 import { MoreMenu } from "./MoreMenu";
 function download(name: string, data: string, type: string) { const url = URL.createObjectURL(new Blob([data],{type})); const a = document.createElement("a"); a.href=url; a.download=name; a.click(); URL.revokeObjectURL(url); }
-export function BackupView({hours, call, actAll, onTookBack, setError}: {hours: Row[]; call: <T>(action: string, input?: object) => Promise<T>; actAll: ActAll; onTookBack: (words: string) => Promise<void>; setError: (value: string) => void}) {
+export function BackupView({hours, call, actAll, onTookBack, setError, onToday}: {/** Go to Today, where hours are planned. */ onToday?: () => void; hours: Row[]; call: <T>(action: string, input?: object) => Promise<T>; actAll: ActAll; onTookBack: (words: string) => Promise<void>; setError: (value: string) => void}) {
  const active = useRef(false);
  const exportPending = useRef(false);
  const [exporting, setExporting] = useState(false);
@@ -29,5 +29,5 @@ export function BackupView({hours, call, actAll, onTookBack, setError}: {hours: 
      if (active.current) setExporting(false);
    }
  }
- return <section><h2>History & backup</h2><div class="actions"><Button size="sm" disabled={exporting} busy={exporting} onClick={()=>void exportJson()}>Export JSON</Button><Button size="sm" haspopup="dialog" onClick={()=>setImporting(true)}>Import backup</Button><MoreMenu label="More" items={[{label:"Export hours as CSV", onSelect:()=>download("capital-hours.csv",hoursToCsv(hours),"text/csv;charset=utf-8")}]}/></div>{hours.length === 0 && <p class="quiet">No hours yet. Plan one on Today.</p>}<HistoryList hours={hours} onExport={rows=>download("capital-hours.csv",hoursToCsv(rows),"text/csv;charset=utf-8")} />{importing && <ImportBackup call={call} add={actAll} onDone={onTookBack} onClose={()=>setImporting(false)}/>}</section>;
+ return <section><h2>History & backup</h2><div class="actions"><Button size="sm" disabled={exporting} busy={exporting} onClick={()=>void exportJson()}>Save a backup</Button><Button size="sm" haspopup="dialog" onClick={()=>setImporting(true)}>Import backup</Button><MoreMenu label="More" items={[{label:"Export hours as CSV", onSelect:()=>download("capital-hours.csv",hoursToCsv(hours),"text/csv;charset=utf-8")}]}/></div>{hours.length === 0 && <><p class="quiet">No hours yet. Once you plan and close hours, you can find any of them here.</p>{onToday && <button type="button" class="primary" onClick={onToday}>Go to Today</button>}</>}<HistoryList hours={hours} onExport={rows=>download("capital-hours.csv",hoursToCsv(rows),"text/csv;charset=utf-8")} />{importing && <ImportBackup call={call} add={actAll} onDone={onTookBack} onClose={()=>setImporting(false)}/>}</section>;
 }

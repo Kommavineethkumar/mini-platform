@@ -96,8 +96,8 @@ export function forkName(roomName: string | undefined, at: number, now: number, 
   const lower = new Set(taken.map((t) => t.toLowerCase()));
   for (let n = 1; ; n++) {
     const tail = n === 1 ? when : `${when} (${n})`;
-    const room2 = `Fork of ${room}`.length + tail.length > MAX_NAME ? `${room.slice(0, Math.max(1, MAX_NAME - tail.length - "Fork of ".length - 1)).trimEnd()}…` : room;
-    const name = cleanName(`Fork of ${room2}${tail}`);
+    const room2 = `Copy of ${room}`.length + tail.length > MAX_NAME ? `${room.slice(0, Math.max(1, MAX_NAME - tail.length - "Copy of ".length - 1)).trimEnd()}…` : room;
+    const name = cleanName(`Copy of ${room2}${tail}`);
     if (!lower.has(name.toLowerCase())) return name;
   }
 }

@@ -44,6 +44,14 @@ export function undoResume(resumed: RoutineState, wasOff: boolean): RecipesUndo 
   return { action: "recipes.routine.pause.v1", input: { id: resumed.id, expectedRoutine: expectedOf(resumed) }, title: `Pause ${routineName(resumed.label)} again` };
 }
 
+/** A routine whose next run is now skipped, or is not any more: the other way round, from the time it was skipped until before. */
+export function undoSkip(changed: RoutineState, was: number | undefined): RecipesUndo {
+  return {
+    action: "recipes.routine.skip.v1", input: { id: changed.id, ...(was === undefined ? { skip: false } : { until: was }), expectedRoutine: expectedOf(changed) },
+    title: was === undefined ? `Run ${routineName(changed.label)} as planned` : `Skip the runs of ${routineName(changed.label)} again`,
+  };
+}
+
 /**
  * Why the change must not run because the routine is no longer as `expected` says, or null when it may (also when nothing
  * is expected, as for every caller but an undo). A malformed expectation refuses: it can only have come from a bad hint.

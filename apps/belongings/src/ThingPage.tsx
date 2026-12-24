@@ -95,7 +95,8 @@ export function ThingPage({ row, today, version, currency, adding, team, onEdit,
       </section>
       {loans.length > 0 && <section>
         <h3 class="bl-group">Lent before</h3>
-        <ul class="bl-past">{loans.map((l, i) => <li key={loanKey(loans.length - i)} data-flip-key={loanKey(loans.length - i)} class="bl-loan"><span>{l.to}</span><span class="muted">{l.since === l.returned ? fullDate(l.since) : `${dateText(l.since, l.returned)} to ${fullDate(l.returned)}`}</span></li>)}</ul>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul role="list" class="bl-past">{loans.map((l, i) => <li key={loanKey(loans.length - i)} data-flip-key={loanKey(loans.length - i)} class="bl-loan"><span>{l.to}</span><span class="muted">{l.since === l.returned ? fullDate(l.since) : `${dateText(l.since, l.returned)} to ${fullDate(l.returned)}`}</span></li>)}</ul>
       </section>}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         {row.lent && !row.gone && <><MenuItem icon="edit" onClick={pick(() => onLend(row))}>Change the loan…</MenuItem><MenuSep /></>}

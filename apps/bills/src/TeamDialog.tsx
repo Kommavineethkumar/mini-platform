@@ -1,11 +1,11 @@
 // What the team sees of a subscription: typed new, or filled in from a bill of this person's own.
-import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, NumberField, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, NumberField, Segmented, Select, TextArea } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { CURRENCY_OPTIONS } from "./CurrencyDialog";
 import { capital, type BillOut } from "./outlook";
 import { dayOfMonth, isDay, lastDayOf, monthOf, rhythmText, type Unit } from "./days";
 import { readMoney } from "./money";
-import { moneyOf, symbolOf } from "./Price";
+import { moneyOf, sayPrice, symbolOf } from "./Price";
 import { ABOUT_MAX, cashOf, NAME_MAX, type Row, showsCard, type Told } from "./teamSubs";
 import { typedAmount } from "./amounts";
 import { explain } from "./useBills";
@@ -22,12 +22,15 @@ export function TeamDialog({ team, row, bill, currency: usual, today, onSave, on
   const was = `${sub?.every ?? bill?.every ?? 1} ${sub?.unit ?? bill?.unit ?? "month"}`, [often, setOften] = useState(was);
   const [next, setNext] = useState(row?.next ?? bill?.next ?? ""), [last, setLast] = useState(sub ? !!sub.last : !!bill?.lastDayOfMonth);
   const [days, setDays] = useState<number | null>(sub?.cancelDays ?? bill?.cancelDaysBefore ?? null), [about, setAbout] = useState(sub?.about ?? "");
+  /** Why the amount is another one now. */
+  const [price, setPrice] = useState<"new" | "mistake">("new");
   const [busy, setBusy] = useState(false), [wrong, setWrong] = useState<Problem | null>(null);
   const [every = 1, unit = "month"] = often.split(" ").map((v, i) => (i ? v : Number(v))) as [number, Unit];
   const rhythms = [...new Set([...USUAL.map(([n, u]) => `${n} ${u}`), was])].map((value) => { const [n, u] = value.split(" "); return { value, label: capital(rhythmText(Number(n), u as Unit)) }; });
   // The 28th of February or the 30th of April: only the person knows whether that day or the month's last one is meant.
   const shortEnd = (unit === "month" || unit === "year") && isDay(next) && next === lastDayOf(monthOf(next)) && dayOfMonth(next) < 31;
   const err = (at: Problem["at"]) => (wrong?.at === at ? wrong?.text : undefined);
+  const typed = readMoney(amount, cashOf(currency)), askPrice = !!sub && !sub.varies && !varies && "minor" in typed && (typed.minor !== sub.amount || currency !== sub.currency);
   const put = <T,>(set: (v: T) => void) => (v: T) => { setWrong(null); set(v); };
 
   function read(): Problem | Told {
@@ -40,7 +43,7 @@ export function TeamDialog({ team, row, bill, currency: usual, today, onSave, on
     if (next < today) return { at: "next", text: "Choose today or a later day." };
     if (about.trim().length > ABOUT_MAX) return { at: "about", text: `Shorten this to ${ABOUT_MAX} characters.` };
     if (showsCard(about) || showsCard(name)) return { at: "about", text: "That looks like a whole card number. Leave it out." };
-    return { name, amount: money.minor, currency, varies, every, unit, next, last: (unit === "month" || unit === "year") && (shortEnd ? last : last && dayOfMonth(next) === 31), cancelDays: days, about };
+    return { name, amount: money.minor, currency, varies, every, unit, next, last: (unit === "month" || unit === "year") && (shortEnd ? last : last && dayOfMonth(next) === 31), cancelDays: days, about, ...(askPrice && price === "mistake" ? { mistake: true } : {}) };
   }
   async function save() {
     if (busy) return;
@@ -62,6 +65,10 @@ export function TeamDialog({ team, row, bill, currency: usual, today, onSave, on
           </div>
           <Checkbox checked={varies} onChange={put(setVaries)} label="It changes each time" />
         </div>
+        {askPrice && <div class="bi-field bi-price">
+          <Segmented kind="choice" label="Why the amount changes" value={price} onChange={put(setPrice)} items={[{ value: "new", label: "The price changed" }, { value: "mistake", label: "Fix a mistake" }]} />
+          <p class="hint">{price === "new" ? `${team} sees that it was ${sayPrice(sub.amount, sub.currency)} until today.` : `${team} sees only the new amount.`}</p>
+        </div>}
         <div class="bi-pair">
           <Select label="How often" value={often} onChange={put(setOften)} options={rhythms} />
           <DateField label="Renews next" value={next} min={today} onInput={put(setNext)} error={err("next")} />

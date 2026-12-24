@@ -146,7 +146,7 @@ describe("a session started to talk over the differences", () => {
   it("lists the cards on the sheet, each ticked, and starts the review with them as ordinary cards about their parts", async () => {
     const { sessions, session } = await mount();
     await send(arrival());
-    expect(dialog()?.querySelector(".offer-cards legend")?.textContent).toBe("Cards about what differs, in To change");
+    expect(dialog()?.querySelector(".offer-cards .offer-label")?.textContent).toBe("Cards about what differs, in To change");
     expect([...(dialog()?.querySelectorAll(".offer-list li") ?? [])].map((li) => li.textContent)).toEqual([MISSING.text, RENAMED.text, ADDED.text]);
     expect(dialog()?.querySelector(".offer-cards .offer-count")?.textContent).toBe("All 3 cards will be added.");
     // Leave one out.

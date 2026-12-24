@@ -14,7 +14,7 @@ import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
 import { workSteps } from "./work-step";
 import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
-import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, StartFreshRefusal, StartFreshResult } from "./types";
+import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, Step, StartFreshRefusal, StartFreshResult } from "./types";
 
 const MEM_CHAT_KEY = MEM_KEY.chat;
 
@@ -249,6 +249,9 @@ export const K = {
   botMem: botMemoryKey,
   /** The wake-ups a bot set itself (`core/bot-wakes.ts`, Labs: Wake me later): deleted with the bot, whatever the lab says now. */
   botWakes: (convId: string) => `bot-wakes:${convId}`, // the same key as `botWakesKey` (core/bot-wakes.ts, which imports this module's graph)
+  /** What a bot brought its person, and what its looks saw and cost (core/bot-looks.ts): both go with the bot. */
+  botUpdates: (convId: string) => `bot-updates:${convId}`, // the same key as `botUpdatesKey` (core/bot-updates.ts)
+  botLook: (convId: string) => `bot-look:${convId}`, // the same key as `lookStateKey` (core/bot-look-run.ts, which imports this module)
   /** A schedule's "check first" command, set in Bot Studio (`core/bot-precheck.ts`), and each check's last result. */
   botPrecheck: (convId: string) => `bot-precheck:${convId}`, // the same key as `botPrecheckKey` (core/bot-precheck.ts, which imports this module)
   botPrecheckLast: (convId: string) => `bot-precheck-last:${convId}`, // the same key as `botPrecheckLastKey`
@@ -472,13 +475,13 @@ export const unsupportedAtomic = (e: unknown) => {
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
-  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
   K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
 export function runRefs(run: Pick<Run, "steps"> | undefined): string[] {
-  return (run?.steps ?? []).map((s) => s.outputRef).filter((r): r is string => typeof r === "string" && r.startsWith("out:"));
+  return (run?.steps ?? []).flatMap((s) => [s.outputRef, s.keptRef]).filter((r): r is string => typeof r === "string" && r.startsWith("out:"));
 }
 
 /** Out-of-band keys a chat's checkpoints hold (`snap:<runId>:<n>:before|after`). */
@@ -551,10 +554,64 @@ function latestTurnStart(history: readonly ModelMessage[]): number {
   return history.length;
 }
 
+/** Text over this gives way in the stored copy of a chat or a run that would not fit one storage value. */
+const CUT_TEXT = 400;
+const cutText = (s: string): string => (s.length > CUT_TEXT * 2 ? `${s.slice(0, CUT_TEXT)}…[${s.length - CUT_TEXT} characters not kept: this job was very long]` : s);
+/** A call's input with its long texts cut: what it was about stays (a path, a title). */
+const cutInput = (v: unknown): unknown =>
+  typeof v === "string" ? cutText(v) : Array.isArray(v) ? v.map(cutInput) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cutInput(x)])) : v;
+
+/** A run's record is one storage value too. Under this many steps it always fits. */
+const RUN_FITS_STEPS = 20;
+/** The newest steps keep everything for as long as the older ones can make room. */
+const RUN_WHOLE_STEPS = 10;
+/** What a step keeps of a value that gave way, marked the way `storable` marks one (core/prompt.ts). */
+const cutValue = (v: unknown): unknown => {
+  const s = JSON.stringify(v);
+  return s === undefined || s.length <= CUT_TEXT * 2 ? v : { _truncated: true, preview: s.slice(0, CUT_TEXT) };
+};
+
+/** A step's answer with its long parts cut. The way back that an app named in it stays usable (core/replay-inverse.ts). */
+const cutOutput = (v: unknown): unknown => {
+  if (!v || typeof v !== "object" || Array.isArray(v) || !("undo" in v) || (JSON.stringify(v.undo)?.length ?? 0) > CUT_TEXT * 5) return cutValue(v);
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "undo" ? x : cutValue(x)]));
+};
+
+/**
+ * The copy of a run that goes to storage. A job of many steps gives up detail oldest first, down to
+ * `MAX_CONVERSATION_BYTES`: the files' text around a change, then what a step returned, then the change itself and what
+ * the step was given. Every step stays, with what it was, how it ended and its error. `r` itself is never changed.
+ */
+export function storableRun(r: Run): Run {
+  if (r.steps.length < RUN_FITS_STEPS) return r;
+  let size = jsonBytes(r);
+  if (size <= MAX_CONVERSATION_BYTES) return r;
+  const steps = r.steps.slice();
+  const passes: ((s: Step) => Step)[] = [
+    (s) => { if (!s.diff?.beforeText && !s.diff?.afterText) return s; const { beforeText: _b, afterText: _a, ...diff } = s.diff; return { ...s, diff }; },
+    (s) => (s.output === undefined ? s : { ...s, output: cutOutput(s.output) }),
+    (s) => (s.diff && s.diff.unified.length > CUT_TEXT * 2 ? { ...s, diff: { ...s.diff, unified: s.diff.unified.slice(0, CUT_TEXT), complete: false } } : s),
+    (s) => (s.input === undefined ? s : { ...s, input: cutValue(s.input) }),
+  ];
+  for (const end of [steps.length - RUN_WHOLE_STEPS, steps.length]) {
+    for (const pass of passes) {
+      for (let i = 0; i < end && size > MAX_CONVERSATION_BYTES; i++) {
+        const was = steps[i]!;
+        const next = pass(was);
+        if (next === was) continue;
+        size -= jsonBytes(was) - jsonBytes(next);
+        steps[i] = next;
+      }
+    }
+  }
+  return { ...r, steps };
+}
+
 /**
  * The copy of a chat that goes to storage. When the chat is too big for one storage value, images give way oldest first:
  * the thread's thumbnails, then what the model was shown, down to `MAX_CONVERSATION_BYTES`. The latest turn (the
  * person's last message and what its run added) keeps its images while the chat still fits `MAX_LATEST_TURN_BYTES`.
+ * Last, the oldest steps of a very long job are cut short, so that the job can always be saved.
  * `c` itself is never changed, nor anything it holds: a run keeps showing the model this turn's images.
  */
 export function storableConversation(c: Conversation): Conversation {
@@ -642,6 +699,14 @@ export function storableConversation(c: Conversation): Conversation {
   // Only when the latest turn alone is still too big does it give up images too (its thumbnails first).
   dropThumbnails(Math.max(0, lastUser), items.length, MAX_LATEST_TURN_BYTES);
   dropImages(turn, history.length, MAX_LATEST_TURN_BYTES);
+  // A very long job: what its first steps returned, then what they were given, is cut short in the stored copy.
+  for (let i = 0; i < history.length && size > MAX_LATEST_TURN_BYTES; i++) {
+    const m = history[i]!;
+    if (typeof m.content === "string") continue;
+    const content = m.content.map((b) => (b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: cutText(b.content) } : b.type === "tool_use" ? { ...b, input: cutInput(b.input) } : b));
+    size -= jsonBytes(m.content) - jsonBytes(content);
+    history[i] = { ...m, content };
+  }
   return { ...c, items, history, ...(checkpoints ? { checkpoints } : {}), ...(branches ? { branches } : {}) };
 }
 
@@ -744,6 +809,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(triggers ? { botTriggersCount: triggers } : {}),
     ...(c.botTriggers?.length && !triggers ? { botTriggersOff: true } : {}),
     ...listIdentity(c.botIdentity),
+    ...(c.bot && c.botLooks ? { botLooks: c.botLooks } : {}),
   };
 }
 
@@ -2876,8 +2942,9 @@ export class AgentStore {
    * tombstone is read again: a deletion that began meanwhile gets the run (manifest, or removal once done) and the save
    * fails. Every failure of these steps fails the save.
    */
-  saveRun(r: Run, index = true): Promise<void> {
-    return this.serial(K.run(r.id), async () => {
+  saveRun(run: Run, index = true): Promise<void> {
+    return this.serial(K.run(run.id), async () => {
+      const r = storableRun(run);
       const owner = runOwner(r);
       if (owner) await this.registerRun(owner, r.id);
       // Fast 2-RPC atomic path: read run + optional tombstone + optional runIndex in 1 getMany,
@@ -3050,7 +3117,7 @@ export function titleFrom(text: string): string {
   const t = text.replace(/\s+/g, " ").trim();
   if (!t) return "New chat";
   const first = t.split(/(?<=[.?!])\s/)[0] ?? t;
-  const s = first.length <= 60 ? first : first.slice(0, 57).replace(/\s+\S*$/, "") + "…";
+  const s = first.length <= 60 ? first : first.slice(0, 57).replace(/\s+\S*$/, "").replace(/[\ud800-\udbff]$/, "") + "…";
   return s.replace(/[.]$/, "");
 }
 

@@ -67,9 +67,9 @@ export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: n
     /** The words of it that run on to the next page. */
     tail?: { page: number; text: string } } }
 
-/** Which current mark to go to: Find's (and the Labs tools'), or the review note's. */
-export type MarkKind = "find" | "note";
-const MARK_OF: Record<MarkKind, string> = { find: ".mark.current", note: ".note-marks [data-current] .note-line" };
+/** Which current mark to go to: Find's (and the Labs tools'), the review note's, or the passage being read aloud. */
+export type MarkKind = "find" | "note" | "spoken";
+const MARK_OF: Record<MarkKind, string> = { find: ".mark.current", note: ".note-marks [data-current] .note-line", spoken: ".aloud-marks .aloud-line" };
 
 /** How long a `showMark` waits for its mark to be drawn before giving up. */
 const MARK_WAIT_MS = 3000;
@@ -96,6 +96,8 @@ export interface PageScrollerProps {
   over?: (box: PageBox) => ComponentChildren;
   /** Something to lay over a drawn page that finds its place in the page's own text (review notes). */
   overDrawn?: (drawn: DrawnPage) => ComponentChildren;
+  /** The form's own boxes are being filled in over the pages, so the pages leave them out (fill/). */
+  forms?: boolean;
   handle(h: PageScrollerHandle | null): void;
 }
 
@@ -152,7 +154,7 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
  *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
-export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, overDrawn, handle }: PageScrollerProps) {
+export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, overDrawn, forms, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
@@ -760,7 +762,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
             queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
-            find={litFind && b.page === passage?.page ? litFind : tailFind && b.page === tail?.page ? tailFind : b.page === hitPage ? hitFind : pageFind} over={overDrawn} />
+            find={litFind && b.page === passage?.page ? litFind : tailFind && b.page === tail?.page ? tailFind : b.page === hitPage ? hitFind : pageFind} over={overDrawn} forms={forms} />
         : empty(b))}
       {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} rotation={view.rotation} />}
       {over && layout.boxes.map((b) => (near.has(b.page) ? over(b) : null))}

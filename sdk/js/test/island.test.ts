@@ -135,6 +135,8 @@ describe("island presenter messages", () => {
     expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false, hold: true })?.hold).toBe(true);
     expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false })?.hold).toBe(false);
     expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false, hold: "yes" })?.hold).toBe(false);
+    expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false, timers: true })?.timers).toBe(true);
+    expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false })?.timers).toBe(false);
   });
   it("posts a press and hold on the pill as a gesture only, and nothing for an unknown phase or outside Mini", () => {
     const s = fakeShell();

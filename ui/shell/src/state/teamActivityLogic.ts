@@ -2,14 +2,15 @@
 // teammate wrote may say, how one person's changes become one entry, which entries go when the room is full, and what is news.
 // `teamActivity.ts` feeds these; no signals and no fetch here.
 //
-// Any teammate's Mini can write the room, so each field is checked. Who did it and when are the Portal's own stamps on the entry:
-// one that says another person than its stamp counts for nothing, so nobody can say what somebody else did.
-import { ID, actor, time, type Actor } from "@mini/types/discussionIndex";
-import { discussionEntryId, shortHash } from "@mini/types/itemDiscussion";
-import { parseDid, parseSharedItem, type SharedItem } from "@mini/types/sharedItem";
+// What an entry says, and whose it is, is read with `@mini/types/teamActivity`, as apps read it.
+import type { Actor } from "@mini/types/discussionIndex";
+import { discussionEntryId } from "@mini/types/itemDiscussion";
+import type { SharedItem } from "@mini/types/sharedItem";
+import { DID_KEPT, activityId, parseActivity, type ActivityEntry } from "@mini/types/teamActivity";
 import type { CoreEntry, CoreOp } from "./coreRooms";
 import { namesOf } from "./homeTeam";
-import { CORE } from "./layout";
+
+export { DID_KEPT, activityId, parseActivity, type ActivityEntry } from "@mini/types/teamActivity";
 
 /** Entries the room may hold before the oldest go, and how many then stay. */
 export const ACTIVITY_MAX = 200;
@@ -18,39 +19,11 @@ export const ACTIVITY_KEEP = 180;
 const DROP_MAX = 50;
 /** A person's changes to one item no further apart than this are one entry. */
 export const MERGE_MS = 4 * 3_600_000;
-/** The different things one entry says were done: the last ones. */
-export const DID_KEPT = 2;
-
-/** What one person last did to one item. */
-export interface ActivityEntry extends SharedItem {
-  id: string;
-  app: string;
-  view?: string;
-  by: Actor;
-  /** When, by the Portal's clock. */
-  at: number;
-  /** In a few words each, oldest first; empty for a change nobody described. */
-  did: readonly string[];
-  /** The entry's place in the room: later changes have higher ones, on every computer. */
-  seq: number;
-}
 /** An entry's place in the room, also of one that says nothing usable, so that it can go when the room is full. */
 export interface ActivitySlot { id: string; seq: number; entry: ActivityEntry | null }
 
-/** One entry for an item and a person: the same in every window of theirs. */
-export const activityId = (app: string, key: string, person: string): string => shortHash(`${app}\u0000${key}\u0000${person}`);
-
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** An entry as a teammate wrote it, or null when any part that matters is not usable. */
-export function parseActivity(e: CoreEntry): ActivityEntry | null {
-  const v = e.value;
-  if (!isObj(v) || v.v !== 1 || typeof v.app !== "string" || !ID.test(v.app) || v.app === CORE) return null;
-  const item = parseSharedItem(v), by = actor(v.by, v.byName), at = time(e.at);
-  if (!item || !by || at === null || by.id !== e.by || e.id !== activityId(v.app, item.key, by.id)) return null;
-  const did = (Array.isArray(v.did) ? v.did.slice(-DID_KEPT) : []).map(parseDid).filter((d) => d !== undefined);
-  return { id: e.id, app: v.app, key: item.key, title: item.title, by, at, did, seq: e.seq, ...(typeof v.view === "string" && ID.test(v.view) ? { view: v.view } : {}) };
-}
 export const parseSlot = (e: CoreEntry): ActivitySlot => ({ id: e.id, seq: e.seq, entry: parseActivity(e) });
 
 /** The entry as it is written. Its time is not in it: the Portal's is. */

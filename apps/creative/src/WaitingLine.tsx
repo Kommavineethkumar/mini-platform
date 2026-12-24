@@ -97,8 +97,8 @@ export function useLanding(o: {
     setTimeout(() => {
       const el = o.lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`);
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
-      const has = document.activeElement;
-      if (keys && el && (!has || has === document.body)) el.focus({ preventScroll: true });
+      const has = document.activeElement; // the session's title only holds the keyboard until there is a better place
+      if (keys && el && (!has || has === document.body || has.matches(".heading h1"))) el.focus({ preventScroll: true });
     }, 0);
   }, [o.ready, o.to]);
 }
