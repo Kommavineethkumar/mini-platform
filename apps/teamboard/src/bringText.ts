@@ -19,11 +19,10 @@ export const oneLine = (text: string): string => lines(text).replace(/\s+/g, " "
 /** The start of a text, never ending in half a character. */
 export const cutTo = (text: string, n: number): string => (text.length > n ? text.slice(0, n).replace(/[\uD800-\uDBFF]$/, "") : text);
 
-/** An address that can be opened, or null. Anything but http and https ("javascript:", "file:") is no address here. */
+/** An address that can be opened, or null. Anything but http and https ("javascript:", "file:") is no address here. By its letters alone: the worker has no URL. */
 export function webAddress(text: string): string | null {
   const s = text.trim();
-  if (!/^https?:\/\/[^\s<>"]{3,1990}$/i.test(s)) return null;
-  try { return new URL(s).href; } catch { return null; }
+  return /^https?:\/\/[^\s<>"\\/?#@]+(:\d+)?([/?#][^\s<>"\\]*)?$/i.test(s) && s.length <= 2000 && !/\p{Cc}/u.test(s) ? s : null;
 }
 
 const ENTITIES: ReadonlyMap<string, string> = new Map([["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"], ["#39", "'"], ["nbsp", " "]]);

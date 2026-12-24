@@ -11,6 +11,7 @@ import { boardCsv, joinLabels, splitLabels } from "../src/bringExport";
 import { addWords, cardsOf, fromWords, groupsOf, leftWords, lostWords, otherWords, takenBackWords, targetOf, type NewCard, type PlanChoices, type Target } from "../src/bringPlan";
 import { readTasks } from "../src/bringRead";
 import { guessKind, NOWHERE } from "../src/bringStatus";
+import { webAddress } from "../src/bringText";
 import { ownersOwn, personalBoard, personalBoardMeta, personalKey, seedState, type KvStore, type PersonalState } from "../src/personal";
 import { fileText } from "../src/bringFile";
 import { zipFile } from "@mini/bring/zip";
@@ -122,6 +123,16 @@ it("reads a day only when it is certain", () => {
   expect(["2027-1-5", "12-Jan-27", "Jan 12, 2027", "Tue Jan 12 2027 10:00:00", "12/01/27 5:00 PM", "2027/01/12", "5 Mar"].map((s) => day(s))).toEqual(["2027-01-05", "2027-01-12", "2027-01-12", "2027-01-12", "2027-01-12", "2027-01-12", "2027-03-05"]);
   const at = new Date(2027, 0, 5, 1, 30);
   expect(day(at.toISOString(), true)).toBe("2027-01-05");
+});
+
+it("keeps only addresses that open a page, with no help from a browser", () => {
+  const { URL: kept } = globalThis;
+  try {
+    // The worker has no URL.
+    Reflect.deleteProperty(globalThis, "URL");
+    expect(["https://example.test/a?b=1#c", "http://10.0.0.1:8080", "HTTPS://X.test"].map(webAddress)).not.toContain(null);
+    expect(["javascript:alert(1)", " file:///etc/passwd", "https://", "https://bank.test@evil.test/", "https://a b", "https://a\\b", "data:text/html,x", "//x.test", 'https://x.test/"onload=', ""].map(webAddress)).toEqual(Array(10).fill(null));
+  } finally { globalThis.URL = kept; }
 });
 
 it("guesses what a list means, and only from words that say it", () => {
