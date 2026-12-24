@@ -23,6 +23,7 @@ import { isWebUrl, pageTitle } from "./core/url";
 import { deleteLaterCopy, followLaterCopies, sweepLaterCopies, writeLaterCopy } from "./laterCopies";
 import { mini } from "./mini";
 import { fetchArticle, pages } from "./pages";
+import { noteTrailSaved } from "./projectTrail";
 import { allHistory, bookmarks, tabs, uid } from "./state";
 import { keepCopy } from "./articles";
 import { closeTabWithUndo } from "./closeUndo";
@@ -284,6 +285,7 @@ export async function saveTabForLater(id: string | null | undefined): Promise<bo
     const text = t.agent ? Promise.resolve(undefined) : articleIn(t.id, url);
     const done = await put(url, t.title, t.profile);
     if (!done) return false;
+    noteTrailSaved(t, tabs.peek().tabs, url);
     const kept = text.then(async (article) => {
       const problem = article && await keepWords(done.item.id, done.item.url, article);
       if (problem) say(NO_COPY[problem]);
@@ -340,6 +342,7 @@ export async function saveGroupForLater(groupId: string, close: () => void): Pro
     });
   } catch { fail(UNCONFIRMED); return 0; }
   if (!rows.length) { fail(FULL); return 0; }
+  for (const { tab } of rows) noteTrailSaved(tab, tabs.peek().tabs, tab.url);
   const words = (async () => {
     for (const { id, url, tab } of rows) {
       const article = await articleIn(tab.id, tab.url);
@@ -356,11 +359,13 @@ export async function saveGroupForLater(groupId: string, close: () => void): Pro
 }
 
 /** Save a link of the page in tab `from` without opening it. */
-export async function saveLinkForLater(url: string, from: Pick<Tab, "private" | "agent" | "profile"> | undefined): Promise<boolean> {
+export async function saveLinkForLater(url: string, from: Pick<Tab, "private" | "agent" | "profile"> & Partial<Pick<Tab, "id">> | undefined): Promise<boolean> {
   if (!from || from.private) { say(PRIVATE_REFUSED); return false; }
   if (!isWebUrl(url)) { say("Only links to web pages can be saved."); return false; }
   const done = await put(url, "", from.agent ? undefined : from.profile);
   if (!done) return false;
+  const open = tabs.peek().tabs;
+  noteTrailSaved(open.find((t) => t.id === from.id), open, url);
   if (wasWaiting(done)) { say(savedText(done)); return true; }
   say("Saved the link to Read later.", {
     words: BUTTONS.unsave, page: laterName(done.item),

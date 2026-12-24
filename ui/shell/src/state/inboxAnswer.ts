@@ -151,6 +151,8 @@ async function send(key: string, phase: "sending" | "taking", done: "Replied" | 
 
 /** Send what is in the box. True when it went. */
 export const sendAnswer = async (key: string): Promise<boolean> => { const { text } = now(key); return text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : false; };
+/** Send these words, whatever is in the box here: a reply written on the paired phone (state/phoneInbox.ts). */
+export const sendWords = (key: string, text: string): Promise<boolean> => (text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : Promise.resolve(false));
 /** "I have this": whoever gave it is told. The task or the item is read first, so nobody takes what has moved on. */
 export const takeIt = (key: string): Promise<boolean> => send(key, "taking", "You have this", haveBody);
 

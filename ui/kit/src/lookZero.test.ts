@@ -18,6 +18,10 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // "Show 3 more" under a widget's list (widgets.tsx, WgUnfold).
+  ".wv-more-b{border: 0;background: none;font-family: inherit;text-align: start;border-radius: var(--r-sm);padding: var(--sp-1) 0;}",
+  ".wv-more-b:hover{color: var(--wv-ink);}",
+  ".wv-more-b:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: 2px;}",
   // Tabs in a sheet or dialog that scrolls keep their height instead of being squeezed to nothing (tokens.css).
   ":is(.mini-sheet, .mini-dialog) .db > .mini-tabs{flex: none;}",
   // The row the keys are on is lit in a menu that was opened with the mouse too (tokens.css).
@@ -44,6 +48,8 @@ const ADDED_RULES: readonly string[] = [
   ".plan-times p:not(:first-child){padding-top: var(--sp-15);}",
   ".plan-times p{padding-bottom: var(--sp-1);}",
   ".plan-wait{height: var(--menu-row);display: flex;align-items: center;padding: 0 var(--sp-2);}",
+  // Time set aside in Schedule (Labs): one button on a line of its own, whose words may take two lines (asideTime.css).
+  ".btn.mini-aside{align-self: flex-start;justify-self: start;max-width: 100%;white-space: normal;text-align: start;font-variant-numeric: tabular-nums;}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
