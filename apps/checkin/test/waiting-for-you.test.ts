@@ -50,7 +50,7 @@ describe("what waits for you", () => {
     const feed = [post("a1", "asha", 20, "Waiting for Ben", "Keys from @{ben}")];
     expect(waitingForYou({ feed, me: "ben", board: undefined, thread: () => none })).toEqual([]);
     expect(ids(feed, "ben", null)).toEqual(["a1: Keys from @{ben}"]);
-    expect(ids([{ ...feed[0]!, author: { name: "Asha Rao" } }], "ben")).toEqual([]);
+    expect(ids([{ ...post("a1", "asha", 20, "Waiting for Ben"), author: { name: "Asha Rao" } }], "ben")).toEqual([]);
   });
 });
 

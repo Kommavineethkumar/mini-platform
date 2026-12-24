@@ -20,9 +20,9 @@ export function MovedOffer({ moved, form, busy, onAdd }: { moved: Moved; form: D
     <div class="lab-head"><div><h2 id="moved-title">Between you and others</h2>
       <p class="muted lab-small">{offer.last === null ? "From this project’s Board in the last week." : `From this project’s Board since your last check-in, ${onDay(offer.last, Date.now())}.`} Untick what you want to leave out.</p></div>
       <IconButton icon="x" label="Leave these out" onClick={moved.close} /></div>
-    {lines.length > 0 && <div role="group" aria-labelledby="moved-title" class="moved-lines">
-      {lines.map(l => <Checkbox key={l.key} checked={!out.has(l.key)} label={l.text} sub={fieldLabel[l.box]} onChange={on => leave(l.key, on)} />)}
-    </div>}
+    {lines.length > 0 && <ul aria-labelledby="moved-title" class="moved-lines">
+      {lines.map(l => <li key={l.key}><Checkbox checked={!out.has(l.key)} label={l.text} sub={fieldLabel[l.box]} onChange={on => leave(l.key, on)} /></li>)}
+    </ul>}
     {missed && <p class="muted lab-small" role="status">{missed} <LinkButton onClick={moved.look}>Try again</LinkButton></p>}
     {lines.length > 0 && <div class="actions"><Button size="sm" disabled={busy || !picked.length} onClick={() => onAdd(picked)}>{picked.length === 1 ? "Add 1 line" : `Add ${picked.length} lines`}</Button></div>}
   </section>;

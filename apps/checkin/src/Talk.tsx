@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, RollingTally, TextArea, useListMotion } from "@mini/kit";
+import { Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, reducedMotion, RollingTally, TextArea, useListMotion } from "@mini/kit";
 import { explain, type Update } from "./core";
 import { useFocusNext } from "./keepFocus";
 import { timeAgo } from "./recent";
@@ -44,12 +44,22 @@ export function EntryTalk({ u, talk, visible, onNotice, stands, asked, onAsked }
     setProblem("A reply you wrote offline could not be sent. Its words are back in the box.");
   }, [returned?.on, u.id]);
 
+  const bring = useRef(false);
   useEffect(() => {
     if (!asked) return;
     onAsked?.();
+    bring.current = true;
     show(); setWriting(true); focusOn("textarea", true);
     root.current?.querySelector("textarea")?.focus();
   }, [asked]);
+  // The box and its Send button, with the check-in over them: focus alone brings only the edge of the box into view.
+  useEffect(() => {
+    const at = bring.current ? root.current?.querySelector(".talk-box") : null;
+    if (!at) return;
+    bring.current = false;
+    // Taking focus scrolls too, in the next frame, and the later of the two holds.
+    requestAnimationFrame(() => requestAnimationFrame(() => at.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" })));
+  });
 
   const blockers = useMemo(() => blockersOf(u), [u]);
   if (!talk.ready) return null;
@@ -105,7 +115,7 @@ export function EntryTalk({ u, talk, visible, onNotice, stands, asked, onAsked }
 
   return <div class="talk" ref={root}>
     {rows.length > 0 && <ul class="talk-tasks" aria-label="Tasks from its blockers">{rows.map(t => <li key={t.key} data-task={t.key}>
-      {t.state === "made" ? <><LinkButton icon="check" tone="muted" title="Open this task on the Board" onClick={() => openTask(t.task)}>{`Task: ${t.title}`}</LinkButton>{stands?.(t.task, t.key)}</>
+      {t.state === "made" ? <><LinkButton icon="kanban" tone="muted" title="Open this task on the Board" onClick={() => openTask(t.task)}>{`Task: ${t.title}`}</LinkButton>{stands?.(t.task, t.key)}</>
         : <span class="muted">{t.mine ? "You are" : `${t.name} is`} making a task for “{blockers.find(b => b.key === t.key)?.text ?? t.words}”</span>}
     </li>)}</ul>}
     <div class="talk-row">
