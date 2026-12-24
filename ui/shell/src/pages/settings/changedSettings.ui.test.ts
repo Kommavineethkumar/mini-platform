@@ -15,7 +15,7 @@ import { gesturePrefs } from "../../state/gestures";
 import { EMPTY_GESTURES } from "../../state/gesturesModel";
 import { shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, bindingOf, formatChord } from "../../state/shortcutsModel";
-import { apps, themePref, topbarVoiceButton } from "../../state/store";
+import { apps, eventTaps, themePref, topbarVoiceButton } from "../../state/store";
 import { must } from "../../testSupport";
 import { ENTRY_DEFAULTS, NOT_LISTED, PASSING, changedSettings, loadChangedFacts, putSetting } from "./changedModel";
 import { ChangedSettings } from "./ChangedSettings";
@@ -171,6 +171,18 @@ describe("the list", () => {
     await press("Show Density in Appearance › Look");
     expect(dialog()).toBeNull();
     expect(navigate).toHaveBeenCalledWith("settings", expect.objectContaining({ section: "appearance", row: "density" }));
+  });
+  it("says how many beside the name, nothing when there are none, and follows a change made elsewhere", async () => {
+    const count = () => root.querySelector(".chg-count")?.textContent;
+    const ask = vi.spyOn(api, "settings");
+    await act(async () => { render(h(ChangedSettings, { navigate, onChanged }), root); });
+    await vi.waitFor(() => expect(ask).toHaveBeenCalled());
+    expect(count()).toBeUndefined();
+    await act(async () => { setDensity("compact"); });
+    await vi.waitFor(() => expect(count()).toBe(", 1 setting"));
+    core["general.reopenWindowsAndTabs"] = false; invalidateCoreSettingsCache();
+    await act(async () => { for (const tap of [...eventTaps]) tap({ type: "settings.changed" } as never); });
+    await vi.waitFor(() => expect(count()).toBe(", 2 settings"));
   });
   it("is found by what people call it", () => {
     for (const q of ["reset settings", "restore defaults", "what I changed"]) expect(searchSettings([{ value: "general", label: "General", icon: "gear" }], q)[0], q).toMatchObject({ row: "changed-settings" });

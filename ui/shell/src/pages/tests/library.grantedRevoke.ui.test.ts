@@ -74,7 +74,7 @@ const mountPage = async (host: ReturnType<typeof fakeHost>) => {
 };
 /** The table's own Revoke on the row for `cap` (the map's tiles and Don't allow any of it are other controls). */
 const tableRevoke = (cap: string) => {
-  const row = must([...root.querySelectorAll("table tr")].find((r) => r.textContent?.includes(cap)));
+  const row = must([...root.querySelectorAll("table tr")].find((r) => r.querySelector(`[title="${cap}"]`)));
   return must([...row.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Revoke"));
 };
 const press = async (b: HTMLButtonElement) => { await act(async () => { b.click(); }); await flush(); await flush(); };
@@ -90,7 +90,10 @@ describe("the Granted table's Revoke with What it can touch on", () => {
     expect(host.revokeGrant).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(REVOKED_RESTORABLE);
     expect(REVOKED_RESTORABLE).toContain("What you've allowed");
-    expect([...root.querySelectorAll("table tr")].some((r) => r.textContent?.includes("host.pty"))).toBe(false);
+    // The row stays and says what is true now, with Allow in place of Revoke.
+    const row = must([...root.querySelectorAll("table tr")].find((r) => r.querySelector('[title="host.pty"]')));
+    expect(row.textContent).toContain("Not allowed");
+    expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Allow"]);
     // Restore in the ledger puts back exactly that grant.
     await host.restoreTrust("grant:g1");
     expect(host.grants.find((g) => g.id === "g1")).toEqual(grant("g1", "host.pty", "request"));

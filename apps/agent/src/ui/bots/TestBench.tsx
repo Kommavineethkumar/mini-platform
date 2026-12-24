@@ -23,7 +23,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
   return (
     <div class="bsx-out" data-status={out.status}>
       <div class={`bsx-verdict ${out.triggerMatched ? "ok" : "warn"}`} data-matched={String(out.triggerMatched)}>
-        <Icon name={out.triggerMatched ? "check" : "filter"} size={13} />
+        <Icon name={out.triggerMatched ? "check" : "filter"} size={14} />
         <span>{out.triggerMatched
           ? <>Trigger matched{out.triggerLabel ? <>: <b>{out.triggerLabel}</b></> : " (ad-hoc firing)"}</>
           : <>Skipped{out.triggerLabel ? <> <b>{out.triggerLabel}</b></> : ""}: {out.filterReason ?? "no trigger took this firing"}</>}</span>
@@ -76,7 +76,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
         {out.stateDiff.changedKeys.length ? (
           <ul class="bsx-list">
             {out.stateDiff.changedKeys.map((k) => (
-              <li key={k} class="bsx-diff" data-key={k}><code>{k}</code><span class="bsx-before">{one(out.stateDiff.before[k])}</span><Icon name="right" size={11} /><span class="bsx-after">{one(out.stateDiff.after[k])}</span></li>
+              <li key={k} class="bsx-diff" data-key={k}><code>{k}</code><span class="bsx-before">{one(out.stateDiff.before[k])}</span><Icon name="right" size={12} /><span class="bsx-after">{one(out.stateDiff.after[k])}</span></li>
             ))}
           </ul>
         ) : <div class="muted">Its working memory would stay as it is.</div>}
@@ -271,8 +271,8 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   return (
     <div class="bsx-bench">
       <section class="bs-card" aria-label="Sandbox test bench">
-        <div class="bs-card-title"><Icon name="shield" size={13} />Sandbox test bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
-        {outside && <div class="bsx-verdict warn" role="note"><Icon name="shield" size={13} /><span>{conv.title} runs on {outside.name ?? outside.id}, which works with its own tools. Mini can't hold those back in a test. Choose another model for {conv.title} to test it.</span></div>}
+        <div class="bs-card-title"><Icon name="shield" size={14} />Sandbox test bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
+        {outside && <div class="bsx-verdict warn" role="note"><Icon name="shield" size={14} /><span>{conv.title} runs on {outside.name ?? outside.id}, which works with its own tools. Mini can't hold those back in a test. Choose another model for {conv.title} to test it.</span></div>}
         <div class="bs-fields">
           <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { edit("triggerId", v); setError(""); }} />
           {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => edit("event", e.currentTarget.value)} /></label></div>}

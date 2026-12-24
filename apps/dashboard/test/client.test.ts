@@ -59,8 +59,8 @@ describe("other host data", () => {
     const { agentId: _id, ...rest } = withId;
     expect(rest).toEqual(parseRequests([row()])[0]);
   });
-  it("activity leaves out another app's reads of the Dashboard's own widgets", () => {
-    const rows = parseActivity([{ id: "r", at: 1, kind: "action", action: "dashboard.widgets.read.v1", summary: "dev.mini.browser: Read Dashboard widgets" }, { id: "e", at: 2, kind: "action", action: "notes.create.v1", summary: "x" }]);
+  it("activity leaves out another app's reads of the Dashboard's own widgets, and Focus's of its timer", () => {
+    const rows = parseActivity([{ id: "r", at: 1, kind: "action", action: "dashboard.widgets.read.v1", summary: "dev.mini.browser: Read Dashboard widgets" }, { id: "t", at: 1, kind: "action", action: "focus.session.status.v1", summary: "dev.mini.focus: Session Status" }, { id: "e", at: 2, kind: "action", action: "notes.create.v1", summary: "x" }]);
     expect(rows.map((r) => r.id)).toEqual(["e"]);
   });
   it("activity leaves out one app reading from another, and names an app as people do", () => {

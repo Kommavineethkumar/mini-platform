@@ -125,6 +125,14 @@ export function endsNextDay(d: Pick<Draft, "start" | "end">): boolean {
   return a !== null && b !== null && b <= a;
 }
 
+/** The times once the start moves: the end goes along, so the event keeps its length. `was` is the last start that could be read. */
+export function startMoved(d: Pick<Draft, "start" | "end">, start: string, was = d.start): Pick<Draft, "start" | "end"> {
+  const [before, to, end] = [minuteOfInput(was), minuteOfInput(start), minuteOfInput(d.end)];
+  if (before === null || to === null || end === null) return { start, end: d.end };
+  const at = (end + to - before + 2 * DAY_MINUTES) % DAY_MINUTES;
+  return { start, end: `${two(Math.floor(at / 60))}:${two(at % 60)}` };
+}
+
 /**
  * The people a comma-separated list names. Someone already known (a teammate here now, a person on another event)
  * keeps their id; a new name gets an id made from the name, so the same name is the same person next time.
@@ -181,9 +189,12 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
   };
 }
 
-/** A new event's draft: the selected day at the next half-hour time, or an exact span drawn on the grid. */
+/** Where a new event starts on a day that is not today: the clock of the moment says nothing about that day. */
+const DAY_OPENS = 9 * 60;
+
+/** A new event's draft: today at the next half-hour time, another day at 9, or an exact span drawn on the grid. */
 export function newDraft(now: number, span?: { start: number; end: number }, visibility: Visibility = "everyone", day = startOfDay(now)): Draft {
-  const next = Math.min(DAY_MINUTES - 60, Math.ceil((minuteOfDay(now) + 1) / 30) * 30);
+  const next = day === startOfDay(now) ? Math.min(DAY_MINUTES - 60, Math.ceil((minuteOfDay(now) + 1) / 30) * 30) : DAY_OPENS;
   const start = span?.start ?? atMinute(day, next);
   const end = span?.end ?? start + 60 * MINUTE;
   return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), lastDay: undefined, people: "", place: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility };

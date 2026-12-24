@@ -52,7 +52,7 @@ export function LimitsDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
     );
   };
   return (
-    <Dialog title="Monthly limit" sub="Spending shows what is left. It never stops you from adding an entry." width={420} onClose={onClose}
+    <Dialog title="Monthly limit" sub="Spending shows what is left. It never stops you from adding an entry." width={420} typed={[...now].filter(([, limit]) => limit)} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <div class="fields">
         <ErrorNote error={error} />
@@ -100,7 +100,7 @@ export function CategoriesDialog({ desk, onClose }: { desk: Desk; onClose: () =>
   }
 
   return (
-    <Dialog title="Categories" sub="A hidden category is not offered for new entries. Entries that have it keep it." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title="Categories" sub="A hidden category is not offered for new entries. Entries that have it keep it." width={420} typed={[fresh.trim()]} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <div ref={adding} class="cat-add">
         <Field label="New category" value={fresh} placeholder="Pets" onInput={(v) => { setError(null); setFresh(v.slice(0, NAME_MAX)); }} onEnter={() => void add()} invalid={error?.id === "new"} describedBy="cat-problem" />
         <Button onClick={() => void add()} disabled={!fresh.trim()}>Add category</Button>

@@ -1,12 +1,12 @@
 /* Ready-made sets (Sets.tsx): the Widget Gallery's card, holding a small picture of each widget it adds. Tokens only. */
 .wsets { display: flex; flex-direction: column; gap: var(--sp-25); margin: var(--sp-1) 0 var(--sp-4); }
-.wsets > h2, .wg-all-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.wsets > h2, .wg-all-h { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .wg-all-h { margin-bottom: var(--sp-25); }
 .wsets-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--sp-4); }
 /* The three parts of a card share their rows with the cards beside it, so the pictures start on one line whatever the words above take. */
 .wset { display: grid; grid-row: span 3; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-3xl)); padding: var(--sp-3); gap: var(--sp-25); min-width: 0; }
 .wset-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-2); }
-.wset-head h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.wset-head h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .wset-head p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .wset-stage { border-radius: var(--r-2xl); padding: var(--sp-3); display: grid; grid-template-columns: repeat(2, auto); justify-content: center; align-content: center; gap: var(--sp-25); flex: 1; background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%), radial-gradient(120% 100% at 100% 100%, color-mix(in srgb, var(--agent) 14%, transparent), transparent 60%), var(--wash); box-shadow: inset 0 0 0 .5px var(--hair); }
 .wset-pv { position: relative; }
