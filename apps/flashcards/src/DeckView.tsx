@@ -12,8 +12,10 @@ import { CHOICES } from "./round";
 import { comesBack } from "./schedule";
 import { LiveRounds, SharedNote, ShareDeck, StopSharing } from "./TeamView";
 import type { TeamDecks } from "./useTeamDecks";
+import { useWays } from "./useWays";
+import { LeaveWay } from "./WaysView";
 
-type Open = { kind: "edit" | "move"; card: Card } | { kind: "rename" | "export" | "share" | "stop" } | null;
+type Open = { kind: "edit" | "move" | "way"; card: Card } | { kind: "rename" | "export" | "share" | "stop" } | null;
 /** From this many cards on, a deck has a search box. */
 const SEARCH_FROM = 8;
 
@@ -29,6 +31,7 @@ export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onRevi
   const [open, setOpen] = useState<Open>(null);
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
+  const ways = useWays(team, data?.deck);
   useKeepFocus(root);
 
   useEffect(() => {
@@ -127,6 +130,7 @@ export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onRevi
                   onClick={() => setOpen({ kind: "edit", card: c })}
                   actions={<More label={`More for ${c.front}`} items={[
                     { label: "Edit card", icon: "edit", onSelect: () => setOpen({ kind: "edit", card: c }) },
+                    ...(ways?.mayWrite && c.shared ? [{ label: "A way to remember it", icon: "chat" as const, onSelect: () => setOpen({ kind: "way", card: c }) }] : []),
                     { label: c.paused ? "Show again" : "Pause card", icon: c.paused ? "play" : "pause", onSelect: () => pause(c) },
                     ...(others.length && !deck.team ? [{ label: "Move to another deck", icon: "move" as const, onSelect: () => setOpen({ kind: "move", card: c }) }] : []),
                     { label: "Delete card", icon: "trash", danger: true, onSelect: () => remove(c) },
@@ -141,6 +145,11 @@ export function DeckView({ id, stamp, decks, team, tell, refresh, onBack, onRevi
         await call("flashcards.cards.update.v1", { deck: id, card: open.card.id, ...sides });
         setOpen(null);
         await refresh();
+      }} />}
+      {open?.kind === "way" && ways && open.card.shared && <LeaveWay card={open.card.shared.id} front={open.card.front} ways={ways} onClose={() => setOpen(null)} onLeft={(text, before) => {
+        const id = open.card.shared?.id ?? "";
+        setOpen(null);
+        if (text !== before) tell(text ? `Saved. Others see it with the answer to ${open.card.front}.` : "Removed.", () => ways.leave(id, before));
       }} />}
       {open?.kind === "move" && <MoveCard card={open.card} decks={others} onClose={() => setOpen(null)} onMove={async (to) => {
         const r = await call("flashcards.cards.move.v1", { deck: id, cards: [open.card.id], to });

@@ -2037,6 +2037,13 @@ export const LABS: readonly Lab[] = [
     where: "Recipes, a fold above the recipes when something repeats",
     switch: { kind: "app", app: RECIPES_APP, key: "labsRecipeIdeas" },
   },
+  {
+    id: "pagewatch",
+    name: "Check a web page by itself",
+    sentence: "Make “Watch a web page” a routine: it opens the page at the times you choose and tells you what changed. Browser has to be open. Not yet seen in Mini's own window.",
+    where: "Recipes, Watch a web page: Make it a routine",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsPageWatch" },
+  },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {
     id: "sentenceapp",

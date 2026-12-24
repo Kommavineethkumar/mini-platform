@@ -16,7 +16,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
   try {
     const open = async (who: string) => { const o = await openTeamApps((await t.of(who).mini(APP)).collab); if (!o) throw new Error("no team"); opened.push(o); await until(`${who}'s list`, () => o.ready()); return o; };
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
-    const show = (n: number) => asha.show({ projectId: "p-1", name: "Habits", about: "Tick what you did", number: n, question: "Is it clear?", page: { header, html: html(n) } });
+    const show = (n: number, changed = "") => asha.show({ changed, projectId: "p-1", name: "Habits", about: "Tick what you did", number: n, question: "Is it clear?", page: { header, html: html(n) } });
     await show(1);
     const first = await until("the app at Ben's", () => ben.list()[0]);
     expect(first).toMatchObject({ name: "Habits", mine: false, number: 1, question: "Is it clear?" });
@@ -25,16 +25,19 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await ben.say(first, "Make the title bigger", { label: "Heading: Version 1", path: "h1" });
     const said = await until("the comment at Asha's", () => asha.comments(first.key)[0]);
     expect(said).toMatchObject({ text: "Make the title bigger", mine: false, number: 1, part: { label: "Heading: Version 1", path: "h1" } });
+    await asha.reply(first, said, "Bigger how?");
+    expect(await until("Asha's reply at Ben's", () => ben.comments(first.key).find((c) => c.to === said.id))).toMatchObject({ text: "Bigger how?", mine: false });
     await asha.setDone(said.id, true);
-    await until("the tick at Ben's", () => ben.comments(first.key)[0]?.done);
+    await until("the tick at Ben's", () => ben.comments(first.key).find((c) => c.id === said.id)?.done);
 
     await ben.answer(first, false);
     await until("Ben's answer at Asha's", () => asha.answers(first.key)[0]?.good === false);
     expect(asha.answers(first.key)[0]).toMatchObject({ mine: false, number: 1, version: first.version });
 
     // The next version takes the place of the one before, for someone who has it open and for someone who comes later.
-    await show(2);
+    await show(2, "A bigger title");
     const second = await until("version 2 at Vic's", () => vic.list().find((a) => a.number === 2));
+    expect(second.changed).toBe("A bigger title");
     expect((await vic.page(second)).html).toContain(body(2));
     expect(vic.canWrite()).toBe(false);
     await expect(vic.say(second, "Hello")).rejects.toThrow();
@@ -42,7 +45,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await ben.answer(second, true);
     await until("the new answer at Asha's", () => asha.answers(first.key)[0]?.good);
     expect(asha.answers(first.key)).toMatchObject([{ number: 2, version: second.version }]);
-    expect(asha.comments(first.key)).toHaveLength(1);
+    expect(asha.comments(first.key)).toHaveLength(2);
 
     // Ben suggests a version of it from his own copy. Asha can open it and use it; Vic can open it and not say that it is used.
     await ben.show({ projectId: "b-1", name: "Habits", about: "", number: 2, question: "Bigger title", page: { header, html: html(3) }, of: { app: second.key, number: second.number, version: second.version } });
@@ -50,8 +53,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     expect(idea).toMatchObject({ by: "Ben", question: "Bigger title", of: { app: second.key, number: 2 } });
     expect((await asha.page(idea)).html).toContain(body(3));
     await vic.setUsed(idea, 3);
-    await asha.setUsed(idea, 3);
-    expect((await until("the word at Ben's", () => ben.list().find((a) => a.key === idea.key)?.used)).number).toBe(3);
+    await asha.setUsed(idea, 3, true);
+    expect((await until("the word at Ben's", () => ben.list().find((a) => a.key === idea.key)?.used))).toMatchObject({ number: 3, both: true });
     await ben.takeBack(idea.key);
     await until("Ben's version to be gone", () => asha.suggested(second.key).length === 0);
 
