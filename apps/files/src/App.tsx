@@ -32,6 +32,7 @@ import { PageView } from "./previews/PageView";
 import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
 import { PickBox, usePicking } from "./pick/usePicking";
+import { isShowFile, onShowFile, useRowInSight } from "./showFile";
 import { useSpace } from "./space/useSpace";
 import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
@@ -676,6 +677,8 @@ export function App() {
     } catch (e) { setError(explain(e)); }
     if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
     else if (initialFolder) void loadFolder(initialFolder);
+    // Opened to show a file (show.file below): the folder waits for it, without a first file nobody chose.
+    else if (isShowFile(initial)) void loadFolder("");
     else void loadFolder("").then(openFirstFile);
     if (initial?.checkpoints) void loadCheckpointList(initialFile || undefined);
     void loadRecent();
@@ -725,9 +728,7 @@ export function App() {
     });
     if (rootRef.current) ro.observe(rootRef.current);
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
-    const offParams = mini.on("command", ({ name, args }) => {
-      if (name !== "view.params") return;
-      const next = (args as { path?: unknown; folder?: unknown; checkpoints?: boolean } | undefined);
+    const goTo = (next: { path?: unknown; folder?: unknown; checkpoints?: boolean; show?: boolean } | undefined) => {
       const checkpoints = next?.checkpoints;
       const target = typeof next?.path === "string" ? next.path : next?.folder;
       if (typeof target === "string") {
@@ -750,14 +751,17 @@ export function App() {
             // Retire the previous file's history only after this navigation is accepted.
             closeCheckpoints();
             setAutoFile(null);
+            if (next?.show) { rowInSight(file); setQuery(""); setSearchResult(undefined); setFilter("all"); }
             void loadFolder(parent(file), true);
             void openFile(file, true);
             if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(file); }
           });
         } catch (e) { setError(explain(e)); }
       } else if (checkpoints) { setCheckpointOpen(true); void loadCheckpointList(); }
-    });
-    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offParams(); };
+    };
+    const offParams = mini.on("command", ({ name, args }) => { if (name === "view.params") goTo(args as Parameters<typeof goTo>[0]); });
+    const offShow = onShowFile((target) => { if ("problem" in target) setError(target.problem); else goTo(target); });
+    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offParams(); offShow(); };
   }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
   // A content search reads up to 2000 files in the worker and cannot be stopped once it started, so one runs at a time:
@@ -807,6 +811,7 @@ export function App() {
   const recentSet = useMemo(() => new Set(recent), [recent]);
   // A listing longer than its box fades the row cut at an edge (.mini-scroll-fade); the key re-attaches when the list replaces the loading state.
   const listRef = useRef<HTMLDivElement>(null);
+  const rowInSight = useRowInSight(listRef);
   const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortBy === "name" ? rows : sortEntries(rows, sortBy), list: listRef });
   const shown = useMemo(() => {
     if (searching) return result?.rows ?? [];

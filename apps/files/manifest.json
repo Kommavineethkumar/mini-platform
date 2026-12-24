@@ -80,6 +80,7 @@
       }
     ]
   },
+  "intents": [{ "intent": "show.file", "title": "Show in Files", "view": "main" }],
   "widgets": [
     { "id": "recent-files", "title": "Recent files", "description": "Files opened in this workspace", "action": "files.widget.recent.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "preview": { "kind": "list", "title": "Recent files", "updatedAt": 1794400000000, "items": [{ "id": "readme", "title": "README.md", "subtitle": "Workspace file", "icon": "file", "time": 1794400000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "path": "README.md" } } }] } },
     { "id": "checkpoints", "title": "Checkpoints", "description": "Recent file snapshots you can inspect and restore", "action": "files.widget.checkpoints.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 60, "placements": ["sidebar", "dashboard"], "preview": { "kind": "list", "title": "Checkpoints", "updatedAt": 1794400000000, "items": [{ "id": "sample", "title": "README.md", "subtitle": "Before agent edit", "icon": "history", "time": 1794400000000, "open": { "app": "dev.mini.files", "view": "main", "params": { "checkpoints": true } } }] } }
