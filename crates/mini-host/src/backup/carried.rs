@@ -59,7 +59,8 @@ const CORE: &[&str] = &[
     crate::usage::SETTING,
     DEVICE_LOOK,
 ];
-/// What the window keeps for itself (a theme pack, named layouts), as a copy it leaves with the host (ui/shell/src/state/deviceLook.ts).
+/// What the window keeps for itself on each device (the theme pack, named layouts), as the copy it leaves with the host
+/// (ui/shell/src/state/deviceLook.ts). The window checks each part again when a restore brings it.
 pub(crate) const DEVICE_LOOK: &str = "shell.deviceLook";
 /// Whole families: the look, the Labs switches, and which buttons an app shows in a bar.
 const CORE_FAMILIES: &[&str] = &["appearance.", "labs.", "toolbar.items.", "topbar.actions."];
@@ -108,8 +109,14 @@ fn core_setting(key: &str, value: &Value) -> Option<Value> {
         return None;
     }
     let ok = match key {
-        // The window's own copy is checked by the window; the packs in it hold no paths but may hold any text.
-        DEVICE_LOOK => return value.is_object().then(|| value.clone()),
+        DEVICE_LOOK => {
+            // A layout that opens a file or a folder of the other computer would open nothing here.
+            let mut look = value.clone();
+            if let Some(layouts) = look["layouts"].as_array_mut() {
+                layouts.retain(|l| !names_a_place(l));
+            }
+            return (look.is_object() && !names_a_place(&look)).then_some(look);
+        }
         crate::launcher::SETTING => {
             let mut kept = json!(crate::launcher::read(value));
             if let Some(commands) = kept["commands"].as_array_mut() {
@@ -165,6 +172,11 @@ pub(crate) fn settings_of<'a>(s: &S, section: &'a [Value], values: &'a mut Vec<V
         }
     }
     Ok(rows.into_iter().zip(values.iter()).map(|((app, key), value)| RestoreSetting { app, key, value }).collect())
+}
+
+/// Whether the window has to take over (or give back) its own copy.
+pub(crate) fn device_look(changed: &[(Option<String>, String)]) -> bool {
+    changed.iter().any(|(app, key)| app.is_none() && key == DEVICE_LOOK)
 }
 
 /// Tell everyone who shows or follows a setting that it changed, as their own writes do.
@@ -295,6 +307,8 @@ mod tests {
             assert!(!app_setting(app, None, key, &on), "{app} {key}");
         }
         assert!(app_setting("dev.mini.notes", None, "sort", &json!("name")));
+        let look = json!({ "pack": "sea", "packs": [], "layouts": [{ "id": "a", "params": { "cwd": "/home/me/x" } }, { "id": "b" }] });
+        assert_eq!(core_setting(DEVICE_LOOK, &look), Some(json!({ "pack": "sea", "packs": [], "layouts": [{ "id": "b" }] })));
     }
 
     #[test]

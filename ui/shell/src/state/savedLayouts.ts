@@ -504,6 +504,17 @@ function persist(next: SavedLayout[]) {
   savedLayouts.value = next;
   try { ls?.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next)); } catch { /* private mode or full: kept for this session */ }
 }
+/** Layouts from a backup (state/deviceLook.ts), added after those here. Answers the ids that were new. */
+export function bringSavedLayouts(raw: unknown): string[] {
+  const here = new Set(savedLayouts.value.map((s) => s.id));
+  const fresh = parseSavedLayouts(raw).filter((s) => !here.has(s.id)).slice(0, Math.max(0, MAX_SAVED_LAYOUTS - here.size));
+  if (fresh.length) persist([...savedLayouts.value, ...fresh]);
+  return fresh.map((s) => s.id);
+}
+/** And out again, when the restore is undone. One that was changed since is told apart by the caller. */
+export function dropSavedLayouts(ids: readonly string[]): void {
+  if (savedLayouts.value.some((s) => ids.includes(s.id))) persist(savedLayouts.value.filter((s) => !ids.includes(s.id)));
+}
 // Another window of this app saved or pinned a layout: follow it.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => { if (e.key === SAVED_LAYOUTS_KEY) savedLayouts.value = load(); });

@@ -529,7 +529,7 @@ async fn restore_route(State(s): State<S>, c: Caller, Json(mut b): Json<Value>) 
     let st = s.clone();
     let report = blocking(move || restore(&st, open(&st, bytes, &secret)?, &choice)).await?;
     s.log(&c.actor, None, "data.restore", Some("data.restore"), "Restored data from a backup", "ok", json!({ "via": via, "report": report }), None, None);
-    s.emit(Event::new("data.restored", json!({ "report": report })));
+    s.emit(Event::new("data.restored", json!({ "report": report, "deviceLook": report["settings"]["deviceLook"] == true })));
     Ok(Json(json!({ "restored": report })).into_response())
 }
 
@@ -652,7 +652,7 @@ fn restore(s: &S, mut doc: Value, choice: &Choice) -> MiniResult<Value> {
             "activity": part(done.activity, total("activity")),
             "requests": part(done.requests, total("requests")),
             "history": part(done.history, total("history")),
-            "settings": { "restored": changed.len(), "same": same_settings, "kept": done.settings.len() - changed.len() - same_settings },
+            "settings": { "deviceLook": carried::device_look(&changed), "restored": changed.len(), "same": same_settings, "kept": done.settings.len() - changed.len() - same_settings },
             "skills": { "restored": skills_added, "kept": skills.kept },
             "pictures": { "restored": written.files.len(), "same": plan.same, "renamed": plan.renamed(), "noFolder": plan.no_folder, "skipped": plan.skipped },
             "missingApps": if choice.apps.is_none() { carried::missing_apps(s, list(doc, "installed"))? } else { vec![] },
@@ -715,7 +715,7 @@ async fn undo_route(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiR
     let st = s.clone();
     let report = blocking(move || undo(&st, asked.as_deref())).await?;
     s.log(&c.actor, None, "data.restore.undo", Some("data.restore.undo"), "Undid a restore from a backup", "ok", json!({ "via": via, "report": report }), None, None);
-    s.emit(Event::new("data.restored", json!({ "report": report, "undone": true })));
+    s.emit(Event::new("data.restored", json!({ "report": report, "undone": true, "deviceLook": report["deviceLook"] == true })));
     Ok(Json(json!({ "undone": report })).into_response())
 }
 
@@ -785,7 +785,7 @@ fn undo(s: &S, asked: Option<&str>) -> MiniResult<Value> {
             }
         }
         let done = s.store.restore_undo(&record, &|ns| app_of(ns).is_some_and(|id| moved.contains(id)), &|ws| ws == active || with_installs.contains(ws))?;
-        Ok(json!({ "at": record.at, "removed": done.removed + removed, "putBack": done.put_back, "changed": done.changed + changed, "workspacesKept": done.workspaces_kept }))
+        Ok(json!({ "at": record.at, "removed": done.removed + removed, "putBack": done.put_back, "changed": done.changed + changed, "workspacesKept": done.workspaces_kept, "deviceLook": carried::device_look(&outside.settings) }))
     });
     s.forget_cached_workspaces();
     let report = done?;

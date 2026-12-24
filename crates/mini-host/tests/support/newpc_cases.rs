@@ -106,7 +106,7 @@ async fn in_a_workspace_that_is_used_what_is_there_stays_and_so_do_the_settings(
     assert_eq!((&auto["place"]["into"], &auto["place"]["best"]), (&json!("own"), &json!("own")), "{auto}");
     assert_eq!(auto["settings"], json!({ "add": 1, "same": 0, "differ": 1, "replace": false }), "{auto}");
     let r = restore(&b, &file, json!({ "into": "here" })).await;
-    assert_eq!((&r["kv"]["added"], &r["kv"]["kept"], &r["settings"]), (&json!(1), &json!(1), &json!({ "restored": 1, "same": 0, "kept": 1 })), "{r}");
+    assert_eq!((&r["kv"]["added"], &r["kv"]["kept"], &r["settings"]), (&json!(1), &json!(1), &json!({ "deviceLook": false, "restored": 1, "same": 0, "kept": 1 })), "{r}");
     assert_eq!(kv(&b, &notes(&to), "list"), Some(json!(["mine"])));
     assert_eq!((setting(&b, "appearance.accent").await, setting(&b, "general.motion").await), (json!("green"), json!("reduced")));
     assert_eq!(workspaces(&b).await, 1);

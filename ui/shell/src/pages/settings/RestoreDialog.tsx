@@ -3,7 +3,7 @@
 // again for the restore and keeps neither.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, FilePicker, Radio } from "@mini/kit";
-import { api, type BackupInfo, type BackupSecret, type RestorePreview } from "../../api/client";
+import { api, type BackupInfo, type BackupSecret, type MissingApp, type RestoreInto, type RestorePreview } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { dayAndTime, differWords, restoreChoice, restoredWorkspaces, restoreLines, restoreSummary, restoreTotals, workspaceLine, type WhenDifferent } from "./backupModel";
 import { BACKUP_EXT, backupNeeds, bytesToBase64 } from "./privacyModel";
@@ -15,7 +15,7 @@ const column = { display: "flex", flexDirection: "column", gap: "var(--sp-25)" }
 /** The host found the restore too large to keep a way back (`mini_store::restore_undo`). */
 const tooLarge = (e: unknown) => ((e as { detail?: { reason?: string } } | undefined)?.detail?.reason === "no_way_back");
 
-export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in "Bring something in". */ given?: File; onClose: () => void; onDone: (msg: string, workspaces?: { id: string; name: string }[]) => void }) {
+export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in "Bring something in". */ given?: File; onClose: () => void; onDone: (msg: string, workspaces?: { id: string; name: string }[], missing?: MissingApp[]) => void }) {
   const [file, setFile] = useState<{ name: string; b64: string } | undefined>();
   const [info, setInfo] = useState<BackupInfo | undefined>();
   const [typed, setTyped] = useState("");
@@ -25,7 +25,8 @@ export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in
   // Both steps are one dialog, so closing it gives the focus back to the button that opened it. What had the focus goes away
   // between the steps; the first box gets it, never the button that restores.
   const body = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (seen) (body.current?.querySelector<HTMLElement>("input:not(:disabled)") ?? body.current)?.focus(); }, [seen]);
+  const opened = !!seen;
+  useEffect(() => { if (opened) (body.current?.querySelector<HTMLElement>("input:not(:disabled)") ?? body.current)?.focus(); }, [opened]);
   const secret: BackupSecret = info?.wrap === "recovery" ? { recoveryKey: typed } : { passphrase: typed };
   const pick = async (f: File | undefined) => {
     setInfo(undefined); setFile(undefined);
@@ -39,20 +40,22 @@ export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in
     if (i) setInfo(i);
   };
   useEffect(() => { if (given) void pick(given); }, [given]);
-  const look = async () => {
+  // Where the backup's workspace goes changes what is new here and what differs, so the host counts again.
+  const look = async (into?: RestoreInto) => {
     if (!file || !info || !typed.trim() || act.busy) return;
-    const p = await act.run(() => api.dpRestorePreview(file.b64, secret));
+    const p = await act.run(() => api.dpRestorePreview(file.b64, secret, into));
     if (p) { choice.reset(p); setSeen(p); }
   };
   const restore = async () => {
     if (!file) return;
     const r = await act.run(() => api.dpRestore(file.b64, secret, choice.send()).catch((e: unknown) => { if (tooLarge(e)) choice.refuse(); throw e; }));
-    if (r) onDone(restoreSummary(r.restored), restoredWorkspaces(r.restored));
+    if (r) onDone(restoreSummary(r.restored), restoredWorkspaces(r.restored), r.restored.missingApps ?? []);
   };
   if (seen) return (
     <Dialog title="Choose what comes back" sub={`${file?.name ?? "Backup"}${seen.madeAt ? `, made ${dayAndTime(seen.madeAt)}` : ""}`} width={520} onClose={onClose}
       footer={<><Button key="back" kind="ghost" disabled={act.busy} onClick={() => { act.setError(undefined); setSeen(undefined); }}>Back</Button><Button key="restore" kind="primary" disabled={act.busy || !choice.ready} onClick={() => void restore()}>{act.busy ? "Working…" : "Restore"}</Button></>}>
       <div key="choose" ref={body} tabIndex={-1} style={{ ...column, gap: "var(--sp-35)" }}>
+        {seen.place && <Place place={seen.place} busy={act.busy} onChoose={(into) => void look(into)} />}
         <Choices seen={seen} choice={choice} />
         <ErrorNote error={choice.refused ? undefined : act.error} />
       </div>
@@ -80,6 +83,17 @@ export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in
   );
 }
 
+/** One workspace or two: every Mini starts with one called Personal, and the backup's can come into the one that is here. */
+function Place({ place, busy, onChoose }: { place: NonNullable<RestorePreview["place"]>; busy: boolean; onChoose: (into: RestoreInto) => void }) {
+  return (
+    <div role="radiogroup" aria-labelledby="mini-restore-place" style={{ ...column, gap: "var(--sp-2)" }}>
+      <b id="mini-restore-place" style={{ fontSize: "var(--fs-body)" }}>Where it goes</b>
+      <Radio name="mini-restore-place" checked={place.into === "here"} onChange={() => { if (!busy) onChoose("here"); }} label={`Into ${place.to}, the workspace you are in`} sub={place.untouched ? "Best on a new Mini: it looks like your old one." : "It joins what is there already."} />
+      <Radio name="mini-restore-place" checked={place.into === "own"} onChange={() => { if (!busy) onChoose("own"); }} label="Into a workspace of its own" sub="You switch between the two at the top of the sidebar." />
+    </div>
+  );
+}
+
 /** What the person has chosen in the second step. */
 function useChoice(seen: RestorePreview | undefined) {
   const { lines, sameHere } = useMemo(() => (seen ? restoreLines(seen) : { lines: [], sameHere: 0 }), [seen]);
@@ -100,7 +114,7 @@ function useChoice(seen: RestorePreview | undefined) {
     tick: (id: string, on: boolean) => { const next = new Set(ticked); if (on) next.add(id); else next.delete(id); setTicked(next); setRefused(false); },
     choose: (d: WhenDifferent) => { setDiffer(d); setRefused(false); },
     refuse: () => setRefused(true),
-    send: () => restoreChoice(lines, ticked, wins, noWayBack && goOn),
+    send: () => restoreChoice(lines, ticked, wins, noWayBack && goOn, seen?.place?.into),
   };
 }
 
@@ -109,6 +123,7 @@ function Choices({ seen, choice: c }: { seen: RestorePreview; choice: ReturnType
   const shown = all || c.lines.length <= LINES ? c.lines : c.lines.slice(0, LINES);
   // With less than everything chosen, only the workspaces the chosen data is in come along.
   const some = c.lines.some((l) => !l.disabled && !c.ticked.has(l.id));
+  const missing = seen.missingApps?.length ?? 0;
   const places = seen.workspaces.names?.length ? (some ? "What you choose comes back in the workspace it was in." : workspaceLine(seen.workspaces)) : undefined;
   return (
     <>
@@ -133,7 +148,7 @@ function Choices({ seen, choice: c }: { seen: RestorePreview; choice: ReturnType
         </div>
       )}
       {c.noWayBack && <Checkbox checked={c.goOn} onChange={c.setGoOn} label="Restore without a way back" sub="This restore changes too much for Mini to undo it later. Choose less, or tick this to go on." />}
-      {c.lines.length > 0 && <div class="muted" style={small}>{[places, !c.noWayBack && `You can undo this for ${seen.wayBack.days} days.`].filter(Boolean).join(" ")}</div>}
+      {c.lines.length > 0 && <div class="muted" style={small}>{[places, missing > 0 && `${missing === 1 ? "1 app of the backup is" : `${missing} apps of the backup are`} not here. You can add ${missing === 1 ? "it" : "them"} right after.`, !c.noWayBack && `You can undo this for ${seen.wayBack.days} days.`].filter(Boolean).join(" ")}</div>}
     </>
   );
 }

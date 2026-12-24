@@ -9,13 +9,14 @@
 import "./onboarding.css";
 import "./stage.css";
 import { LeadTile } from "../../frame/LeadTile";
-import { type ComponentChildren, Fragment, isValidElement, toChildArray } from "preact";
+import { type ComponentChildren, type ComponentType, Fragment, isValidElement, toChildArray } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useScrollEdges } from "@mini/kit";
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
-import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
+import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type MissingApp, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
-import { loadContext, onboarded, relaySessionId } from "../../state/store";
+import { restoredInSetup } from "../../state/broughtBackup";
+import { loadContext, onboarded, openCore, relaySessionId } from "../../state/store";
 import { openBringIn } from "../../frame/bringIn/store";
 import { labFifteen, labMoving } from "../../state/labSignals";
 import { applyFifteen, clearPending, planContext, readPending, savePending } from "../../state/fifteenStore";
@@ -400,8 +401,29 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
           );
         })}
       </div>
+      <HaveBackup disabled={busy} />
       {labBackdrop.value && <LookPicker />}
       {labFifteen.value && c.onFifteen && <FifteenSentence entries={c.catalog ?? []} installed={c.installed ?? []} onKeep={c.onFifteen} busy={busy} />}
+    </div>
+  );
+}
+
+/** For someone who comes from another computer: the restore takes the place of the steps, and Settings shows what is left to do. */
+function HaveBackup({ disabled }: { disabled: boolean }) {
+  const [Restore, setRestore] = useState<ComponentType<{ onClose: () => void; onDone: (text: string, workspaces?: { id: string; name: string }[], missing?: MissingApp[]) => void }>>();
+  const act = useAction();
+  const open = async () => { const m = await act.run(() => import("../settings/RestoreDialog")); if (m) setRestore(() => m.RestoreDialog); };
+  return (
+    <div>
+      <button type="button" class="btn ghost sm" data-onb-backup disabled={disabled || act.busy} onClick={() => void open()}>I have a Mini backup</button>
+      <ErrorNote error={act.error} />
+      {Restore && <Restore onClose={() => setRestore(undefined)} onDone={(text, workspaces = [], missing = []) => {
+        restoredInSetup.value = { text, workspaces, missing };
+        setRestore(undefined);
+        clearOnboardingProgress();
+        leaveOnboardingInPlace();
+        openCore("settings", "privacy", { row: "backup-restore" });
+      }} />}
     </div>
   );
 }

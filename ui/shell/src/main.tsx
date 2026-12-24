@@ -221,6 +221,8 @@ function bootShell() {
     // Unfold (Labs): keeps index.html's opening player in step with the switch, and plays it once when the switch is turned
     // on (state/unfold.ts). Main windows only; a runtime window opens without it.
     if (!isRuntimeWindow) whenIdle(() => { void import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}); });
+    // The theme pack and the named layouts, for a backup: the main window leaves a copy with the host (state/deviceLook.ts).
+    if (!isRuntimeWindow) whenIdle(() => { void import("./state/deviceLook").then((m) => { m.startDeviceLook(); }, () => {}); });
     // Screen pictures on Windows (Labs): the desktop offers them to the menu bar window only while the switch is on
     // (state/screenPictureLab.ts). The desktop's main window only.
     if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/screenPictureLab").then((m) => { m.startScreenPictureLab(); }, () => {}); });
