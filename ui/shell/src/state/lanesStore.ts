@@ -270,7 +270,7 @@ export function dropIntoLane(roomId: string, e: SbEntry, laneId: string, beforeK
           return fromBefore && r.id === fromBefore.id && r === fromAfter ? fromBefore : r;
         }),
       });
-      announce(fromBefore ? `${e.title} is back in ${fromBefore.name}.` : `${e.title} is back in the hallway.`);
+      announce(fromBefore ? `${e.title} is back in ${fromBefore.name}.` : `${e.title} is not in a room again.`);
     },
   });
   return true;

@@ -30,5 +30,5 @@ the chat's own models and shows its price first (10b).
 
 ## Left out
 
-- The same check for a bot edit (stage 6). The Test Bench covers one run.
+- The same check for a bot edit (stage 6). Built the day after: `2026-12-24-check-a-bot-edit-design.md`.
 - Memory and mode changes.

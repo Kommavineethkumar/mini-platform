@@ -30,7 +30,7 @@ describe("which recipes a list is offered for", () => {
   it("refuses a page watch with a watch ID of its own, which belongs to one page; the ready-made one goes by the address", () => {
     const watch = BUILTIN.find((r) => r.id === "watch-page") ?? recipe();
     expect(listOffer(watch)).toEqual({ offered: true });
-    expect(listOffer({ ...watch, steps: watch.steps.map((s) => ({ ...s, input: { ...s.input, watchId: "news" } })) })).toMatchObject({ offered: false, why: expect.stringContaining("watch ID") });
+    expect(listOffer({ ...watch, steps: watch.steps.map((s) => ({ ...s, input: { ...s.input, watchId: "news" } })) })).toMatchObject({ offered: false, why: expect.stringContaining("short name of its own") });
   });
   it("is not offered for an input that is a list already", () => {
     expect(listOffer(BUILTIN.find((r) => r.id === "open-my-pages") ?? recipe())).toEqual({ offered: false });

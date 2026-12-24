@@ -70,11 +70,11 @@ it("warns by name about a start time that is taken, and still keeps both", async
   seed("a", TODAY, "11:00", "Call the bank");
   await open();
   expect(field("Start time").value).toBe("12:00");
-  expect(root.querySelector("output")?.textContent).toBe("");
+  expect(root.querySelector(".in-the-way")).toBeNull();
   await type(field("Start time"), "11:30");
-  expect(plain(root.querySelector("output")?.textContent)).toBe("“Call the bank” is already at 11:00 AM. You can still save this one, and both are kept.");
-  await type(field("Intention"), "Beside it");
-  await submit(field("Intention"));
+  expect(plain(root.querySelector(".in-the-way p")?.textContent)).toBe("“Call the bank” is already at 11:00 AM. You can still save this one, and both are kept.");
+  await type(field("What will you do?"), "Beside it");
+  await submit(field("What will you do?"));
   expect(hours()).toEqual(["11:00 Call the bank", "11:30 Beside it"]);
 });
 

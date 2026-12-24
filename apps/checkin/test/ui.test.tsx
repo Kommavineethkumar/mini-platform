@@ -64,7 +64,7 @@ it.each(["not listed", "unreadable", "refused using identical raw words"])("expl
       ? "Synthetic worker response: fixture-run-id"
       : "No installed app provides teamboard.tasks.list.v1 here."));
     await act(() => render(<App />, host));
-    await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+    await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
     calls.mockClear();
     const text = must(host.querySelector("textarea"), "Completed field");
     const health = must(host.querySelector("select"), "Health field");
@@ -932,7 +932,7 @@ it("keeps a confirmed check-in visible when an earlier feed refresh returns", as
   });
   await act(async () => { render(<App />, host); });
   await act(async () => listeners.get("context")?.({ account:"fixture-a", org:"org-a", workspace:"workspace-a", project:"project-a" }));
-  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
   hold = true;
   await act(async () => listeners.get("portal.invalidate")?.({}));
   await vi.waitFor(() => expect(release).toBeTypeOf("function"));
@@ -951,7 +951,7 @@ it("keeps a confirmed check-in visible when an earlier feed refresh returns", as
 
 it("does not let a feed refresh erase or replace an unrelated post refusal", async () => {
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
   const field = must(host.querySelector("textarea"), "element");
   const post = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in"), "element");
   mocks.beforeSet.mockRejectedValueOnce(new Error("Submission confirmation lost"));
@@ -971,7 +971,7 @@ it("does not let a feed refresh erase or replace an unrelated post refusal", asy
   await drain();
   expect(host.textContent).toContain("Could not confirm the check-in.");
   expect(host.textContent).toContain("Recent history temporarily offline");
-  expect(host.textContent).not.toContain("No check-ins yet.");
+  expect(host.textContent).not.toContain("No check-ins yet");
   await drain();
   expect(host.textContent).not.toContain("Recent history temporarily offline");
   expect(host.textContent).toContain("Could not confirm the check-in.");
@@ -1182,12 +1182,12 @@ it("local milestone add lives in a fold once a milestone exists", async () => {
   await act(async () => { render(<App />, host); });
   await act(() => view("Release gates").click());
   await vi.waitFor(() => expect(host.querySelector<HTMLSelectElement>("select")?.value).toBe("release"));
-  const fold = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')].find(b => b.textContent?.includes("Add a local milestone"));
+  const fold = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')].find(b => b.textContent?.includes("Add a milestone"));
   expect(fold).toBeDefined();
   await act(() => fold!.click());
   expect(fold!.getAttribute("aria-expanded")).toBe("true");
   expect(add()?.className).not.toContain("primary");
-  const label = [...host.querySelectorAll<HTMLLabelElement>("label[for]")].find(l => l.textContent?.trim() === "Local milestone")!;
+  const label = [...host.querySelectorAll<HTMLLabelElement>("label[for]")].find(l => l.textContent?.trim() === "Name")!;
   const field = host.querySelector<HTMLInputElement>(`[id="${label.htmlFor}"]`)!;
   await act(() => { field.value = "Beta"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { add()!.click(); });
@@ -1217,13 +1217,14 @@ it("sign-off remove is an icon button with the old name, and only non-zero count
     await act(async () => { render(<App />, host); });
     const again = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
     await act(() => again.click());
-    await vi.waitFor(() => expect(host.textContent).toContain("1 blocked tasks"));
+    await vi.waitFor(() => expect(host.textContent).toContain("1 blocked task"));
+    expect(host.textContent).not.toContain("1 blocked tasks");
   } finally { mocks.call.mockImplementation(original); }
 });
 
 it("switching views clears the previous view's message", async () => {
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
   const field = host.querySelector("textarea")!;
   mocks.beforeSet.mockRejectedValueOnce(new Error("Submission confirmation lost"));
   await act(() => {
@@ -1263,6 +1264,16 @@ it("shows how many days in a row someone has checked in", async () => {
   expect(host.querySelector(".streak")?.textContent).toBe("3 days in a row");
 });
 
+it("draws the first of a long history, and searches and counts all of it", async () => {
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), Array.from({ length: 200 }, (_, n) => ({ id: `l${n}`, body: `Entry number ${n}.`, health: n === 180 ? "at_risk" : "on_track", createdAt: 10_000 - n })));
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.querySelectorAll("article.entry")).toHaveLength(20));
+  const chip = must([...host.querySelectorAll("button")].find(b => b.textContent?.startsWith("On track")), "health chip");
+  expect(chip.textContent).toContain("199");
+  const input = must(host.querySelector<HTMLInputElement>('input[aria-label="Search check-ins"]'), "search box");
+  await act(() => { input.value = "number 180."; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([...host.querySelectorAll("article.entry")].map(a => a.getAttribute("data-row"))).toEqual(["l180"]);
+});
 it("searches past check-ins, with / to jump to the search box", async () => {
   mocks.store.set(key({ workspace: "local:one" }, "updates"), ["Shipped login", "Fixed search", "Wrote docs", "Planned launch"].map((body, n) => ({ id: `s${n}`, body, health: "on_track", createdAt: 100 + n })));
   await act(async () => { render(<App />, host); });
@@ -1281,7 +1292,7 @@ it("searches past check-ins, with / to jump to the search box", async () => {
 
 it("an empty feed offers one next step that puts the cursor in the form", async () => {
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet"));
   await act(() => { must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Write your first check-in"), "start").click(); });
   expect(document.activeElement).toBe(host.querySelector(".composer textarea"));
 });
@@ -1295,4 +1306,26 @@ it("copies a past check-in as text", async () => {
   await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="Copy as text"]'), "copy").click(); });
   await vi.waitFor(() => expect(host.textContent).toContain("Check-in copied."));
   expect(writeText).toHaveBeenCalledWith("Shipped login");
+});
+
+it("shows a worked example in the empty boxes until the first check-in, never as part of the draft, and says who will see a post", async () => {
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s);
+  const boxes = () => [...host.querySelectorAll("textarea")];
+  expect(host.textContent).toContain("Only you can see what you post here.");
+  expect(boxes()[0]?.placeholder).toBe("What you finished since your last check-in");
+  await act(async () => { must(button("See an example"), "the example").click(); });
+  expect(boxes().map(b => b.value)).toEqual(["", "", ""]);
+  expect(boxes()[0]?.placeholder).toContain("Sent the budget draft");
+  expect(host.textContent).toContain("it is never posted");
+  // The person's own words stand in the place of the example, and only they are posted.
+  await act(async () => { const b = must(boxes()[0], "Completed"); b.value = "Wrote the plan"; b.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { must(button("Post check-in"), "Post").click(); });
+  await vi.waitFor(() => expect(host.textContent).not.toContain("No check-ins yet."));
+  expect(JSON.stringify([...mocks.store.values()])).not.toContain("budget draft");
+  expect(button("See an example")).toBeUndefined();
+  expect(button("Hide the example")).toBeUndefined();
+  expect(host.textContent).not.toContain("Only you can see what you post here.");
+  expect(boxes()[1]?.placeholder).toBe("What you will work on next");
 });

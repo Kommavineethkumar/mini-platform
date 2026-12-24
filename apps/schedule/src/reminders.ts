@@ -41,10 +41,10 @@ export function withMe(list: string[], id: unknown): string[] | null {
 /** One occurrence to tell, with the key that remembers it was told (a moved event has a new start, so a new key). */
 export interface Due { key: string; start: number; o: Occurrence }
 
-/** The occurrences that start from now to just past the lead time and belong to this person. */
-export function ownOccurrences(events: Stored[], now: number, me: readonly string[]): Occurrence[] {
+/** The occurrences that start from now to just past the lead time (or another time ahead) and belong to this person. */
+export function ownOccurrences(events: Stored[], now: number, me: readonly string[], ahead = LEAD_MIN * MINUTE): Occurrence[] {
   const isMe = (p: Person) => me.includes(p.id);
-  return expandEvents(events, { start: now, end: now + (LEAD_MIN + 1) * MINUTE })
+  return expandEvents(events, { start: now, end: now + ahead + MINUTE })
     .filter((o) => o.private || isMe(o.value.host) || o.value.attendees.some(isMe));
 }
 

@@ -8,18 +8,21 @@ export interface DeviceKv {
 }
 
 /** The person's own chat behind a share: the messages that went, and those they chose to keep. */
-export interface Mine { chat: string; sent: string[]; kept: string[] }
+export interface Mine { chat: string; sent: string[]; kept: string[]; /** Teammates may see when its agent is working. */ tells?: true }
 /** A room whose words should go: `drop` at once, otherwise only when nothing came of it (an app closed half way through). */
 export interface Loose { at: number; drop?: true }
-interface Shapes { mine: Mine; loose: Loose; seen: number }
+/** What a question to the team was asked for: the chat, the agent's step that waits, and which part of it, when it asked several things. */
+export interface Asked { chat: string; step: string; part?: string }
+interface Shapes { mine: Mine; loose: Loose; seen: number; asks: Asked }
 type Kind = keyof Shapes;
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isIds = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
 const good: { [K in Kind]: (v: unknown) => boolean } = {
-  mine: (v) => isMap(v) && typeof v.chat === "string" && isIds(v.sent) && isIds(v.kept),
+  mine: (v) => isMap(v) && typeof v.chat === "string" && isIds(v.sent) && isIds(v.kept) && (v.tells === undefined || v.tells === true),
   loose: (v) => isMap(v) && typeof v.at === "number",
   seen: (v) => typeof v === "number",
+  asks: (v) => isMap(v) && typeof v.chat === "string" && typeof v.step === "string" && (v.part === undefined || typeof v.part === "string"),
 };
 
 export interface Device {

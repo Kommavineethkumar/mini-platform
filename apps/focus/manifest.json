@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.13.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -44,7 +44,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "See what is next on your Schedule, list your Board tasks, and move a task to done when you press for it"
+      "reason": "See what is next on your Schedule, suggest what to focus on from today's plan in Capital and your Board tasks, and move a task to done or tick a to-do in its note when you press for it"
     },
     {
       "id": "schedule",
@@ -79,6 +79,10 @@
           "linkedTaskId": {
             "type": "string",
             "description": "The Team board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless."
+          },
+          "back": {
+            "type": "object",
+            "description": "From an app only: the view params that open the thing the block is about again in that app (docs/CONTRACT.md § 3.8), ids only"
           },
           "linkedNoteId": {
             "type": "string"
@@ -659,8 +663,19 @@
         "linkedHourId": "$.linkedHourId",
         "linkedTaskId": "$.linkedTaskId",
         "category": "$.category",
+        "back": "$.back",
         "expectedWorkspace": "$.expectedWorkspace"
       }
+    },
+    {
+      "intent": "share.text",
+      "title": "Focus on this",
+      "view": "main"
+    },
+    {
+      "intent": "share.url",
+      "title": "Focus on this",
+      "view": "main"
     }
   ],
   "widgets": [
@@ -757,7 +772,7 @@
       "key": "labsPlannedNext",
       "type": "boolean",
       "title": "Labs: Start what you planned",
-      "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
+      "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. After a block for to-dos from your notes, each can be ticked in its note with one press, with an undo, or opened there. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -765,6 +780,13 @@
       "type": "boolean",
       "title": "Labs: A calmer timer",
       "description": "While a focus block runs, a small menu under the dial chooses what it shows: the full clock, minutes only, or the ring with no numbers. The window title follows the choice, and without seconds the dial moves every 15 seconds. The exact time is there when you point at the dial, reach it with the keyboard or press it; a screen reader always gets the minutes left. The last minute, a pause and the end are said in words. The block is timed the same, and the choice is kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFocusGoal",
+      "type": "boolean",
+      "title": "Labs: A focus goal for the week",
+      "description": "Set how many hours you want to focus this week, starting from what you averaged in your last weeks, and hours for up to three things if you like: a task, a title or a category you focused on lately. One quiet line under the timer then says how much is done and what it takes from here over the working days that are left (your own from Schedule when you set them there, else Monday to Friday). Pressing it opens the week by day, each thing with its share, and Edit goal. Finished blocks count, by the minutes really focused, never the pauses, and a week that falls short is not mentioned. The goal is kept on this device for each workspace and nobody else sees it. Off by default; also in Settings › Labs.",
       "default": false
     }
   ]

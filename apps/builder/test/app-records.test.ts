@@ -7,7 +7,7 @@ import { checkApp } from "../src/core/app/check";
 import { readCatalog } from "../src/core/app/crossApp";
 import { deriveCaps } from "../src/core/app/permissions";
 import { FILE_LIMITS } from "../src/core/app/files";
-import { readTables, recordNotes, tableProblems, tablesOf } from "../src/core/app/records";
+import { readTables, RECORD_LIMITS, recordManifestActions, recordNotes, sharedManifestActions, tableProblems, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
 import { sampleOf } from "../src/core/app/smoke";
 import { surfaceNotes, surfacesOf } from "../src/core/app/surfaces";
@@ -107,7 +107,7 @@ async function app(mini: ReturnType<typeof fakeMini>, html = APP) {
     box.leads = m.table("leads");
     box.contacts = m.table("contacts");
   });
-  return { leads: box.leads as Table, contacts: box.contacts as Table, flush: () => mb.flush(), posted };
+  return { leads: box.leads as Table, contacts: box.contacts as Table, flush: () => mb.flush(), leave: () => win.dispatchEvent(new win.Event("pagehide")), posted };
 }
 
 /** The package's worker.js, read as the host reads it. */
@@ -252,10 +252,23 @@ describe("mini.table in the page", () => {
     const r = a.leads.add({ company: "A" });
     await a.flush();
     expect(mini.kv.has(`tb:leads:${r.id}`)).toBe(false);
-    expect(a.posted.filter((m) => m.type === "app-storage-error").length).toBeGreaterThan(0);
+    // The shell is told that this page holds something unsaved.
+    expect(a.posted.filter((m) => m.type === "unsaved")).toEqual([{ mini: 1, type: "unsaved", on: true }]);
     await a.flush();
     await a.flush();
     expect(mini.kv.get(`tb:leads:${r.id}`)).toMatchObject({ company: "A" });
+    expect(a.posted.at(-1)).toEqual({ mini: 1, type: "unsaved", on: false });
+  });
+
+  it("refuses text that is too long rather than keeping part of it; a job keeps what fits", async () => {
+    const mini = fakeMini();
+    const a = await app(mini);
+    expect(() => a.leads.add({ company: "x".repeat(501) })).toThrow("The company can have up to 500 characters. This has 501.");
+    const r = a.leads.add({ company: "A", notes: "n".repeat(20_000) });
+    expect(() => a.leads.update(r.id, { notes: "n".repeat(20_001) })).toThrow("The notes can have up to 20,000 characters. This has 20,001.");
+    expect(() => a.leads.update(r.id, { tags: Array(101).fill("t") })).toThrow("The tags can hold up to 100. This has 101.");
+    expect(a.leads.get(r.id)?.notes).toHaveLength(20_000);
+    expect((await worker(mini)("leads.add", { company: "y".repeat(501) })).item.company).toHaveLength(500);
   });
 
   it("reads every record of a large table", async () => {
@@ -525,4 +538,188 @@ describe("files kept with a record (core/app/files.ts)", () => {
     expect(appBootSource(surfacesOf(APP))).not.toContain("readAsDataURL");
     expect(tableProblems(APP, 'mini.table("leads"); await mini.keepFile(f)').join(" ")).toContain('no table has a field of type "file"');
   });
+});
+
+const STOCK = page({
+  clients: { one: "client", title: "name", fields: { name: "text!" } },
+  projects: { one: "project", title: "name", fields: { name: "text!", client: "link!: clients", phase: "choice: Plan | Build | Done", serial: "text unique", backup: "link: clients" } },
+  invoices: { one: "invoice", title: "number", fields: { number: "text! unique", client: "link!: clients" } },
+}, 'mini.table("projects").all();');
+type Api = { table(n: string): Table };
+/** The page of any app, with every one of its tables. */
+async function pageOf(mini: ReturnType<typeof fakeMini>, html = STOCK) {
+  const win = new Window();
+  Object.defineProperty(win, "parent", { value: { postMessage: () => undefined } });
+  new Function("window", "document", appBootSource(surfacesOf(html)))(win, win.document);
+  const mb = (win as unknown as { __mb: { kv(h: unknown): void; start(fn: (l: unknown, s: unknown, m: Api) => void): Promise<void>; flush(): Promise<void> } }).__mb;
+  mb.kv(mini.host);
+  let api: Api | undefined;
+  await mb.start((_l, _s, m) => { api = m; });
+  return { table: (n: string) => (api as Api).table(n), flush: () => mb.flush() };
+}
+
+describe("a choice whose word is no longer in the list", () => {
+  const old = { id: "P", name: "Site", client: "C", phase: "Sketch", createdAt: 1, updatedAt: 1 };
+  const seed = () => fakeMini({ "tb:clients:C": { id: "C", name: "Acorn", createdAt: 1, updatedAt: 1 }, "tb:projects:P": old });
+  it("stays when a form saves it blank or as it was, in the page and from the Agent", async () => {
+    const mini = seed(), projects = (await pageOf(mini)).table("projects");
+    // An empty menu gives "", also in a form that says what it opened with.
+    expect(projects.update("P", { name: "Site 2", phase: "" }).phase).toBe("Sketch");
+    const edit = projects.update as unknown as (id: string, patch: object, opened: object) => Rec;
+    expect(edit("P", { name: "Site 3", phase: "" }, projects.get("P") as Rec).phase).toBe("Sketch");
+    expect(projects.update("P", { phase: "Sketch", name: "Site 4" })).toMatchObject({ phase: "Sketch", name: "Site 4" });
+    expect((await worker(seed(), draft(STOCK))("projects.update", { id: "P", phase: "" })).item.phase).toBe("Sketch");
+    expect(() => projects.update("P", { phase: "Other" })).toThrow("Use Plan, Build or Done.");
+    expect(projects.update("P", { phase: "done" }).phase).toBe("Done");
+    expect(projects.update("P", { phase: null }).phase).toBe("Done");
+    expect(projects.add({ name: "New", client: "C", phase: "" }).phase).toBe("Plan");
+  });
+});
+
+describe("removing a record others must have", () => {
+  const seed = (over: Record<string, unknown> = {}) => fakeMini({
+    "tb:clients:C": { id: "C", name: "Acorn Books", createdAt: 1, updatedAt: 1 },
+    "tb:clients:D": { id: "D", name: "Birch", createdAt: 2, updatedAt: 2 },
+    "tb:projects:1": { id: "1", name: "Site", client: "C", backup: "D", createdAt: 1, updatedAt: 1 },
+    "tb:projects:2": { id: "2", name: "Shop", client: "C", backup: null, createdAt: 2, updatedAt: 2 },
+    "tb:invoices:1": { id: "1", number: "INV-1", client: "C", createdAt: 1, updatedAt: 1 },
+    ...over,
+  });
+  it("is refused to the Agent in one sentence with counts; an optional link does not hold it, and the page decides for itself", async () => {
+    const mini = seed(), run = worker(mini, draft(STOCK));
+    await expect(run("clients.remove", { id: "Acorn Books" })).rejects.toThrow(/^"Acorn Books" still has 2 projects and 1 invoice, so it was not removed\. Remove those first, or give them another client\.$/);
+    expect(mini.kv.has("tb:clients:C")).toBe(true);
+    expect((await run("clients.remove", { id: "D" })).removed).toMatchObject({ name: "Birch" });
+    await run("projects.remove", { id: "1" });
+    await run("projects.remove", { id: "2" });
+    await expect(run("clients.remove", { id: "C" })).rejects.toThrow('still has 1 invoice, so it was not removed. Remove that first, or give it another client.');
+    expect((await pageOf(mini)).table("clients").remove("C")).toMatchObject({ name: "Acorn Books" });
+  });
+  it("is refused for shared records too, and the actions say so", async () => {
+    const mini = seed();
+    const asked: Array<(name: string, args: unknown) => Promise<unknown>> = [];
+    const changed = vi.fn(async () => undefined);
+    Object.assign(mini.host, { onCommand: (fn: (typeof asked)[number]) => asked.push(fn), share: async (own: object) => ({ ...own, changeShared: changed }) });
+    await pageOf(mini);
+    await expect(asked[0]?.("com.acme.pipeline.clients.remove-shared.v1", { id: "C" })).rejects.toThrow('"Acorn Books" still has 2 projects and 1 invoice');
+    expect(changed).not.toHaveBeenCalled();
+    await asked[0]?.("com.acme.pipeline.clients.remove-shared.v1", { id: "D" });
+    expect(changed).toHaveBeenCalledWith("clients", "D", null);
+    const actions = [...recordManifestActions("a", "App", tablesOf(STOCK)), ...sharedManifestActions("a", "App", tablesOf(STOCK))];
+    const said = (id: string) => actions.find((a) => a.id === id)?.description;
+    for (const id of ["a.clients.remove.v1", "a.clients.remove-shared.v1"]) expect(said(id)).toContain("Refused while it still has projects or invoices: remove or move those first.");
+    expect(said("a.projects.remove.v1")).not.toContain("Refused");
+  });
+});
+
+describe("a value no two records may have", () => {
+  it("is declared with a word after the type, and only where it means something", () => {
+    const field = (type: string) => readTables(page({ things: { fields: { name: "text!", x: type } } }, ""));
+    expect(field("text! unique").tables[0]?.fields[1]).toEqual({ name: "x", type: "text", required: true, unique: true });
+    expect(field("Number Unique").tables[0]?.fields[1]).toEqual({ name: "x", type: "number", required: false, unique: true });
+    expect(field("yesno unique").problems[0]).toContain("cannot be unique: only text, number");
+    // Read as before: a word of the list.
+    expect(field("choice: Same | Mostly unique").tables[0]?.fields[1]?.options).toEqual(["Same", "Mostly unique"]);
+    expect(field("text").tables[0]?.fields[1]).toEqual({ name: "x", type: "text", required: false });
+  });
+  it("is held by the page, for one, for many, and after a change or a removal", async () => {
+    const mini = fakeMini({ "tb:clients:C": { id: "C", name: "Acorn", createdAt: 1, updatedAt: 1 } });
+    const p = await pageOf(mini), projects = p.table("projects");
+    const a = projects.add({ name: "Laptop", client: "C", serial: "SN-1" });
+    expect(() => projects.add({ name: "Phone", client: "C", serial: " sn-1 " })).toThrow('There is already a project with the serial "sn-1": Laptop.');
+    expect(() => p.table("invoices").add({ number: "INV-1", client: "C" })).not.toThrow();
+    expect(() => p.table("invoices").add({ number: "inv-1", client: "C" })).toThrow('There is already an invoice with the number "inv-1".');
+    const b = projects.add({ name: "Phone", client: "C", serial: "" });
+    projects.add({ name: "Desk", client: "C" });
+    expect(() => projects.update(b.id, { serial: "SN-1" })).toThrow("Laptop");
+    expect(projects.update(a.id, { serial: "sn-1", name: "Laptop 2" })).toMatchObject({ serial: "sn-1", name: "Laptop 2" });
+    projects.update(a.id, { serial: "SN-9" });
+    expect(projects.update(b.id, { serial: "SN-1" }).serial).toBe("SN-1");
+    projects.remove(b.id);
+    expect(projects.add({ name: "Tablet", client: "C", serial: "SN-1" }).serial).toBe("SN-1");
+    await p.flush();
+    await settle();
+    // What came from the Agent counts at once.
+    await worker(mini, draft(STOCK))("projects.add", { name: "Screen", client: "C", serial: "SN-5" });
+    await settle();
+    expect(() => projects.add({ name: "Screen 2", client: "C", serial: "sn-5" })).toThrow("Screen.");
+  });
+  it("is held by the Agent's actions, and leaves records that shared one before alone", async () => {
+    const mini = fakeMini({
+      "tb:clients:C": { id: "C", name: "Acorn", createdAt: 1, updatedAt: 1 },
+      "tb:projects:1": { id: "1", name: "A", client: "C", serial: "X", createdAt: 1, updatedAt: 1 },
+      "tb:projects:2": { id: "2", name: "B", client: "C", serial: "x", createdAt: 2, updatedAt: 2 },
+    });
+    const run = worker(mini, draft(STOCK));
+    await expect(run("projects.add", { name: "C", client: "C", serial: "x" })).rejects.toThrow('There is already a project with the serial "x": A.');
+    expect((await run("projects.update", { id: "2", name: "B2", serial: "x" })).item.name).toBe("B2");
+    expect((await run("projects.update", { id: "2", serial: "Y" })).item.serial).toBe("Y");
+    await expect(run("projects.update", { id: "2", serial: "X" })).rejects.toThrow("already");
+  });
+  it("is not taken by an example, which goes with the first record of the person's own", async () => {
+    const p = await pageOf(fakeMini());
+    p.table("clients").examples([{ id: "ex", name: "Example" }]);
+    p.table("invoices").examples([{ number: "INV-1", client: "ex" }]);
+    expect(p.table("invoices").add({ number: "INV-1", client: "ex" }).number).toBe("INV-1");
+    expect(p.table("invoices").all()).toHaveLength(1);
+  });
+});
+
+describe("two open copies that change one record at the same moment", () => {
+  it("both keep what they changed, and both show it", async () => {
+    const mini = fakeMini({ "tb:leads:A": { id: "A", company: "Acme", stage: "New", value: 1, createdAt: 1, updatedAt: 1 } });
+    const one = await app(mini), two = await app(mini);
+    one.leads.update("A", { stage: "Won" });
+    two.leads.update("A", { value: 7 });
+    two.leads.update("A", { notes: "called" });
+    await settle();
+    await settle();
+    expect(mini.kv.get("tb:leads:A")).toMatchObject({ stage: "Won", value: 7, notes: "called" });
+    for (const each of [one, two]) expect(each.leads.get("A")).toMatchObject({ stage: "Won", value: 7, notes: "called" });
+  });
+  it("a second change made to what this page still showed keeps the other's too, also when the first try failed", async () => {
+    const mini = fakeMini({ "tb:leads:A": { id: "A", company: "Acme", stage: "New", value: 1, createdAt: 1, updatedAt: 1 } });
+    const one = await app(mini);
+    const cap = mini.host.cap;
+    let down = true;
+    mini.host.cap = (c, op, args) => (down && op === "setMany" ? Promise.reject(new Error("no answer")) : cap(c, op, args));
+    one.leads.update("A", { stage: "Won" });
+    mini.kv.set("tb:leads:A", { id: "A", company: "Acme", stage: "New", value: 7, createdAt: 1, updatedAt: 5 });
+    await one.flush();
+    down = false;
+    one.leads.update("A", { notes: "called" });
+    await one.flush();
+    expect(mini.kv.get("tb:leads:A")).toMatchObject({ stage: "Won", value: 7, notes: "called" });
+    // Before this page has read what the other one wrote.
+    one.leads.update("A", { company: "Acme Ltd" });
+    await one.flush();
+    expect(mini.kv.get("tb:leads:A")).toMatchObject({ company: "Acme Ltd", stage: "Won", value: 7, notes: "called" });
+  });
+  it("the page that goes away saves at once, without looking first", async () => {
+    const mini = fakeMini({ "tb:leads:A": { id: "A", company: "Acme", createdAt: 1, updatedAt: 1 } });
+    const one = await app(mini);
+    const ops: string[] = [];
+    const cap = mini.host.cap;
+    mini.host.cap = (c, op, args) => { ops.push(op); return cap(c, op, args); };
+    one.leads.update("A", { value: 7 });
+    one.leave();
+    expect(ops).toContain("setMany");
+    expect(ops).not.toContain("getMany");
+  });
+});
+
+describe("a table as large as it may be", () => {
+  it("is read whole, adds without reading every record, and is refused beyond that", async () => {
+    const seed: Record<string, unknown> = { "tb:clients:C": { id: "C", name: "Acorn", createdAt: 1, updatedAt: 1 } };
+    const n = RECORD_LIMITS.rows - 1000;
+    for (let i = 0; i < n; i++) seed[`tb:projects:r${i}`] = { id: `r${i}`, name: `Part ${i}`, client: "C", serial: `S-${i}`, createdAt: i, updatedAt: i };
+    const p = await pageOf(fakeMini(seed)), projects = p.table("projects");
+    expect(projects.all()).toHaveLength(n);
+    const from = performance.now();
+    for (let i = 0; i < 1000; i++) projects.add({ name: `New ${i}`, client: "C", serial: `N-${i}` });
+    // Reading the table for each one takes many times this.
+    expect(performance.now() - from).toBeLessThan(3000);
+    expect(projects.all().slice(-2).map((r) => r.name)).toEqual(["New 998", "New 999"]);
+    expect(() => projects.add({ name: "One more", client: "C" })).toThrow(`This app can keep ${RECORD_LIMITS.rows} projects.`);
+  }, 30_000);
 });

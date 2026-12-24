@@ -84,7 +84,7 @@ export interface RequestOut { text: string; sub?: string; /** May it still be an
  *  Round two hundred and twenty-one: a card or routing number in the summary is masked (./stainNumber.ts `numbersMasked`),
  *  read through ./summaryShown.ts `summaryShown` since round two hundred and twenty-seven, as every line that names a request is. */
 export function glanceRequest(r: RequestIn, a: Audience): RequestOut {
-  if (!shields(a)) return { text: summaryShown(r), inPlace: true, reduced: false };
+  if (!shields(a)) return { text: summaryShown(r.summary), inPlace: true, reduced: false };
   return { text: `${r.actor} is asking you something`, sub: a === "beside" ? r.kindLabel : undefined, inPlace: false, reduced: true };
 }
 
