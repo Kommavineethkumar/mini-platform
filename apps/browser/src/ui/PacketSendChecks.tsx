@@ -84,7 +84,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
       if (current()) return;
       live.current = false;
       setPending(undefined); setPreparation(undefined); setPrepared(false); setRevision(undefined); setClosed(false); setReviewClosure(false); setLoading(false); setLoadFailed(false); setBusy(false);
-      setStatus("The Browser workspace or project changed. Reopen packet send checks.");
+      setStatus("The Browser workspace or project changed. Reopen pack send checks.");
     });
     const { account, workspace, org } = context;
     let reading = false;
@@ -101,7 +101,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
         const prep = send ? undefined : await findOwnedPreparation(mini, scope, current);
         if (current()) { setPending(send); setPreparation(prep); }
       } catch {
-        if (current()) { setStatus("Mini couldn’t load packet send checks."); setLoadFailed(true); }
+        if (current()) { setStatus("Mini couldn’t load pack send checks."); setLoadFailed(true); }
       } finally { reading = false; if (current()) setLoading(false); }
     };
     retry.current = load;
@@ -133,8 +133,8 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
           setStatus("Portal didn’t confirm closure. Check the saved send before trying to close it again. Nothing was sent again.");
         } else {
           if (absent) setMustCheck(false);
-          setStatus(absent ? "Portal couldn’t confirm this packet. The saved check is still here. Nothing was sent again."
-            : "Mini couldn’t check this packet. Nothing was sent again.");
+          setStatus(absent ? "Portal couldn’t confirm this pack. The saved check is still here. Nothing was sent again."
+            : "Mini couldn’t check this pack. Nothing was sent again.");
         }
       }
     } finally { checking.current = false; if (current()) setBusy(false); }
@@ -161,29 +161,29 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     onClose?.();
   };
   const actions = preparation ? <button ref={preparationCheck} type="button" class="btn primary" disabled={busy} onClick={() => void checkPreparation()}>Check preparation</button> : pending && <>
-    <button ref={retryCheck} type="button" class="btn primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</button>
+    <button ref={retryCheck} type="button" class="btn primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check pack send</button>
     {pending.canClose && !mustCheck && (reviewClosure ? <>
       <button ref={keepButton} type="button" class="btn" disabled={busy} onClick={e => setReviewClosure(false, e.currentTarget)}>Keep send check</button>
       <Button disabled={busy} onClick={e => void check(e.currentTarget, "close", reviewClosure)}>Confirm closing send</Button>
     </> : <button ref={reviewButton} type="button" class="btn" disabled={busy} onClick={e => setReviewClosure(true, e.currentTarget)}>Review closing send</button>)}
   </>;
   const content = <div class="psc-body">
-    <p>Check a packet you sent or prepared in this {project ? "project" : "workspace"}, without opening the composer or sending it again.</p>
-    {loading && <p role="status">Looking for a saved packet check…</p>}
-    {!loading && !status && !pending && !preparation && revision === undefined && !closed && <p ref={noSavedCheck} tabIndex={-1}>No sent packets to check here.</p>}
-    {preparation && <p>{!prepared && "A saved packet preparation needs a check. "}To review the private draft, reopen the packet composer in its original project.</p>}
+    <p>Check a pack you sent or prepared in this {project ? "project" : "workspace"}, without opening the composer or sending it again.</p>
+    {loading && <p role="status">Looking for a saved pack check…</p>}
+    {!loading && !status && !pending && !preparation && revision === undefined && !closed && <p ref={noSavedCheck} tabIndex={-1}>No sent packs to check here.</p>}
+    {preparation && <p>{!prepared && "A saved pack preparation needs a check. "}To review the private draft, reopen the pack composer in its original project.</p>}
     {prepared && <p role="status">Portal confirmed the preparation. Nothing was sent.</p>}
-    {revision !== undefined && <p ref={confirmed} tabIndex={-1} role="status">Portal confirmed packet revision {revision}. Nothing was sent again.</p>}
+    {revision !== undefined && <p ref={confirmed} tabIndex={-1} role="status">Portal confirmed pack revision {revision}. Nothing was sent again.</p>}
     {closed && <p ref={confirmed} tabIndex={-1} role="status">Portal closed this send without publishing it. Your saved draft was kept.</p>}
-    {reviewClosure && <p role="status">Portal can close only this send, and only after its confirmation window ends. An already published packet stays shared. Your private draft stays on this device.</p>}
+    {reviewClosure && <p role="status">Portal can close only this send, and only after its confirmation window ends. An already published pack stays shared. Your private draft stays on this device.</p>}
     {status && <p role="status">{status}</p>}
-    {loadFailed && <button ref={retryDiscovery} type="button" class="btn sm" onClick={e => retry.current?.(e.currentTarget)}>Retry packet send checks</button>}
+    {loadFailed && <button ref={retryDiscovery} type="button" class="btn sm" onClick={e => retry.current?.(e.currentTarget)}>Retry pack send checks</button>}
   </div>;
-  if (!onClose) return <section aria-label="Check a sent packet" style={{ padding: "var(--sp-4)", overflow: "auto" }}>
-    <h1>Check a sent packet</h1>
+  if (!onClose) return <section aria-label="Check a sent pack" style={{ padding: "var(--sp-4)", overflow: "auto" }}>
+    <h1>Check a sent pack</h1>
     {content}{actions}
   </section>;
-  return <Dialog title="Check a sent packet" width={460} {...(busy ? {} : { onClose: dismiss })}
+  return <Dialog title="Check a sent pack" width={460} {...(busy ? {} : { onClose: dismiss })}
     footer={<><button ref={close} type="button" class="btn" disabled={busy} onClick={dismiss}>Close</button>{actions}</>}>
     {content}
   </Dialog>;
