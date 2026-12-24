@@ -146,6 +146,8 @@ shell test suite.
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
   resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
   `shortcuts`; the frame's key handler reads them first. System, text editing and Browser keys are explained, never taken.
+- A launcher row can have a key (`row:<row id>`): own commands and rows with an alias or a pin are listed under Launcher, and
+  "Set a keyboard shortcut" in a row's Actions menu opens this page recording one for it.
 - Hyper is behind Settings › Labs › Hyper key (`labs.hyper`), off: a Hyper layer (Hyper+1 to 6 for panes and more), Caps
   Lock is Hyper inside the window, and the Hyper map that lights each chord on the part it acts on.
 - Missing: system-wide capture on any OS, keys while focus is inside an app frame, apps' own actions beyond "Open <app>".

@@ -11,12 +11,13 @@ import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
 import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { palettePins } from "../../frame/palette/pins";
+import { launcherSettings } from "../../state/launcherSettings";
 import { parseQuicklinks } from "../../state/quicklinks";
 import { Background } from "./Background";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
 import { labBar, labMoving, labSeasons } from "../../state/labSignals";
-import { PalettePins } from "./PalettePins";
+import { YourLauncher, launcherSummary } from "./YourLauncher";
 import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
@@ -44,7 +45,7 @@ export function General(props: PageProps) {
   const mode = LAYOUT_MODES.find((m) => m.id === layoutMode.value);
   const keys = `${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.`;
   const loading = cs.loading && !cs.data;
-  const moreSet = layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0);
+  const moreSet = layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }) !== "";
   return (
     <>
       <SectionHead title="General" sub="Where Mini opens and how it is laid out." />
@@ -89,9 +90,9 @@ export function General(props: PageProps) {
       )}
       <Background toast={props.toast} />
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
-          Workspace, an edited layout, a quicklink, a pin); search and links open it too (focusSetting). */}
+          Workspace, an edited layout, a quicklink, a pin, a change to the launcher); search and links open it too (focusSetting). */}
       {!loading && (
-        <MoreOptions groups name="general-more" summary={`More options · layout mode, my layout, quicklinks${labBar.value ? ", pinned in the command bar" : ""}`} open={moreSet}>
+        <MoreOptions groups name="general-more" summary={`More options · layout mode, my layout, quicklinks, your launcher${labBar.value ? ", pinned in the command bar" : ""}`} open={moreSet}>
           <SettingGroup title="Layout">
             <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
@@ -116,7 +117,7 @@ export function General(props: PageProps) {
             </div>
           </SettingGroup>
           {/* Pinned results lead the window's bar, so they are listed while "The bar knows the pane" is on (flow SRC-15). */}
-          {labBar.value && <PalettePins />}
+          <YourLauncher toast={props.toast} pins={labBar.value} />
         </MoreOptions>
       )}
       <ErrorNote error={act.error ?? cs.error} />

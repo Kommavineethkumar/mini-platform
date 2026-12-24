@@ -77,7 +77,7 @@ export function launcher(d: LaunchDeps) {
   const launchOwn = async (o: LauncherOwnCommand, rest: string): Promise<void> => {
     if (o.madeBy) {
       const { madeBy, ...mine } = o;
-      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.name} made this command. ${ownSentence(o, d.actions)} Mini asks this once.`, submit: "Run it",
+      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.kind === "agent" ? "An agent" : "An app"} named “${madeBy.name}” made this command. ${ownSentence(o, d.actions)} Mini asks this once.`, submit: "Run it",
         done: () => { void d.change({ do: "command", command: mine }).then((no) => { if (!d.live()) return; pop(); if (no) d.notice(no); else void launchOwn(mine, rest); }); } });
       return;
     }
@@ -109,12 +109,13 @@ export function launcher(d: LaunchDeps) {
     },
     newCommand: () => push(commandPlace(null, d.settings.commands, d.change, pop)),
     /** What the person may set on a row: pin, alias, hide; edit and delete for a command of their own. */
-    rowActions: (it: PaletteItem, more: { flipPin: () => void; pinned: boolean; hidden: () => void }): RowAction[] => {
+    rowActions: (it: PaletteItem, more: { flipPin: () => void; pinned: boolean; hidden: () => void; setKey?: () => void }): RowAction[] => {
       if (!isPinnable(it)) return [];
       const section = "Your launcher", data = launchOf(it), alias = d.settings.aliases[it.id];
       const out: RowAction[] = [
         { id: "pin", section, title: more.pinned ? "Unpin from the top" : "Pin to the top", icon: "star", key: PIN_KEY, run: more.flipPin },
         { id: "alias", section, title: alias ? `Change its alias, ${alias}` : "Give it an alias", icon: "tag", run: () => push(aliasPlace(it, alias ?? "", d.change, pop)) },
+        ...(more.setKey ? [{ id: "key", section, title: "Set a keyboard shortcut", icon: "keyboard", run: more.setKey }] : []),
       ];
       if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the launcher", icon: "x", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
       return [...out,

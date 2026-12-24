@@ -164,7 +164,13 @@ export const paletteOpen = signal(false);
 export const paletteSeed = signal("");
 /** The row the palette opens at, by its id (`launch:<app>/<command>`, `own:<id>` …), when `launcher.open` named one. Gone once it closes. */
 export const paletteRow = signal<string | null>(null);
-paletteOpen.subscribe((open) => { if (!open) paletteRow.value = null; });
+/** The row the palette presses, as Return would, once it lists it (`pressLauncherRow`). Taken once; gone when the palette closes. */
+export const palettePress = signal<string | null>(null);
+paletteOpen.subscribe((open) => { if (!open) { paletteRow.value = null; palettePress.value = null; } });
+/** Open the launcher and press one of its rows: what a key bound to `row:<id>` does (state/shortcuts.ts). It asks what that row asks. */
+export function pressLauncherRow(row: string): void {
+  batch(() => { openWorkspaceSearch(""); paletteRow.value = row; palettePress.value = row; });
+}
 /**
  * Open workspace search: the palette's "All" scope, which searches the open Browser tabs, the files open in the Editor and
  * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
