@@ -243,7 +243,10 @@
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "agent.ask.v1"
+          "agent.ask.v1",
+          "notes.search.v1",
+          "notes.update.v1",
+          "teamboard.work.tasks.v1"
         ]
       },
       "host.fs": {
