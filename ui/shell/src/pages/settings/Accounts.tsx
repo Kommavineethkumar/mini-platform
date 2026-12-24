@@ -10,7 +10,7 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { demoCommand, accountStatus, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, type ConnectForm } from "./accountsLogic";
+import { DEMO_COMMAND, accountStatus, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, type ConnectForm } from "./accountsLogic";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
 import type { InvitePreview } from "../../state/door";
@@ -63,7 +63,7 @@ export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnec
           : "Run this in a terminal. It starts a portal with the Acme demo org and prints each demo account's password once. Then sign in as its admin."}
         help="The demo is made up: nothing in it is real, and it keeps its data in its own folder. Mini does not start it or read its passwords. Your personal workspace stays separate."
         control={connected ? <Pill kind="ok" dot>Connected</Pill> : <Button onClick={onConnect}>Sign in to the demo</Button>} />
-      {!connected && <div data-testid="demo-org-command" style={{ padding: "0 0 var(--sp-25)" }}><Code copy>{demoCommand()}</Code></div>}
+      {!connected && <div data-testid="demo-org-command" style={{ padding: "0 0 var(--sp-25)" }}><Code copy>{DEMO_COMMAND}</Code></div>}
     </SettingGroup>
   );
 }

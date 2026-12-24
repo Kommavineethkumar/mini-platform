@@ -1,7 +1,7 @@
 // Shortcuts read the way each platform writes them (⌘K on Apple devices, Ctrl+K elsewhere) and the platform is detected
 // from what the browser reports, iPadOS pretending to be a Mac included.
 import { afterEach, describe, expect, it } from "vitest";
-import { applyPlatform, ariaKeyShortcuts, examplePath, fileManagerName, formatShortcut, homePath, inShell, isApplePlatform, keyClick, keyWord, modKey, modPressed, platformKind, shortcutTitle, systemName, trackpadName } from "./platform";
+import { applyPlatform, ariaKeyShortcuts, fileManagerName, formatShortcut, inShell, isApplePlatform, keyClick, keyWord, modKey, modPressed, platformKind, shortcutTitle, systemName, trackpadName } from "./platform";
 
 const g = globalThis as any;
 afterEach(() => { delete g.__stubDoc; });
@@ -130,14 +130,5 @@ describe("words for a sentence, by platform", () => {
     expect([fileManagerName("windows"), fileManagerName("mac"), fileManagerName("linux")]).toEqual(["File Explorer", "Finder", "your file manager"]);
     expect([systemName("windows"), systemName("mac"), systemName("linux")]).toEqual(["Windows", "macOS", "your system"]);
     expect([trackpadName("windows"), trackpadName("mac")]).toEqual(["touchpad", "trackpad"]);
-  });
-  it("writes an example path the way the system does", () => {
-    expect(examplePath("builds/a.minipkg", "windows")).toBe("C:\\Users\\you\\builds\\a.minipkg");
-    expect(examplePath("builds/a.minipkg", "mac")).toBe("/Users/you/builds/a.minipkg");
-    expect(examplePath("builds/a.minipkg", "linux")).toBe("/home/you/builds/a.minipkg");
-    expect(examplePath("~/projects/mini", "windows")).toBe("C:\\Users\\you\\projects\\mini");
-    expect(examplePath("~/projects/mini", "mac")).toBe("~/projects/mini");
-    expect(homePath(".codex/config.toml", "windows")).toBe("%USERPROFILE%\\.codex\\config.toml");
-    expect(homePath(".codex/config.toml", "mac")).toBe("~/.codex/config.toml");
   });
 });

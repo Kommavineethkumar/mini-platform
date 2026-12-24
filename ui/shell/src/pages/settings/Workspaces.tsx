@@ -1,7 +1,7 @@
 // Local workspaces: create, rename, set folder, remove (keeping or deleting its data, flow ACC-08), add a kept one back.
 // They never leave this computer.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, examplePath } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill } from "@mini/kit";
 import { api } from "../../api/client";
 import { refreshContexts, switchContext } from "../../state";
 import { current } from "../../state/environments";
@@ -97,7 +97,7 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
     <Dialog title={ws ? (pickFolder ? `Choose a folder for ${ws.name}` : "Edit workspace") : "New workspace"} width={480} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : ws ? "Save" : "Create"}</Button></>}>
       <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus={!pickFolder} onEnter={save} placeholder="Mini planning" />
-      <div ref={folderBox}><Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: v })} mono error={errs.folder} placeholder={examplePath("~/projects/mini")} onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
+      <div ref={folderBox}><Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: v })} mono error={errs.folder} placeholder="~/projects/mini" onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
       <ErrorNote error={act.error} />
     </Dialog>
   );

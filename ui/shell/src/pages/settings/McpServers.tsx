@@ -1,6 +1,6 @@
 // Settings > MCP servers (PAR7/H25): the servers Mini connects to as a client. Consent is once per server.
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx, examplePath } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { contexts, mcpTick, vaultLocked, vaultTick } from "../../state";
 import { askConfirm } from "../../state/store";
@@ -143,7 +143,7 @@ function ServerDialog({ editing, draft, others, onClose, onOpenVault, onSaved }:
       {d.transport === "stdio" ? (
         <>
           <Field label="Command" value={d.command} onInput={(v) => setD({ ...d, command: v })} placeholder="npx" mono error={errs.command} />
-          <Field label="Arguments" value={d.args} onInput={(v) => setD({ ...d, args: v })} placeholder={`-y @modelcontextprotocol/server-filesystem "${examplePath("docs")}"`} mono />
+          <Field label="Arguments" value={d.args} onInput={(v) => setD({ ...d, args: v })} placeholder='-y @modelcontextprotocol/server-filesystem "/Users/me/docs"' mono />
           {/* Simple first (docs/dev/SIMPLE_FIRST.md): the optional fields wait under one fold, open whenever one is filled in
               or has a problem, so nothing set is ever hidden. */}
           <details class="set-disc" open={moreOpen || !!errs.env}>

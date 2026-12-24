@@ -1,7 +1,7 @@
 // Developer: install from file (a drop zone, Choose… or a typed path, each previewed before the install review: flow SET-33),
 // link a dev app folder, host status and versions.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, KV, Pill, Table, Toggle, textPx, examplePath } from "@mini/kit";
+import { Button, ErrorNote, Field, KV, Pill, Table, Toggle, textPx } from "@mini/kit";
 import { api, type ShellApp } from "../../api/client";
 import { apps as appsSignal, status as statusSignal } from "../../state";
 import { contexts, eventTaps } from "../../state/store";
@@ -134,7 +134,7 @@ export function Developer(props: PageProps) {
           ? <div style={{ padding: "0 0 var(--sp-35)" }}><PackagePreviewCard preview={picked.preview} onInstall={installPicked} onCancel={() => setPicked(undefined)} /></div>
           : <div style={{ padding: "0 0 var(--sp-25)" }}><PackageDropZone onRead={setPicked} /></div>}
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
-          <div style={{ flex: 1 }}><Field ariaLabel="Package file path" value={file} onInput={(v) => { setFile(v); setFileErr(undefined); }} placeholder={examplePath("builds/notes-1.0.0.minipkg")} mono error={fileErr} onEnter={() => void doFile()} /></div>
+          <div style={{ flex: 1 }}><Field ariaLabel="Package file path" value={file} onInput={(v) => { setFile(v); setFileErr(undefined); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono error={fileErr} onEnter={() => void doFile()} /></div>
           <Button icon="upload" disabled={inspect.busy} onClick={() => void doFile()}>{inspect.busy ? "Reading…" : "Install"}</Button>
           <Button icon="send" onClick={() => setPublish(true)}>Publish…</Button>
         </div>
@@ -143,7 +143,7 @@ export function Developer(props: PageProps) {
       <SettingGroup id="link-group">
         <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It shows a Dev pill and a reload log. To reload on every save, run <span class="mono">mini app dev</span> inside the folder (start one with <span class="mono">mini app new my-app</span>).</>} />
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
-          <div style={{ flex: 1 }}><Field ariaLabel="Dev app folder path" value={dir} onInput={(v) => { setDir(v); setDirErr(undefined); }} placeholder={examplePath("~/projects/my-app")} mono error={dirErr} onEnter={doLink} /></div>
+          <div style={{ flex: 1 }}><Field ariaLabel="Dev app folder path" value={dir} onInput={(v) => { setDir(v); setDirErr(undefined); }} placeholder="~/projects/my-app" mono error={dirErr} onEnter={doLink} /></div>
           <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking…" : "Link folder"}</Button>
         </div>
         {linked && (

@@ -12,7 +12,6 @@ import { themePillText } from "../frame/palette/reelThemes";
 import { skillSub } from "../frame/palette/agentSkills";
 import { lockText, keyKeeper } from "../pages/onboarding/recoveryModel";
 import { levelNote } from "../pages/settings/privacyModel";
-import { demoCommand } from "../pages/settings/accountsLogic";
 
 const on = (os: "windows" | "mac") => vi.stubGlobal("navigator", os === "mac"
   ? { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 }
@@ -94,9 +93,4 @@ describe("where the key to your data is", () => {
     on("mac");
     expect(levelNote("Weak", none)).toBe("This computer has no keychain Mini can use. Use a passphrase.");
   });
-});
-
-it("the demo organisation's command names a folder PowerShell can find", () => {
-  expect(demoCommand("windows")).toBe('mini portal --data "$HOME\\mini-demo-portal" --listen 127.0.0.1:7421 --seed-demo');
-  expect(demoCommand("mac")).toBe("mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo");
 });

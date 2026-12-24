@@ -117,20 +117,6 @@ export const dockName = (p: PlatformKind = platformKind()): string => (isApplePl
 /** The pad a laptop's fingers move the pointer on: "trackpad" on Apple devices, "touchpad" elsewhere. */
 export const trackpadName = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "trackpad" : "touchpad");
 
-/** A path in a person's own files, written the way this system writes it, for an example in an empty field: `examplePath("builds/notes.zip")`
- *  is "/Users/you/builds/notes.zip", "C:\Users\you\builds\notes.zip" on Windows and "/home/you/builds/notes.zip" on Linux. One that
- *  starts with "~/" keeps it, except on Windows, where people never see "~". */
-export function examplePath(rest: string, p: PlatformKind = platformKind()): string {
-  const tilde = rest.startsWith("~/");
-  const tail = tilde ? rest.slice(2) : rest;
-  if (p === "windows") return `C:\\Users\\you\\${tail.replace(/\//g, "\\")}`;
-  return tilde ? rest : `${isApplePlatform(p) ? "/Users" : "/home"}/you/${rest}`;
-}
-
-/** A file in the person's home folder, as they can paste it into their file manager: "~/.codex/config.toml", or
- *  "%USERPROFILE%\.codex\config.toml" on Windows. */
-export const homePath = (rest: string, p: PlatformKind = platformKind()): string => (p === "windows" ? `%USERPROFILE%\\${rest.replace(/\//g, "\\")}` : `~/${rest}`);
-
 // The modifiers as `aria-keyshortcuts` names them, in its order (Control, Alt, Shift, Meta).
 type AriaMod = "Control" | "Alt" | "Shift" | "Meta";
 const ARIA_ORDER: AriaMod[] = ["Control", "Alt", "Shift", "Meta"];

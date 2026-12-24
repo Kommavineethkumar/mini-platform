@@ -8,7 +8,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IMarker } from "@xterm/xterm";
 import type { PaneNow } from "./callType";
 import { copilotView, type CopilotView } from "./copilot";
-import { dragLabel, readDropped, shellKind, type Dropped } from "./drop";
+import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { isSecretPrompt } from "./history";
 import { shortcutFor, type Shortcut } from "./keys";
@@ -51,8 +51,6 @@ export interface LiveHooks {
   onHistory?(): void;
   /** Labs, Co-pilot terminal: the person's own command history in Terminal, newest first (suggestions only; never sent anywhere). */
   copilotHistory?(): readonly string[];
-  /** The program this session runs, as the host reports it: co-pilot suggests that shell's own commands. */
-  sessionShell?(id: string): string | undefined;
   /**
    * A line was typed and submitted in this session (never from a full-screen program or an echo-off prompt). `atPrompt`: the
    * shell marks its prompts (OSC 133) and was at one, not running a command, so the line went to the shell itself.
@@ -752,7 +750,7 @@ export class LiveSession {
     // Never at an echo-off prompt ("Password:"): what is typed there is not a command.
     if (isSecretPrompt(before.slice(0, Math.max(0, before.length - typed.length)))) return null;
     const after = row.translateToString(false, x);
-    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x }, shellKind(this.o.hooks.sessionShell?.(this.id), this.o.os), this.o.os);
+    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x });
   }
 
   private cellGeometry(): CellGeometry | null {

@@ -6,9 +6,6 @@
 // the line marked. Nothing here runs anything: a suggestion only fills the input when the person accepts it with →, and Enter
 // is always theirs. Risk detection is a heuristic, never a guarantee; the words say "check", not "safe".
 
-import type { ShellKind } from "./drop";
-import type { OsKind } from "./settings";
-
 /** A built-in command: the text that can be suggested, and what it does in plain words. */
 export interface CatalogueEntry {
   /** The whole command as it would be typed (no placeholders), also the word prefix it explains. */
@@ -100,59 +97,6 @@ export const CATALOGUE: readonly CatalogueEntry[] = [
   { cmd: "open .", explain: "Opens this folder in the Finder." },
 ];
 
-/** Unix commands that Windows' own shells do not have (or read differently), so they are never suggested there. */
-const UNIX_ONLY = new Set(["ls -la", "mkdir -p", "less", "touch", "grep -rn", "grep", "find . -name", "du -sh", "df -h", "top", "ps aux", "which", "man", "python3 -m venv .venv", "python3", "chmod +x", "export", "open ."]);
-/** Of the rest, the ones PowerShell has under the same name and the Command Prompt does not. */
-const NOT_IN_CMD = new Set(["ls", "pwd", "cat", "cp -r", "cp", "mv", "history", "clear"]);
-
-/** What people type instead in both of Windows' shells. */
-const WINDOWS: readonly CatalogueEntry[] = [
-  { cmd: "python -m venv .venv", explain: "Creates a Python virtual environment in .venv." },
-  { cmd: "python", explain: "Runs {args} with Python.", bare: "Opens the Python prompt." },
-  { cmd: "winget upgrade", explain: "Lists the installed apps that have a newer version." },
-  { cmd: "ipconfig", explain: "Shows this computer's network addresses." },
-  { cmd: "explorer .", explain: "Opens this folder in File Explorer." },
-];
-const POWERSHELL: readonly CatalogueEntry[] = [
-  { cmd: "ls -Force", explain: "Lists every file here, hidden ones too, with sizes and dates." },
-  { cmd: "Get-ChildItem -Recurse -Filter", explain: "Finds files by name under this folder.", noSuggest: true },
-  { cmd: "Get-ChildItem", explain: "Lists the files in {args}.", bare: "Lists the files in this folder." },
-  { cmd: "Get-Process", explain: "Lists every running program." },
-  { cmd: "Get-PSDrive -PSProvider FileSystem", explain: "Shows how full each disk is." },
-  { cmd: "Get-Command", explain: "Shows where the program {args} is installed.", noSuggest: true },
-  { cmd: "Get-Help", explain: "Shows the manual for {args}.", noSuggest: true },
-  { cmd: "Select-String", explain: "Shows the lines that contain a pattern.", noSuggest: true },
-  { cmd: "New-Item", explain: "Creates {args}.", noSuggest: true },
-];
-const COMMAND_PROMPT: readonly CatalogueEntry[] = [
-  { cmd: "dir", explain: "Lists the files in {args}.", bare: "Lists the files in this folder." },
-  { cmd: "dir /a", explain: "Lists every file here, hidden ones too, with sizes and dates." },
-  { cmd: "cls", explain: "Clears the screen." },
-  { cmd: "tasklist", explain: "Lists every running program." },
-  { cmd: "type", explain: "Prints the contents of {args}.", noSuggest: true },
-  { cmd: "copy", explain: "Copies {args}; a file already at the target is replaced.", noSuggest: true },
-  { cmd: "move", explain: "Moves or renames {args}; a file already at the target is replaced.", noSuggest: true },
-  { cmd: "where", explain: "Shows where the program {args} is installed.", noSuggest: true },
-  { cmd: "findstr", explain: "Shows the lines that contain a pattern.", noSuggest: true },
-];
-
-const OPEN_HERE: Record<OsKind, CatalogueEntry | null> = {
-  mac: null,
-  win: { cmd: "explorer .", explain: "Opens this folder in File Explorer." },
-  linux: { cmd: "xdg-open .", explain: "Opens this folder in your file manager." },
-};
-
-/** The built-in commands of the shell a session runs: PowerShell and the Command Prompt get their own words for a listing, a
- *  running program and this folder's window; a Unix shell on Windows or Linux opens the folder the way that system does. */
-export function catalogueFor(shell: ShellKind, os: OsKind): readonly CatalogueEntry[] {
-  if (shell === "powershell" || shell === "cmd") {
-    const kept = CATALOGUE.filter((e) => !UNIX_ONLY.has(e.cmd) && !(shell === "cmd" && NOT_IN_CMD.has(e.cmd)));
-    return [...kept.map((e) => (shell === "cmd" && e.cmd === "cd" ? { ...e, bare: "Shows the folder you are in." } : e)), ...(shell === "powershell" ? POWERSHELL : COMMAND_PROMPT), ...WINDOWS];
-  }
-  const here = OPEN_HERE[os];
-  return here ? CATALOGUE.map((e) => (e.cmd === "open ." ? here : e)) : CATALOGUE;
-}
-
 export type RiskLevel = "caution" | "danger";
 
 /** A risky part of a line: what to check and why, with its place in the line (UTF-16 offsets, end exclusive). */
@@ -167,9 +111,8 @@ interface Tok { text: string; start: number; end: number; op?: boolean }
 
 const OPS = ["&&", "||", ">>", ";", "|", "&", ">"] as const;
 
-/** Split a line into words and operators, honouring quotes and backslashes (a quoted "rm -rf" is one word, never a command).
- *  `windows`: a backslash is part of a path there, never an escape. */
-export function tokenize(line: string, windows = false): Tok[] {
+/** Split a line into words and operators, honouring quotes and backslashes (a quoted "rm -rf" is one word, never a command). */
+export function tokenize(line: string): Tok[] {
   const out: Tok[] = [];
   let i = 0;
   const n = line.length;
@@ -183,7 +126,7 @@ export function tokenize(line: string, windows = false): Tok[] {
     while (i < n) {
       const ch = line[i]!;
       if (ch === " " || ch === "\t" || OPS.some((o) => line.startsWith(o, i))) break;
-      if (ch === "\\" && !windows && i + 1 < n) { text += line[i + 1]; i += 2; continue; }
+      if (ch === "\\" && i + 1 < n) { text += line[i + 1]; i += 2; continue; }
       if (ch === "'" || ch === "\"") {
         const close = line.indexOf(ch, i + 1);
         const stop = close < 0 ? n : close;
@@ -393,10 +336,10 @@ function riskOfGit(args: Tok[], at: (l: RiskLevel, why: string, t: Tok[]) => Ris
 const FORK_BOMB = /:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/;
 
 /** The riskiest part of the whole line (every command in it, pipes included), or null. Danger beats caution; first wins. */
-export function riskOf(line: string, windows = false): Risk | null {
+export function riskOf(line: string): Risk | null {
   const fb = FORK_BOMB.exec(line);
   if (fb) return { level: "danger", why: "Starts copies of itself until the computer runs out of memory and stops responding.", start: fb.index, end: fb.index + fb[0].length };
-  const cmds = commands(tokenize(line, windows));
+  const cmds = commands(tokenize(line));
   let found: Risk | null = null;
   for (const c of cmds) {
     // Downloading a script and piping it into a shell runs code nobody has read.
@@ -416,26 +359,26 @@ export function riskOf(line: string, windows = false): Risk | null {
 const words = (s: string) => tokenize(s).filter((t) => !t.op).map((t) => t.text);
 
 /** What the line will do, in one plain sentence; null when Mini does not know the command. */
-export function explain(line: string, catalogue: readonly CatalogueEntry[] = CATALOGUE, windows = false): string | null {
-  const risk = riskOf(line, windows);
+export function explain(line: string): string | null {
+  const risk = riskOf(line);
   if (risk) return risk.why;
-  const cmds = commands(tokenize(line, windows)).filter((c) => c.words.length);
+  const cmds = commands(tokenize(line)).filter((c) => c.words.length);
   if (!cmds.length) return null;
-  const first = explainCmd(cmds[0]!, catalogue);
+  const first = explainCmd(cmds[0]!);
   if (!first) return null;
   const more = cmds.length - 1;
   const withSudo = cmds[0]!.sudo ? `${first} It runs as administrator.` : first;
   return more ? `${withSudo} Then ${more === 1 ? "one more command" : `${more} more commands`}.` : withSudo;
 }
 
-function explainCmd(c: Cmd, catalogue: readonly CatalogueEntry[]): string | null {
+function explainCmd(c: Cmd): string | null {
   const w = c.words.map((t) => t.text);
   let best: CatalogueEntry | null = null;
   let bestLen = 0;
-  for (const e of catalogue) {
+  for (const e of CATALOGUE) {
     const ew = words(e.cmd);
     if (ew.length <= bestLen || ew.length > w.length) continue;
-    if (ew.every((x, i) => (i === 0 ? base(w[0]!) === x.toLowerCase() : w[i] === x))) { best = e; bestLen = ew.length; }
+    if (ew.every((x, i) => (i === 0 ? base(w[0]!) === x : w[i] === x))) { best = e; bestLen = ew.length; }
   }
   if (!best) return null;
   const rest = w.slice(bestLen).filter((a) => !a.startsWith("-"));
@@ -502,14 +445,12 @@ export interface ScreenLine {
  * typed (so the ghost lands right after the shell's echo, and never at a prompt that does not echo); a ghost is offered only
  * when the cells it would cover are empty (a shell's own autosuggestion, fish's, wins) and it fits on the row.
  */
-export function copilotView(typed: string | null, history: readonly string[], screen: ScreenLine, shell: ShellKind = "posix", os: OsKind = "mac"): CopilotView | null {
-  const windows = shell === "powershell" || shell === "cmd";
-  const catalogue = catalogueFor(shell, os);
+export function copilotView(typed: string | null, history: readonly string[], screen: ScreenLine): CopilotView | null {
   if (typed === null || !typed.trim() || !screen.before.endsWith(typed)) return null;
-  let s = suggest(typed, history, catalogue);
+  let s = suggest(typed, history);
   if (s && (s.rest.length > screen.room || screen.after.slice(0, s.rest.length).trim() !== "")) s = null;
   const full = s ? s.line : typed;
-  const risk = riskOf(full, windows);
+  const risk = riskOf(full);
   if (!s && !risk) return null;
-  return { typed, ghost: s?.rest ?? "", source: s?.source ?? null, explain: explain(full, catalogue, windows), risk };
+  return { typed, ghost: s?.rest ?? "", source: s?.source ?? null, explain: explain(full), risk };
 }

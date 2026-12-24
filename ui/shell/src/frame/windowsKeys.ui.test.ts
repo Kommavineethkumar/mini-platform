@@ -7,7 +7,6 @@ import { act } from "preact/test-utils";
 import { apps, layout, paletteOpen } from "../state/store";
 import { emptyLayout } from "../state/layout";
 import { labBar, labReel } from "../state/labs";
-import { FileDialog } from "../pages/library/FileDialog";
 import { Palette } from "./Palette";
 import { RecallNarrowHint } from "./RecallClue";
 
@@ -51,15 +50,4 @@ it("Layouts I had", async () => {
   on("mac");
   await show(h(RecallNarrowHint, { onNarrow: () => {}, thing: true, workspace: "Home" }));
   expect(keys(".rcl-hint")).toEqual(["⇥", "↵", "⇧↵"]);
-});
-
-it("Install from file shows a path this system has", async () => {
-  const placeholder = () => document.querySelector<HTMLInputElement>('.pkg-drop input')?.placeholder;
-  on("windows");
-  await show(h(FileDialog, { onClose: () => {}, onPick: () => {} } as unknown as Parameters<typeof FileDialog>[0]));
-  expect(placeholder()).toBe("C:\\Users\\you\\builds\\notes-1.0.0.minipkg");
-  act(() => render(null, root));
-  on("mac");
-  await show(h(FileDialog, { onClose: () => {}, onPick: () => {} } as unknown as Parameters<typeof FileDialog>[0]));
-  expect(placeholder()).toBe("/Users/you/builds/notes-1.0.0.minipkg");
 });

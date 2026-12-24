@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { ConnectDialog, DemoOrg } from "./Accounts";
-import { DEMO_ADMIN_EMAIL, demoCommand, DEMO_PORTAL_URL, connectedToDemo, demoConnectInitial, normalisePortalUrl } from "./accountsLogic";
+import { DEMO_ADMIN_EMAIL, DEMO_COMMAND, DEMO_PORTAL_URL, connectedToDemo, demoConnectInitial, normalisePortalUrl } from "./accountsLogic";
 import { ROW_IDS, SECTION_KEYWORDS } from "./search";
 
 let root: HTMLDivElement | undefined;
@@ -20,8 +20,8 @@ async function mount(node: ComponentChild) {
 
 describe("the demo organisation's words", () => {
   it("starts the seeded portal in its own folder, on the port the sign-in uses", () => {
-    expect(demoCommand()).toBe("mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo");
-    expect(demoCommand()).toContain(new URL(DEMO_PORTAL_URL).host);
+    expect(DEMO_COMMAND).toBe("mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo");
+    expect(DEMO_COMMAND).toContain(new URL(DEMO_PORTAL_URL).host);
     expect(normalisePortalUrl(DEMO_PORTAL_URL)).toBe(DEMO_PORTAL_URL);
   });
 
@@ -50,7 +50,7 @@ describe("the demo row in Settings › Accounts", () => {
     await mount(h(DemoOrg, { connected: false, onConnect }));
     expect(document.querySelector('[data-setting="demo-org"]')?.textContent).toContain("prints each demo account's password once");
     const cmd = document.querySelector('[data-testid="demo-org-command"]');
-    expect(cmd?.textContent).toContain(demoCommand());
+    expect(cmd?.textContent).toContain(DEMO_COMMAND);
     expect([...(cmd?.querySelectorAll("button") ?? [])].some((b) => b.textContent?.includes("Copy"))).toBe(true);
     const go = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Sign in to the demo");
     await act(() => { go?.click(); });
