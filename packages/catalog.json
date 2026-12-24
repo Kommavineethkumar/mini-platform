@@ -19118,14 +19118,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.83.0",
-    "sha256": "c7ac9ad1d8d8f57e1ac549cf886c21c94fcba077878f6b0ae72b70cfab4f73a6",
-    "size": 1698504,
+    "version": "1.84.0",
+    "sha256": "e5d419a0c1f6d7828d9cf2422f63e325f62a68e2f7ce69b190d382d04fe01cd0",
+    "size": 1902327,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.83.0",
+      "version": "1.84.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22758,7 +22758,7 @@
         },
         {
           "id": "browser.watch.restore.v1",
-          "title": "Put back a removed page watch",
+          "title": "Put back a removed watched page",
           "description": "Undoes the removal of a page watch, with what was known of it. Only a person can run this, from the list of watched pages.",
           "input": {
             "type": "object",
@@ -22798,7 +22798,7 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Puts a page watch back"
+            "template": "Puts a watched page back"
           },
           "sideEffect": "local",
           "handler": "worker"
