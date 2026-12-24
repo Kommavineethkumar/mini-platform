@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseEngine, chooseSpeaker, speakers, speechProviders, type ModelEntry, type ProviderRow } from "../src/core/providers";
+import { chooseEngine, chooseSpeaker, recordingGoesTo, speakers, speechProviders, type ModelEntry, type ProviderRow } from "../src/core/providers";
 
 const own: ModelEntry = { provider: "oa", kind: "openai", id: "gpt-5" };
 const gateway: ModelEntry = { provider: "gateway-openai", kind: "openai", id: "gpt-5", gateway: true };
@@ -53,6 +53,15 @@ describe("declared speech models", () => {
     ];
     expect(speechProviders([], rows)).toEqual([]);
     expect(speakers(rows)).toEqual([]);
+  });
+});
+
+describe("who gets the recording", () => {
+  const list = speechProviders([own], [{ id: "oa", kind: "openai", name: "Work account" }, { id: "on-device", kind: "local_speech", speech: { transcribe: "parakeet" } }]);
+  const to = (provider: string, language = "", web = false, l = list) => recordingGoesTo({ provider, language }, l, web);
+  it("is the service that `chooseEngine` picks, and nobody when it stays on this computer or nothing listens", () => {
+    expect([to(""), to("on-device"), to("oa"), to("", "de")]).toEqual(["", "", "Work account", "Work account"]);
+    expect([to("browser", "", true), to("", "", true, []), to("", "", false, [])]).toEqual(["Your browser's speech service", "Your browser's speech service", ""]);
   });
 });
 
