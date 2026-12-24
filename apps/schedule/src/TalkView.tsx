@@ -13,7 +13,7 @@ import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMoti
 import type { Person, ScheduleEvent, Stored } from "./model";
 import {
   LINE_MAX, STEPS_MAX, DECISIONS_MAX, isEmpty, isLeftId, leftNews, leftProblem, looseOf, outcomeId, pointOf, readLeft, staleLeft, stepId, summaryText, taskId, doneId, NOTHING,
-  type Decided, type Left, type LeftOp, type LeftValue, type NextStep, type Outcome, type Step,
+  type Decided, type Left, type LeftOp, type LeftValue, type NextStep, type Outcome, type Step, type StepTask,
 } from "./cameOfIt";
 import { DecisionRow, OutcomeLine, RowMenu, StepForm, StepRow, type RowItem, type StepDraft } from "./OutcomeRows";
 import { copyText } from "./copyText";
@@ -21,6 +21,7 @@ import { earlierTimes, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
 import { stepsOf, type StepOf } from "./nextSteps";
 import { allSaid, type Said } from "./saidFound";
+import { useStands } from "./stepStands";
 import { LIST_TASKS, MAKE_TASK, makeTask, taskInput, type Made, type StepRoom } from "./stepTask";
 import {
   AGENDA_MAX, BATCH_MAX, DAY, KEEP_LEFT_DAYS, NAME_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, homesOf, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, oneLine, placeId, pointsSaid, readTalk,
@@ -113,8 +114,8 @@ export interface TalkRoomView {
 }
 
 /** `room`: the shared schedule, and `read` whether it was. `owns`: the page is still in the workspace the room belongs to. */
-export function useTalk({ room, read, stored, known, now, owns }: {
-  room: EventRoom | null; read: boolean; stored: Stored[]; known: Person[]; now: number; owns: () => boolean;
+export function useTalk({ room, read, stored, known, now, owns, shown }: {
+  room: EventRoom | null; read: boolean; stored: Stored[]; known: Person[]; now: number; owns: () => boolean; /** Next steps may be on screen, so how their tasks stand is asked. */ shown: boolean;
 }): TalkRoomView {
   const [opened, setOpened] = useState<{ of: EventRoom; room: TalkRoom } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -153,7 +154,9 @@ export function useTalk({ room, read, stored, known, now, owns }: {
   const events = useMemo(() => new Map(stored.filter((s) => !s.private).map((s) => [s.id, s.value])), [stored]);
   const names = useMemo(() => new Map(known.filter((p) => !p.id.startsWith("name:")).map((p) => [p.id, p.name])), [known]);
   const talk = useMemo(() => readTalk(ready ? rs.entries as TalkEntry[] : [], events, names), [ready, rs.entries, events, names]);
-  const left = useMemo(() => { const all = ready ? rs.entries as TalkEntry[] : []; return readLeft(all, homesOf(all, events), names, now); }, [ready, rs.entries, events, names, now]);
+  const tasks = useMemo(() => (ready ? (rs.entries as TalkEntry[]).filter((e) => e.id.startsWith("k~") && (e.value as StepTask).state === "made").length : 0), [ready, rs.entries]);
+  const stands = useStands(room?.scope.key ?? null, tasks, shown);
+  const left = useMemo(() => { const all = ready ? rs.entries as TalkEntry[] : []; return readLeft(all, homesOf(all, events), names, now, stands); }, [ready, rs.entries, events, names, now, stands]);
   // Which board and whether there is one is the workspace's: asked once for each, when there is first a step to make a task of.
   const [board, setBoard] = useState<{ of: EventRoom; here: boolean } | null>(null);
   const looking = useRef<EventRoom | null>(null);
