@@ -58,7 +58,7 @@ describe("publishing a note as a page", () => {
     }
   });
   it("puts each refusal in words the person can act on", async () => {
-    const say = async (a: Answer, input: Record<string, unknown> = {}) => publish({ title: "t", content: "c", ...input }, ctxOf(() => a).ctx).then(() => "", (e: Error) => e.message);
+    const say = async (a: Answer, input: Record<string, unknown> = {}) => Promise.resolve(publish({ title: "t", content: "c", ...input }, ctxOf(() => a).ctx)).then(() => "", (e: Error) => e.message);
     expect(await say(refused(400, { code: "secrets_detected" }))).toContain("looks like a password or key");
     expect(await say(refused(409, { code: "page_changed", revision: 4 }), { pageId: "snap_1", revision: 2 })).toContain("Someone changed this page");
     expect(await say(refused(404), { pageId: "snap_1", revision: 2 })).toContain("taken down");
