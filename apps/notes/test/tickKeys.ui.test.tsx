@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// A to-do ticked where the note is written: with a press on its box, and with Mod+Enter on its line.
+// Where a note is written: a to-do ticked with a press on its box or Mod+Enter on its line, and a [[link]] opened with Mod+click.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -63,4 +63,16 @@ it("ticks the line of the caret with Mod+Enter, or makes a to-do of it", async (
   expect(box().value).toBe("Shop\n- [x] milk\n- [ ] tea");
   expect(said()).toBe("Made 1 to-do.");
   expect(await enter({ ctrlKey: true, shiftKey: true })).toBe(false);
+});
+
+it("opens the note a link points to with Mod+click, and only places the caret without the key", async () => {
+  const plan = { id: "n_b", text: "Trip plan\n\nPack light", title: "Trip plan", pinned: false, createdAt: 1, updatedAt: 2_000 };
+  apiMocks.list.mockResolvedValue([{ ...note, text: "Shop\nSee [[Trip plan]] first" }, plan]);
+  await open();
+  await click(13);
+  expect(box().value).toContain("See [[Trip plan]]");
+  await click(6, { ctrlKey: true });
+  expect(box().value).toContain("See [[Trip plan]]");
+  await click(13, { ctrlKey: true }); await tick(12);
+  expect(box().value).toBe(plan.text);
 });

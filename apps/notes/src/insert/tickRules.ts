@@ -85,15 +85,22 @@ export function tickLines(text: string, from: number, to: number): Ticked | null
   return { edit: editTo(text, now, after[first]?.at ?? 0, endOf(after[last])), said };
 }
 
-/** Every line under the title as a to-do ("Make a checklist"), and how many that made; null when none would be. */
+/** Longer than this a line is prose, and a note of prose is no list. */
+const LIST_LINE = 120;
+
+/**
+ * Every line under the title as a to-do ("Make a checklist"), and how many that made. Null for a note that is no plain list:
+ * with to-dos of its own, fewer than two lines, or a line as long as prose.
+ */
 export function checklistOf(text: string): { text: string; made: number } | null {
   const lines = linesOf(text), title = lines.findIndex((l) => l.text.trim() !== "");
+  if (lines.some((l) => !l.code && (TASK_LINE.test(l.text) || l.text.length > LIST_LINE))) return null;
   let made = 0;
   const next = rewrite(text, (line, n) => {
     const todo = n <= title || lines[n]?.code ? null : asTodo(line);
     if (todo !== null) made++;
     return todo;
   });
-  return made ? { text: next, made } : null;
+  return made > 1 ? { text: next, made } : null;
 }
 export const madeSaid = (n: number): string => `Made ${todos(n)}`;

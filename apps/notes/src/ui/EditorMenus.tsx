@@ -7,8 +7,9 @@ import { mini } from "@mini/sdk";
 import { Button, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ADD_WORK_ICON, ADD_WORK_LABEL } from "../addWork";
-import { agentsOnlyRead, kindOf, type AgentAccess, type NoteKind, type NoteView } from "../core";
+import { agentsOnlyRead, kindOf, titleOf, type AgentAccess, type NoteKind, type NoteView } from "../core";
 import { KIND_ICON } from "../kinds";
+import { copyWords, linkTo } from "../noteLink";
 import type { Surface } from "../labs/useSurface";
 import type { TemplateMenu } from "../templates/useTemplates";
 import { RUN_STARTERS } from "../runs/starters";
@@ -36,7 +37,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onAddToTask, onStickies, onGather, onArrange, onTemplate, onConnections }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onAddToTask, onStickies, onGather, onArrange, onTemplate, onConnections }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -44,7 +45,12 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   files: Pick<NoteFiles, "exportAs" | "exportSlides" | "print" | "pick">;
   /** Find in this note (labs): opens its bar. Absent: not offered. */
   find?: () => void;
-  surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void;
+  surface: Surface; copy: () => Promise<boolean>;
+  /** Make a new note with the same words. Absent where notes cannot be added. */
+  onCopyNote?: () => void;
+  /** Make a to-do of every line under the title (insert/tickRules.ts). Absent for a note that is no plain list. */
+  onChecklist?: () => void;
+  onShareBrief: () => void; onDelete: () => void;
   /** Offer "Publish to your organisation…": in a team workspace, whose organisation the page is for. */
   onPublish?: () => void; changeKind: (kind: NoteKind) => Promise<void>;
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
@@ -86,12 +92,15 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const canShare = team && personalCopy && !!current;
   const canDelete = !readOnly;
 
+  // What another note says to link to this one; a title with brackets in it cannot be linked.
+  const link = current ? linkTo(titleOf(draft)) : null;
+  const canCopyNote = !!onCopyNote && !!current;
   const slides = open && deckWorthy(draft);
   // A menu stays within ten rows: past that, the ones used least wait behind "More…" and open in place.
-  const rows = [canKind, find, onArrange, onConnections, true, true, true, true, slides, files.pick, files.print, onGather, onSources, onFollowUp, onTemplate, onRunRecipe, onStickies, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
+  const rows = [canCopyNote, link, onChecklist, canKind, find, onArrange, onConnections, true, true, true, true, slides, files.pick, files.print, onGather, onSources, onFollowUp, onTemplate, onRunRecipe, onStickies, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
   const long = rows > MENU_MOST;
   // The note as a file, and as stickies, go first; the other places for it follow only when that is not enough ("More…" is a row too).
-  const longer = rows - [true, slides, files.pick, onStickies].filter(Boolean).length + 1 > MENU_MOST;
+  const longer = rows - [true, slides, files.pick, onStickies, link, onChecklist].filter(Boolean).length + 1 > MENU_MOST;
   // The keyboard goes to the first row "More…" brought in.
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
 
@@ -109,6 +118,10 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     {/* A note in sections, or with a table, makes slides; any other is one paragraph on one slide. */}
     {slides && <MenuItem icon="present" onClick={() => { close(); files.exportSlides(); }}>Export as slides</MenuItem>}
     {files.pick && <MenuItem icon="upload" onClick={() => { close(); files.pick?.(); }}>Import Markdown files…</MenuItem>}
+  </>;
+  const noteRows = <>
+    {onChecklist && <MenuItem icon="check" sub="A to-do of every line under the title" onClick={() => { close(); onChecklist(); }}>Make a checklist</MenuItem>}
+    {link && <MenuItem icon="link" onClick={() => { close(); void copyWords(link).then((ok) => { if (ok) void mini.ui.toast("Copied. Paste it in another note to link to this one."); else void mini.ui.toastError("Could not copy"); }); }}>Copy a link to this note</MenuItem>}
   </>;
   // The words say what lands, so it is not taken for the Team board, or for "Also on…", which keeps the note whole.
   const stickyRow = onStickies && <MenuItem icon="grid" sub="Its points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>;
@@ -133,6 +146,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {onSources && <MenuItem icon="book" onClick={() => { close(); onSources(); }}>Sources in this note</MenuItem>}
           {onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>}
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
+          {canCopyNote && <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => onCopyNote?.(), 0); }}>Make a copy</MenuItem>}
+          {!long && noteRows}
           {/* The menu closes first, so it is not on the paper. */}
           {files.print && <MenuItem icon="file" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>}
           <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
@@ -147,7 +162,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {!longer && boardRow}
           {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
             onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{fileRows}{stickyRow}{longer && <>{placeRows}{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{noteRows}{fileRows}{stickyRow}{longer && <>{placeRows}{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>

@@ -57,8 +57,7 @@ describe("Mod+Enter", () => {
   });
 });
 
-it("makes a checklist of every line under the title", () => {
-  expect(checklistOf("Shop\nmilk\n- tea\n\n## Later\n- [x] rice")).toEqual({ text: "Shop\n- [ ] milk\n- [ ] tea\n\n## Later\n- [x] rice", made: 2 });
-  expect(checklistOf("Shop\n- [ ] milk")).toBeNull();
-  expect(checklistOf("Shop")).toBeNull();
+it("makes a checklist of every line under the title, only for a plain list", () => {
+  expect(checklistOf("Shop\nmilk\n- tea\n\n## Later\n1. rice")).toEqual({ text: "Shop\n- [ ] milk\n- [ ] tea\n\n## Later\n1. [ ] rice", made: 3 });
+  for (const text of ["Shop", "Shop\nmilk", "Meeting\nWe keep the plan.\nSee you\n- [ ] Ask Sam", `Journal\n${"words ".repeat(40)}\nmore`]) expect(checklistOf(text)).toBeNull();
 });
