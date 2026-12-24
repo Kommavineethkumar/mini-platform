@@ -211,6 +211,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds where the team decided s
     expect(r.items.map((i: { key: string }) => i.key), "by its shelf note").toEqual([KEY]);
     expect(r.tasks).toEqual([expect.objectContaining({ title: "Release notes", notes: "Out on Friday" })]);
     expect(await unread(), "searching marks nothing as read").toEqual(before);
+    // The same in Mini's launcher, as the person: a row for each, opened by its link.
+    const rows = (await asha.action("platform.team.screen.v1", { query: "friday release" })).sections;
+    expect(rows.map((s: { title: string; items: { title: string }[] }) => [s.title, s.items.map((i) => i.title)])).toEqual([["Decided", ["No, @Ben: we RELEASE on Friday"]], ["Items", ["Launch board"]], ["Tasks", ["Release notes"]]]);
     // What one person said: the message, and not who else did what.
     const said = await find(asha, { query: "release", person: "Ben" });
     expect([said.messages.map((x: { from: string }) => x.from), said.items, said.tasks]).toEqual([["Ben"], [], []]);

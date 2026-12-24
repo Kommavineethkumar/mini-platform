@@ -119,10 +119,10 @@ export type PlugRefusal = "bad" | "same" | "twice" | "full" | "locked";
 /** Words for a refused plug. */
 export const PLUG_WORDS: Record<PlugRefusal, string> = {
   bad: "That input does not take what this output gives.",
-  same: "A cable goes from one pane to another, not back into itself.",
-  twice: "That cable is already plugged in.",
-  full: `At most ${MAX_CABLES} cables at once. Unplug one first.`,
-  locked: "That pane is lent to you view only, so nothing can be plugged into it.",
+  same: "A connection goes from one pane to another, not back into itself.",
+  twice: "Those two are already connected.",
+  full: `At most ${MAX_CABLES} connections at once. Disconnect one first.`,
+  locked: "That pane is lent to you view only, so nothing can be connected to it.",
 };
 
 /** Whether `from` can be plugged into `to`. `locked` are panes that take no input (a view-only lend, Passing paper). */
@@ -204,7 +204,7 @@ export function cableLine(c: Pick<Cable, "from" | "to">, nameOf: (app: string) =
 export function replyOutcome(reply: { output?: unknown; error?: { code?: string; message?: string } }, appName: string, undo = false): { ok: true } | { ok: false; note: string } {
   if (reply.error) {
     const code = reply.error.code;
-    if (code === "not_found") return { ok: false, note: undo ? `${appName} in this pane can't take it back.` : `${appName} in this pane can't take a cable yet.` };
+    if (code === "not_found") return { ok: false, note: undo ? `${appName} in this pane can't take it back.` : `${appName} in this pane can't be connected yet.` };
     if (code === "timeout") return { ok: false, note: `${appName} did not answer in time.` };
     return { ok: false, note: previewOf(reply.error.message || `${appName} could not take it.`, 140) };
   }

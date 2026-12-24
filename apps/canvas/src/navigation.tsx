@@ -17,7 +17,7 @@ import { boardCommands, frameCommands, registerAll, type BoardActions, type Pane
 import { CommandMenu } from "./CommandMenu";
 import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
-import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, type LinkPlace, type LinkTarget } from "./links";
+import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, wholeBoardOf, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
 import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
 import { selectable } from "./layerFlags";
@@ -406,8 +406,13 @@ export function useNavigation(host: NavigationHost): Navigation {
   // A link that arrives while the Canvas is open: the shell hands new view params to the view that is already there.
   // App.tsx has the one `view.params` listener (a host may keep one handler per event) and passes them here.
   const openParams = useCallback((params: unknown) => {
-    const target = linkAt(params, live.current.place());
-    if (!target) return;
+    let target = linkAt(params, live.current.place());
+    if (!target) {
+      // A whole board (links.ts `wholeBoardOf`): gone to the same way, with no shapes to find once there.
+      const board = wholeBoardOf((params as { params?: unknown } | null | undefined)?.params);
+      if (board === undefined) return;
+      target = { ids: [], board, place: live.current.place() };
+    }
     latestLink.current = target;
     setChecked(null);
     setPending(null);
@@ -429,7 +434,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     setMenuOpen(false);
     h.settle();
     if (presenting) leave();
-    if (arrived.board === h.board) { setPending(arrived); return; }
+    if (arrived.board === h.board) { if (arrived.ids.length) setPending(arrived); return; }
     void h.boardOnDevice(arrived.board).then((ok) => {
       if (!currentLink(arrived)) return;
       if (!ok) { live.current.toast(LINK_NO_BOARD); return; }
@@ -448,7 +453,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     }
     setChecked(null);
     if (checked.board !== h.board) h.openBoard(checked.board);
-    setPending(checked);
+    if (checked.ids.length) setPending(checked);
   }, [checked, dialogs, host.inlineLinkHold]);
   const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
   const pendingFound = pending && host.ready && pending.board === host.board && currentLink(pending) ? resolveLink(pending, doc) : null;

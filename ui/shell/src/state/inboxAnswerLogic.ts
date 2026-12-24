@@ -1,7 +1,7 @@
 // Answering from the inbox, as pure functions (no signals, no fetch): what a row says, which answers it offers, who an answer
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
 import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
-import { handoverState, isHandoverNote, outcomeNote, takeBody, type HandoverComment } from "@mini/briefs/handover";
+import { handoverState, isHandoverNote, outcomeNote, requestNote, takeBody, type HandoverComment } from "@mini/briefs/handover";
 import { addressParts, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { withoutItemLinks } from "@mini/types/itemLink";
@@ -42,11 +42,15 @@ export function outcomeOf(n: OrgNotification, me: string | undefined): Outcome |
   return n.kind === "task" ? (outcomeNote(n.body, me) ?? null) : null;
 }
 
+export interface Asked { asks: "review" | "return" | "change"; /** What they wrote with it, for the row. */ note: string }
+/** What a note on a task asks of `me`: to look at it, to give it back, or to change what came back. Null for any other notification. */
+export const askedOf = (n: OrgNotification, me: string | undefined): Asked | null => (me && n.kind === "task" ? (requestNote(n.body, me) ?? null) : null);
+
 /** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review, "has"). */
 export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id: string) => string | undefined): string | undefined {
   if (n.kind !== "message" && n.kind !== "task") return undefined;
   // The row already says they wrote to the reader, so a leading "@you" only takes room.
-  const words = plainWords((handedOver(n, me) ?? outcomeOf(n, me))?.note ?? n.body, me, nameOf);
+  const words = plainWords((handedOver(n, me) ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? n.body, me, nameOf);
   return words.replace(/^@you\b[,:]?\s*/, "") || words || undefined;
 }
 

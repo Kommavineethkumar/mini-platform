@@ -51,7 +51,7 @@ it("shows the level and end, and a press opens the line in the ledger", async ()
   const glyph = root.querySelector<HTMLButtonElement>(".pl-glyph")!;
   expect(glyph).not.toBeNull();
   expect(glyph.dataset.level).toBe("2");
-  expect(glyph.getAttribute("aria-label")).toMatch(/^Earned leash: Asks once per task\. Ends .+\. Open it in the Trust ledger$/);
+  expect(glyph.getAttribute("aria-label")).toMatch(/^More room for the Agent: Asks once per task\. Ends .+\. Open it in the Trust ledger$/);
   expect(glyph.querySelectorAll(".lp-beads i.on")).toHaveLength(2);
   expect(glyph.querySelector(".pl-end")!.textContent).toMatch(/^Ends /);
   act(() => glyph.click());
@@ -110,7 +110,7 @@ describe("the leash beads open the pane's Trust ledger sheet", () => {
     act(() => render(h(PaneTouchMount, {}), sheetRoot));
     await flush();
     const glyph = must(root.querySelector<HTMLButtonElement>(".pl-glyph"));
-    expect(glyph.getAttribute("aria-label")).toMatch(/^Earned leash: Asks once per task\. Ends .+\. Open it in the Trust ledger for Notes$/);
+    expect(glyph.getAttribute("aria-label")).toMatch(/^More room for the Agent: Asks once per task\. Ends .+\. Open it in the Trust ledger for Notes$/);
     act(() => glyph.click());
     expect(paneTrustFor.value).toEqual({ appId: item.appId, line: "rule:r9" });
     expect(settingsOpened()).toBe(false);

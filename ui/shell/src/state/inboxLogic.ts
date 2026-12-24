@@ -4,7 +4,7 @@
 
 import { addressParts, appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
-import { handedOver, outcomeOf, saidIn, type Outcome } from "./inboxAnswerLogic";
+import { askedOf, handedOver, outcomeOf, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const PORTAL_APP = "dev.mini.portal";
@@ -77,7 +77,7 @@ export const isDiscussion = (n: InboxNote): boolean => { const d = discussed(n);
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
   if (isAppNotification(n)) return n.kind === "app_review";
   switch (n.kind) {
-    case "message": case "task": return handedOver(n, me) !== null || outcomeOf(n, me)?.came === "returned";
+    case "message": case "task": return handedOver(n, me) !== null || outcomeOf(n, me)?.came === "returned" || askedOf(n, me) !== null;
     case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
     case "task_work": return n.state === "waiting_owner";
     case "assigned_plan_revision_decided": case "assigned_plan_successor_decided": return false; // an answer they waited for
@@ -181,6 +181,8 @@ const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n
 
 /** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben finished". */
 const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", finished: "finished" };
+/** And what a teammate asks of the reader about a task: "Ana wants you to look at", "Ana wants back", "Ana sent back". */
+const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back" };
 
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {
@@ -194,7 +196,8 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const me = words?.me?.(item.account);
   const { who, action: did } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
   const came = isAppNotification(n) ? undefined : outcomeOf(n, me)?.came;
-  const action = came ? CAME[came] : !isAppNotification(n) && handedOver(n, me) ? "handed you" : did;
+  const asks = isAppNotification(n) ? undefined : askedOf(n, me)?.asks;
+  const action = came ? CAME[came] : asks ? ASKS[asks] : !isAppNotification(n) && handedOver(n, me) ? "handed you" : did;
   const said = isAppNotification(n) ? undefined : saidIn(n, me);
   const title = noteTitle(item, words);
   const where = placeText(tree, item);
