@@ -105,7 +105,8 @@ export function mountTeamBar(team: TeamRecords, doc: Document): () => void {
     if (busy) return;
     focusNext = true;
     error = "";
-    if (c.go !== undefined) { panel = c.go; draw(); return; }
+    // What is offered next names how many records there are now, not when the app opened.
+    if (c.go !== undefined) { panel = c.go; await count(); draw(); return; }
     busy = true; draw();
     try { await c.run?.(); panel = "none"; }
     catch (e) { error = e instanceof Error && e.message ? e.message : "That did not work. Try again."; }

@@ -98,6 +98,7 @@ describe("off until someone turns it on", () => {
     const o2 = office(), kim = o2.person("kim", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } });
     const k = await kim.open();
     await k.share({ copy: true });
+    expect(k.state()).toMatchObject({ shared: true, using: "team" });
     expect(await rowsOf(k)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
     // The private copy is never taken away.
     expect(kim.mine.rows("deals")).toHaveLength(1);

@@ -307,6 +307,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         for (const subs of tableSubs.values()) call(subs);
         return;
       }
+      using = "team";
     } else {
       using = "mine";
       closeRooms();
