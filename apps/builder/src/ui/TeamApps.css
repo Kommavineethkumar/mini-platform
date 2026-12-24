@@ -1,7 +1,7 @@
 /* Apps shown to the team while they are being made (docs/design/builder-team-apps.md). Tokens only. */
 
 /* On Start: the cards of "Your apps", without its menu. */
-.bd-team-card { min-width: 0; padding: calc(var(--sp-15) + 1px); border: 0; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--card-shadow); }
+.bd-team-card { display: flex; align-items: center; min-width: 0; padding: calc(var(--sp-15) + 1px); border: 0; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--card-shadow); }
 .bd-team-card:hover { background-image: linear-gradient(var(--hover), var(--hover)); box-shadow: var(--card-lift); }
 .bd-team-card > .bd-app-open { width: 100%; }
 .bd-team-card .bd-app-meta[data-new] { color: var(--ink); font-weight: var(--fw-semibold); }
@@ -73,6 +73,8 @@ button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline
 .bd-say-replies { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-25); border-inline-start: 1px solid var(--hair); list-style: none; }
 .bd-say-reply { align-self: stretch; margin-top: var(--sp-1); scroll-margin-block: var(--sp-4); }
 .bd-say-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
+/* A quiet button standing first starts where the words over it do. */
+.bd-say-acts > :is(.btn.ghost, span:has(> .btn.ghost)):first-child { margin-left: -9px; /* style-ok: the kit's own side room of a small button */ }
 .bd-team-dialog { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bd-team-dialog > p { margin: 0; }
 
@@ -81,6 +83,7 @@ button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline
   .bd-team { overflow: auto; }
   .bd-team-back { display: none; }
   .bd-team-head { flex-wrap: wrap; }
+  .bd-team-id > .ell { white-space: normal; }
   .bd-team-work { display: flex; flex-direction: column; flex: none; }
   .bd-team-frame { flex: none; height: 60vh; }
   .bd-team-list { overflow: visible; }

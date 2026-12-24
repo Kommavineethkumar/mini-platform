@@ -21,6 +21,7 @@ import type { ToPhone } from "./tophone";
 import type { Today } from "./today";
 import type { PadDigest } from "./phonepad";
 import type { StatusDigest } from "./mystatus";
+import type { CheckinDigest } from "./checkinpad";
 import type { MatesDigest } from "./mates";
 import type { TeamDigest } from "./teamcard";
 
@@ -332,6 +333,8 @@ export interface RemoteSnapshot {
   mystatus?: StatusDigest | null;
   /** Who is here, and whom the person can write to. Taken out of `shell.statusItems` (as `MATES_STATUS`). */
   mates?: MatesDigest | null;
+  /** The project the person can check in to, and a draft once asked for. Taken out of `shell.statusItems` (as `CHECKIN_STATUS`). */
+  checkin?: CheckinDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands

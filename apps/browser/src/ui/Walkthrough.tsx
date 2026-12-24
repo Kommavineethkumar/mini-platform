@@ -5,7 +5,7 @@
 // retries with anyone else's credentials. Cookies, page contents, form values, private tabs and keystrokes never leave.
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, Field, Icon, useListMotion } from "@mini/kit";
+import { Banner, Button, Dialog, Field, Icon, MenuItem, MenuSep, useListMotion } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
 import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import { hostOf } from "../core/url";
@@ -18,7 +18,11 @@ import {
   follow, identityFor, inviteCode, newWalkthroughRoomName, openWalkthroughRoom, parseInviteCode, present,
   type Follower, type FollowerView, type Presenter, type WalkthroughInvite, type WalkthroughRoom,
 } from "../walkthroughRoom";
+import { calledRoom, callTeam, canCall, forgetCall, hangUp, inviteTeammate, walksNow, watchCalls } from "../walkthroughCall";
+import { KEEP_WALK, askKeepWalk, showedPage, walkOver, walkToKeep } from "../walkthroughShown";
+import { Popup, anchorBelow } from "./common";
 import { walkthroughActive } from "./walkthroughState";
+import "./Walkthrough.css";
 import { confirmsWalkthroughShareSupport, exactWalkthroughShareStep, savedInviteCandidates, savedPresentationSnapshot, savedShareReceipt,
   savedWalkthroughStatus, walkthroughBinding, walkthroughBindingKey, walkthroughCheckPath, walkthroughResumeStore, walkthroughShareCheckPath, walkthroughShareStore,
   type PendingWalkthroughShare, type SavedPresentationFence, type SavedWalkthrough, type WalkthroughBinding } from "../walkthroughResume";
@@ -238,13 +242,48 @@ function leave() {
   setSession(null);
   // Each handle closes its own room subscriptions and then the room.
   if (s.role === "teammate") { s.stop(); s.follower.close(); }
-  else s.presenter.close();
+  else { forgetCall(); s.presenter.close(); }
+}
+
+/** Open the room and follow, unless `may` has become false meanwhile. */
+async function connect(invite: WalkthroughInvite, context: string, may: () => boolean): Promise<boolean> {
+  let room: WalkthroughRoom | null = null;
+  try {
+    room = await openWalkthroughRoom(mini.collab, invite.room);
+    if (!may()) { room.close(); return false; }
+    const follower = follow(room, invite.presenter);
+    const started = startFollowing(room, follower, context, invite);
+    setSession(started);
+    void openStep(room, follower, started.nav);
+    return true;
+  } catch (e) {
+    room?.close();
+    throw e;
+  }
+}
+
+let joining = false;
+/** One press on a teammate's walkthrough: from the new tab page, or a link that Mini brought. */
+export async function join(invite: WalkthroughInvite): Promise<void> {
+  const active = session.value, context = walkthroughContext();
+  if (active) {
+    const same = active.role === "teammate" ? active.invite.room === invite.room : active.room.name === invite.room;
+    mini.ui.toast(same ? "You are in this walkthrough." : "You are in another walkthrough. Leave it first, then join this one.");
+    return;
+  }
+  if (mini.collab.scope().self?.id === invite.presenter) { mini.ui.toast("This walkthrough was yours, and it is over."); return; }
+  if (joining) return;
+  joining = true;
+  try { await connect(invite, context, () => !session.value && context === walkthroughContext()); }
+  catch { mini.ui.toastError("Couldn’t join the walkthrough. Check your connection, then try again."); }
+  finally { joining = false; }
 }
 
 // ---------------------------------------------------------------- start / join dialog
 
 export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
-  const [title, paintTitle] = useState(() => activeTab.value?.title ?? "");
+  // A private tab's title is nobody else's to read.
+  const [title, paintTitle] = useState(() => (activeTab.value?.private ? "" : activeTab.value?.title ?? ""));
   const latestTitle = useRef(title);
   const composingTitle = useRef(false);
   const setTitle = (value: string) => { latestTitle.current = value; paintTitle(value); };
@@ -874,24 +913,21 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  async function join() {
+  function joinTyped() {
     if (!canConnect() || busy || savedAction.current || composingCode.current) return;
     const invite = parseInviteCode(latestCode.current);
     if (!invite) { setError("That is not a walkthrough invite code."); return; }
+    void joinInvite(invite);
+  }
+
+  async function joinInvite(invite: WalkthroughInvite) {
+    if (!canConnect() || busy || savedAction.current) return;
     savedAction.current = true;
     clearPresence();
     setBusy(true); setError(null);
-    let room: WalkthroughRoom | null = null;
     try {
-      room = await openWalkthroughRoom(mini.collab, invite.room);
-      if (!canConnect()) { room.close(); return; }
-      const follower = follow(room, invite.presenter);
-      const started = startFollowing(room, follower, context, invite);
-      setSession(started);
-      void openStep(room, follower, started.nav);
-      dismiss();
+      if (await connect(invite, context, canConnect)) dismiss();
     } catch (e) {
-      room?.close();
       if (!canConnect()) return;
       setError((e as Error).message || "The walkthrough could not be joined.");
     } finally {
@@ -900,10 +936,25 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const open = walksNow.value;
+  const kept = walkToKeep.value;
+  useEffect(watchCalls, []);
+
   return (
     <Dialog title="Live walkthrough" sub="Share pages with teammates in your project. They open each page in their own Browser, with their own sign-in." width={480} onClose={dismiss}
       footer={<Button onClick={dismiss}>Cancel</Button>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+      <div class="wt-body">
+        {open.length > 0 && <section aria-labelledby="wt-now">
+          <h3 class="lbl" id="wt-now">Open to the team now</h3>
+          <ul class="wt-now">{open.map((c) => <li key={c.id}>
+            <span class="t"><b dir="auto">{c.by.name || "A teammate"}</b><span class="muted" dir="auto">{c.title}</span></span>
+            <Button size="sm" label={`Join ${c.by.name || "a teammate"}`} disabled={busy || savedBusy} onClick={() => void joinInvite({ room: c.room, presenter: c.by.id })}>Join</Button>
+          </li>)}</ul>
+        </section>}
+        {kept && <section class="wt-part wt-ask" aria-label="Your last walkthrough">
+          <p><b dir="auto">{kept.title}</b> is over. You showed {kept.pages === 1 ? "1 page" : `${kept.pages} pages`}.</p>
+          <Button disabled={busy || savedBusy} onClick={() => { dismiss(); askKeepWalk(); }}>{KEEP_WALK}</Button>
+        </section>}
         <section class="wt-line" aria-label="Start a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <div style={{ flex: 1 }}><Field label="Start a walkthrough" value={title} onInput={setTitle}
             onCompositionStart={() => { composingTitle.current = true; }}
@@ -915,35 +966,35 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           <div style={{ flex: 1 }}><Field label="Join with an invite code" value={code} onInput={setCode}
             onCompositionStart={() => { composingCode.current = true; }}
             onCompositionEnd={(value) => { setCode(value); composingCode.current = false; }}
-            placeholder="walkthrough:…" mono disabled={busy || savedBusy} onEnter={() => void join()} /></div>
-          <Button disabled={busy || savedBusy || !code.trim()} onClick={() => void join()}>Join</Button>
+            placeholder="walkthrough:…" mono disabled={busy || savedBusy} onEnter={joinTyped} /></div>
+          <Button disabled={busy || savedBusy || !code.trim()} onClick={joinTyped}>Join</Button>
         </section>
         {busy && canConnect() && <p role="status">Connecting to the walkthrough…</p>}
-        {(savedRead === "failed" || savedRead === "retrying") && <div>
+        {(savedRead === "failed" || savedRead === "retrying") && <div class="wt-part">
           {savedRead === "retrying" ? <p role="status">Reading the saved walkthrough from this device…</p>
             : <p role="alert">Couldn’t load your saved walkthrough from this device.</p>}
           <Button busy={savedRead === "retrying"} disabled={savedBusy || busy} onClick={(e) => retrySavedRead.current?.(e.currentTarget as HTMLButtonElement)}>Retry saved walkthrough</Button>
         </div>}
         {savedRead === "empty" && <span ref={savedReadResult} tabIndex={-1} role="status">No walkthrough from this project is currently saved on this device.</span>}
-        {saved && <section aria-label="Saved walkthrough" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
-          <span ref={savedReadResult} tabIndex={-1}>Saved walkthrough from this project</span>
+        {saved && <section aria-label="Saved walkthrough" class="wt-part">
+          <span ref={savedReadResult} tabIndex={-1} class="lbl">Saved walkthrough from this project</span>
           <Button disabled={savedBusy || busy} onClick={() => void doSaved("check")}>Check saved walkthrough</Button>
           {canResume && <Button kind="primary" disabled={savedBusy || busy} onClick={() => void doSaved("resume")}>Resume paused</Button>}
           <Button disabled={savedBusy || busy} onClick={() => void doSaved("forget")}>Forget saved walkthrough</Button>
         </section>}
         {pendingShareRead === "retrying" && <p role="status">Reading the saved share check…</p>}
-        {pendingShareRead === "failed" && <div>
+        {pendingShareRead === "failed" && <div class="wt-part">
           <p role="alert">Mini could not read the saved share check from this device.</p>
           <Button disabled={savedBusy || busy} onClick={() => retryPendingShareRead.current?.()}>Retry saved share check</Button>
         </div>}
-        {pendingShare && (confirmedShare ? <section aria-label="Confirmed walkthrough share">
+        {pendingShare && (confirmedShare ? <section aria-label="Confirmed walkthrough share" class="wt-part">
           <p role="status">Confirmed shared step {confirmedShare.step}. The saved check could not be cleared.</p>
           <Button disabled={savedBusy || busy} onClick={() => void clearConfirmedShare(confirmedShare)}>Retry clearing saved check</Button>
-        </section> : <section aria-label="Unconfirmed walkthrough share">
+        </section> : <section aria-label="Unconfirmed walkthrough share" class="wt-part">
           <Button disabled={savedBusy || busy} onClick={() => void checkPendingShare()}>Check recorded share</Button>
         </section>)}
-        {presentation && <section aria-label="Saved presentation" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
-          <span>Saved presentation from this project</span>
+        {presentation && <section aria-label="Saved presentation" class="wt-part">
+          <span class="lbl">Saved presentation from this project</span>
           <Button disabled={savedBusy || busy} onClick={() => void doPresentation("check")}>Check saved presentation</Button>
           <Button disabled={savedBusy || busy} onClick={() => void doPresentation("forget")}>Forget saved presentation</Button>
           {presentationFence && presentationCanShowPresence && !presenceShown && !reviewEnd && !shareReview && !manageGuests &&
@@ -970,9 +1021,9 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
               </Button></li>;
             })}
           </ul>}
-          {presentationFence && manageGuests && !guestReview && presentationCanInvite && <section aria-label="Find invitees">
-            <Field label="Find project teammate" value={guestQuery} onInput={setGuestQuery}
-              disabled={savedBusy || busy} onEnter={() => void findSavedGuest()} />
+          {presentationFence && manageGuests && !guestReview && presentationCanInvite && <section aria-label="Find invitees" class="wt-part">
+            <div class="wt-field"><Field label="Find project teammate" value={guestQuery} onInput={setGuestQuery}
+              disabled={savedBusy || busy} onEnter={() => void findSavedGuest()} /></div>
             <Button disabled={savedBusy || busy || guestQuery.trim().length < 2} onClick={() => void findSavedGuest()}>Find teammate</Button>
             {candidateList && <>
               {candidateList.candidates.length ? <ul aria-label="Eligible teammates">
@@ -990,7 +1041,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
               {candidateList.moreMatches && <p>Enter more of the name or the exact ID to narrow the matches.</p>}
             </>}
           </section>}
-          {presentationFence && manageGuests && guestReview && <section class="mini-settle-sm" aria-label="Confirm guest change">
+          {presentationFence && manageGuests && guestReview && <section class="wt-part wt-ask mini-settle-sm" aria-label="Confirm guest change">
             {guestReview.mode === "remove" ? <p>Remove {guestReview.label} from this walkthrough? This does not change project membership.</p>
               : <p>Invite {guestReview.label} to this walkthrough? This does not send a message or change project membership.</p>}
             <Button disabled={savedBusy || busy} onClick={() => void doPresentation(guestReview.mode === "remove" ? "remove-guest" : "invite-guest")}>
@@ -998,13 +1049,13 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
             </Button>
             <Button disabled={savedBusy || busy} onClick={() => setGuestReview(undefined)}>{guestReview.mode === "remove" ? "Keep invited" : "Do not invite"}</Button>
           </section>}
-          {presentationFence && shareReview && <section class="mini-settle-sm" aria-label="Confirm sharing page">
+          {presentationFence && shareReview && <section class="wt-part wt-ask mini-settle-sm" aria-label="Confirm sharing page">
             <p>Share <b>{shareReview.page.title}</b><br />{shareReview.page.url}</p>
             {shareReview.page.highlight && <p>Selected text: {shareReview.page.highlight}</p>}
             <Button disabled={savedBusy || busy} onClick={() => void doPresentation("share")}>Confirm share current page</Button>
             <Button disabled={savedBusy || busy} onClick={() => setShareReview(undefined)}>Do not share</Button>
           </section>}
-          {presentationFence && reviewEnd && <section class="mini-settle-sm" aria-label="Confirm ending presentation">
+          {presentationFence && reviewEnd && <section class="wt-part wt-ask mini-settle-sm" aria-label="Confirm ending presentation">
             <p>This ends the walkthrough for everyone. It does not open a page.</p>
             <Button disabled={savedBusy || busy} onClick={() => void doPresentation("end")}>Confirm end presentation</Button>
             <Button disabled={savedBusy || busy} onClick={() => setReviewEnd(false)}>Keep presentation active</Button>
@@ -1034,6 +1085,8 @@ function followerText(f: FollowerView): string {
   return sig.on !== undefined ? `on step ${sig.on}` : "waiting for a page";
 }
 
+const INVITE_WIDTH = 320;
+
 function PresenterBar({ s }: { s: PresenterSession }) {
   const { presenter } = s;
   const [, setTick] = useState(0);
@@ -1052,12 +1105,36 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   const followers = presenter.followers();
   const waiting = presenter.waiting();
   const isCurrent = () => session.value === s && s.context === walkthroughContext();
+  const invite = { room: s.room.name, presenter: presenter.self.id };
+  const toTeam = calledRoom.value === s.room.name, over = ending || queuedEnd || endRefused;
+  // Open to the team, whoever comes is let in once. Someone the presenter took off again stays out until they are invited by name.
+  const letIn = useRef(new Set<string>());
+  useEffect(() => {
+    if (!toTeam || over) return;
+    const come = waiting.filter((p) => !letIn.current.has(p.id));
+    for (const p of come) letIn.current.add(p.id);
+    if (come.length) void presenter.invite(come).catch(() => { /* they stand in the list, with Invite beside them */ });
+  });
+  const [menu, setMenu] = useState<{ x: number; y: number; opener: HTMLElement } | null>(null);
+  const closeMenu = () => { const opener = menu?.opener; setMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+  async function openToTeam() {
+    if (!isCurrent()) return;
+    if (toTeam) { hangUp(); setNote("Closed to the team. Whoever is here stays, and new people wait for you to invite them."); return; }
+    const sorry = await callTeam(invite, s.title);
+    if (isCurrent()) setNote(sorry ?? "Open to the team. Teammates see it on their new tab page, and whoever joins comes in.");
+  }
+  async function copyCode() {
+    if (!isCurrent()) return;
+    const copied = await copyText(s.code, isCurrent);
+    if (!isCurrent()) return;
+    if (copied) mini.ui.toast("Invite code copied"); else mini.ui.toastError("Couldn't copy the invite code");
+  }
   useEffect(() => {
     if (!queuedEnd) return;
     const reconcile = () => {
       if (!isCurrent()) return;
       const status = presenter.endStatus();
-      if (status === "confirmed") leave();
+      if (status === "confirmed") { leave(); walkOver(s.room.name); }
       else if (status === "refused") {
         setQueuedEnd(false); setEndRefused(true);
         setNote("Portal refused End. The walkthrough did not end for teammates. If your access is restored, try End again.");
@@ -1116,8 +1193,11 @@ function PresenterBar({ s }: { s: PresenterSession }) {
         return;
       }
       const highlight = typeof selection?.highlight === "string" ? selection.highlight : undefined;
+      const last = s.room.get("step")?.value as WalkthroughStep | undefined;
       const problem = await presenter.share({ url: selected.url, title: selected.title, private: !!selected.private }, highlight || undefined)
         .catch((e: Error) => e.message);
+      const sent = s.room.get("step")?.value as WalkthroughStep | undefined;
+      if (sent && sent.seq > (last?.seq ?? 0)) showedPage({ room: s.room.name, title: s.title, scopeKey: s.room.scope.key }, sent);
       reportShare(problem ?? `Shared ${hostOf(selected.url) || "this page"}${highlight ? " and the selected text" : ""}.`);
     } finally { sharing.current = false; }
   }
@@ -1156,8 +1236,8 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     try {
       const result = await presenter.end();
       if (!isCurrent()) return;
-      if (result === "confirmed") leave();
-      else if (result === "pending") { setQueuedEnd(true); setEndRefused(false); setNote("End is waiting for confirmation from Portal."); }
+      if (result === "confirmed") { leave(); walkOver(s.room.name); }
+      else if (result === "pending") { forgetCall(); setQueuedEnd(true); setEndRefused(false); setNote("End is waiting for confirmation from Portal."); }
       else if (result === "refused") {
         setEndRefused(true);
         setNote("Portal refused End. The walkthrough did not end for teammates. If your access is restored, try End again.");
@@ -1175,26 +1255,34 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     <section aria-label="Live walkthrough">
       <div class="prompt-bar wt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
-        <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} invited {followers.length === 1 ? "teammate" : "teammates"} in the room</span></span>
-        <Button size="sm" icon="send" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
-        <Button size="sm" icon="copy" onClick={async () => { if (!isCurrent()) return; const copied = await copyText(s.code, isCurrent); if (!isCurrent()) return; if (copied) mini.ui.toast("Invite code copied"); else mini.ui.toastError("Couldn't copy the invite code"); }}>Copy invite code</Button>
+        <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} invited {followers.length === 1 ? "teammate" : "teammates"} in the room{toTeam ? " · open to the team" : ""}</span></span>
+        <Button size="sm" icon="share" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
+        <Button size="sm" icon="users" label="Invite" haspopup="menu" disabled={over} onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu({ ...anchorBelow(opener, INVITE_WIDTH), opener }); }}>Invite</Button>
         {ownBinding?.person === presenter.self.id && <Button size="sm" disabled={ending || queuedEnd || endRefused || s.room.status !== "live"} onClick={() => void remember()}>Remember as presenter</Button>}
         <Button size="sm" disabled={ending || queuedEnd} onClick={() => void end()}>{queuedEnd ? "End queued" : ending ? "Ending…" : "End"}</Button>
       </div>
+      {menu && <Popup label="Invite" x={menu.x} y={menu.y} width={INVITE_WIDTH} onClose={closeMenu}>
+        {canCall(s.room.scope.key) && <>
+          <MenuItem icon="send" sub="They get a notice with a link. You let them in when they come." onClick={() => { closeMenu(); void inviteTeammate(invite, s.title); }}>Invite a teammate…</MenuItem>
+          <MenuItem icon="users" check={toTeam} sub={toTeam ? "Press to close it. Whoever is here stays." : "Teammates join from their new tab page."} onClick={() => { closeMenu(); void openToTeam(); }}>Open to the whole team</MenuItem>
+          <MenuSep />
+        </>}
+        <MenuItem icon="copy" onClick={() => { closeMenu(); void copyCode(); }}>Copy invite code</MenuItem>
+      </Popup>}
       {note && <Banner class="br-note" layout="bleed" role="status">{note}</Banner>}
       {(waiting.length > 0 || followers.length > 0) && (
-        <ul ref={people} aria-label="People in this walkthrough" class="prompt-bar" style={{ listStyle: "none", flexWrap: "wrap" }}>
+        <ul ref={people} aria-label="People in this walkthrough" class="prompt-bar wt-people">
           {waiting.map((p) => (
-            <li key={p.id} data-flip-key={p.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+            <li key={p.id} data-flip-key={p.id}>
               <span>{p.name} <span class="muted">wants to join</span></span>
               <Button size="sm" disabled={ending || queuedEnd || endRefused} label={`Invite ${p.name}`} onClick={() => void changeGuest(p.id, () => presenter.invite([p]))}>Invite</Button>
               {Object.hasOwn(guestNotes, p.id) && <span role="status">{guestNotes[p.id]}</span>}
             </li>
           ))}
           {followers.map((f) => (
-            <li key={f.id} data-flip-key={f.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+            <li key={f.id} data-flip-key={f.id}>
               <span>{f.name} <span class="muted">{followerText(f)}</span></span>
-              <Button size="sm" label={`Remove ${f.name}`} onClick={() => void changeGuest(f.id, () => presenter.revoke(f.id))}>Remove</Button>
+              <Button size="sm" label={`Remove ${f.name}`} onClick={() => { letIn.current.add(f.id); void changeGuest(f.id, () => presenter.revoke(f.id)); }}>Remove</Button>
               {Object.hasOwn(guestNotes, f.id) && <span role="status">{guestNotes[f.id]}</span>}
             </li>
           ))}
@@ -1289,7 +1377,7 @@ function TeammateBar({ s }: { s: TeammateSession }) {
       {blocked && !over && (
         <Banner class="br-note" layout="bleed" tone="warn" role="alert"
           action={state.mode === "following" ? <Button size="sm" onClick={retryBlocked}>Try again</Button> : undefined}>
-          You can't open step {blocked.seq} ({hostOf(blocked.url)}) with your own sign-in: {blocked.reason}. It was not opened with the presenter's.
+          You can't open step {blocked.seq} ({hostOf(blocked.url)}) with your own sign-in: {blocked.reason.replace(/\.$/, "")}. It was not opened with the presenter's.
         </Banner>
       )}
     </section>

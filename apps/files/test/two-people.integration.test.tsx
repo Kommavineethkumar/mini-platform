@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Two people and one who may only look, with a real Portal and a real Mini each: Asha asks for a file in Files, Ben answers with one
 // from his own folder and then shares two at once, and Asha's and Vic's pages say so. Then Ben updates a file and says what changed,
-// Asha brings the copy she saved up to date, and Ben brings the version before back. Skipped without MINI_E2E_BINARY
+// Asha brings the copy she saved up to date, and Ben brings the version before back. Last, words Asha sends from Notes become a file
+// that Ben opens, finds in Mini's search, and whose words an agent of his can read. Skipped without MINI_E2E_BINARY
 // (tools/e2e/two-people.ts says how to run it).
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -193,4 +194,72 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an update with what changed, a saved co
     await vic.close();
     list.close(); versions.close();
   } finally { vi.doUnmock("@mini/sdk"); for (const folder of [hers, his]) rmSync(folder, { recursive: true, force: true }); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("words from another app become a file on the shelf, and are found in Mini's search and by an agent", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const hers = mkdtempSync(join(tmpdir(), "mini-asha-files-"));
+  const PLAN = "# Launch\n\n- [ ] Call the printer\n- [ ] Book the hall\n";
+  /** This person's `mini`, with the two things only a window has: words sent to a view, and an agent's question to it. */
+  const windowed = async (who: string) => {
+    const m = await t.of(who).mini(APP, { labsShelf: true }), hears = new Set<(intent: unknown) => void>(), answers = new Map<string, (input: unknown, ctx: unknown) => Promise<unknown>>();
+    const own = { on: (event: string, cb: (v: never) => void) => { if (event !== "intent") return m.on(event, cb as never); hears.add(cb as never); return () => { hears.delete(cb as never); }; },
+      handle: (id: string, fn: never) => { answers.set(id, fn); return m.handle(id, fn); } };
+    const mini = new Proxy(m, { get: (of, key) => Reflect.get(key in own ? own : of, key) as unknown });
+    return { mini, send: (data: unknown) => { for (const cb of [...hears]) cb({ intent: "share.text", from: "dev.mini.notes", data }); }, ask: (id: string, input: unknown = {}) => answers.get(id)?.(input, { context: m.context, actor: { kind: "agent" } }) };
+  };
+  try {
+    await t.of("Asha").call("PUT", "/team/workspace-folder", { context: t.of("Asha").context, folder: hers });
+    const [wa, wb, wv] = await Promise.all(["Asha", "Ben", "Vic"].map(windowed)) as [Awaited<ReturnType<typeof windowed>>, Awaited<ReturnType<typeof windowed>>, Awaited<ReturnType<typeof windowed>>];
+    const list = await wv.mini.collab.room("shelf", { presenceMs: 0 });
+
+    const asha = await openFiles(wa.mini);
+    await until("her folder", () => asha.root.querySelector('[role="listbox"], .mini-empty-panel'));
+    wa.send({ title: "Launch: plan", text: PLAN, back: { view: "main", params: { noteId: "note-1" } } });
+    await until("the dialog", () => document.querySelector<HTMLInputElement>(".mini-dialog input")?.value === "Launch- plan.md");
+    expect(document.querySelector(".shelf-lines")?.textContent).toBe(PLAN.trim());
+    // Without a connection nothing goes, and the words stay.
+    // The room hears of a lost connection from the first call that fails, so the button may still be there: pressing it shares nothing.
+    await t.of("Asha").offline();
+    if (asha.button("Share file")) await asha.press("Share file");
+    await until("offline", () => /offline/i.test(document.querySelector(".mini-dialog")?.textContent ?? "") && !document.querySelector(".mini-dialog")?.textContent?.includes("Sharing…"));
+    expect(document.querySelector(".shelf-lines")?.textContent).toBe(PLAN.trim());
+    expect(list.entries()).toEqual([]);
+    await t.of("Asha").online();
+    await asha.type(".mini-dialog input", "Launch plan");
+    expect(list.entries()).toEqual([]);
+    await asha.press("Share file");
+    await until("the file, open", () => asha.pane().includes("Launch plan.md") && asha.pane().includes("You sent this from Notes."));
+    await until("the file with Vic", () => list.entries().length === 1);
+    expect(list.entries()[0]).toMatchObject({ by: t.of("Asha").id, value: { name: "Launch plan.md", version: 1 } });
+    expect(JSON.stringify(list.entries())).not.toMatch(/Notes|note-1|printer/);
+    await asha.close();
+
+    const ben = await openFiles(wb.mini);
+    (await until("Shared files", () => [...ben.root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Shared files")))).click();
+    (await until("the row", () => document.querySelector<HTMLElement>(".shelf-row"))).click();
+    await until("the words", () => ben.pane().includes("Call the printer"));
+    expect(ben.pane()).not.toContain("Notes");
+    const read = await wb.ask("files.shared.list.v1") as { files: { id: string; name: string; sharedBy: string }[]; untrusted: unknown };
+    expect(read).toMatchObject({ files: [{ name: "Launch plan.md", kind: "Markdown", sharedBy: "Asha" }], untrusted: { source: "teammates" } });
+    expect(await wb.ask("files.shared.read.v1", { id: read.files[0]?.id })).toMatchObject({ found: true, text: PLAN });
+
+    // Mini's search reads what Ben's own Mini kept of the list. With the switch off it finds nothing there.
+    const search = async () => { try { return JSON.stringify(await t.of("Ben").action("files.launcher.search.v1", { query: "launch" })); } catch { return "nothing"; } };
+    expect(await search()).not.toContain("Shared by Asha");
+    await t.of("Ben").call("PUT", `/apps/${APP}/settings`, { labsShelf: true });
+    await until("the file in the search", async () => { const found = await search(); return found.includes("Shared by Asha") && found.includes(read.files[0]?.id ?? "-"); });
+    await ben.close();
+
+    // Vic may only look: told so, and nothing goes.
+    const vic = await openFiles(wv.mini);
+    await until("no folder", () => vic.root.querySelector("[data-no-folder]"));
+    wv.send({ title: "Mine", text: "from Vic" });
+    await until("why not", () => document.querySelector(".mini-dialog")?.textContent?.includes("but not add one. Nothing was shared."));
+    expect(vic.button("Share file")).toBeUndefined();
+    await vic.press("Close");
+    expect(list.entries()).toHaveLength(1);
+    await vic.close();
+    list.close();
+  } finally { vi.doUnmock("@mini/sdk"); rmSync(hers, { recursive: true, force: true }); await t.end(); }
 }, 90_000);

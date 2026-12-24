@@ -106,6 +106,8 @@ export interface CollabRoom<T, A> {
 
   get(id: string): CollabEntry<T> | undefined;
   entries(): CollabEntry<T>[];
+  /** Who removed an entry that is gone, and when, while the portal still says so. Undefined for one that is there. */
+  removedBy?(id: string): { by: string; at: number } | undefined;
   /** Per-field server sequence numbers. Untouched fields retain their earlier version. */
   versions(id:string):Record<string,number>;
   arrangement(): Record<string, A>;
@@ -2199,6 +2201,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     get origin() { return origin; },
 
     get: entryOf,
+    removedBy(id) { const r = canRead() ? doc.entries[id] : undefined; return r && "tomb" in r && !entryOf(id) ? { by: r.by, at: r.at } : undefined; },
     versions(id) {const row:unknown=canRead()?doc.entries[id]:undefined;return isRecord(row)?readVersions(row.fieldVersions):{};},
     entries: allEntries,
     arrangement: allArrangement,

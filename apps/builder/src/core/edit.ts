@@ -1,11 +1,12 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
 import { reviveIcon } from "./appIcon";
-import { readIcon } from "./draw/iconArt";
+import { readIcon } from "@mini/draw";
 import { reviveVisual } from "./visual";
 import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";
 import { reviveSent } from "./published";
 import { readOrigin } from "./teamBase";
+import { readCarried } from "./carried";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
 import { reviveIntro } from "./intro";
@@ -68,6 +69,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const drawn = r.drawn === undefined ? undefined : readIcon(r.drawn);
   const sent = reviveSent(r.sent);
   const fromTeam = readOrigin(r.fromTeam);
+  const carried = readCarried(r.carried);
   // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
   const app = reviveApp(r.app);
   const visual = app ? undefined : reviveVisual(r.visual);
@@ -76,6 +78,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
     ...(typeof r.copyOf === "string" && r.copyOf ? { copyOf: r.copyOf } : {}),
     ...(fromTeam ? { fromTeam } : {}),
+    ...(carried ? { carried } : {}),
     ...(visual ? { visual } : {}),
     ...(app ? { app } : {}),
     ...(typeof r.asked === "string" && r.asked ? { asked: r.asked } : {}),

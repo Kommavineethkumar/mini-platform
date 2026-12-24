@@ -3,7 +3,7 @@
 // answering. When the Island app is live this renders only an empty slot (the app's box sits over it) and the shell's own "Mic in use" chip.
 import { useMemo, useRef } from "preact/hooks";
 import type { JSX } from "preact";
-import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useExit, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useExit, useFocusScope } from "@mini/kit";
 import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import type { ApprovalRequest } from "@mini/types";
@@ -141,16 +141,17 @@ const act = (op: string, a: PresentedActivity, action?: string) => { islandOpen.
 function Row({ a, now }: { a: PresentedActivity; now: number }) {
   const t = compactText(a as never, now);
   const actions = a.endedAt ? [] : a.actions ?? [];
-  const status = a.stale ? "Out of date" : t || label(a);
-  const said = `${nameOf(a.appId)}: ${a.title}${a.subtitle ? ` · ${a.subtitle}` : ""}, ${status}`;
+  // An entry of Mini's own shows its own icon and words: "Mini" in front, and a status its title already says, would only push the words out.
+  const own = a.appId.startsWith("core"), status = a.stale ? "Out of date" : own && (!t || a.title.includes(t)) ? "" : t || label(a);
+  const said = `${nameOf(a.appId)}: ${a.title}${a.subtitle ? ` · ${a.subtitle}` : ""}${status && `, ${status}`}`;
   return (
     <div class="isl-act" data-kind={a.kind} data-stale={a.stale || undefined}>
       <button type="button" class="isl-run" aria-label={`${said}${pctWords(a, said)}`} onClick={() => { if (labIslandControls.peek()) openEntry(a.key, a.appId); else act("open", a); }} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
-        <span style={{ color: "var(--agent)", display: "flex" }}><AppIcon src={api.iconUrl(a.appId)} size={14} fallback={a.icon ?? KIND_ICON[a.kind]} /></span>
-        <span dir="auto" style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, maxWidth: "50%", flex: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(a.appId)}</span>
+        <span style={{ color: "var(--agent)", display: "flex" }}>{own ? <Icon name={a.icon ?? KIND_ICON[a.kind]} size={14} /> : <AppIcon src={api.iconUrl(a.appId)} size={14} fallback={a.icon ?? KIND_ICON[a.kind]} />}</span>
+        {!own && <span dir="auto" style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, maxWidth: "50%", flex: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameOf(a.appId)}</span>}
         <Bar a={a} />
-        <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{a.title}{a.subtitle ? ` · ${a.subtitle}` : ""}</span>
-        <span style={{ fontSize: textPx(11.5), flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{status}</span>
+        <span class={own ? undefined : "muted"} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: own ? "left" : "right" }}>{a.title}{a.subtitle ? <span class="muted"> · {a.subtitle}</span> : ""}</span>
+        {status && <span style={{ fontSize: "var(--fs-meta)", flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{status}</span>}
       </button>
       {actions.map((x) => <Button key={x.id} size="sm" disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</Button>)}
       {!a.legacy || !a.appId.startsWith("core") ? <IconButton icon="x" label={`Dismiss ${a.title}`} onClick={() => { routeAct(routeEnv, "dismiss", a.key, undefined, activityState.value, islandEntries.value); }} /> : null}
@@ -180,7 +181,9 @@ function Card() {
   useExit(ref); // closing leaves a fading copy that shrinks back toward the island (kit exit.ts, motion.css)
   const list = presented();
   const top = list[0] ?? null;
-  const rows = list.filter((a) => !a.appId.startsWith("core"));
+  // Requests have rows of their own below. Everything else Mini itself says here (a timer, a hand-over, who follows you) keeps its
+  // row, because that is where its buttons are.
+  const rows = list.filter((a) => a.appId !== "core.requests");
   // Requests wait for an answer (labs.tidesnooze, with Tide): a request is never put away here either. "Not now" becomes
   // Snooze (its toast leaves for ten minutes; the row stays), and an earlier "Not now" no longer hides a request.
   const asks = labTide.value && labTideSnooze.value;
@@ -212,7 +215,7 @@ function Card() {
         <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-25)" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", color: top && live(top) ? "var(--agent-ink)" : "var(--muted)" }}>{top ? label(top) : "All quiet"}</div>
-            <div style={{ fontSize: textPx(13.5), marginTop: "var(--sp-05)", letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
+            <div style={{ fontSize: "var(--fs-body)", marginTop: "var(--sp-05)", letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
           </div>
           <IconButton icon="x" label="Close" onClick={() => { islandOpen.value = false; }} />
         </div>
@@ -337,11 +340,11 @@ export function IslandView() {
           : (
             <>
               {!tail && <button type="button" class="island" data-idle={e ? undefined : ""} aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}${e && live(e) ? pctWords(e, text) : ""}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
-                title={cc ? `Click for every entry. ${CC_HINT}.` : undefined} {...holdProps} onClick={onIsland}>
+                title={cc ? `Click for every entry. ${CC_HINT}.` : e ? undefined : "Activity: nothing is running"} {...holdProps} onClick={onIsland}>
                 <Face a={e} now={now} />
                 {shown.length > 1 && (
                   <span class="isl-more" aria-hidden="true">
-                    {shown.slice(1).map((x) => <span key={x.key} class="isl-dot" title={x.title}><Icon name={x.icon ?? KIND_ICON[x.kind]} size={11} /></span>)}
+                    {shown.slice(1).map((x) => <span key={x.key} class="isl-dot" title={x.title}><Icon name={x.icon ?? KIND_ICON[x.kind]} size={12} /></span>)}
                     {more > 0 && <span class="isl-n">+{more}</span>}
                   </span>
                 )}

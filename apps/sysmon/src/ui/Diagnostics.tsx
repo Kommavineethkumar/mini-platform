@@ -1,6 +1,6 @@
 // The full Diagnostics page: tiles, live charts (processor and memory by part of Mini), disk by folder with the two actions for
-// caches Mini can rebuild, a process table and health numbers folded under Technical details, and "Copy diagnostics" with
-// the rest under More. At most one banner shows at a time. Everything here is about Mini only.
+// caches Mini can rebuild, a process table and health numbers folded under Technical details, and the page's own actions
+// under More. It leads with the answer to "is Mini fine?", in words, then what takes memory and disk and what helps. At most one banner shows at a time. Everything here is about Mini only.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
@@ -8,9 +8,9 @@ import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../cor
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
-import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, SETTLE_SM, Segmented, Skeleton, useDelayed, useSettle } from "@mini/kit";
+import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, SETTLE_SM, Segmented, Skeleton, useDelayed, useSettle } from "@mini/kit";
 import { peakOf, type Peak } from "../core/peak";
-import { loadStatus } from "../core/status";
+import { BUSY_LAG_MS, loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
 import { type MiniPage, partAdvice } from "../core/advice";
@@ -88,7 +88,7 @@ function Waiting() {
         <div class="tiles">
           {["Processor", "Memory", "Disk", "Health"].map((label) => <div key={label} class="tile"><div class="tile-l">{label}</div><div class="tile-v"><Skeleton width={72} height={18} /></div><div class="t-meta"><Skeleton width="80%" height={9} /></div></div>)}
         </div>
-        {[["Processor", "Percent of one core, by part of Mini"], ["Memory", "Over the last minutes, by part of Mini"]].map(([title, sub]) => (
+        {[["Memory right now", "By part of Mini"], ["Disk", "Mini's own folders"]].map(([title, sub]) => (
           <div key={title} class="card">
             <div class="card-h"><div><h2>{title}</h2><p class="muted">{sub}</p></div></div>
             <div class="chart-wait"><Skeleton height={210} radius={8} /></div>
@@ -169,7 +169,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   // The question takes focus (on the answer that changes nothing) and Escape answers it so. Then focus goes back to Clear
   // cache…, or, once caches were cleared and there may be nothing left to clear, to the Disk card that says what happened.
   const diskCard = useRef<HTMLElement>(null);
-  const copyButton = useRef<HTMLButtonElement>(null);
+  const headActs = useRef<HTMLDivElement>(null);
   const reportText = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => { if (confirm) diskCard.current?.querySelector<HTMLElement>(".confirm button")?.focus(); }, [confirm]);
   // The widget's "Free up", once for each press: the Disk card comes into view and, when there still is something to clear, asks.
@@ -291,6 +291,9 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       if (caches) moreRows.push({ label: "Open cache folder", icon: "folder", disabled: busy, onSelect: openFolder });
     }
   }
+  // For somebody who asks for help: nobody comes to this page for it, so it is not the button they see first.
+  moreRows.push({ label: "Copy diagnostics", icon: "copy", onSelect: () => void copy() });
+  const answer = loadStatus(snap);
 
   return (
     <main class="sm page">
@@ -298,13 +301,12 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <div>
           {/* Inside Mini the shell already names this view, so there the heading is only for screen readers to jump to. */}
           <h1 class={inShell() ? "sr-only" : undefined}>Diagnostics</h1>
+          {/* The answer first. Beside a note that says a part is busy it would be a second one: the note speaks then. */}
+          {!taken && (!busyNote.note || busyNote.note.over) && <p class="sm-answer" data-busy={answer.busy ? "" : undefined}><span class="sm-dot" aria-hidden="true" /><b>{answer.busy ? "Mini is busy right now." : "Mini is running smoothly."}</b> <span>{answer.busy ? `${answer.why} It often passes by itself.` : ""}</span></p>}
           <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.</p>
         </div>
-        <div class="row-gap">
-          {/* "Running smoothly" beside a note that says otherwise would be two answers: the note speaks then. */}
-          {!taken && (!busyNote.note || busyNote.note.over) && (() => { const st = loadStatus(snap); return <span class="sm-status" title={st.why} data-busy={st.busy ? "" : undefined}><Pill kind={st.busy ? "warn" : "ok"} dot>{st.label}</Pill><span class="sr-only">. {st.why}</span></span>; })()}
+        <div ref={headActs} class="row-gap">
           {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Picture" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
-          <button ref={copyButton} type="button" class="btn primary" onClick={() => void copy()}>Copy diagnostics</button>
           <PageMore rows={moreRows} />
         </div>
       </header>
@@ -316,13 +318,13 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           A held-back add-on note loses nothing: its rows still say "add-on in …" in Processes. */}
       {live.taken ? <TakenNote live={live} openLibrary={openLibrary} />
         : live.error ? <Banner tone="warn" role="alert">{live.error}</Banner>
-        : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => { setFocus(null); copyButton.current?.focus(); }} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
-      {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={() => { busyNote.close(); copyButton.current?.focus(); }} />}
+        : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => { setFocus(null); headActs.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus(); }} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
+      {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={() => { busyNote.close(); headActs.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus(); }} />}
       {manual !== null && (
         <section class="card" aria-label="Diagnostics text">
           <div class="card-h">
             <p class="muted">Your system did not allow copying from here. Select the text below and copy it.</p>
-            <button type="button" class="btn sm ghost" onClick={() => { setManual(null); copyButton.current?.focus(); }}>Done</button>
+            <button type="button" class="btn sm ghost" onClick={() => { setManual(null); headActs.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus(); }}>Done</button>
           </div>
           <textarea ref={reportText} class="report" readOnly rows={12} value={manual} aria-label="Diagnostics report" onFocus={(e) => (e.currentTarget as HTMLTextAreaElement).select()} />
         </section>
@@ -335,12 +337,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <Tile label="Processor" value={pct(snap.totals.cpu)} caption={<><span class="whole">of one core,</span> <span class="whole">{plural(snap.host.cores, "core")} in this computer</span></>} spark={cpuSpark} />
         <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={<><span class="whole">of {bytes(snap.host.totalMemoryBytes)},</span> <span class="whole">{plural(snap.totals.processes, "process", "processes")}</span></>} spark={memSpark} />
         <Tile label="Disk" value={disk.scannedAt ? bytes(disk.totalBytes) : "Measuring"} caption="Mini's own folders" />
-        <Tile label="Health" value={`${snap.health.eventLoopLagMs} ms`} caption={<><span class="whole">response delay,</span> <span class="whole">{plural(connections, "open connection")}</span></>} title="Event loop lag" />
+        <Tile label="Health" value={snap.health.eventLoopLagMs >= BUSY_LAG_MS ? "Slow" : "Good"} caption={<>answers in {snap.health.eventLoopLagMs} ms</>} title="Event loop lag" />
       </dl>
-
-      <ChartCard title="Processor" sub="Percent of one core, by part of Mini" peak={cpuTop} times={times} series={cpuSeries} format={(v) => pct(v)} floor={10} label="Processor use by part of Mini over the last minutes" table={tables} />
-
-      <ChartCard title="Memory" sub="Over the last minutes, by part of Mini" peak={memTop} times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} axisEnd={niceBytes} label="Memory use by part of Mini over the last minutes" table={tables} />
 
       <section class="card" aria-label="Memory right now">
         <header class="card-h"><div><h2>Memory right now</h2><p class="muted">Parts can add up to more than the total, because some memory is shared.</p></div></header>
@@ -369,6 +367,10 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <div role="status" class={diskSaid?.ok ? undefined : "sr-only"}>{diskSaid?.ok && <p class="sm-said">{diskSaid.text}</p>}</div>
         {diskSaid && !diskSaid.ok && <p class="sm-said" role="alert" data-fail="">{diskSaid.text}</p>}
       </section>
+
+      <ChartCard title="Processor" sub="Percent of one processor core, by part of Mini" peak={cpuTop} times={times} series={cpuSeries} format={(v) => pct(v)} floor={10} label="Processor use by part of Mini over the last minutes" table={tables} />
+
+      <ChartCard title="Memory" sub="Over the last minutes, by part of Mini" peak={memTop} times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} axisEnd={niceBytes} label="Memory use by part of Mini over the last minutes" table={tables} />
 
       {/* Closed at rest; opens itself for an add-on hand-off and for Show all numbers. */}
       <details class="sm-disc" open={techOpen} onToggle={(e) => {

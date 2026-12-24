@@ -110,7 +110,7 @@ export function PersonPage(p: PersonPageProps) {
         <Popover x={menu.x} y={menu.y} width={220} label={`More for ${name}`} onClose={() => setMenu(null)}>
           {p.connected.list?.length === 0 && <MenuItem icon="users" onClick={() => { setMenu(null); setPicking(menu); }}>Connect someone…</MenuItem>}
           <PhotoRows has={!!c.photo} choose={() => { setMenu(null); picture.current?.click(); }} onRemove={() => { setMenu(null); p.photo.onRemove(); }} />
-          <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a code…</MenuItem>
+          <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a QR code…</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); p.onSaveFile(); }}>Save as a file…</MenuItem>
           <MenuItem icon="user" check={p.mine} onClick={() => { setMenu(null); p.onMine(); }}>This is me</MenuItem>
           <MenuSep />
@@ -176,9 +176,9 @@ function CopyRow({ label, sub, value, links = [], num }: { label: string; sub?: 
       <button type="button" class="pp-fact" onClick={() => void copy()} aria-label={`Copy ${label.toLowerCase()}${sub ? `, ${sub}` : ""}: ${value}`}>
         <span class="pp-label">{label}{sub && <> <span class="pp-label-sub"><bdi>{sub}</bdi></span></>}</span>
         <bdi class={`pp-value${num ? " num" : ""}`}>{value}</bdi>
-        <span class="pp-copy" data-said={said ? "" : undefined} aria-hidden="true">{said ? <>{said === "Copied" && <Icon name="check" size={13} />}{said}</> : <Icon name="copy" size={13} />}</span>
+        <span class="pp-copy" data-said={said ? "" : undefined} aria-hidden="true">{said ? <>{said === "Copied" && <Icon name="check" size={14} />}{said}</> : <Icon name="copy" size={14} />}</span>
       </button>
-      {links.map((l) => l.href && <a key={l.does} class="ib mini-ib" href={l.href} target="_blank" rel="noopener noreferrer" aria-label={`${l.does} ${value}`} title={`${l.does} ${value}`}><Icon name={l.icon} size={15} /></a>)}
+      {links.map((l) => l.href && <a key={l.does} class="ib mini-ib" href={l.href} target="_blank" rel="noopener noreferrer" aria-label={`${l.does} ${value}`} title={`${l.does} ${value}`}><Icon name={l.icon} size={16} /></a>)}
       <span class="sr-only" role="status">{said}</span>
     </li>
   );

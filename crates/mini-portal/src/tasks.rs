@@ -3570,6 +3570,21 @@ pub fn list_comments(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value
     Ok(json!({"comments": comments_json(tx, user, &t.id)?}))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReadIn {
+    /// The last comment that was in sight.
+    pub up_to: String,
+}
+
+/// The caller read the comments of a task up to one: their own inbox rows about them are read. Nobody else is told.
+pub fn read_comments(tx: &mut Tx<'_>, user: &User, id: &str, input: ReadIn) -> MiniResult<Value> {
+    let t = find_task(tx, id)?;
+    require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
+    tx.notifications_looked(&t.id, &user.id, &input.up_to)?;
+    Ok(json!({"ok": true}))
+}
+
 /// How a person's "I have this" on a task starts (`takeBody` in `ui/briefs/src/handover.ts`).
 const TAKEN: &str = "I have this.";
 /// And how "not yet" to work they were asked to look at starts (`sentBackBody`).

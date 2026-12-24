@@ -1,5 +1,5 @@
-// "Plan time" by a task's due date: a small panel with the next open times on the person's Schedule, one press to set one
-// aside, and a line that says when the task is planned (taskTime.ts has the rules and the words). The time is an Only me
+// "Plan time" under a task's due date: a small panel with the next open times on the person's Schedule, one press to set one
+// aside, and a line further down that says when the task is planned (taskTime.ts has the rules and the words). The time is an Only me
 // event on Schedule. Nothing is written on the task, and the line is read from Schedule when the task opens and whenever the
 // person comes back to it, so an event that was moved or deleted there is never shown as it was.
 //
@@ -25,10 +25,10 @@ export async function ask(action: string, input: unknown): Promise<unknown> {
 }
 
 /**
- * `beside` goes next to the due date and `line` under it; both are null while there is nothing to offer or say. Without a due
- * date its row already holds Today and Tomorrow, so the button is on the line below.
+ * `button` opens the `panel` of open times, `said` is what the last press did and stands right by it, and `line` is what Schedule
+ * has planned for this task already. Each is null while there is nothing to offer or say.
  */
-export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: string; today: string; done: boolean }): { beside: ComponentChildren; line: ComponentChildren } {
+export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: string; today: string; done: boolean }): Record<"button" | "said" | "panel" | "line", ComponentChildren> {
   const [can, setCan] = useState(false);
   const [planned, setPlanned] = useState<PlannedSlot[]>([]);
   const [undo, setUndo] = useState<{ id: string; version: number; start: number; end: number }>();
@@ -117,35 +117,38 @@ export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: s
     });
   };
 
-  if (!can) return { beside: null, line: null };
-  // Beside Undo stands the time that Undo takes back, whatever else is planned.
-  const words = busy === "add" ? "Adding it to your Schedule…" : plannedWords(undo ? planned.filter((p) => p.eventId === undo.id) : planned, today);
-  const first = planned[0];
-  const button = !done || at ? (
-    <button ref={opener} type="button" class="btn ghost sm" aria-haspopup="dialog" aria-expanded={!!at} aria-disabled={!!busy}
-      onClick={(e) => {
-        if (working.current) return;
-        const r = e.currentTarget.getBoundingClientRect();
-        setNote("");
-        setAt(at ? undefined : { x: Math.max(8, due ? r.right - PLAN_WIDTH : r.left), y: r.bottom + 4 });
-      }}>{first ? "Plan more time" : "Plan time"}</button>
-  ) : null;
+  if (!can) return { button: null, said: null, panel: null, line: null };
+  // What this person just set aside is said where they pressed, with the way to take it back. The rest is known, not news.
+  const fresh = undo && planned.filter((p) => p.eventId === undo.id), known = undo ? planned.filter((p) => p.eventId !== undo.id) : planned;
+  const news = busy === "add" ? "Adding it to your Schedule…" : fresh ? plannedWords(fresh, today) : "", fact = plannedWords(known, today);
+  const first = known[0];
   return {
-    beside: <>
-      {due && button}
-      <span class="sr-only" role="status">{[note, words].filter(Boolean).join(" ")}</span>
+    button: !done || at ? (
+      <button ref={opener} type="button" class="btn ghost sm" aria-haspopup="dialog" aria-expanded={!!at} aria-disabled={!!busy}
+        onClick={(e) => {
+          if (working.current) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          setNote("");
+          setAt(at ? undefined : { x: Math.max(8, Math.min(r.left, window.innerWidth - PLAN_WIDTH - 8)), y: r.bottom + 4 });
+        }}>{planned.length ? "Plan more time" : "Plan time"}</button>
+    ) : null,
+    said: news || note ? (
+      <div class="plan-line" aria-busy={!!busy}>
+        {news && <span class="plan-words"><Icon name="cal" size={12} />{news}</span>}
+        {fresh && busy !== "add" && <button type="button" class="btn ghost sm" aria-label="Undo planning this time" aria-disabled={!!busy} onClick={takeBack}>Undo</button>}
+        {note && <span class="muted">{note}</span>}
+      </div>
+    ) : null,
+    panel: <>
+      <span class="sr-only" role="status">{[note, news || fact].filter(Boolean).join(" ")}</span>
       {at && <TimesPanel at={at} label="Plan time for this task" ask={ask} length={length} onLength={chooseLength} due={due} today={today} onClose={() => setAt(undefined)}
         onPick={(s) => { setAt(undefined); void add(s); }}
         onForm={(slot) => { setAt(undefined); mini.ui.openView(openForm(task, length, slot, Date.now())); }} />}
     </>,
-    line: words || note || (!due && button) ? (
-      <div class="plan-line" aria-busy={!!busy}>
-        {words && <span class="plan-words"><Icon name="cal" size={12} />{words}</span>}
-        {first && busy !== "add" && (undo
-          ? <button type="button" class="btn ghost sm" aria-label="Undo planning this time" aria-disabled={!!busy} onClick={takeBack}>Undo</button>
-          : <button type="button" class="btn ghost sm" aria-label="Open in Schedule" title="Open in Schedule" onClick={() => mini.ui.openView(openDay(first.day, Date.now()))}>Open</button>)}
-        {!due && button}
-        {note && <span class="muted">{note}</span>}
+    line: first ? (
+      <div class="plan-line">
+        <span class="plan-words"><Icon name="cal" size={12} />{fact}</span>
+        <button type="button" class="btn ghost sm" aria-label="Open in Schedule" title="Open in Schedule" onClick={() => mini.ui.openView(openDay(first.day, Date.now()))}>Open</button>
       </div>
     ) : null,
   };

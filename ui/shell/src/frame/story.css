@@ -2,9 +2,9 @@
 .story-wait { display: flex; flex-direction: column; gap: var(--sp-2); }
 .story-parts { display: flex; flex-direction: column; gap: var(--sp-5); overflow-wrap: anywhere; }
 .story-parts > .btn { align-self: flex-start; }
-.story h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.4; }
+.story h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh); }
 .story h3 small { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
-.story p { margin: 0; line-height: 1.4; }
+.story p { margin: 0; line-height: var(--lh); }
 /* The rows' words line up with the headings above them. */
 .story .team-list { margin-inline: calc(var(--sp-3) * -1); }
 .story-stands { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); }

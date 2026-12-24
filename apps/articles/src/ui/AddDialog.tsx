@@ -62,7 +62,7 @@ export function AddDialog({ store, state, start, page, onClose, onSite, onSaved 
   const saveFirst = page || !first || !!first.following;
 
   return (
-    <Dialog title="Add a site or a page" width={460} onClose={onClose}>
+    <Dialog title="Add a site or a page" width={460} typed={[typed]} onClose={onClose}>
       <div class="add">
         <Field label="Address" value={typed} onInput={setTyped} placeholder="example.org" type="url" autoFocus name="address"
           onEnter={() => { if (!url) return; if (looking) void find(url); else if (saveFirst) void save(); else if (first) void follow(first); }}

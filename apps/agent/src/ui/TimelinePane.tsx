@@ -48,7 +48,7 @@ export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
     <div class="ag-timeline">
       {waiting.length > 0 && (
         <div class="ag-timeline-needs" role="status">
-          <Icon name="shield" size={13} />
+          <Icon name="shield" size={14} />
           <span>{waiting.length === 1 ? "1 step needs you" : `${waiting.length} steps need you`}</span>
           <span style={{ flex: 1 }} />
           {reviewId && waiting.some((e) => e.kind === "approval") && <Button size="sm" kind="primary" onClick={review}>Review</Button>}

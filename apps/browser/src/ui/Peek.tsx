@@ -79,7 +79,7 @@ export function PeekBar({ tab }: { tab: Tab }) {
       const now = activeTab.peek();
       return !!now?.peek && now.id === tab.id && now.url === tab.url;
     }} />
-    <IconButton icon="split" label="Open preview in split pane" disabled={!canSplitFrom(parent, owners.value)} onClick={() => keep(true)} />
+    <IconButton icon="beside" label="Open preview in split pane" disabled={!canSplitFrom(parent, owners.value)} onClick={() => keep(true)} />
     <Button size="sm" icon="plus" onClick={() => keep(false)}>Keep tab</Button>
   </section>;
 }

@@ -141,7 +141,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend
   };
   // Nothing asked yet: one plain line under the heading says what will show here (only while idle, and only when the caller asks).
   if (s.history.length === 0 && !gone) return empty && s.phase === "off"
-    ? <><div class="hist-head"><span class="cap">Recent</span></div><p class="hist-empty faint">Nothing yet. Tap the microphone to ask something, and it shows up here.</p></>
+    ? <><div class="hist-head"><h2 class="cap">Recent</h2></div><p class="hist-empty faint">Nothing yet. Tap the microphone to ask something, and it shows up here.</p></>
     : null;
   // The newest row of the session that is still open: each of its turns has one ("h4", then "h4.1").
   const openId = s.phase === "off" ? "" : s.history.find((h) => h.id === historyId(s.n) || h.id.startsWith(`${historyId(s.n)}.`))?.id;
@@ -166,7 +166,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   return (
     <>
-      <div class="hist-head"><span class="cap">Recent{list.length > 1 && <span class="faint num" title={`${list.length} recent requests`}> · {list.length}</span>}</span><LinkButton onClick={onOpenAgent}>Open Agent</LinkButton></div>
+      <div class="hist-head"><h2 class="cap">Recent{list.length > 1 && <span class="faint num" title={`${list.length} recent requests`}> · {list.length}</span>}</h2><LinkButton onClick={onOpenAgent}>Open Agent</LinkButton></div>
       {offer && onKeepFix && <FixOffer key={`${offer.from} ${offer.to}`} fix={offer} onKeep={onKeepFix} onClose={(words) => { setOffer(null); setMsg(words); if (rows[0]) focusIn(rows[0].id, ".hist-more button"); }} />}
       {many && (
         <div class="hist-find">

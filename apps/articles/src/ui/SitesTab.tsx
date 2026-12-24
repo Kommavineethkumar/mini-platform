@@ -59,7 +59,7 @@ function Rename({ site, onClose, onSave }: { site: Site; onClose: () => void; on
   const [title, setTitle] = useState(site.title);
   const save = () => { const t = title.trim(); if (t) onSave(t); };
   return (
-    <Dialog title="Rename site" width={380} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!title.trim()} onClick={save}>Save name</Button></>}>
+    <Dialog title="Rename site" width={380} typed={[title]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!title.trim()} onClick={save}>Save name</Button></>}>
       <Field label="Name" value={title} onInput={setTitle} onEnter={save} autoFocus />
     </Dialog>
   );
@@ -79,7 +79,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
           <MenuItem icon="refresh" onClick={() => { close(); void store.checkSite(site); }}>Look for new posts</MenuItem>
           <MenuItem icon="globe" onClick={() => { close(); void openAddress(site.home); }}>Open the site</MenuItem>
           <MenuItem icon="edit" onClick={() => { close(); setRenaming(true); }}>Rename</MenuItem>
-          <MenuItem icon="search" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>
+          <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { close(); onBack(); void store.unfollow(site); }}>Unfollow</MenuItem>
         </>}</MoreMenu>

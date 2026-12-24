@@ -2020,6 +2020,10 @@ impl EventHub {
         self.publish_about_message("message.reacted", d);
     }
 
+    /// `message.pinned`: what a conversation keeps at its top changed. It says which message went up or down.
+    pub fn publish_message_pinned(&self, d: MessageDraft) {
+        self.publish_about_message("message.pinned", d);
+    }
     /// `message.changed`: its author corrected a message or took it back. It says which message, not what it says now. The
     /// old words also leave the log: whoever replays its `message.created` is told to read the message, as for a long one.
     pub fn publish_message_changed(&self, d: MessageDraft) {

@@ -2,8 +2,8 @@
 // Widget are made here from the starter blueprints, as a project of their own; the one open now is kept. An add-on and a theme are
 // not made in Builder, and the start says where they are made. A theme is made here: described, previewed, applied to Mini.
 import { useEffect, useState } from "preact/hooks";
-import { Banner, Field, Icon, Sheet } from "@mini/kit";
-import { BOARD_KIT, KINDS, LIVE_CARD, addonCommand, checkName, draftForKind, kindInfo, starterFor, type MakeKind } from "../core/kinds";
+import { Banner, Field, Icon, Select, Sheet } from "@mini/kit";
+import { BOARD_KIT, KINDS, LIVE_CARD, addonCommand, checkName, draftForKind, kindInfo, starterFor, startersFor, type MakeKind } from "../core/kinds";
 import { blueprint } from "../core/blueprints";
 import { uniqueId } from "../core/visual";
 import type { Draft } from "../core/types";
@@ -33,6 +33,9 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
 }) {
   const [kind, setKind] = useState<MakeKind | null>(null);
   const [name, setName] = useState("");
+  /** The template picked here; until then the one that fits the project open now. */
+  const [template, setTemplate] = useState<string | null>(null);
+  const from = kind === "app" || kind === "widget" ? starterFor(kind, template ?? draft.blueprint) : draft.blueprint;
   const [error, setError] = useState<string | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -59,7 +62,7 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
     if (checked.error) { setError(checked.error); return; }
     setBusy(true); setFailed(undefined);
     try {
-      const next = draftForKind(kind as "app" | "widget", checked.name, draft, uniqueId());
+      const next = draftForKind(kind as "app" | "widget", checked.name, { ...draft, blueprint: from }, uniqueId());
       if (await onCreate(next, draft)) onClose();
       else setFailed("The project changed while this was open. Close it and start again.");
     } catch (e) { setFailed((e as Error).message || "Could not create it."); }
@@ -73,7 +76,7 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
       <span class="grow" />
       <button type="button" class="btn" disabled={busy} onClick={() => { setKind(null); setError(undefined); setFailed(undefined); }}>Back</button>
       {made && <button type="button" class="btn primary" disabled={busy} onClick={() => void create()}>{busy ? "Creating…" : "Create"}</button>}
-      {!made && kind !== "livecard" && <button type="button" class={kind === "theme" ? "btn" : "btn primary"} onClick={onClose}>Done</button>}
+      {!made && kind !== "livecard" && <button type="button" class={kind === "addon" ? "btn primary" : "btn"} onClick={onClose}>Done</button>}
     </div>
   );
 
@@ -109,9 +112,10 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
               <div class="row-gap"><CopyButton text={() => addonCommand(name)} label="Copy the command" word="Copy command" /></div>
             </div>
           ) : (
-            <p class="muted small">
-              {kind === "widget" ? "A widget on its own, from" : "Starts from"} the {blueprint(starterFor(kind, draft.blueprint)).title} starter. It opens as a new project; what is open now is kept.
-            </p>
+            <>
+              <Select label="Template" value={from} options={startersFor(kind as "app" | "widget").map((b) => ({ value: b.id, label: b.title }))} onChange={setTemplate} />
+              <p class="muted small">{blueprint(from).tagline}. You can change everything later, and what is open now is kept.</p>
+            </>
           )}
           {failed && <Banner class="note" tone="warn" role="alert">{failed}</Banner>}
         </div>
