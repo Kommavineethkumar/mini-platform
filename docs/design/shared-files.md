@@ -15,6 +15,8 @@ Files, Labs switch `labsShelf` ("Labs: Shared files"), off by default. Code: `ap
   "Updated since you saved a copy".
 - View params: `{ shelf: true }` opens the list; `{ share: "<path in the workspace>" }` opens the dialog for that file and waits for
   the person's press. Neither ever shares by itself.
+- **Send to… > Share with your team** in other apps puts words here, Mini's **Search files** finds shared files too, and an agent can read
+  them: see "Words from other apps".
 
 Personal workspaces have no teammates, so none of it is there. People who can only look see the list, previews and comments, and can
 save a copy.
@@ -170,7 +172,9 @@ answer has the id of the file it names, and counts only when the same person wro
 - **Opening:** size, piece count and SHA-256 must match, or the copy is not shown and cannot be saved.
 
 The device keeps, in the app's own storage per workspace: which version of a share was looked at, which requests were on screen,
-which version was saved and where, which local file is behind each of the person's own shares, and which rooms still need clearing.
+which version was saved and where, which local file is behind each of the person's own shares, and which rooms still need clearing. Also who the person is in the team and what
+it is called, for Mini's search (`shelf:place:<scope>`), and which sent words were dealt with (`shelf:sent`, the last 30, a digest and never
+the words). Words that were sent have no local file, so the device notes none for them.
 
 ## Limits
 
@@ -179,6 +183,7 @@ which version was saved and where, which local file is behind each of the person
 ## Privacy and trust
 
 - What Mini is told about an open file is its share's id and name, which the workspace already sees.
+- Which app words came from, and the way back to them, is shown to the person who sent them and never written to a room.
 - Nothing about a file goes into a room before **Share file** is pressed. The folder is never sent, and the path behind a share stays in
   this device's storage.
 - Refused, also when another app asks: paths `policy.ts` blocks, anything hidden or inside a hidden folder, Trash, links to other files,
@@ -193,6 +198,11 @@ which version was saved and where, which local file is behind each of the person
 
 ## Known gaps
 
+- "Share with your team" is offered in every "Send to…" list, also where it can only say why it can't share, until the shell's `NEEDS` knows
+  about it. The way back to the sending app waits for the `shell.views` permission. See "Words from other apps".
+- Words shared this way have no file behind them, so they are not updated in place: to change them, share again or save a copy first.
+- Mini's search knows a shared file once this computer has seen the list with it, so one shared while Files was closed shows after Files
+  was open again.
 - The hash shows damage and mismatched pieces. It does not prove who wrote the bytes: anyone who can edit the workspace could write a new
   entry with a matching hash under their own name.
 - A display name is what the sharer's device said; the account id is what is checked.

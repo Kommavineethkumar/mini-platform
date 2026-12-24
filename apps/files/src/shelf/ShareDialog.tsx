@@ -40,9 +40,10 @@ export interface ShareDialogProps {
 function FirstLook({ text }: { text: string }) {
   const [all, setAll] = useState(false);
   const look = useMemo(() => lookAtWords(text, all), [text, all]);
+  const box = useRef<HTMLElement>(null);
   // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
-  return <div class="shelf-look"><section class="shelf-lines" aria-label="What it says" tabIndex={0}>{look.text}{(look.more || look.cut) && "…"}</section>
-    {look.more ? <button type="button" class="shelf-link" onClick={() => setAll(true)}>{look.lines > 1 ? `Show all ${plural(look.lines, "line")}` : "Show all of it"}</button>
+  return <div class="shelf-look"><section ref={box} class="shelf-lines" aria-label="What it says" tabIndex={0}>{look.text}{(look.more || look.cut) && "…"}</section>
+    {look.more ? <button type="button" class="shelf-link" onClick={() => { setAll(true); box.current?.focus({ preventScroll: true }); }}>{look.lines > 1 ? `Show all ${plural(look.lines, "line")}` : "Show all of it"}</button>
       : look.cut && <p class="shelf-quiet">Too long to show here in full. The whole text goes into the file.</p>}</div>;
 }
 

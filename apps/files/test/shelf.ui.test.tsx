@@ -1330,6 +1330,8 @@ it("shows the first lines of long words, then all of them", async () => {
   expect(share()?.textContent).not.toContain("From ");
   await press(button(share(), "Show all 40 lines"));
   expect(share()?.querySelector(".shelf-lines")?.textContent).toContain("line 40");
+  // The button is gone, so the keyboard is in the box it opened.
+  expect(document.activeElement).toBe(share()?.querySelector(".shelf-lines"));
 });
 
 // ------------------------------------------------------------------ "What changed", and what an agent can read

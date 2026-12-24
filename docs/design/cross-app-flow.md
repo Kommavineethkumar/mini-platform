@@ -290,6 +290,11 @@ the board's limits, and shown as text; a page has to be http or https, loses a n
 **Into Notes** (`share.text` with a `back`, `apps/notes/src/capture/capture.ts` `parseCapture`): it is that app's own thing, so it is kept as the text it
 is and not as a quote, and "From Board" on the sheet opens it there. The saved note says "via Board"; `back` is never kept in it.
 
+**Into Files** (`share.text` "Share with your team", `apps/files/src/shelf/sent.ts` `readWords`, Labs' Shared files): opens the share dialog with the
+words as a Markdown file, and shares nothing until the person presses **Share file**. Only `text`, `title` and `back` are read; the words stay whole and are
+shown as text. Which app they came from stays on this device. With the switch off, in a personal workspace, or for someone who may only look, it says why
+and offers to save the words as a file. See [Shared files](shared-files.md), "Words from other apps".
+
 ### Send a contacts file
 
 | Exit (file) | What is sent | To whom | What is left out | Test |
