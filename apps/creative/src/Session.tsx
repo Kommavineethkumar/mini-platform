@@ -87,6 +87,8 @@ import { AnswersProvider, CardAnswers, LaneOpen, startAnswer, useAnswers } from 
 import { CardTaskChip, CardTasksProvider, useCardTasks, type CardTasks, type CardTaskStep } from "./CardTask";
 import { CARD_GONE, takeLanding } from "./landing";
 import { useLanding, useLooked } from "./WaitingLine";
+import { ASK_TO_LOOK, CardLooks, SessionLooks, useAskToLook } from "./CardLooks";
+import { LooksProvider, useLooks } from "./useLooks";
 import { AboutChip, AboutDraftChip, AboutLab } from "./AboutChip";
 import { LanePicture } from "./EmptyPicture";
 import { FindCards } from "./FindCards";
@@ -558,10 +560,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const showMenu = (v: typeof menuView) => () => { switched.current = menuView; setMenuView(v); };
   // Its task on the Board (CardTask.tsx): open it or make one, read only while its menu is open.
   const taskStep = menu ? act.task(view) : null;
-  // What one card leads on to: its task on the Board, an app, or any other app.
+  const askToLook = useAskToLook(view.id);
+  // What one card leads on to: its task on the Board, and an app or any other app.
+  const taskRow = taskStep && <MenuItem icon={TASK_ICON} shortcut={KEYS.task.toUpperCase()} onClick={pick(taskStep.run)}>{taskStep.label}</MenuItem>;
   const leadsOn = (
     <>
-      {taskStep && <MenuItem icon={TASK_ICON} shortcut={KEYS.task.toUpperCase()} onClick={pick(taskStep.run)}>{taskStep.label}</MenuItem>}
       <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
       <MenuItem icon="send" onClick={pick(() => act.send(view))}>Send to…</MenuItem>
     </>
@@ -767,6 +770,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       <CardAnswers id={view.id} text={card.text} />
       {/* The task this card became (CardTask.tsx), and where it stands on the Board. */}
       <CardTaskChip id={view.id} />
+      {/* Who was asked to look at it, and what they said (CardLooks.tsx). */}
+      <CardLooks id={view.id} text={card.text} />
       {reactions && reactions.length > 0 && (
         <ul class="card-reacts" aria-label={`Reactions to ${short}`}>
           {reactions.map((r) => (
@@ -878,6 +883,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
           <MenuItem icon="left" onClick={showMenu("main")}><span ref={backRow}>Back</span></MenuItem>
           <MenuSep />
+          {choicesFor && taskRow}
           {leadsOn}
         </Popover>
       )}
@@ -903,8 +909,12 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
-          {/* With Card stacks (Labs) on, the menu is at its rows already: where the card can go waits behind one of them. */}
-          {choicesFor ? <MenuItem icon="send" onClick={showMenu("more")}><span ref={moreRow}>Use this card</span></MenuItem> : <><MenuSep />{leadsOn}</>}
+          {/* Where people share the session, or with Card stacks (Labs) on, the menu is at its ten rows already: where the card can go
+              waits behind one of them. */}
+          <MenuSep />
+          {askToLook && <MenuItem icon="user" onClick={pick(askToLook)}>{ASK_TO_LOOK}</MenuItem>}
+          {!choicesFor && taskRow}
+          {choicesFor || askToLook ? <MenuItem icon="send" onClick={showMenu("more")}><span ref={moreRow}>Use this card</span></MenuItem> : leadsOn}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
         </Popover>
@@ -2163,7 +2173,7 @@ function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly { id: 
     const now = r.get(id)?.value;
     if (now?.t !== "card") continue;
     const gone = removalOf(entries, id);
-    const answered = gone.some((o) => { const v = r.get(o.id)?.value; return v !== undefined && (v.t === "task" || (v.t !== "card" && "by" in v && v.by?.id !== me)); });
+    const answered = gone.some((o) => { const v = r.get(o.id)?.value; return v !== undefined && (v.t === "task" || v.t === "look" || (v.t !== "card" && "by" in v && v.by?.id !== me)); });
     if (answered || now.text !== card.text || now.lane !== card.lane || (now.label ?? null) !== (card.label ?? null)) kept++;
     else { ops.push(...gone); ids.push(id); }
   }
@@ -3156,6 +3166,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   });
   const cardTaskNow = useRef<CardTasks | null>(null);
   cardTaskNow.current = cardTasks.value;
+  // Asks to look (looks.ts): given down to the cards, and the dialog that asks someone.
+  const looks = useLooks({
+    room, entries, all: rs.entries, ready: ready && rs.room === room, me, readonly: rs.readOnly, unsent, keyOf: (look) => unsentKey(opening.session, `k:${look}`),
+    track, failed, offerUndo, dropUndo, said: setSaid, lost: (id, text, reason) => setDrafts((previous) => [...previous, { id, text, reason }]),
+    focus: (card) => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`)?.focus(),
+  });
   const draft = drafts[0];
   const showDraft = !!draft && !rs.readOnly && canCopy();
   // Being offline is one calm line at the top, yielding to anything that needs the person's attention more.
@@ -3624,11 +3640,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useLooked(ready ? room.scope.key : undefined, opening.session);
   const [landing] = useState(() => takeLanding(opening.session));
   const light = (id: string) => setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
-  useLanding({ to: landing, ready, board, narrow, showLane, lanesRef, light });
+  // A card may stand behind a search, or in a closed stack.
+  const uncover = (card: string | undefined) => { const top = card && stacks?.under.get(card); setFind(NO_FIND); if (top) setOpenStacks((was) => new Set(was).add(top)); };
+  useLanding({ to: landing, ready, board, narrow, showLane, lanesRef, light, before: () => { if (landing && "card" in landing) uncover(landing.card); } });
+  // The next card this person was asked to look at (looks.ts).
+  useLanding({ to: looks.to, ready, board, narrow, showLane, lanesRef, light, before: () => { if (looks.to && "card" in looks.to) uncover(looks.to.card); } });
   // A link to one card, from another app: found again behind a search or in a closed stack, or said to be gone.
   useLanding({
     to: land ?? null, ready, board, narrow, showLane, lanesRef, light,
-    before: () => { const top = land && stacks?.under.get(land.card); setFind(NO_FIND); if (top) setOpenStacks((was) => new Set(was).add(top)); },
+    before: () => uncover(land?.card),
     onDone: () => { if (land && room?.get(land.card)?.value.t !== "card") setNotice({ text: CARD_GONE, tone: "ok" }); onLanded?.(); },
   });
   const catchUpShown = catchUpOn && caught !== null && steps.length > 0;
@@ -3919,6 +3939,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     <AboutLab.Provider value={togetherOn}>
     <AnswersProvider value={answers}>
     <CardTasksProvider value={cardTasks.value}>
+    <LooksProvider value={looks.value}>
     <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
@@ -3970,6 +3991,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {copyable && <MenuItem icon="note" onClick={() => { setMenu(null); void putOnBoard(); }}>Put on a board</MenuItem>}
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canCopy() && <MenuItem icon={TASK_ICON} onClick={() => { setMenu(null); void addToTask(); }}>{ADD_TO_TASK}</MenuItem>}
+          {looks.value.ask && <MenuItem icon="user" onClick={() => { setMenu(null); looks.value.ask?.(null); }}>{ASK_TO_LOOK}</MenuItem>}
           {canRun && veiled && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
           {live && playOn && peers.some((p) => p.id !== me.id) && (
@@ -4068,6 +4090,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && catchUpShown && caught && (
         <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
       )}
+      {room && !loading && <SessionLooks />}
       {last.offer && !catchUpShown && <LastTimeLine last={last.offer} title={opening.title} onBring={bringLast} onClose={() => { last.close(); setSaid(""); }} />}
       {/* Catch me up (Labs, catchMeUp.ts): the story so far for someone who walks in late or looks away. */}
       {room && !loading && (
@@ -4155,6 +4178,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
     {cardTasks.dialog}
+    {looks.dialog}
+    </LooksProvider>
     </CardTasksProvider>
     </AnswersProvider>
     </AboutLab.Provider>

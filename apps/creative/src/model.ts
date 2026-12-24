@@ -6,6 +6,7 @@
 
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
+import { lookInPlace, lookProblem, LOOK_PREFIX, type Look } from "./lookItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
@@ -244,7 +245,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark | Look;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -296,6 +297,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "answer") return x.changed === undefined || x.changed === null || isChangedMark(x.changed) ? answerProblem(x) : "The answer's Builder mark cannot be read.";
   // The task a card became (cardTasks.ts).
   if (x.t === "task") return cardTaskProblem(x);
+  // Someone asked to look at a card or the session (looks.ts).
+  if (x.t === "look") return lookProblem(x);
   // Writing round (Labs; round.ts): when it starts and ends, and who started it.
   if (x.t === "round") return roundProblem(x);
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
@@ -415,6 +418,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A card's task lives at the one place that card has for it, and that place holds nothing else.
   if (((value as { t?: unknown }).t === "task") !== id.startsWith(CARD_TASK_PREFIX)) return id.startsWith(CARD_TASK_PREFIX) ? "This place holds the task a card became." : "A card's task has its own place in a session.";
   if ((value as { t?: unknown }).t === "task" && id !== cardTaskId((value as CardTask).card)) return "A card's task has its own place in a session.";
+  // An ask to look lives at the one place it has for that card and person, and those places hold nothing else.
+  if (((value as { t?: unknown }).t === "look") !== id.startsWith(LOOK_PREFIX) || (id.startsWith(LOOK_PREFIX) && !lookInPlace(id, value as Look))) return "An ask to look has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -532,17 +537,18 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** What goes with each card when it is deleted: its votes, its reactions, its answers, its place in a stack and its stack's name, by entry id. */
+/** What goes with each card when it is deleted: its votes, its reactions, its answers, the asks to look at it, its place in a stack and its stack's name, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task") {
-      let list = idx.get(e.value.card);
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || (e.value.t === "look" && e.value.card !== undefined)) {
+      const card = e.value.card as string;
+      let list = idx.get(card);
       if (!list) {
         list = [];
-        idx.set(e.value.card, list);
+        idx.set(card, list);
       }
       list.push(e.id);
     }
@@ -778,11 +784,11 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its answers, the link to its task, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
+    // Its votes, its answers, the asks to look at it, the link to its task, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "look") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 
