@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { ago, Button, Disclosure } from "@mini/kit";
 import { diffRows } from "../core/lineDiff";
-import { readable } from "../core/questions";
+import { readable, readableBoth } from "../core/questions";
 import { newsSaid, sinceWord, type Change } from "../core/pageSeen";
 import { PageSeen } from "../seenPages";
 import type { TeamAccess } from "../services";
@@ -128,9 +128,10 @@ function Compared({ before, source, mine, who, onPutBack }: SnippetProps & { bef
   // What the person looks at stays as it is until they ask for newer words, so that nothing changes under a press. Their own come in at once.
   const [look, setLook] = useState(source), now = mine ? source : look;
   useEffect(() => { if (mine) setLook(source); }, [mine, source]);
+  const [was, is] = readableBoth(before, now);
   return (
     <div class="sf-pin">
-      <LineDiff before={readable(before)} now={readable(now)} label="Before and now" />
+      <LineDiff before={was} now={is} label="Before and now" />
       {now !== source ? <p class="sf-muted" role="status"><bdi>{who}</bdi> changed it again. <Button size="sm" onClick={() => setLook(source)}>Show the newest</Button></p>
         : onPutBack && <Button size="sm" onClick={() => onPutBack(now)}>Put this back</Button>}
     </div>

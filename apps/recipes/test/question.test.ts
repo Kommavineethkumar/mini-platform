@@ -155,7 +155,7 @@ describe("a run by hand", () => {
   });
   it("asks nothing when there is nothing to choose from, and stops plainly when there is no list", async () => {
     const none = world(recipe([LIST, WHICH, SAVE]), { answer: () => ({ notebooks: [] }) });
-    expect(await none.run()).toMatchObject({ status: "ok", summary: "Nothing to do: step 1 found nothing to choose from", steps: [{}, { quiet: true }, { quiet: true }] });
+    expect(await none.run()).toMatchObject({ status: "ok", summary: "Nothing to do: “Find notebooks” found nothing to choose from", steps: [{}, { quiet: true }, { quiet: true }] });
     const bad = world(recipe([LIST, WHICH, SAVE]), { answer: () => ({ other: 1 }) });
     expect(await bad.run()).toMatchObject({ status: "partial", steps: [{}, { status: "error", error: expect.stringContaining("no list to choose from") }] });
     const many = world(recipe([LIST, WHICH]), { answer: () => ({ notebooks: Array.from({ length: MAX_CHOICES + 5 }, (_, i) => `Book ${i}`) }) });

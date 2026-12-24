@@ -4,6 +4,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput, parseKeptSubject } from "@mini/sdk/kept";
+import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
 import { DINNERS, dinnerProblem, type DinnersValue } from "./dinners";
@@ -16,7 +17,7 @@ import { type TeamAnswer, teamAnswer, teamDates, teamSection, teamToBuy, teamTon
 import { tripProblem, TRIPS, type TripValue } from "./trips";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 
-import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
+import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, minutesText, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
 import { type GroupId, GROUPS, groupName, isGroup } from "./food";
 import { addPart, imports, PART_MAX, takeBackImport } from "./importRun";
 import { dinnerDates, everyDay } from "./forSchedule";
@@ -79,6 +80,7 @@ export type Actions = {
   "cookbook.kept.list.v1": { input: KeptListInput; output: KeptList };
   "cookbook.kept.about.v1": { input: KeptAboutInput; output: KeptAbout };
   "cookbook.dates.list.v1": { input: DatesInput; output: DatesList };
+  "cookbook.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "cookbook.page.links.v1": { input: Record<string, never>; output: PageLinks };
   "cookbook.launcher.dishes.v1": { input: { query?: string }; output: LauncherAnswer };
   "cookbook.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
@@ -563,6 +565,12 @@ export default defineWorker<Actions>({
     const range = parseDatesInput(input);
     const [s, team] = await Promise.all([read(ctx, { days: everyDay(range) }), besides(teamDinners(ctx, today()))]);
     return { icon: "bookmark", dates: datesInRange([...dinnerDates(inOrder(Object.values(s.meals)).map((m) => mealOut(m, s.rows, {}))), ...(team ? teamDates(team) : [])], range) };
+  },
+
+  // An assistant gets the same as the person: "Find dishes" gives it every dish too.
+  async "cookbook.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    return linkedItems(input, [...(await read(ctx)).rows.values()].map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Dish", ...(r.minutes ? { detail: minutesText(r.minutes) } : {}) })));
   },
 
   async "cookbook.team.v1"(_input, ctx) {

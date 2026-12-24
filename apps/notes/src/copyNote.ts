@@ -18,8 +18,10 @@ export function copyAsk(input: Partial<CopyInput> | undefined): CopyAsk {
   return { add: add.trim(), todos };
 }
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const DAY_AT_END = /\s+\d{4}-\d{2}-\d{2}$/;
+/** A day as a file name or a recipe has it: "2026-12-24" or "24 December 2026". */
+const A_DAY = String.raw`(?:\d{4}-\d{2}-\d{2}|\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4})`;
+const DAY = new RegExp(`^${A_DAY}$`);
+const DAY_AT_END = new RegExp(`\\s+${A_DAY}$`);
 
 /** The first line with words added after its own. A date takes the place of the date a copy before it was given. */
 function titled(text: string, add: string): string {
