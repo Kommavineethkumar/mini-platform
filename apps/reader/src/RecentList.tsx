@@ -18,7 +18,7 @@ export function RecentList({ docs, onOpen, onRemove }: { docs: readonly DocRecor
   return (
     <ul class="recent" ref={list}>{docs.map((d, i) => <li key={d.path}>
       <button type="button" class="ropen" title={d.path} onClick={() => onOpen(d.path)}>
-        <span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span>
+        <span class="doc-badge" aria-hidden="true"><Icon name="doc" size={16} /></span>
         <span class="rbody"><span class="rt">{d.title}</span><span class="rm">Page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span>
       </button>
       {onRemove && <span class="rgone"><IconButton icon="x" size={14} label={`Remove ${d.title} from this list`} title="Remove from this list" onClick={() => remove(d, i)} /></span>}
