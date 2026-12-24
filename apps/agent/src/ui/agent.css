@@ -1006,6 +1006,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .md-math i { padding-inline-end: .04em; }
 .md-math-block { margin: var(--sp-25) var(--sp-5); font-size: var(--fs-lg); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .md-kbd { padding: 1px var(--sp-1); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair3), inset 0 -1px 0 var(--hair3); font: inherit; font-size: var(--fs-sm); }
+.md-terms { margin: 0 0 var(--sp-2); }
+.md-terms dt { font-weight: var(--fw-semibold); }
+.md-terms dd { margin: 0 0 var(--sp-1); padding-inline-start: var(--sp-4); }
 .md-quote { margin: var(--sp-2) 0; padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); border-left: 2px solid var(--hair2); color: var(--ink2); }
 .md-hr { height: 1px; margin: var(--sp-35) 0; border: 0; background: var(--hair); }
 .md-task { display: flex; align-items: flex-start; gap: var(--sp-2); list-style: none; }
