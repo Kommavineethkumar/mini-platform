@@ -31,6 +31,7 @@ import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
 import { AnswerNext } from "./AnswerNext";
 import { MessageMenu } from "./MessageMenu";
+import { waitingSkills } from "../core/skillChoices";
 import { makeRoutine } from "./routineFromChat";
 import { justSent, useSentMotion, useThreadSettle } from "./motion";
 import { DeleteConfirm } from "./DeleteConfirm";
@@ -1259,6 +1260,7 @@ export function Chat({ c }: { c: Controller }) {
   // Playbooks are saved in a project: outside one they can only be read about, so they wait with the rarer rows.
   const inProject = !!c.mini.context?.project || !!team.door?.scope.projectId;
   const playbooks: BarItem = { icon: "book", label: "Playbooks", on: page === "playbooks", onPick: () => togglePage("playbooks") };
+  const skillsToRead = waitingSkills(s.skills ?? []).length;
   const moreItems: BarItem[] = [
     ...(pause ? [{ icon: runPauseWords[pause.kind].icon, label: runPauseWords[pause.kind].label, onPick: () => pickRunPause(c, pause) }] : []),
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
@@ -1266,6 +1268,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }, { icon: "pin", label: "Team prompts", onPick: () => team.door?.prompts() }, { icon: "doc", label: "Team guidelines", onPick: () => team.door?.guide() }] : []),
     ...(inProject ? [playbooks] : []),
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
+    { icon: "wand", label: skillsToRead ? `Skills (${skillsToRead} to read)` : "Skills", on: s.skillsSheet.open, onPick: () => void c.openSkills() },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
     ...(c.hooks ? [{ icon: "shield", label: "Automatic checks", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
     ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),

@@ -48,8 +48,22 @@ describe("the prompt block", () => {
   it("caps how many it lists and how long each description is", () => {
     const many = Array.from({ length: 80 }, (_, i) => sk(`s${i}`, "d".repeat(500)));
     const lines = skillsBlock(many).split("\n").filter((l) => l.startsWith("- "));
-    expect(lines).toHaveLength(40);
-    expect(lines[0].length).toBeLessThan(230);
+    // Every one is named; what they say shares one budget, so eighty cost about what a dozen in full do.
+    expect(lines).toHaveLength(80);
+    expect(lines.join("\n").length).toBeLessThan(80 * 50);
+    expect(skillsBlock([sk("one", "d".repeat(500))]).split("\n").pop()?.length).toBe("- one: ".length + 200);
+    expect(skillsBlock(Array.from({ length: 130 }, (_, i) => sk(`s${i}`))).split("\n").filter((l) => l.startsWith("- "))).toHaveLength(100);
+  });
+
+  it("cuts what a skill says at a word, the same way every time", () => {
+    const many = Array.from({ length: 60 }, (_, i) => sk(`s${i}`, `Sorts the inbox by sender and flags number ${i} when it needs a reply from you today`));
+    const block = skillsBlock(many);
+    expect(block).toContain("- s0: Sorts the inbox by sender and flags\n");
+    expect(skillsBlock(many)).toBe(block);
+  });
+
+  it("says who saves a skill, so the model never claims it did", () => {
+    expect(skillsBlock([sk("one", "x")])).toContain("Only the person saves a skill.");
   });
 });
 
@@ -135,6 +149,7 @@ describe("agent.skill.read.v1", () => {
   const ctx = (body: unknown) => ({
     settings: {},
     async cap(cap: string, op: string, args: any) {
+      if (cap === "actions.invoke" && op === "skills") return { skills: [body] };
       if (cap === "actions.invoke" && op === "skill") {
         if (args.id === "triage" || args.id === "profile:triage") return body;
         throw Object.assign(new Error("No such skill."), { code: "not_found" });

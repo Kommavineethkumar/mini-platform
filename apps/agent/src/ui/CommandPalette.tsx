@@ -6,6 +6,7 @@ import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES, savedWords } from "../core/templates";
 import { sourceLabel, usable } from "../core/skills";
+import { SAVE_AS_SKILL } from "./MessageMenu";
 import { streamOn } from "../core/stream/gate";
 import { readLook } from "../core/look";
 import { nightCrewOn } from "../core/nightcrew";
@@ -214,7 +215,8 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
   }
   // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.
-  out.push({ id: "skills.browse", label: "Browse skills", group: "Skills", icon: "wand", sub: "Try a skill on the page you're viewing", words: "skills try gallery browse edit change customise customize reset", run: () => void c.openSkills() });
+  out.push({ id: "skills.browse", label: "Browse skills", group: "Skills", icon: "wand", sub: "Try, read, change or turn off a skill", words: "skills try gallery browse edit change customise customize reset read turn off remove delete", run: () => void c.openSkills() });
+  if (c.canSaveChatSkill?.()) out.push({ id: "skills.save", label: SAVE_AS_SKILL, group: "Skills", icon: "wand", sub: "Keeps how you wanted this chat's task done, to use again", words: "save skill reuse again teach learn", run: () => void c.saveChatAsSkill() });
   for (const sk of usable(s.skills ?? [])) {
     out.push({ id: `skill.${sk.name}`, label: `Skill: /${sk.name}`, group: "Skills", icon: "wand", sub: [sk.description.replace(/\s+/g, " ").trim().slice(0, 140), `from ${sourceLabel(sk.source, sk.scope)}`].filter(Boolean).join(" · "), words: "skill run slash",
       run: () => { const r = c.startSkill(sk.name); if (!r.ok) c.set({ error: r.reason }); } });
