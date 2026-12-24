@@ -80,3 +80,8 @@ export function toolNameWords(name: string): string {
   const words = name.replace(/[_.-]+v\d+$/i, "").replace(/[_.-]+/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
 }
+
+/** A step's title in words. A run recorded before the loop titled its own tools' steps holds the bare tool name ("todo"), with no action. */
+export function stepTitleWords(step: { kind?: string; action?: string; title: string }): string {
+  return step.kind === "tool" && !step.action ? toolNameWords(step.title) : step.title;
+}
