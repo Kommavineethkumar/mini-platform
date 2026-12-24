@@ -2010,8 +2010,8 @@ export function App() {
       ...askRow(file, () => edit ? currentDraft.current : rawText(preview), unsaved),
       ...(sendable ? [{ key: "send-file", label: SEND_TO, icon: "send" as const, onSelect: () => void sendFile(file) }] : []),
     ];
+    const copyTo: MoreRow = { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", file) };
     const change = [
-      { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", file) },
       { key: "move-file", label: "Move to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", file) },
     ];
     const groups = (name: MoreRow[], twin: MoreRow[]): MoreRow[][] => [go, [
@@ -2023,9 +2023,10 @@ export function App() {
     ], [...twin, ...change], [
       { key: "trash-file", label: "Move to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(file) },
     ]];
-    // All of it while it fits; else the two rarer ones wait behind "More…".
-    const all = groups([copyName], [duplicate]);
-    return roomFor(0, all, false) ? { groups: all, extra: [] } : { groups: groups([], []), extra: [copyName, duplicate] };
+    // All of it while it fits; else the rarer ones wait behind "More…", the other way to copy too when "Send to…" is there.
+    const all = groups([copyName], [duplicate, copyTo]);
+    if (roomFor(0, all, false)) return { groups: all, extra: [] };
+    return sendable ? { groups: groups([], []), extra: [copyName, duplicate, copyTo] } : { groups: groups([], [copyTo]), extra: [copyName, duplicate] };
   };
   const crumbs = <>{path && <IconButton icon="left" label="Go to parent folder" onClick={(e) => {
     // The button goes away at the workspace root; keep focus on the bar instead of dropping it to the page.
