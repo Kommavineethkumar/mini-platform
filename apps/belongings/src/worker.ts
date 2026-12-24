@@ -103,6 +103,23 @@ async function currencyIn(ctx: WorkerCtx): Promise<{ code: string; decided: bool
 /** What changes together with a thing: its pictures, and what waits in the bin. */
 interface Beside { entries?: Record<string, unknown>; deleteKeys?: string[] }
 
+/** The one field of a stored thing, read by itself. */
+const readField = (k: string, v: unknown): unknown => (readThing({ id: "x", name: "x", [k]: v }) as unknown as Record<string, unknown> | null)?.[k];
+/** A changed thing as it is written over `kept`. What the change left alone stays as it stands there, whether or not it can be read,
+ *  and so does one photo or loan that cannot be. When none of them can be, they are left as they are, and the person is told. */
+function toStore(kept: unknown, before: Thing, after: Thing): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...after }, was = before as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(kept as Record<string, unknown>)) {
+    if (v === undefined || v === null) continue;
+    if (JSON.stringify(was[k]) === JSON.stringify(out[k])) out[k] = v;
+    else if (k === "photos" || k === "past") {
+      if (!Array.isArray(v)) throw problem(`${k === "photos" ? `The photos of ${quoted(before.name)}` : `Who had ${quoted(before.name)} before`} could not be read. Nothing was changed, and what was kept is still there. An update of Belongings, or a backup, may bring it back.`, "conflict");
+      out[k] = [...after[k], ...v.filter((x) => !(readField(k, [x]) as unknown[]).length)];
+    }
+  }
+  return out;
+}
+
 /** Changes one record as it is now. Someone else changing it in the same moment means reading it again, never overwriting them. */
 async function change(ctx: WorkerCtx, id: unknown, make: (t: Thing) => Thing | Promise<[Thing, Beside]>): Promise<{ before: Thing; after: Thing }> {
   const key = THING + String(id);
@@ -111,7 +128,7 @@ async function change(ctx: WorkerCtx, id: unknown, make: (t: Thing) => Thing | P
     if (!before) throw notThere();
     const made = await make(before);
     const [after, beside] = Array.isArray(made) ? made : [made, {}];
-    const r = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [key]: { present: true, value } }, entries: { ...beside.entries, [key]: after }, deleteKeys: beside.deleteKeys ?? [] });
+    const r = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [key]: { present: true, value } }, entries: { ...beside.entries, [key]: toStore(value, before, after) }, deleteKeys: beside.deleteKeys ?? [] });
     if (r.swapped) return { before, after };
   }
   throw busy();
@@ -245,7 +262,7 @@ export default defineWorker<Actions>({
     if (!thing) throw notThere();
     await sweep(ctx);
     // In one step: a thing is never in neither place. Its pictures stay where they are until the bin is emptied.
-    const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [THING + id]: { present: true, value } }, entries: { [binKey(id)]: { v: 1, on: today(), thing } satisfies Bin }, deleteKeys: [THING + id] });
+    const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [THING + id]: { present: true, value } }, entries: { [binKey(id)]: { v: 1, on: today(), thing: value } }, deleteKeys: [THING + id] });
     if (!swapped) throw busy();
     return { name: thing.name, undo: { action: "belongings.restore.v1", input: { id }, title: `Bring back ${quoted(thing.name)}` } };
   },
@@ -311,7 +328,8 @@ export default defineWorker<Actions>({
     const { things, cuts } = await readBin(ctx);
     const thing = things.find((b) => b.thing.id === input?.id)?.thing, cut = cuts.find((c) => c.photo === input?.id);
     if (thing) {
-      await ctx.cap("storage.kv", "compareExchangeMany", { checks: {}, entries: { [THING + thing.id]: thing }, deleteKeys: [binKey(thing.id)] });
+      const kept = (await get(ctx, binKey(thing.id))) as Bin | null;
+      await ctx.cap("storage.kv", "compareExchangeMany", { checks: {}, entries: { [THING + thing.id]: kept?.thing ?? thing }, deleteKeys: [binKey(thing.id)] });
       return { name: thing.name };
     }
     if (!cut) throw problem("That was deleted for good, or is already back.", "not_found");
