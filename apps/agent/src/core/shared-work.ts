@@ -5,7 +5,7 @@
 //   - an outside agent (Codex, Claude Code) edits files without telling Mini, so it changes things alone.
 // One of these exists per run a person started. It wraps that run's platform once and tells the helpers apart by the run
 // id every call carries, so the loop needs no code of its own for it. With no helper started it does nothing.
-import { contentOf } from "./snapshots";
+import { fileTextOf } from "./snapshots";
 import type { AgentPlatform, InvokeResponse } from "./types";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -184,7 +184,7 @@ export class SharedWork {
 
   /** The file as it is now, read just before the write: a command another helper ran may have changed it unseen. */
   private compare(by: string, action: string, input: unknown, output: unknown): void {
-    const text = contentOf(output), key = touched(action, input)[0];
+    const text = fileTextOf(output), key = touched(action, input)[0];
     if (text === undefined || !key) return;
     const seen = this.looks.get(by)?.find((l) => same(l.key, key));
     if (seen?.text === undefined || seen.text === text) return;
@@ -210,7 +210,7 @@ export class SharedWork {
     }, invoke: async (action, input, task, mode, context, extra, signal) => {
       const { beforeWrite, ...rest } = extra ?? {};
       const send = () => p.invoke(action, input, task, mode, context, Object.keys(rest).length ? rest : undefined, signal);
-      if (!this.busy) return send();
+      if (!this.busy || !task) return send();
       if (beforeWrite) {
         const res = await send();
         if (res.status === "ok") this.compare(task, action, input, res.output);
@@ -225,7 +225,7 @@ export class SharedWork {
           const keys = touched(action, input);
           // Only a read of the whole text can be compared later; one with a range or a limit cannot.
           const whole = keys.length === 1 && isRecord(input) && Object.keys(input).length === 1;
-          for (const key of keys) this.look(task, key, at, whole ? contentOf(res.output) : undefined);
+          for (const key of keys) this.look(task, key, at, whole ? fileTextOf(res.output) : undefined);
         }
         return res;
       }

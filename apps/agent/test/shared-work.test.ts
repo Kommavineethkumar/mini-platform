@@ -8,7 +8,7 @@ import { AgentStore } from "../src/core/store";
 import type { AgentPlatform, CompleteRequest, ContentBlock, ModelChunk } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
-const ACTIONS = () => [action("editor.read.v1", "none", "editor"), action("editor.write.v1", "local", "editor"), action("files.trash.v1", "local", "files"), action("platform.command.run.v1", "external", "platform"), action("browser.read.v1", "none", "browser"), action("notes.get.v1", "none", "notes"), action("notes.update.v1", "local", "notes")];
+const ACTIONS = () => [action("editor.read.v1", "none", "editor"), action("editor.write.v1", "local", "editor"), action("files.read.v1", "none", "files"), action("files.write.v1", "local", "files"), action("files.trash.v1", "local", "files"), action("platform.command.run.v1", "external", "platform"), action("browser.read.v1", "none", "browser"), action("notes.get.v1", "none", "notes"), action("notes.update.v1", "local", "notes")];
 
 function must<T>(v: T | null | undefined): T {
   if (v === null || v === undefined) throw new Error("Expected a value");
@@ -94,6 +94,17 @@ describe("two helpers in one folder", () => {
     for (const path of ["a.ts", "b.ts"]) await w.invoke("editor.read.v1", { path }, "b", undefined, undefined, { beforeWrite: true });
     await expect(write(w, "b", "a.ts", "two")).rejects.toMatchObject({ code: "changed_meanwhile" });
     await write(w, "b", "b.ts", "two");
+  });
+
+  it("sees it in a file read and written through Files too, whose reads come as a preview", async () => {
+    const { p, w } = await folder({});
+    let said = "one";
+    p.invokeImpl = async (a) => ({ status: "ok", output: a === "files.read.v1" ? { path: "a.md", preview: { kind: "markdown", content: said } } : { ok: true } });
+    await w.invoke("files.read.v1", { path: "a.md" }, "b");
+    await w.invoke("platform.command.run.v1", { command: "format" }, "a");
+    said = "ONE";
+    await w.invoke("files.read.v1", { path: "a.md" }, "b", undefined, undefined, { beforeWrite: true });
+    await expect(w.invoke("files.write.v1", { path: "a.md", content: "two" }, "b")).rejects.toMatchObject({ code: "changed_meanwhile" });
   });
 
   it("does not let one take away a folder the other is working in", async () => {
