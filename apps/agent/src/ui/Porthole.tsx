@@ -187,7 +187,9 @@ export const STOP_RETRY_MS = 8000;
 
 /** The card, or `fallback` when there is no run to show. `c.stop()` is the only thing it does to the run. */
 export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fallback?: ComponentChildren }) {
-  const [now, setNow] = useState(() => Date.now());
+  // Keep the clock current on every paint, including a chat reached after an idle visit.
+  const [, tick] = useState(0);
+  const now = Date.now();
   const run = cardRun(s, now);
   const phase = run ? phaseOf(run) : undefined;
   const live = !!phase && isLive(phase);
@@ -197,7 +199,7 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
   const [stopping, setStopping] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (!run) return;
-    const t = setInterval(() => setNow(Date.now()), live ? 1000 : 30_000);
+    const t = setInterval(() => tick((n) => n + 1), live ? 1000 : 30_000);
     return () => clearInterval(t);
   }, [run?.id, live]);
   // A Stop that did not end the run (it is still going after a while) can be pressed again.

@@ -22,6 +22,12 @@ export function SteerAsk({ text, onPick, onCancel }: { text: string; onPick: (ho
   const buttons = () => Array.from(box.current?.querySelectorAll<HTMLButtonElement>("button.ag-steer-ask-pick") ?? []);
   useEffect(() => { buttons()[0]?.focus(); }, []);
   const onKeyDown = (e: KeyboardEvent) => {
+    // Finishing an IME composition is not a choice to send or cancel a message.
+    // Prevent Enter/Space from activating a focused button while the IME owns the key.
+    if (e.isComposing || e.keyCode === 229) {
+      if (e.key === "Enter" || e.key === " ") e.preventDefault();
+      return;
+    }
     // The Enter that opened this choice may still be held: a repeat never picks for the person.
     if (e.repeat && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return; }
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(onCancel); return; }

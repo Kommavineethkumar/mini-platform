@@ -34,19 +34,23 @@ function TrailMark({ t, i }: { t: HandsTarget; i: number }) {
 }
 
 /** Grab: pause the run the way the control bar's Pause does, then say so by the cursor. */
-export async function grabCursor(tab: Tab, labsOn = handsOn.value): Promise<boolean> {
-  if (grabOutcome({ labsOn, agent: tab.agent, control: tab.control, paused: tab.paused }) !== "pause") return false;
-  markGrabbed(tab.id);
+async function grabWithRetirement(tab: Tab, labsOn = handsOn.value): Promise<(() => void) | undefined> {
+  if (grabOutcome({ labsOn, agent: tab.agent, control: tab.control, paused: tab.paused }) !== "pause") return undefined;
+  const retire = markGrabbed(tab.id);
   await pauseAgent(tab.id);
-  return true;
+  return retire;
+}
+
+export async function grabCursor(tab: Tab, labsOn = handsOn.value): Promise<boolean> {
+  return (await grabWithRetirement(tab, labsOn)) !== undefined;
 }
 
 // A press on the cursor of a page the engine draws in place (native pages, `overlayGrab`) grabs the same way; the engine draws
-// the hint there, so the record of the grab goes after the same moment.
+// the hint there, so the record of this grab goes after the same moment, never a newer grab's record.
 setGrabHandler(async (tab) => {
-  const done = await grabCursor(tab);
-  if (done) setTimeout(() => forgetGrab(tab.id), HINT_MS);
-  return done;
+  const retire = await grabWithRetirement(tab);
+  if (retire) setTimeout(retire, HINT_MS);
+  return retire !== undefined;
 });
 
 export function HandsLayer({ tab, wvId, pauseActions }: { tab: Tab; wvId: string; pauseActions?: RefObject<HTMLDivElement> }) {

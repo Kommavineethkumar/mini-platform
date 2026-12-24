@@ -109,6 +109,45 @@ describe("with the switch on", () => {
     expect(revived).toBeNull();
   });
 
+  it("retires only the native-overlay grab whose hint timer expired", async () => {
+    vi.useFakeTimers();
+    const first = Date.now();
+    expect(await H.runGrab(tab())).toBe(true);
+    expect(H.grabbedAt.value.ag).toBe(first);
+    vi.advanceTimersByTime(HINT_MS / 2);
+    const second = Date.now();
+    // The next driving metadata represents a resumed tab. pauseAgent is just the local recorder.
+    expect(await H.runGrab(tab())).toBe(true);
+    expect(H.grabbedAt.value.ag).toBe(second);
+    vi.advanceTimersByTime(HINT_MS / 2);
+    expect(H.grabbedAt.value.ag, "the earlier expiry does not erase the new hint").toBe(second);
+    vi.advanceTimersByTime(HINT_MS / 2);
+    expect(H.grabbedAt.value.ag, "the new hint still expires").toBeUndefined();
+    expect(pauseAgent.mock.calls).toEqual([["ag"], ["ag"]]);
+  });
+
+  it("an expired overlay timer cannot remove a fresh same-clock grab after Off and On", async () => {
+    vi.useFakeTimers();
+    const at = Date.now();
+    expect(await H.runGrab(tab())).toBe(true);
+    settings.value = { ...DEFAULT_SETTINGS, labsHands: false };
+    expect(H.grabbedAt.value.ag).toBeUndefined();
+    expect(await H.runGrab(tab())).toBe(false);
+    settings.value = { ...DEFAULT_SETTINGS, labsHands: true };
+    // A different receipt can have the same clock timestamp; the fake second pause is still awaiting a receipt.
+    let confirm!: () => void;
+    pauseAgent.mockImplementationOnce(() => new Promise<void>(resolve => { confirm = resolve; }));
+    const next = H.runGrab(tab());
+    expect(H.grabbedAt.value.ag).toBe(at);
+    vi.advanceTimersByTime(HINT_MS);
+    expect(H.grabbedAt.value.ag, "the retired timer cannot remove its replacement").toBe(at);
+    confirm();
+    expect(await next).toBe(true);
+    vi.advanceTimersByTime(HINT_MS);
+    expect(H.grabbedAt.value.ag).toBeUndefined();
+    expect(pauseAgent.mock.calls).toEqual([["ag"], ["ag"]]);
+  });
+
   it("shows no hint when the person took over rather than pausing", async () => {
     walk([50, 60]);
     H.markGrabbed("ag");

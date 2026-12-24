@@ -47,7 +47,8 @@ export interface HighlightNote {
 }
 
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
-const PAGE_HEAD = /^\s{0,3}##\s+(.+?)\s*#*\s*$/;
+// Browser writes the page title verbatim after ##; trailing # belongs to that title (C#, F#).
+const PAGE_HEAD = /^\s{0,3}##\s+(.+?)\s*$/;
 const MARK = new RegExp(`^(${Object.values(NOTE_MARKS).join("|")})\\uFE0F?(?:\\s+|$)`, "u");
 const colorOfMark = (m: string): HighlightColor | undefined => HIGHLIGHT_COLORS.find((c) => NOTE_MARKS[c] === m);
 
