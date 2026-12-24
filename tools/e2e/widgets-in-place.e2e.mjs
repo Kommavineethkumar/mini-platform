@@ -126,7 +126,7 @@ try {
     await thereAndBack("dev.mini.teamboard", "my-open", "Send the invoice", "Start", (r) => assert.equal(r.subtitle, "Doing"));
     const day = (n) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
     await type(await read("dev.mini.notes", "todos"), `Pay the plumber ${day(-3)}`);
-    await thereAndBack("dev.mini.notes", "todos", "Pay the plumber", "Move to tomorrow", (r) => assert.match(r.subtitle, /^Tomorrow/));
+    await thereAndBack("dev.mini.notes", "todos", "Pay the plumber", "Move to tomorrow", (r) => assert.match(r.subtitle, /^Due tomorrow/));
     await press({ id: "chores.add.v1", input: { name: "Water the plants", rhythm: "1 week", lastDone: day(-9) } });
     await thereAndBack("dev.mini.chores", "due", "Water the plants", "Put off a day", (r) => assert.match(r.subtitle, /^Put off to/));
     await thereAndBack("dev.mini.habits", "today", "Stretch", "Skip today", (r) => assert.equal(r.badge, "Skipped"));
