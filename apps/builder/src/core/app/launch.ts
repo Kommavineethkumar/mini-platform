@@ -10,7 +10,7 @@
 // text is the person's, or a file's, or another app's: it is cut and cleaned until Mini takes every row (sdk/types/launcher.ts).
 // Pure: no DOM, no Preact.
 import type { recordWords } from "./openRecord";
-import { type AppRecord, type kvRecordStore, type RecordWorkerConfig, type recordTools, type TableField, type TableSpec } from "./records";
+import type { AppRecord, kvRecordStore, RecordWorkerConfig, recordTools, TableField, TableSpec } from "./records";
 
 export const LAUNCH_LIMITS = {
   /** Commands of one app; the other tables are reached through "Search everything". */

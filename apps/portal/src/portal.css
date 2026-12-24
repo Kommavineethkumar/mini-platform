@@ -43,6 +43,9 @@
   border-radius: var(--c-btn-r, var(--pt-btn-radius));
   font-weight: var(--pt-btn-weight);
 }
+/* That border is the button's one edge: the kit's ring stays off it. */
+.portal-page .btn:not(.sm, .lg, .mini-linkbtn, .primary, .danger, .ghost) { box-shadow: var(--c-btn-sh, none); }
+.portal-page .btn:not(.sm, .lg, .mini-linkbtn, .primary, .danger, .ghost):hover:not(:disabled) { border-color: var(--hair3); box-shadow: var(--c-btn-hov-sh, none); }
 .portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm, .lg, .mini-linkbtn) { border-color: transparent; }
 .portal-page .chip, .adm-queue .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x, var(--sp-25)); }
 /* Table heads speak in sentence case at the small step: not mono, not uppercase, not tracked out. */
