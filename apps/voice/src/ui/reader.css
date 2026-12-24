@@ -64,7 +64,7 @@
 .voice .un-row + .un-row { border-top: 1px solid var(--hair); }
 .voice .un-row[data-held] { background: var(--sel); }
 .voice .un-grip { flex: none; display: grid; place-items: center; width: 28px; height: 36px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: grab; touch-action: none; }
-.voice .un-grip:hover { color: var(--ink); background: var(--hover); }
+.voice .un-grip:is(:hover, :focus) { color: var(--ink); background: var(--hover); }
 .voice .un-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .voice .un-row[data-held] .un-grip { cursor: grabbing; }
 .voice .un-t { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-2) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; }

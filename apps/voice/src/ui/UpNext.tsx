@@ -26,7 +26,7 @@ export function UpNext({ reader, start = false, adding = false, onAdding }: { re
     <section ref={box} class="un" aria-label="Up next">
       {inReader ? next.length > 0 && (
         <div class="un-line">
-          <span class="un-next">Next: <b title={next[0].title}>{next[0].title}</b></span>
+          <span class="un-next">{open ? <>Up next<span class="num"> · {minutes(min)}</span></> : <>Next: <b title={next[0].title}>{next[0].title}</b></>}</span>
           <Button size="sm" kind="ghost" icon={open ? "down" : "up"} expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide the list" : next.length === 1 ? "Show" : `Show all ${next.length}`}</Button>
         </div>
       ) : (
@@ -40,7 +40,7 @@ export function UpNext({ reader, start = false, adding = false, onAdding }: { re
           <div class="btns"><Button size="sm" type="submit" disabled={!text.trim()}>Add to up next</Button><Button size="sm" kind="ghost" onClick={stop}>Cancel</Button></div>
         </form>
       )}
-      {note && <p class="un-said sub" role="status"><span>{note.said}</span>{note.id && next.some((x) => x.id === note.id) && inReader && <LinkButton size="inline" onClick={() => void reader.readNow(note.id)}>Read it now</LinkButton>}</p>}
+      {note && !(open && note.id) && <p class="un-said sub" role="status"><span>{note.said}</span>{note.id && next.some((x) => x.id === note.id) && inReader && <LinkButton size="inline" onClick={() => void reader.readNow(note.id)}>Read it now</LinkButton>}</p>}
       <span class="sr-only" role="status">{said}</span>
     </section>
   );
