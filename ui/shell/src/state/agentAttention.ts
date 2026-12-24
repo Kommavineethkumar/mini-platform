@@ -3,13 +3,14 @@
 // are in state/agentAttentionLogic.ts.
 
 import { computed, effect, signal, untracked } from "@preact/signals";
-import { agentGroups, finishedSince, remember, type AgentGroup, type FinishedRun } from "./agentAttentionLogic";
+import { agentGroups, endedNotice, finishedSince, remember, runEnding, type AgentGroup, type FinishedRun } from "./agentAttentionLogic";
 import type { IslandKind } from "./island";
 import type { MiniEvent } from "@mini/types";
 import { api, decideShown } from "../api/client";
 import { playChime } from "./agentChime";
 import { inboxOpen } from "./inbox";
-import { appById, eventTaps, failToast, islands, openView, pendingRequests, readSetting, refreshRequests, toast } from "./store";
+import { columnSlots } from "./layout";
+import { appById, eventTaps, failToast, islands, layout, openView, pendingRequests, readSetting, refreshRequests, titles, toast, windowAttended } from "./store";
 import { decideRefusal } from "./trustModel";
 import { stainLabOn } from "./stainLab";
 import { summaryShown } from "./summaryShown";
@@ -86,6 +87,15 @@ export async function denyRequest(id: string): Promise<boolean> {
 }
 const declining = new Set<string>();
 
+/** Is the chat this run belongs to on screen, in a window the person is using? Its view's title is the chat's name. */
+function chatInFront(run: FinishedRun): boolean {
+  const { name } = runEnding(run.text);
+  if (!name || !windowAttended()) return false;
+  const l = layout.peek();
+  return [...columnSlots(l, l.mode), ...l.items.filter((i) => i.slot === "dock" || i.slot === "sidebar-panel")]
+    .some((i) => !!i && i.appId === run.appId && titles.peek()[i.id]?.title === name);
+}
+
 let wired = false;
 /** Follow the island states: each agent run that moves into done is remembered and raised once. Safe to call again. */
 export function wireAgentAttention(): void {
@@ -110,10 +120,13 @@ export function wireAgentAttention(): void {
     if (!seen.runs.length) return;
     // Raising a toast reads the toast stack: that must not make this effect follow it.
     untracked(() => {
-      finishedRuns.value = remember(finishedRuns.peek(), seen.runs);
+      // The person is looking at that very chat, which already shows how it ended: no pop-up over its message box.
+      const news = seen.runs.filter((r) => !chatInFront(r));
+      finishedRuns.value = remember(finishedRuns.peek(), news);
       if (finishedSound.peek()) playChime();
-      for (const r of seen.runs) {
-        toast(`${nameOf(r.appId)} finished${r.text ? `: ${r.text}` : ""}`, { icon: "check", action: "Open", onAction: () => openAgent(r.appId) });
+      for (const r of news) {
+        const said = endedNotice(nameOf(r.appId), r.text);
+        toast(said.text, { icon: said.icon, action: "Open", onAction: () => openAgent(r.appId) });
       }
     });
   });
