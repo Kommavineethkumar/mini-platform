@@ -8,6 +8,6 @@ import { openLink } from "../state/openUrl";
 import { appById } from "../state/store";
 
 export function ItemLinkChip({ link, raw }: { link: ItemLink; raw: string }) {
-  const { words, label } = itemLinkWords(titleOfLink(link), appById.value.get(link.app)?.manifest.name ?? appWords(link.app));
+  const { words, label } = itemLinkWords(titleOfLink(link), appById.value.get(link.app)?.manifest.name ?? appWords(link.app), link.key);
   return <button type="button" class="idisc-item" aria-label={label} onClick={() => { openLink(raw); }}><Icon name="link" size={13} /><span class="idisc-cut">{words}</span></button>;
 }

@@ -131,6 +131,18 @@ export function needsMe(row: Row, me: Me, today: string): "asks" | "due" | "next
   return row.mine && !row.mine.no && mayTake(item, me, today) ? "free" : null;
 }
 
+/** What the morning reminder says of the team's things: due back today, mine from today, and wanted by the next person tomorrow. */
+export interface Morning { back: number; mine: number; wanted: number }
+export function morningOf(entries: readonly Entry[], me: string, today: string): Morning {
+  const items = entries.flatMap((e) => (e.value.kind === "item" ? [e.value] : [])), held = items.filter((i) => i.holder?.id === me), tomorrow = addDays(today, 1);
+  return {
+    back: held.filter((i) => i.holder?.back === today).length,
+    mine: items.filter((i) => i.holder?.id !== me && i.next?.some((b) => b.id === me && b.from === today)).length,
+    // One that is due back today is said already.
+    wanted: held.filter((i) => i.holder?.back !== today && i.next?.some((b) => b.id !== me && b.from === tomorrow)).length,
+  };
+}
+
 // ---------------------------------------------------------------- booked days
 
 /** The bookings that are not over. */

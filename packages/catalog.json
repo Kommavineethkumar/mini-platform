@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.34.0",
+    "version": "1.35.0",
     "sha256": "69f77ebc5e5196741ae010c3b3087d4445f3d12ee02c8419a9e4c1041ce39ea7",
     "size": 2591531,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.34.0",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20476,14 +20476,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "sha256": "c32ee63abb1e4a43e6632757e2beac713e60a2e159d375dde220bf2b50f4e8dc",
     "size": 220689,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21503,14 +21503,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "80e23078b8bf85a9245cb772a680460ba91179eaafbcfc527345d4d830b52d02",
     "size": 270224,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26900,14 +26900,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "sha256": "5989901aa460bc7203145c03c1a8cf5cda4a94c7bb123112a6f48dd10093a34d",
     "size": 778263,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27383,14 +27383,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "d81646268a762dae747a578b98d28aeb0604209d874afdf9df2dbfb1c65feffb",
     "size": 1605167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32550,14 +32550,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "2a71c8f2fb9f1ab8dcb39c4bf45bbcdd98a0c531034510e835345510ba7c4438",
     "size": 243876,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39322,14 +39322,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "sha256": "1a7f116a8fe06da7baf470384b102799f459104b17015c27e62ad053e3052a79",
     "size": 464961,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39358,7 +39358,7 @@
         {
           "id": "moldable.eval.v1",
           "title": "Run a script and look at the result",
-          "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/treemap, defineView({title, when, build}).",
+          "description": "Runs a short MoldScript (JavaScript without classes; await works) in a sandbox and returns the result with the titles of every view that fits it, plus the text of one view. Globals: fs.files(), fs.read(path), text/code/list/table/tree/graph/bars/line/treemap, defineView({title, when, build}).",
           "input": {
             "type": "object",
             "properties": {
@@ -39958,14 +39958,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.27.0",
+    "version": "1.28.0",
     "sha256": "90c5598e45e0dde6f09f3d42230f7ae85d8ae1949bcd5859bfa0aec63b423355",
     "size": 703354,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.27.0",
+      "version": "1.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42376,14 +42376,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.2.0",
-    "sha256": "383318ca3e9350fadf75b774ba89fe808fe3184444766fa8fdef515576eccc83",
-    "size": 259303,
+    "version": "0.3.0",
+    "sha256": "35b3b53980edf6ade13108e767f850984eb2454286be80f34cc11e1612d3deed",
+    "size": 278152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42586,6 +42586,104 @@
           "preview": {
             "kind": "text",
             "template": "Makes one contact of two; Undo splits them again"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.links.v1",
+          "title": "List who is connected",
+          "description": "Which of your contacts belong together, and what they are to each other. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.connect.v1",
+          "title": "Connect two people",
+          "description": "Notes that two people belong together and what the one is to the other, such as a partner or a child. The other can be a contact or a name only. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "of": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "word": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "of"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Connects two people on this device; Undo takes it back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.disconnect.v1",
+          "title": "Take off a connection",
+          "description": "Takes off what connects two people. Both contacts stay. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "link"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Takes off the connection; both contacts stay, and Undo puts it back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.connect.card.v1",
+          "title": "Add a connected person",
+          "description": "Makes a contact of someone who was only a name on another contact's page, and keeps them connected. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "link"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the person as a contact on this device; Undo makes them a name again"
           },
           "handler": "worker"
         },
@@ -45325,14 +45423,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.7.1",
+    "version": "1.8.0",
     "sha256": "bd7da030b260cb81871cfa2473b4b16519a5d8e1f80a3d582199ebe273aa03b9",
     "size": 1163735,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.7.1",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -46193,7 +46291,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your recent PDFs, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
+          "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
         },
         {
           "id": "portal.api",
@@ -46201,7 +46299,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, and Canvas when you map a study or put excerpts on a board"
+          "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, and the Browser when you choose Open the web page"
         },
         {
           "id": "shell.sidebar",
@@ -46214,14 +46312,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.12.0",
+    "version": "1.13.0",
     "sha256": "9542be8ebf3f04f782a499f2552d5d65a504749e96752dc1ec9b186d564aa113",
     "size": 368058,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -46307,6 +46405,192 @@
             },
             "required": [
               "recipes"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.find.v1",
+          "title": "Find a ready-made recipe",
+          "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Reads and changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "want": {
+                "type": "string",
+                "description": "What should be done, in a few words"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10,
+                "description": "The most recipes to give. 3 when left out"
+              }
+            },
+            "required": [
+              "want"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "recipes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "match": {
+                      "type": "string",
+                      "enum": [
+                        "all",
+                        "some"
+                      ]
+                    },
+                    "runsAsIs": {
+                      "type": "boolean",
+                      "description": "Nothing to fill in, nothing that asks first and no AI"
+                    },
+                    "usesAgent": {
+                      "type": "boolean"
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "description": "What it asks for: name, label, type, required, options and default"
+                    },
+                    "suggested": {
+                      "type": "object",
+                      "description": "A schedule that suits it, as recipes.offer.v1 takes it, and in words"
+                    },
+                    "events": {
+                      "type": "array",
+                      "description": "What it could start on: triggerOnEvent, when (in words) and the eventInputs it can fill from what happened"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "recipes"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.offer.v1",
+          "title": "Offer a recipe, filled in",
+          "description": "Checks a recipe with the inputs and the time or event you give, and answers with what it will do and the way to open it filled in. In the Agent's chat the person gets a card with a button; they press Save or Run in Recipes themselves. Give one of every or daily (with days or weekdays), or triggerOnEvent, for a routine; none of them for a recipe to run once. An input that does not fit is left for the person, with why. Saves nothing and runs nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "recipeId": {
+                "type": "string",
+                "description": "The id from recipes.find.v1"
+              },
+              "inputs": {
+                "type": "object",
+                "description": "Input values by name. A folder is a path inside the workspace, a note is its id. Leave out what you do not know"
+              },
+              "label": {
+                "type": "string",
+                "description": "A name for the routine. The recipe's title when left out"
+              },
+              "every": {
+                "description": "Minutes as a number, or text like 15m, 2h, 1d",
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "daily": {
+                "type": "string",
+                "description": "Time of day like 08:30"
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "description": "Days of the week, 0 = Sunday, with daily"
+              },
+              "weekdays": {
+                "type": "boolean"
+              },
+              "cron": {
+                "type": "string",
+                "description": "Five fields, only for a time the others can't say"
+              },
+              "triggerOnEvent": {
+                "type": "string",
+                "description": "Start when this happens, one of the recipe's events from recipes.find.v1"
+              },
+              "eventInputs": {
+                "type": "object",
+                "description": "Inputs to fill from what happened, by input name. What fits is filled when left out",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "recipeId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "recipeId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "does": {
+                "type": "string"
+              },
+              "when": {
+                "type": "string"
+              },
+              "filled": {
+                "type": "array"
+              },
+              "toFill": {
+                "type": "array"
+              },
+              "leftOut": {
+                "type": "array",
+                "description": "What did not fit, and why"
+              },
+              "open": {
+                "type": "object",
+                "description": "The view that opens it filled in: app, view and params"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "recipeId",
+              "title",
+              "does",
+              "filled",
+              "toFill",
+              "open",
+              "text"
             ]
           },
           "sideEffect": "none",
@@ -48031,6 +48315,13 @@
           "title": "Labs: Ideas from what you repeat",
           "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsPageWatch",
+          "type": "boolean",
+          "title": "Labs: Check a web page by itself",
+          "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -48373,14 +48664,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.18.0",
+    "version": "0.19.0",
     "sha256": "300e7a96bb19f73e5e55786478c9c5d32e551e69355c783f0dbf02c245e655cd",
     "size": 342439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54997,14 +55288,14 @@
   },
   {
     "packageId": "dev.mini.sysmon",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "sha256": "d01573f442b0a8225294773428d240ee291ef4e73d67b5ece1e9553121bb0c57",
     "size": 245073,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
       "name": "System Monitor",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55709,14 +56000,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.12.0",
+    "version": "1.13.0",
     "sha256": "487551a9c391cc7cd1b866edd6e84fad8867a9e341deac32b016da97a8d36bf4",
     "size": 858050,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55870,6 +56161,94 @@
             "required": [
               "board",
               "tasks"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.task.get.v1",
+          "title": "Read one task",
+          "description": "One task of the board that is open here, in full: its notes, its steps as a checklist, its date and who it is given to, as separate values and as text. For the parts of a recipe that work on one task.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Task id from the list action"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string",
+                "description": "All of its notes"
+              },
+              "about": {
+                "type": "string",
+                "description": "Its notes without the steps"
+              },
+              "checklist": {
+                "type": "string",
+                "description": "Its steps as a checklist, or the task itself as the only line"
+              },
+              "notesAgain": {
+                "type": "string",
+                "description": "Its notes with every step unticked, for doing it again"
+              },
+              "column": {
+                "type": "string",
+                "description": "the column's name"
+              },
+              "done": {
+                "type": "boolean"
+              },
+              "due": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "YYYY-MM-DD, or null"
+              },
+              "nextWeek": {
+                "type": "string",
+                "description": "One week after its date, or after today without one, and never a day that is over. YYYY-MM-DD"
+              },
+              "person": {
+                "type": "string",
+                "description": "Who it is given to, by name. Empty for nobody, a bot or an agent"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "text": {
+                "type": "string",
+                "description": "The task in words, with its notes"
+              },
+              "count": {
+                "type": "number",
+                "description": "1"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "count"
             ]
           },
           "sideEffect": "none",
@@ -56718,7 +57097,7 @@
               {
                 "id": "tsk_1",
                 "title": "Send the invoice",
-                "subtitle": "Overdue 1 d · To do",
+                "subtitle": "Overdue 1 day · To do",
                 "tint": "danger",
                 "icon": "kanban",
                 "action": {
@@ -56841,7 +57220,7 @@
               {
                 "id": "tsk_4",
                 "title": "Fix the login bug",
-                "subtitle": "Overdue 2 d · To do",
+                "subtitle": "Overdue 2 days · To do",
                 "tint": "danger",
                 "icon": "kanban",
                 "action": {
@@ -57177,7 +57556,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, and open a note, a board or a session linked to a task"
+          "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open a note, a board or a session linked to a task, and open Recipes with a task to run one on it"
         },
         {
           "id": "collab.messages",
@@ -62043,19 +62422,19 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.7.0",
+    "version": "2.9.0",
     "sha256": "23969e591abc95dea751c7a4b66a354bffcc1acc93f293fca68ed7b80e6971d1",
     "size": 320030,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.7.0",
+      "version": "2.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. Team debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share.",
+      "description": "Talk to Mini, and have it read to you. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud, and reads any text aloud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. A debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share or send it to an app.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -62081,6 +62460,18 @@
             "topbar-island"
           ],
           "default": "topbar-island"
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.text",
+          "title": "Read aloud",
+          "view": "main"
+        },
+        {
+          "intent": "share.url",
+          "title": "Read aloud",
+          "view": "main"
         }
       ],
       "actions": [
@@ -62123,7 +62514,7 @@
         {
           "id": "voice.stop.v1",
           "title": "Stop talking or listening",
-          "description": "Stops any spoken reply and cancels a recording in progress.",
+          "description": "Stops any spoken reply or text being read aloud, and cancels a recording in progress.",
           "input": {
             "type": "object",
             "properties": {}
@@ -62363,7 +62754,7 @@
       "capabilities": [
         {
           "id": "model",
-          "reason": "Turn your speech into text, and read replies aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and reply text go only to that provider."
+          "reason": "Turn your speech into text, and read replies and texts aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and the text to speak go only to that provider."
         },
         {
           "id": "shell.views",
@@ -62375,7 +62766,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
         },
         {
           "id": "actions.invoke",
@@ -62387,7 +62778,7 @@
         },
         {
           "id": "notify",
-          "reason": "Show \"Listening\" in the island while a voice session is on."
+          "reason": "Show \"Listening\" in the island while a voice session is on, and \"Reading aloud\" with a Stop button while a text is read."
         }
       ],
       "settings": [
@@ -62524,6 +62915,11 @@
         {
           "prefix": "voice.messages",
           "class": "transcripts"
+        },
+        {
+          "prefix": "voice.read.",
+          "class": "transcripts",
+          "days": 3
         }
       ],
       "roles": [

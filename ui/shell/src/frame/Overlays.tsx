@@ -44,6 +44,7 @@ import { StainHint } from "../pages/common/StainHint";
 import { validateWorkspace } from "../pages/settings/workspacesLogic";
 import { current as environment } from "../state/environments";
 import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, isNetAsk, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, chordLabel, shortcutOs } from "../state/shortcuts";
@@ -137,7 +138,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   // Under Tide each toast's Approve is guarded from the moment it shows, and again when another request takes its place.
   const cardOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : cardFor(r));
   const audience = glanceAudience.value;
-  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
+  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: askSentence(r), actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
   // Tide: Go to the pane the request belongs to, when it is on screen and not in focus (frame/tideAskGoTo.ts). Its coming
   // or going starts the Approve guard again, as a change of place does.
   const goOf = (r: ApprovalRequest) => (cells ? askGoToFor(r, !wordsOf(r).reduced) : null);
@@ -421,8 +422,8 @@ export function ShortcutsSheet() {
 const actorName = (a: Actor): string => {
   switch (a.kind) {
     case "user": return "You";
-    case "app": return appById.value.get(a.appId)?.manifest.name ?? a.appId;
-    case "agent": return agentAskerName(appById.value.get(a.appId)?.manifest.name ?? a.appId);
+    case "app": return askingApp(a.appId);
+    case "agent": return agentAskerName(appWords(a.appId));
     case "external": return a.name;
     default: return "Mini";
   }

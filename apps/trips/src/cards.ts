@@ -15,7 +15,7 @@ const WIDGET_PACK = 12;
 const CODES_MAX = 5;
 
 /** One trip with what a glance at it needs. */
-export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[]; toPack: PackItem[] }
+export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[]; toPack: (PackItem & { /** On the list of a shared trip, which only the open app changes. */ forAll?: true })[] }
 
 /** "Today, 09:30", "Fri 14 May". */
 export function whenOf(e: Pick<Entry, "day" | "time">, today: string): string {
@@ -41,7 +41,7 @@ export function nextWidget(g: Glimpse | null, today: string): WidgetData {
       kind: "progress", title: row.name, progress: { value: packing.packed, max: packing.total, label: facts("packed", row.when.toLowerCase()) }, glance, ...add,
       items: [...items.slice(0, 1), ...g.toPack.slice(0, WIDGET_PACK).map((p) => ({
         id: `pack-${p.id}`, title: p.amount > 1 ? `${p.amount} ${p.name}` : p.name, open: open("packing"),
-        action: { id: "trips.packing.tick.v1", label: "Packed", icon: "check", input: { trip: row.id, items: [p.id], packed: true }, done: "Packed", undo: { id: "trips.packing.tick.v1", input: { trip: row.id, items: [p.id], packed: false } } },
+        ...(p.forAll ? {} : { action: { id: "trips.packing.tick.v1", label: "Packed", icon: "check", input: { trip: row.id, items: [p.id], packed: true }, done: "Packed", undo: { id: "trips.packing.tick.v1", input: { trip: row.id, items: [p.id], packed: false } } } }),
       }))],
     };
   }
