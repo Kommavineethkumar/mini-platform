@@ -15,7 +15,7 @@ const rows = Object.values(manifests).filter((m) => m.id.includes(q.get("app") ?
 const W: Record<WgSize, [number, number]> = { s: [172, 158], m: [360, 158], l: [360, 332], xl: [740, 332] };
 const act = { open: () => {}, run: () => new Promise<boolean>((r) => setTimeout(() => r(true), 400)) };
 
-const Set = ({ dark }: { dark: boolean }) => (
+const Side = ({ dark }: { dark: boolean }) => (
   <div class={dark ? "mini dark" : "mini"} style={{ background: "var(--desk)", color: "var(--ink)", padding: "16px" }}>
     {rows.map(({ m, w }) => (
       <section key={`${m.id}/${w.id}`} style={{ marginBottom: "18px" }}>
@@ -32,4 +32,4 @@ const Set = ({ dark }: { dark: boolean }) => (
     ))}
   </div>
 );
-render(<>{q.get("only") !== "dark" && <Set dark={false} />}{q.get("only") !== "light" && <Set dark />}</>, document.getElementById("root") as HTMLElement);
+render(<>{q.get("only") !== "dark" && <Side dark={false} />}{q.get("only") !== "light" && <Side dark />}</>, document.getElementById("root") as HTMLElement);
