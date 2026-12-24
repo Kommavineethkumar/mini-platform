@@ -88,7 +88,7 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
    done++;
   }
   setBringing(false);
-  if (done) { setPlanned(`Planned ${done} ${done === 1 ? "hour" : "hours"} as on ${dayInWords(last.date, day)}.`); rowGone(); }
+  if (done) { setPlanned(`Planned ${done} ${done === 1 ? "hour" : "hours"}, the same as ${dayInWords(last.date, day)}.`); rowGone(); }
  };
  // The row goes or changes section: focus goes on to the next hour's own button, else to the form.
  const rowGone = () => focusSoon(()=>document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention"));
