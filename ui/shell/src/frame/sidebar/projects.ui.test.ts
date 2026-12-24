@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { labProjects } from "../../state/labSignals";
+import { labProjectEvents, labProjects } from "../../state/labSignals";
 import { addToProject, currentProject, enterProject, envSheet, expectMade, leaveProject, newProject, openEnvSheet, pairSheet, pairUp, projectPick, projects, projectsKey, projectsLocked, projectsState, saveEnvironment } from "../../state/projectsStore";
 import { emptyProjects } from "../../state/projects";
 import { presenting } from "../../state/audience";
@@ -366,6 +366,31 @@ describe("a project's pages, the Agent, and things that are not open", () => {
     expect(hit()?.getAttribute("aria-pressed")).toBe("true");
     press(hit());
     expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a"]);
+    spy.mockRestore();
+  });
+
+  it("finds an event only with Events in projects on, says when it is, and drops it when someone may be looking", async () => {
+    vi.spyOn(api, "actions").mockResolvedValue([]);
+    const search = await import("../../state/crossSearch"), S = "dev.mini.schedule";
+    const spy = vi.spyOn(search, "searchWorkspace").mockResolvedValue({ hits: [{ id: "event:e", kind: "event", title: "Ferry talk", sub: "Tomorrow at 9:30", appId: S, ref: "e1", hay: "" }], failed: [] } as never);
+    newProject([], { name: "Trip", enter: true });
+    draw();
+    press($('.pj-title button[aria-label^="Add"]'));
+    const field = document.querySelector<HTMLInputElement>('[placeholder="Find a page, note, file or app"]');
+    if (!field) throw new Error("no field");
+    act(() => { field.value = "ferry"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const hit = () => [...document.querySelectorAll<HTMLElement>(".pj-pick")].find((e) => e.textContent?.includes("Ferry talk"));
+    await vi.waitFor(() => { expect(spy).toHaveBeenCalledOnce(); });
+    expect(spy.mock.calls[0]?.[4]?.has("event")).toBe(false);
+    expect(hit()).toBeUndefined();
+    act(() => { labProjectEvents.value = true; });
+    await vi.waitFor(() => { expect(hit()?.textContent).toContain("Tomorrow at 9:30"); });
+    await vi.waitFor(() => { expect(spy.mock.calls.at(-1)?.[4]?.has("event")).toBe(true); });
+    press(hit());
+    expect(saved()?.projects[0]?.items).toMatchObject([{ appId: S, id: "e1", title: "Ferry talk" }]);
+    act(() => { presenting.value = true; });
+    expect(hit()).toBeUndefined();
+    act(() => { labProjectEvents.value = false; });
     spy.mockRestore();
   });
 

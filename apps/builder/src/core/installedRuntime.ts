@@ -81,7 +81,17 @@ export function installedHost(): InstalledHost {
   // Which record the view was opened at: from the launcher, a widget or a link. The newest one waits until the page asks.
   let openedAt: { table: string; record: string } | null = null;
   let onOpened: ((at: { table: string; record: string }) => void) | null = null;
+  // Opened from the team's "What changed", which names a table's records and nothing more: the line says what is new in them.
+  // An old press is forgotten after the page had its time to open.
+  let newsPressed = 0;
+  let onNewsPressed: (() => void) | null = null;
   const opened = (params: unknown) => {
+    const item = params && typeof params === "object" && "sharedItem" in params ? params.sharedItem : null;
+    if (typeof item === "string" && /^records(?::|$)/.test(item)) {
+      newsPressed = Date.now();
+      onNewsPressed?.();
+      return;
+    }
     const p = params && typeof params === "object" ? (params as { table?: unknown; record?: unknown }) : {};
     if (typeof p.table !== "string" || typeof p.record !== "string") return;
     openedAt = { table: p.table, record: p.record };
@@ -390,13 +400,17 @@ export function installedHost(): InstalledHost {
           onSharePressed = cb;
           if (sharePressed) cb();
         },
+        onNewsPressed: (cb) => {
+          onNewsPressed = cb;
+          if (Date.now() - newsPressed < 60_000) cb();
+        },
         // Mini says which app this came from, so the page names none. Builder opens at once: it is the only one that takes this.
         suggest: async () => {
           const r = await intent("builder.suggest", {}, "Open this app inside Mini to suggest a change.", "Mini did not answer. Try again.", { choose: false });
           if (!r.ok && r.status !== "cancelled") throw Error(r.status === "none" ? "Builder is not on in this Mini, so there is nowhere to write it." : r.message ?? "Builder did not open. Try again.");
         },
         post: (type, payload) => {
-          if (["collab.local", "collab.status", "events.sub"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+          if (["collab.local", "collab.status", "events.sub", "shared.did"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
           if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");
@@ -489,7 +503,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       ...(caps.team
         ? {
             // Records a workspace shares: `__mbTeam` is Mini's own script, put in this page before the app's (package.ts).
-            share: async (own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string; fields?: { name: string; type: string }[] }>) => {
+            share: async (own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[] }>) => {
               const team = (window as Window & { __mbTeam?: MiniTeamGlobal }).__mbTeam;
               await fence();
               const bridge = team ? await host.bridge() : null;

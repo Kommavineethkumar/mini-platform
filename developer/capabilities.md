@@ -241,6 +241,24 @@ export function usePanelState(host: HelperHost, options: HelperOptions): { helpe
 
 `examples/hello-panel` is the whole pane: a manifest with one `host.service` command, the three screens (starting, failed with the program's output and Restart, ready), and a test for each.
 
+### A language server
+
+A program that talks over stdin and stdout (a language server, a debug adapter) has no port. Use `createStdioHelper` from `@mini/sdk/helper`: each message you send is one whole JSON body, and each one you get back is too, because Mini adds and removes the `Content-Length` framing.
+
+```ts
+const ls = createStdioHelper(mini, { id: "ts", command: "typescript-language-server", args: ["--stdio"], workspace: true, unusedStopMs: 60_000 });
+ls.onMessage((text) => receive(JSON.parse(text)));
+ls.onState((s) => render(s)); // starting, ready { workspace }, reconnecting, or failed { message, logTail, reason }
+await ls.start();
+ls.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params }));
+```
+
+- **`workspace: true`** starts the program in the workspace's folder; `state().workspace` is its absolute path, for `rootUri`. You cannot name a folder. Your app must also hold `host.fs` with a `${workspace}` root; without it, or in a workspace with no folder, the start fails with a sentence that says so.
+- **`unusedStopMs`** (5,000 to 600,000) stops the program once no view has been connected for that long, so a pane that closes leaves nothing running.
+- **One view at a time** can be connected to a helper. If the connection drops while the program runs, it reconnects once by itself; a message that was on its way can be lost.
+- **`dispose()`** closes the connection; **`stop()`** ends the program.
+- Mini does not install programs. `failed` with `reason: "command_missing"` means that it is not on this computer.
+
 ## vault
 
 Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, unless the person set an "always allow" rule. Show a waiting state, because the call can take up to two minutes.
@@ -442,6 +460,31 @@ Chat channels: the chat apps (Telegram, Discord, Slack, WhatsApp and iMessage) t
 - **Set-up is the person's.** Tokens, pairing and connecting accounts happen in Settings > Channels; no app can do them, with any capability.
 - **No change event.** `channels.changed` is not delivered to apps; call `list()` when you need the current state.
 - **Not in a remote session.** An app opened through a Mini Relay session is refused on both routes.
+
+## net.listen
+
+Answers other programs on this computer in the place of a server, for a person who tests a program of their own. Your app hands over a table of answers; Mini gives them at `http://127.0.0.1:PORT` and tells your view of each call.
+
+```json
+{ "id": "net.listen", "reason": "Answer your own program in the place of a server you test against, when you press Start" }
+```
+
+```ts
+const stop = new AbortController();
+const answers = [{ id: "teas", method: "GET", path: ["teas", { any: "id" }], status: 200, headers: [["Content-Type", "application/json"]], body: '{"id":"{{id}}"}' }];
+for await (const e of mini.capStream("net.listen", "serve", { answers }, { signal: stop.signal })) {
+  if (e.type === "listening") show(e.url);          // http://127.0.0.1:52011
+  else if (e.type === "call") add(e.method, e.target, e.how);
+}
+```
+
+- **Not granted automatically,** and shown as sensitive.
+- **Only from a view, and only as long as it.** The server ends when the stream does: `stop.abort()`, the view closing, Mini quitting. A worker, a routine, a remote session and every agent are refused. Start it from a press.
+- **Only this computer.** Other devices cannot reach it, web pages are turned away, and it gives nothing but the answers you handed over.
+- **It can misbehave on purpose.** `mood` makes an answer slow, failing, too busy, signed out, broken or dropped; `times: 2` does so for the first two calls only.
+- **Cover what you show.** A call carries the headers the program sent, with its keys.
+
+The table's fields, the matching and the limits are in CONTRACT § 3.0.5.
 
 ## skills.write
 

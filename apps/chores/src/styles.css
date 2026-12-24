@@ -18,7 +18,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-sum { flex: 1 1 5em; min-width: 0; padding-top: max(0px, calc((var(--hit) - var(--fs-head) * var(--lh-tight)) / 2)); overflow-wrap: anywhere; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
 .chores .ch-next { margin-top: calc(-1 * var(--sp-3)); color: var(--muted); overflow-wrap: anywhere; }
 .ch-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.ch-filters > :first-child:not(:last-child) { flex: 1 1 120px; }
+.ch-filters > :first-child:not(:last-child, .mini-chip) { flex: 1 1 120px; }
 .ch-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
 .ch-import { margin: 0; font-size: var(--fs-sm); text-align: center; }
 .ch-starters { justify-content: center; }
@@ -118,3 +118,4 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-foot-start { margin-inline-end: auto; }
 .ch-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--sp-5) var(--sp-4); }
 .ch-ideas .ch-field { justify-content: flex-start; gap: var(--sp-2); }
+.ch-some { max-height: 44vh; padding: var(--sp-05); overflow-y: auto; }

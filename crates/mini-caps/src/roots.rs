@@ -47,6 +47,24 @@ pub fn file_within(folder: &Path, path: &str) -> MiniResult<PathBuf> {
     Ok(file)
 }
 
+/// Whether these `host.fs` constraints open the whole workspace folder: a `${workspace}` root, which is also what
+/// `host.fs` takes when none is named.
+pub fn grants_workspace(constraints: &Value) -> bool {
+    match constraints.get("roots") {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s == "${workspace}",
+        Some(Value::Array(a)) => a.iter().any(|r| r == "${workspace}"),
+        Some(_) => false,
+    }
+}
+
+/// The caller's workspace folder, exactly as `host.fs` resolves a `${workspace}` root (same folder, same error when
+/// there is none), in the form a program can be started in. For host code that starts a program there.
+pub fn workspace_root(env: &dyn HostEnv, ctx: &Context) -> MiniResult<PathBuf> {
+    let roots = Roots::from_constraints(&serde_json::json!({ "roots": ["${workspace}"] }), env, ctx, true)?.expect("default roots");
+    Ok(crate::util::start_folder(roots.first().to_path_buf()))
+}
+
 /// The project folder called `name`: a folder directly inside the workspace folder `workspace`, named by the rule
 /// `mini app new` and the platform app's projects use. A link is refused wherever it leads, so what works in the project
 /// is never outside the workspace. The path is one a program can be started in ([`crate::util::start_folder`]).
