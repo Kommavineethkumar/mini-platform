@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WANTED } from "../src/passon/apps";
+import { ASKED } from "../src/sitting/time";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import { checkWidgetData } from "@mini/sdk";
@@ -78,7 +79,7 @@ describe("manifest and code agree", () => {
     const handlers = makeHandlers({} as never, {} as never);
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
-  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows and eight actions of three apps", () => {
+  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows and named actions of other apps", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.views", "shell.sidebar", "actions.invoke"]);
     expect(manifest.capabilities[2]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
@@ -86,8 +87,8 @@ describe("manifest and code agree", () => {
     expect(manifest.capabilities[3]?.reason).toMatch(/Open Notes when you choose/);
     // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
     expect(manifest.capabilities[4]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
-    // Turn words into a task, event or card (Labs): each action by its exact id, and all that passon/apps.ts names.
-    expect([...(manifest.capabilities[5] as { actions?: string[] }).actions ?? []].sort()).toEqual([...WANTED].sort());
+    // Each action of another app by its exact id: what the Labs tools that use one name in their code, and no more.
+    expect([...(manifest.capabilities[5] as { actions?: string[] }).actions ?? []].sort()).toEqual([...new Set<string>([...WANTED, ...ASKED])].sort());
   });
   it("only writes through actions that say so, and never destroys", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));

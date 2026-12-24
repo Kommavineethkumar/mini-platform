@@ -55,7 +55,7 @@ export function linesOnPage(text: { items: Parameters<typeof locatePassage>[0]; 
 }
 
 /** What stands in a page of the reading view and is not the PDF's words. */
-const NOT_WORDS = ".pagemark, .note-side, .pass-side, .pass-pens, .tbl-under";
+const NOT_WORDS = ".pagemark, .note-side, .pass-side, .pass-pens, .sit-stop, .tbl-under";
 /** The words of a page of the reading view, as `linesOnPage` takes them. */
 export function readingText(section: HTMLElement): Parameters<typeof linesOnPage>[0] {
   const walk = section.ownerDocument.createTreeWalker(section, 4 /* text */), divs: HTMLElement[] = [], strs: string[] = [];

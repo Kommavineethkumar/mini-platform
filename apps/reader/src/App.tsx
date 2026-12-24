@@ -62,6 +62,7 @@ import { useSharedReview } from "./live/useSharedReview";
 import { useTeamReading, type TeamSpot } from "./team/ReadingMarks";
 import { LAB_OFF, openTask, usePassOnLab, type PassApi } from "./passon/switch";
 import { useTeamScope, withTeam, type TeamApi } from "./team/seam";
+import { openSitting, useReadToLab, withStop, type SittingApi } from "./sitting/seam";
 import { useSaveCopy } from "./view/useSaveCopy";
 import { orderNotices } from "./notices";
 import { usePrint } from "./view/usePrint";
@@ -83,6 +84,7 @@ const TableDialog = lazyPanel(() => import("./labs/TableDialog").then((m) => m.T
 const PageMarks = lazyPanel(() => import("./reviewMarks/PageMarks").then((m) => m.PageMarks));
 const TeamMarks = lazyPanel(() => import("./team/TeamMarks").then((m) => m.TeamMarks));
 const PassOn = lazyPanel(() => import("./passon/PassOn").then((m) => m.PassOn));
+const Sitting = lazyPanel(() => import("./sitting/Sitting").then((m) => m.Sitting));
 const TermLayer = lazyPanel(() => import("./labs/TermLayer").then((m) => m.TermLayer));
 const NO_SPOTS: readonly TeamSpot[] = [];
 type ReviewTools = {
@@ -247,6 +249,9 @@ export function App() {
   const passNow = useRef(pass);
   passNow.current = pass;
   const [passAsked, setPassAsked] = useState<{ id: string; n: number } | null>(null);
+  // Read to here (Labs: the Reader's `labsReadTo`; sitting/): a ribbon at the page the person will stop at. Off, nothing is loaded.
+  const readTo = useReadToLab();
+  const [sitting, setSitting] = useState<SittingApi | null>(null);
   const setPagesHandle = useCallback((h: PageScrollerHandle | null) => { pagesHandle.current = h; }, []);
   /** One render queue for the app's lifetime: the page view and the thumbnails now, print later. */
   const [queue] = useState(() => new RenderQueue());
@@ -268,7 +273,7 @@ export function App() {
   const reflowModel = model ?? s.preview;
   // Words still to read from each page on, once the whole text is in (a preview would undercount).
   const wordsLeft = useMemo(() => (model && !model.partial && model.pages.length === s.pages ? wordsLeftByPage(model.pages, s.pages) : null), [model, s.pages]);
-  const readLine = progressLine(s.page, s.pages, timeLeft(wordsLeft?.[s.page - 1] ?? 0));
+  const readLine = progressLine(s.page, s.pages, timeLeft((wordsLeft?.[s.page - 1] ?? 0) * (sitting?.slower ?? 1)));
   const pageLabels = useMemo(() => reflowModel?.pages.map((page) => page.label) ?? null, [reflowModel]);
   const ready = s.status === "ready";
   const presenting = ready && presented?.generation === s.generation && view === "page";
@@ -482,6 +487,10 @@ export function App() {
       // Something the Reader gave another app, opened again from there: each tool answers for its own ids.
       if (openTask(p, {
         pass: (id) => { if (passOn.current) setPassAsked((was) => ({ id, n: (was?.n ?? 0) + 1 })); else mini.ui.toast(LAB_OFF); },
+        sit: (id) => {
+          const visit = commentsContextVisit.current, { generation } = session.state;
+          openSitting(id, () => live && visit === commentsContextVisit.current && session.state.generation === generation, (path) => session.openPath(path).catch((e) => setNotice(explain(e))));
+        },
       })) return;
       const target = openTarget(p);
       if (!target.path) return;
@@ -1623,7 +1632,7 @@ export function App() {
     if (view === "reflow") {
       if (reflowModel) return <>
         {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
-        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} pass={presenting ? null : pass} />
+        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} lit={labs.lit} terms={termIndex} onTable={labs.on.tables ? labs.tables.showBlock : undefined} notes={marks} team={teamReading} pass={presenting ? null : pass} stop={sitting?.stop} />
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No text to show.</b> This PDF looks like a scan: each page is a picture.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
@@ -1631,7 +1640,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={labs.on.tables && !presenting ? overPage : undefined} overDrawn={pass && !presenting ? (d) => [overDrawn?.(d), pass.over(d)] : overDrawn} handle={setPagesHandle} />;
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={presenting ? scrollerFind : labs.find ?? scrollerFind} study={presenting ? null : withTeam(recallMarks(study.scroller, recall.recall, recall.now, recallCovered, recall.on), recall.round ? [] : team?.marks ?? [], openCard)} over={presenting ? undefined : withStop(labs.on.tables ? overPage : undefined, sitting?.stop)} overDrawn={pass && !presenting ? (d) => [overDrawn?.(d), pass.over(d)] : overDrawn} handle={setPagesHandle} />;
     if (!presenting || !presented) return scrollerEl;
     const current = () => layers.current.presenting && presented.visit === presentVisit.current
       && session.state.status === "ready" && presented.generation === session.state.generation && ui.current.view() === "page";
@@ -1725,6 +1734,7 @@ export function App() {
             study.setOpen(true);
           }}><Icon name="bookmark" size={14} />{study.study.excerpts.length || team?.fresh ? "Study this PDF" : "Start studying this PDF"}{team?.fresh ? ` (${team.fresh} new)` : ""}</button>}
           {pass?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); pass.row?.run(); }}><Icon name="edit" size={14} />{pass.row.label}</button>}
+          {sitting?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); sitting.row?.run(); }}><Icon name="flag" size={14} />{sitting.row.label}</button>}
           {team?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); team.row?.run(); }}><Icon name="users" size={14} />{team.row.label}</button>}
           {labs.on.beside && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("beside"); }}><Icon name="split" size={14} />Keep this page beside</button>}
           {labs.on.compare && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("compare"); }}><Icon name="columns" size={14} />Compare with another version…</button>}
@@ -1833,6 +1843,9 @@ export function App() {
       {passLab ? <PassOn session={session} s={s} view={view} root={rootRef} stage={scroller} quiet={presenting} chip={excerptChip} loading={excerptChip} onExcerpt={excerptChip ? study.excerpt : undefined} asked={passAsked}
         light={labs.go} seek={(quote, page, path, opening) => void arrivalRef.current?.seek(quote, page, path, opening)}
         tell={(t, action) => mini.ui.toast(t, action)} say={(t) => say(t)} problem={setNotice} onApi={setPass} /> : excerptChip}
+      {ready && readTo && <Sitting session={session} s={s} left={wordsLeft} labels={pageLabels} stage={scroller} root={rootRef} quiet={sidebar || study.open || !!labs.panel}
+        off={presenting || printOpen || !!visibleReviewTools || !!activeReview || !!recall.round} tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} refocus={() => scroller.current?.focus({ preventScroll: true })} onApi={setSitting}
+        onLoadFailed={() => setNotice("Couldn’t load the ribbon for Read to here. Your PDF is still open.")} />}
       {propertiesOpen && propertiesFor && (
         <Properties key={propertiesFor.visit} name={s.name} size={session.size()} pages={s.pages} page={s.page}
           properties={currentMetadata?.value ?? null}

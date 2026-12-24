@@ -191,6 +191,7 @@ describe("what Schedule is opened with", () => {
     expect(aboutSaid(undefined)).toBeNull();
     // Reader's are told apart by how their id begins.
     expect(aboutSaid({ ...about, app: "dev.mini.reader", task: "pass:p0123456789" })).toBe("For words in Reader:");
+    expect(aboutSaid({ ...about, app: "dev.mini.reader", task: "sit:abcdefghij12" })).toBe("For reading in Reader:");
     for (const task of ["t1", "other:1", ":p1", "toString:1"]) expect(aboutSaid({ ...about, app: "dev.mini.reader", task }), task).toBeNull();
     expect(dayKey(addDays(at(5, 0), 1))).toBe("2024-02-06");
   });

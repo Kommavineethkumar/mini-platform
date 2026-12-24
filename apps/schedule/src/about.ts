@@ -89,7 +89,7 @@ const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
 
 /** Reader's events are for several things, told apart by how their id begins (`<what>:<id>`). One not known here says nothing. */
 const READER_APP = "dev.mini.reader";
-const FROM_READER: Record<string, string> = { pass: "For words in Reader:" };
+const FROM_READER: Record<string, string> = { pass: "For words in Reader:", sit: "For reading in Reader:" };
 
 export const aboutSaid = (about: EventAbout | undefined): string | null => {
   if (about?.app === READER_APP) {

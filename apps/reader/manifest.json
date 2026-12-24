@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -756,6 +756,13 @@
       "title": "Labs: Turn words into a task, event or card",
       "description": "Select words in a PDF of your workspace to add them to Board, Schedule or Flashcards, with the title filled in from the words, and the day where they name one for certain. The page then shows what came of them: a pen mark round the words, and a note in the margin that says where the task or event stands now. Nothing is sent until you press Add, and the file never is. The marks stay on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsReadTo",
+      "type": "boolean",
+      "title": "Labs: Read to here",
+      "description": "Pull the ribbon at the right edge down to where you will stop today. The ruler shows the chapters ahead and about how many minutes they take. Then start, with a Focus block of that length if you use Focus, or set a time aside on your Schedule that only you see. While you read, the ribbon shows what is left, and a line on the page marks your stop. How fast you read is learned from the time you spend on a page and stays on this device. Off by default; also in Settings \u203a Labs.",
+      "default": false
     }
   ],
   "capabilities": [
@@ -787,7 +794,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "With Labs: Turn words into a task, event or card on. Add a task to Board, an event to Schedule or a card to Flashcards from words you select, only when you press Add: the words and, for a task or an event, the PDF's title and page, never the file or where it is kept. Take back an event or a card just added when you press Undo. Ask Schedule for open times when you make an event, and Board and Schedule how what you made from the open PDF stands now.",
+      "reason": "TBD",
       "actions": [
         "teamboard.task.create.v1",
         "teamboard.tasks.list.v1",
@@ -796,7 +803,8 @@
         "schedule.time.open.v1",
         "schedule.about.list.v1",
         "flashcards.cards.add.v1",
-        "flashcards.cards.delete.v1"
+        "flashcards.cards.delete.v1",
+        "focus.session.start.v1"
       ]
     }
   ]
