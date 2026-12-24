@@ -1,6 +1,7 @@
 // "New routine", from the Routines tab: what should run by itself. Choosing a recipe opens its schedule; nothing runs or is saved
 // here. The person's own recipes come first, since those are the ones they made to use again.
 import { Button, Empty, Field, Icon, Sheet, Skeleton } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { Recipe } from "../core";
 import { searchRecipes } from "../gallery";
@@ -17,9 +18,11 @@ export function choices(recipes: readonly Recipe[], q = ""): Recipe[] {
   return [...fits.filter((r) => !r.builtin), ...fits.filter((r) => r.builtin)];
 }
 
-export function ChooseRecipe({ recipes: all, installed, catalogue, onPick, onMessage, onMake, onClose, after, when }: {
+export function ChooseRecipe({ recipes: all, installed, catalogue, onPick, onMessage, onMake, onClose, after, when, first, without }: {
   /** "Then do…": the recipe that what is chosen here will run after. */ after?: Recipe;
   /** What starts it, when that is known already, after "when": "“Flights” changes". Those that take a page come first then. */ when?: string;
+  /** What stands above them until something is searched for: the ready-made ones for a watched page. */ first?: ComponentChildren;
+  /** The ids of those, so that one kept already is not in the list below too. */ without?: readonly string[];
   recipes: Recipe[] | null; installed: Set<string>; catalogue?: CatalogueStatus;
   onPick: (r: Recipe) => void; /** "Continue a chat on a schedule". */ onMessage: () => void; onMake: () => void; onClose: () => void;
 }) {
@@ -31,13 +34,16 @@ export function ChooseRecipe({ recipes: all, installed, catalogue, onPick, onMes
   // The button that clears the search goes away with it: typing goes on in the field.
   const clear = () => { setQ(""); search.current?.querySelector("input")?.focus({ preventScroll: true }); };
   const found = choices(recipes ?? [], q), takesPage = (r: Recipe) => r.inputs.some((i) => i.type === "url");
-  const shown = when ? [...found.filter(takesPage), ...found.filter((r) => !takesPage(r))] : found;
+  const rest = q.trim() ? found : found.filter((r) => !without?.includes(r.id));
+  const shown = when ? [...rest.filter(takesPage), ...rest.filter((r) => !takesPage(r))] : rest;
   return (
     <Sheet title={after ? "Then do…" : "New routine"} sub={when ? `Choose what should run when ${when}. You can look it over before you save it.` : after ? `Choose what should run after “${after.title}”. You can look it over before you save it.` : "Choose what should run by itself. You set the time next."} label="Choose what to run" width={460} onClose={onClose}
       footer={after ? undefined : <><Button kind="ghost" icon="plus" onClick={onMake}>New recipe</Button><span style={{ flex: 1 }} /></>}>
       {recipes === null ? (
         <div class="pk" role="status" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2].map((i) => <Skeleton key={i} height={44} radius={8} />)}</div>
       ) : <>
+        {!q.trim() && first}
+        {first && !q.trim() && shown.length > 0 && <div class="rc-sec-h"><h2>Or one of your recipes</h2></div>}
         {recipes.length >= SEARCH_FROM && <div ref={search} class="rc-search"><Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width="100%"
           onEnter={() => { const one = shown.length === 1 ? shown[0] : undefined; if (q.trim() && one) onPick(one); }} /></div>}
         {shown.length > 0 && (
