@@ -16,7 +16,7 @@ import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connect
 import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
-import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
+import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { Handle, Viewport } from "./tools";
@@ -833,12 +833,14 @@ function traceMark(g: CanvasRenderingContext2D, line: ConnectorPath, color: stri
 
 /**
  * The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same
- * squares). One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
+ * squares), those there is room for. One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
  */
 function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1, turned = false) {
   const width = turned ? hairline(1, zoom, dpr) : crispWidth(hairline(1, zoom, dpr));
   const active = look?.active ?? null, base = g.globalAlpha;
   for (const [h, x, y] of handlePoints(r)) {
+    // The one in hand stays, however small the shape is made.
+    if (h !== active && !handleShown(r, h, zoom)) continue;
     const half = (4 / zoom) * (h === active ? HANDLE_HOVER_SCALE : look?.grow?.[h] ?? 1), faded = active !== null && h !== active;
     if (faded) { g.save(); g.globalAlpha = base * HANDLE_IDLE_ALPHA; }
     const at = { x: x - half, y: y - half, w: half * 2, h: half * 2 }, b = turned ? at : crispRect(at, width);

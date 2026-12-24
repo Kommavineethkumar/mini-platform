@@ -12,7 +12,7 @@ import type { Doc, Rect, ShapeId } from "../src/model";
 import { CONSTRAIN_MS, HANDLE_HOVER_MS, HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, READOUT_FADE_MS, SELECT_BOX_MS, betweenRects, handleGrow, selectionBoxEase } from "../src/motion";
 import { draw, selectionBounds } from "../src/render";
 import { createSnapper } from "../src/snap";
-import { Layout } from "../src/spatial";
+import { Layout, handleAt, handleShown } from "../src/spatial";
 import { keepAspect, resizeMiddle, resizeTurned, step, type Ctx, type Handle, type Input, type Mode } from "../src/tools";
 import { useDrawLoop, type DrawLoopHost } from "../src/useDrawLoop";
 import { FIXED_PALETTE, recorder, rect, sceneOf } from "./fixtures/boards";
@@ -88,6 +88,25 @@ describe("Shift keeps the proportions while resizing", () => {
   it("the resize keeps where the pointer is and the box as dragged, for the size shown and the easing", () => {
     const { mode } = run([pressSe, to(300, 110, true)]);
     expect(mode).toMatchObject({ kind: "resizing", keep: true, at: { x: 300, y: 110 }, free: { w: 300, h: 110 }, rect: { w: 300, h: 150 } });
+  });
+});
+
+describe("handles on a small shape", () => {
+  const all: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+  const shown = (w: number, h: number, zoom = 1) => all.filter((x) => handleShown({ w, h }, x, zoom));
+  it("leave out the middle of a side with no room for it, and all but one corner of a tiny shape", () => {
+    expect(shown(100, 100)).toEqual(all);
+    expect(shown(100, 16)).toEqual(["nw", "n", "ne", "se", "s", "sw"]);
+    expect(shown(16, 16)).toEqual(["se"]);
+    expect(shown(100, 100, 0.2)).toEqual(["se"]);
+    expect(shown(16, 16, 4)).toEqual(all);
+  });
+
+  it("count only where they are drawn, so the rest of a tiny shape can be dragged", () => {
+    const box = { x: 0, y: 0, w: 16, h: 16 };
+    expect(handleAt(box, 2, 2, 6, undefined, 1)).toBeNull();
+    expect(handleAt(box, 15, 15, 6, undefined, 1)).toBe("se");
+    expect(handleAt(box, 2, 2, 6)).toBe("nw");
   });
 });
 
