@@ -57,7 +57,7 @@ export function parseDiscussionTitle(title: unknown): DiscussionRef | null {
 }
 
 /** A name for an app that is not here to give its own: the last part of its id, as words. */
-function appWords(appId: string): string {
+export function appWords(appId: string): string {
   const words = appId.slice(appId.lastIndexOf(".") + 1).replace(/[-_]+/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "an app";
 }

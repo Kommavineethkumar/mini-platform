@@ -70,7 +70,7 @@ export function useTriage<C extends MailItem>({ on, convs, recents, names, me, s
     if (recent?.at(-1)?.seq !== c.head) return [];
     return couldTake(c, recent, me, names, Date.now()).map((x) => {
       const who = whoText(x.message.from, names, me), title = conversationTitle(c, names, me);
-      return { ...x, conversation: c.id, words: previewText(x.line.text, names, 200), who, where: c.kind === "dm" ? who : `${who} in ${c.kind === "channel" ? "#" : ""}${title}` };
+      return { ...x, conversation: c.id, words: previewText(x.line.text, names, 200), who, where: c.kind === "dm" ? who : `${who} in ${c.kind === "channel" && !c.open ? "#" : ""}${title}` };
     });
   }).sort((a, b) => b.message.at - a.message.at) : []), [on, inside, recents, names, me]);
   const [place, setPlace] = useState<Put>("in");
