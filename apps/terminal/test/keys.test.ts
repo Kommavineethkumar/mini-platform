@@ -82,6 +82,9 @@ describe("tab, split and integration shortcuts", () => {
   it("Windows and Linux: Ctrl+Shift chords, Ctrl+PageUp/PageDown, Alt+Shift+arrows", () => {
     expect(shortcutFor(k("T", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("newTab");
     expect(shortcutFor(k("E", { ctrlKey: true, shiftKey: true }), "win", false)).toBe("splitDown");
+    expect(shortcutFor(k("Enter", { ctrlKey: true, shiftKey: true }), "win", false)).toBe("fillPane");
+    expect(shortcutFor(k("Enter", { metaKey: true, shiftKey: true }), "mac", false)).toBe("fillPane");
+    expect(shortcutFor(k("Enter", { metaKey: true }), "mac", false)).toBeNull();
     expect(shortcutFor(k("PageDown", { ctrlKey: true }), "linux", false)).toBe("nextTab");
     expect(shortcutFor(k("PageUp", { ctrlKey: true }), "win", false)).toBe("prevTab");
     expect(shortcutFor(k("ArrowRight", { altKey: true, shiftKey: true }), "linux", false)).toBe("focusRight");
