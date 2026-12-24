@@ -241,7 +241,7 @@ describe("worker actions in a local workspace", () => {
       expect(checkWidgetData(w)).toBeNull();
       expect(w.kind).toBe("list");
       expect(w.items!.map((i) => i.title)).toEqual(["Pay the invoice"]);
-      expect(w.items![0]!.action).toMatchObject({ icon: "check", input: { column: "done" }, undo: { input: { column: "todo" } } });
+      expect(w.items?.[0]?.action).toMatchObject({ icon: "check", input: { column: "done" }, undo: { input: { column: "todo" } } });
     }
   });
 
@@ -252,9 +252,9 @@ describe("worker actions in a local workspace", () => {
     await create({ title: "Water the plants" }, ctx);
     await create({ title: "Sort the photos", assignee: "agent:Helper" }, ctx);
     expect(await mine()).toEqual(["Water the plants"]);
-    const starter = (await list({ query: "Explore the files" }, ctx)).tasks[0]!;
+    const [starter] = (await list({ query: "Explore the files" }, ctx)).tasks;
     await new Promise((r) => setTimeout(r, 2));
-    await update({ id: starter.id, column: "doing" }, ctx);
+    await update({ id: starter?.id ?? "", column: "doing" }, ctx);
     expect(await mine()).toEqual(["Explore the files in this workspace", "Water the plants"]);
     // "Show my open tasks" in the launcher goes by the same rule
     const screen = await worker["teamboard.launcher.tasks.v1"]({ mine: true }, ctx);

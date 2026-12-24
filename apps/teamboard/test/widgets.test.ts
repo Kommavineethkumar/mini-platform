@@ -74,6 +74,7 @@ describe("Board widgets", () => {
     expect(p.calls.map((c) => c.path)).toEqual(["projects/prj_1/board", "me", "projects/prj_1/board?assignee=me"]);
   });
 
+  const must = <T>(v: T | undefined): T => { if (v === undefined) throw new Error("It is missing."); return v; };
   const box = (w: TaskWidget, id: string) => w.items?.find((i) => i.id === id)?.action;
 
   it("a tick finishes a task, and its Undo puts it back in the column it was in, through the board's own action", async () => {
@@ -85,11 +86,11 @@ describe("Board widgets", () => {
       id: "teamboard.task.update.v1", label: "Mark done", icon: "check", input: { id: made.id, column: "done" }, done: "Marked done",
       undo: { id: "teamboard.task.update.v1", input: { id: made.id, column: "doing" } },
     });
-    await worker["teamboard.task.update.v1"](action!.input, ctx);
+    await worker["teamboard.task.update.v1"](must(action).input, ctx);
     const after = await worker["teamboard.widget.mine.v1"](undefined, ctx);
     expect(after).toMatchObject({ kind: "empty", empty: { text: "Nothing assigned to you is open." } });
     expect(checkWidgetData(after)).toBeNull();
-    await worker["teamboard.task.update.v1"](action!.undo.input, ctx);
+    await worker["teamboard.task.update.v1"](must(action).undo.input, ctx);
     expect((await worker["teamboard.widget.mine.v1"](undefined, ctx)).items).toMatchObject([{ id: made.id, subtitle: "Doing" }]);
   });
 
@@ -118,10 +119,10 @@ describe("Board widgets", () => {
     const ctx = p.ctxFor({ kind: "user" });
     const mine = await worker["teamboard.widget.mine.v1"](undefined, ctx);
     expect(mine).toMatchObject({ kind: "empty", add: { id: "teamboard.task.create.v1", field: "title", input: { assignee: "me" }, done: "Task added" } });
-    await worker["teamboard.task.create.v1"]({ ...mine.add!.input, title: "Call the venue" }, ctx);
-    expect((await worker["teamboard.widget.mine.v1"](undefined, ctx)).items!.map((i) => i.title)).toEqual(["Call the venue"]);
+    await worker["teamboard.task.create.v1"]({ ...mine.add?.input, title: "Call the venue" }, ctx);
+    expect((await worker["teamboard.widget.mine.v1"](undefined, ctx)).items?.map((i) => i.title)).toEqual(["Call the venue"]);
     const due = await worker["teamboard.widget.due.v1"](undefined, ctx);
-    await worker["teamboard.task.create.v1"]({ ...due.add!.input, title: "Send the invoice" }, ctx);
+    await worker["teamboard.task.create.v1"]({ ...due.add?.input, title: "Send the invoice" }, ctx);
     expect((await worker["teamboard.widget.due.v1"](undefined, ctx)).items).toMatchObject([{ title: "Send the invoice", subtitle: "Due today · To do" }]);
     const strict = board([]);
     strict.board.fields = fields;
