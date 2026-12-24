@@ -200,6 +200,13 @@
       "default": false
     },
     {
+      "key": "labsWarmups",
+      "type": "boolean",
+      "title": "Labs: Warm-ups",
+      "description": "Quick games to start a Creative session: whoever runs it picks This or that, Quick poll, One word, Idea sprint or Pass the pen from More › Warm up. A prompt for the session's kind is dealt and ready (Shuffle deals another, every word can be changed), and Start begins it for everyone at once. Everyone answers in a panel above the board and watches the room answer as it happens: a knot on a rope leans to the side most people pick, poll bars grow, a word said again grows in the cloud, an idea sprint's meter fills towards a goal for the room as ideas land on the board, and in Pass the pen each person adds a line and the pen moves to the next face. When the time is up, or when it is finished early, the result goes on the board as one card. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",

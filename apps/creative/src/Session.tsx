@@ -55,6 +55,8 @@ import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
 import { PathSheet, PresentLayer, usePresentLab } from "./PresentShow";
 import { endShow, moveTo, PRESENT_LABEL, SHOW_FAILED, SHOW_ID, showOf, startShow, viewOf, type Show, type Stop } from "./present";
+import { answerId, answersOf, endOf as warmEndOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, nextDeal, overText as warmOverText, RESULT_LANE, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
+import { useLiveWaiting, useWarmLive, useWarmupLab, WarmDeal, WarmOffer, WarmPanel, type WarmGive } from "./WarmPanel";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CatchMeUp } from "./CatchMeUpPanel";
@@ -103,6 +105,9 @@ const MOVE_FAILED = "The card was not moved";
 const LABEL_FAILED = "The label was not changed";
 const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
+const WARM_FAILED = "The warm-up was not changed";
+const WARM_ANSWER_FAILED = "Your answer did not go through";
+const WARM_LAND_FAILED = "The warm-up's result did not go on the board";
 /** Writing round (Labs): no card turning over. */
 const NO_TURN: ReadonlyMap<string, number> = new Map();
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
@@ -2065,6 +2070,31 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const entries = useMemo(() => withoutDown(rs.entries, down), [rs.entries, down]);
   const piles = useMemo(() => pilesOf(down), [down]);
   const roundTally = useMemo(() => roundCount(rs.entries, round), [rs.entries, round]);
+  // Warm-ups (Labs, warmup.ts): Creative's own `labsWarmups` setting, followed live. One warm-up at a time, live for
+  // everyone, its answers one entry per person; when it is over its result goes on the board as a card.
+  const warmLabOn = useWarmupLab();
+  const warm = useMemo(() => (warmLabOn ? warmupOf(rs.entries) : null), [warmLabOn, rs.entries]);
+  const warmAnswers = useMemo(() => answersOf(rs.entries, warm), [rs.entries, warm]);
+  const warmLive = useWarmLive(warm, warmAnswers);
+  // When it ends: Pass the pen can end before its time, with its last turn.
+  const warmEnd = warm === null ? 0 : warmEndOf(warm, warmAnswers);
+  // The game whoever runs the session is dealing, before anyone else sees it; and the result this person put away.
+  const [dealing, setDealing] = useState<Game | null>(null);
+  // Where the dealt prompts start: the first, or after the one just played for Play again.
+  const [dealFrom, setDealFrom] = useState(0);
+  const [warmClosed, setWarmClosed] = useState<string | null>(null);
+  // An empty board offers a warm-up once someone else is here; Not now puts the offer away for this visit.
+  const [warmOfferOff, setWarmOfferOff] = useState(false);
+  // A planned session that has not started: people gather for it, and the offer passes the wait (even with cards up).
+  const warmWaiting = useLiveWaiting(warmLabOn ? live : null, opening.starts !== undefined);
+  // An over warm-up's result stays above the board for a while, then goes by itself.
+  const [, warmTick] = useState(0);
+  const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || Date.now() < warmEnd + RESULT_MS);
+  useEffect(() => {
+    if (!warm || warmLive || !warmShown) return;
+    const t = setTimeout(() => warmTick((n) => n + 1), Math.max(0, warmEnd + RESULT_MS - Date.now()) + 20);
+    return () => clearTimeout(t);
+  }, [warm, warmEnd, warmLive, warmShown]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
@@ -3143,6 +3173,65 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const v = first ? viewOf(first, board, stacks, stackNames) : null;
     saveShow(startShow(stops, ctxRef.current.me, Date.now()), v?.spot ?? null);
   };
+  // Warm-ups (Labs): the warm-up is one entry, written whole; each answer is its person's own entry, so nobody's answer
+  // can overwrite another's. The result card has an id of its own warm-up, so landing it twice writes one card.
+  const setWarm = useCallback((next: Warmup) => {
+    const { room: r } = ctxRef.current;
+    if (!r) return;
+    track(r.update(WARMUP_ID, next)).then(() => retried(WARMUP_ID, WARM_FAILED), failed(WARM_FAILED, WARMUP_ID));
+  }, [failed, retried, track]);
+  // Everyone else here now, by name: an idea sprint's goal is sized to them, and Pass the pen goes round them.
+  const warmHere = useMemo(() => peers.filter((p) => p.id && p.id !== me.id).map((p) => ({ id: p.id, name: p.name })), [peers, me.id]);
+  const warmOfferPeople = useMemo(() => [...new Map(peers.filter((p) => p.id && p.id !== me.id).map((p) => [p.id, { id: p.id, name: p.name, hue: p.hue }])).values()], [peers, me.id]);
+  const startWarm = useCallback((game: Game, ask: string, options: string[]) => {
+    setDealing(null);
+    setWarm(newWarmup(game, ask, options, ctxRef.current.me, Date.now(), warmKey(Math.random(), Math.random()), warmHere));
+  }, [setWarm, warmHere]);
+  const finishWarm = useCallback(() => { if (warm) setWarm(finishedWarm(warm, ctxRef.current.me, Date.now())); }, [warm, setWarm]);
+  const answerWarm = useCallback((a: WarmGive) => {
+    const { room: r, me: self } = ctxRef.current;
+    if (!r || !warm) return;
+    // A line of Pass the pen is kept under its turn, so each line its writer gives is an entry of its own.
+    const id = answerId(warm.key, self.id, "n" in a ? a.n : undefined);
+    track(r.update(id, { t: "warm", key: warm.key, ...a, by: self, at: Date.now() }))
+      .then(() => retried(id, WARM_ANSWER_FAILED), failed(WARM_ANSWER_FAILED, id));
+  }, [warm, failed, retried, track]);
+  const landWarm = useCallback(() => {
+    const { room: r, me: self } = ctxRef.current;
+    if (!r || !warm || warm.landed) return;
+    const now = Date.now();
+    track(r.batch([
+      { op: "set" as const, id: resultCardId(warm.key), value: resultCard(warm, warmAnswers, kind, self, now) },
+      { op: "set" as const, id: WARMUP_ID, value: landedWarm(warm, now) },
+    ])).then(() => retried(WARMUP_ID, WARM_LAND_FAILED), failed(WARM_LAND_FAILED, WARMUP_ID));
+  }, [warm, warmAnswers, kind, failed, retried, track]);
+  // The result goes on the board by itself a moment after the warm-up ends, so a late answer still counts: by whoever
+  // started it, or, if they have gone, a little later by whoever runs the session now.
+  const landNow = useRef(landWarm);
+  landNow.current = landWarm;
+  const warmOver = warm !== null && !warmLive && Date.now() >= warmEnd;
+  useEffect(() => {
+    if (!ready || !warm || !warmOver || warm.landed || rs.readOnly || Date.now() > warmEnd + RESULT_MS) return;
+    const starter = warm.by.id === me.id;
+    if (!starter && !canRun) return;
+    const t = setTimeout(() => landNow.current(), Math.max(0, warmEnd + (starter ? LATE_MS : LATE_MS * 3) - Date.now()));
+    return () => clearTimeout(t);
+  }, [ready, warm, warmEnd, warmOver, rs.readOnly, me.id, canRun]);
+  // A warm-up starting or ending is said once to everyone. One already on or over when the board loaded is not news.
+  const heardWarm = useRef<{ key: string; live: boolean } | null>(null);
+  useEffect(() => {
+    if (!ready || !warmLabOn) { heardWarm.current = null; return; }
+    // A session with no warm-up yet: the first one to start is news.
+    if (!warm) { heardWarm.current ??= { key: "", live: false }; return; }
+    const before = heardWarm.current;
+    heardWarm.current = { key: warm.key, live: warmLive };
+    if (!before || (before.key === warm.key && before.live === warmLive)) return;
+    if (before.key !== warm.key && !warmLive) return;
+    const text = warmLive ? startedText(warm) : warmOverText(warm, warmAnswers);
+    setSaid("");
+    const t = setTimeout(() => setSaid(text), 0);
+    return () => clearTimeout(t);
+  }, [warm?.key, warmLive, ready, warmLabOn]);
   const finishRound = useCallback(() => { if (round) setRound(finished(round, ctxRef.current.me, Date.now())); }, [round, setRound]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
@@ -3192,17 +3281,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => clearTimeout(t);
   }, [revealing]);
   // The voting choices replace the menu rows. Returning from them keeps the keyboard on the Voting row.
-  const [menuView, setMenuView] = useState<"main" | "voting" | "round">("main");
+  const [menuView, setMenuView] = useState<"main" | "voting" | "round" | "warmup">("main");
   const votingRow = useRef<HTMLSpanElement>(null);
   const roundRow = useRef<HTMLSpanElement>(null);
+  const warmRow = useRef<HTMLSpanElement>(null);
   const menuSwitched = useRef(false);
   useLayoutEffect(() => {
     if (!menuSwitched.current || !menu) return;
     menuSwitched.current = false;
-    const returned = menuView === "main" ? (roundRow.current ?? votingRow.current)?.closest<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') : null;
+    const returned = menuView === "main" ? (warmRow.current ?? roundRow.current ?? votingRow.current)?.closest<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') : null;
     (returned ?? document.querySelector<HTMLElement>('[role="menu"][aria-label="Session options"] button[role="menuitem"]:not(:disabled)'))?.focus();
   }, [menuView, menu]);
-  const showMenuView = (v: "main" | "voting" | "round") => () => { menuSwitched.current = true; setMenuView(v); };
+  const showMenuView = (v: "main" | "voting" | "round" | "warmup") => () => { menuSwitched.current = true; setMenuView(v); };
   // The keyboard shortcuts: `?` anywhere outside a field, or More. From the menu the sheet opens once the menu has handed
   // the keyboard back to More, so closing the sheet returns it there.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -3302,6 +3392,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           ))}
         </Popover>
       )}
+      {menu && menuView === "warmup" && (
+        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
+          <MenuItem icon="left" onClick={showMenuView("main")}>Back</MenuItem>
+          <MenuSep />
+          {GAMES.map((g) => (
+            // Pass the pen needs someone to pass it to.
+            g === "pen" && warmHere.length === 0
+              ? <MenuItem key={g} icon={GAME_ICON[g]} sub="Needs someone else here" disabled>{GAME_NAME[g]}</MenuItem>
+              : <MenuItem key={g} icon={GAME_ICON[g]} sub={GAME_HINT[g]} onClick={() => { setMenu(null); setDealFrom(0); setDealing(g); }}>{GAME_NAME[g]}</MenuItem>
+          ))}
+        </Popover>
+      )}
       {menu && menuView === "main" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
           {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
@@ -3330,6 +3432,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {presentOn && canShow && board.cards > 0 && !show?.on && <MenuItem icon="play" onClick={() => { setMenu(null); setPathOpen(true); }}>{PRESENT_LABEL}</MenuItem>}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
+          {canRun && warmLabOn && (warmLive
+            ? <MenuItem icon="check" onClick={() => { setMenu(null); finishWarm(); }}>Finish the warm-up</MenuItem>
+            : <MenuItem icon="zap" onClick={showMenuView("warmup")}><span ref={warmRow}>Warm up</span></MenuItem>)}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
@@ -3400,6 +3505,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && kind === "build" && (
         <BuildTogether room={room} entries={rs.entries} board={board} kind={kind} me={me} peers={peers} session={opening.session} title={opening.title} readOnly={rs.readOnly}
           onPart={aboutOpen ? startAbout : undefined} pointing={aboutOpen ? aboutAsk?.about : undefined} />
+      )}
+      {room && !loading && warmLabOn && dealing && canRun && !warmLive && (
+        <WarmDeal key={`${dealing}-${dealFrom}`} game={dealing} kind={kind} from={dealFrom} onStart={(ask, options) => startWarm(dealing, ask, options)} onCancel={() => setDealing(null)} />
+      )}
+      {room && !loading && warmLabOn && canRun && !rs.readOnly && warm === null && !dealing && !warmOfferOff && (cards.size === 0 || warmWaiting) && warmHere.length > 0 && (
+        <WarmOffer people={warmOfferPeople} waiting={warmWaiting} onPick={(g) => { setDealFrom(0); setDealing(g); }} onDismiss={() => setWarmOfferOff(true)} />
+      )}
+      {room && !loading && warm && warmShown && (
+        <WarmPanel key={warm.key} warm={warm} answers={warmAnswers} me={me.id} kind={kind} canRun={canRun} readonly={rs.readOnly}
+          onAnswer={answerWarm} onIdea={(text) => add(RESULT_LANE[kind], text)} onFinish={finishWarm} onLand={landWarm} onClose={() => setWarmClosed(warm.key)}
+          onAgain={() => { setDealFrom(nextDeal(warm.game, kind, warm.ask)); setDealing(warm.game); }} />
       )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
