@@ -340,7 +340,7 @@ describe("asking if a card is still right", () => {
   });
   it("is answered from the deck, closes when somebody else was first, and a wrong number on the list is put right", async () => {
     await start(); await change(() => { team.put(WAYS, "q:card00", { ask: "", from: "asha", who: "Asha", as: as("uno") }); team.put(WAYS, "q:card02", { ask: "", from: "cy", who: "Cy", as: as("tres") }); team.put("decks", `q:${S}`, { name: "Spanish", from: "asha", who: "Asha", asked: 7 }); });
-    expect(text()).toContain("Somebody asks if 2 cards are still right."); await wait(); expect(asked()).toBe(2);
+    expect(text()).toContain("2 cards need a check."); await wait(); expect(asked()).toBe(2);
     await press("uno"); await inDialog("It is right"); expect(text()).toContain("Cy asks if a card is still right.");
     await press("tres"); await change(() => team.put(WAYS, "q:card02", { right: today, from: "asha", who: "Asha", as: as("tres") })); expect(document.querySelector("[role=dialog]")).toBeNull(); await wait(); expect(asked()).toBeUndefined();
     await change(() => team.put(WAYS, "q:card01", { ask: "", from: "asha", who: "Asha", as: as("dos") })); await press("dos"); await inDialog("Edit card"); await write("Back", "two"); await inDialog("Save card"); await heard(); expect(text()).not.toContain("still right");

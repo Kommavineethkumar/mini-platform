@@ -99,9 +99,10 @@ export function useAsked(deck: { id: string; name: string } | undefined, cards: 
 export function AskedLine({ asked, me, all, only, onOnly }: { asked: ReturnType<typeof useAsked>; me: string; all: number; only: boolean; onOnly: (only: boolean) => void }) {
   const { cards, of } = asked, first = cards[0] && of(cards[0]);
   if (!first) return null;
+  const same = cards.every((c) => of(c)?.from === first.from);
   return (
     <div class="news">
-      <p role="status">{cards.length > 1 ? `Somebody asks if ${counted(cards.length, "card")} are still right.` : <>{first.from === me ? "You ask" : <><bdi>{first.who}</bdi> asks</>} if a card is still right.</>}</p>
+      <p role="status">{!same ? `${counted(cards.length, "card")} need a check.` : <>{first.from === me ? "You ask" : <><bdi>{first.who}</bdi> asks</>}{cards.length > 1 ? ` if ${counted(cards.length, "card")} are still right.` : " if a card is still right."}</>}</p>
       {(only || cards.length < all) && <Button size="sm" onClick={() => onOnly(!only)}>{only ? "Show all cards" : cards.length === 1 ? "Show it" : "Show them"}</Button>}
     </div>
   );
