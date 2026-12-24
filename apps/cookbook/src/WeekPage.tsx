@@ -138,7 +138,7 @@ function ServingsDialog({ meal, onSave, onClose }: { meal: Planned; onSave: (n: 
   const save = (): void => { if (n !== null && Number.isInteger(n) && n >= 1 && n <= LIMITS.serves) onSave(n); else setError(`Choose a whole number from 1 to ${LIMITS.serves}.`); };
   return (
     <Dialog title={meal.name} width={340} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={save}>Save</Button></>}>
-      <form class="fields" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <form class="fields" noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
         <NumberField label="For how many" value={n} min={1} max={LIMITS.serves} steppers hint={meal.eats?.count ? `${counted(meal.eats.count, "person is", "people are")} in so far.` : undefined} error={error} onInput={(v) => { setN(v); setError(""); }} />
         <button type="submit" hidden>Save</button>
       </form>

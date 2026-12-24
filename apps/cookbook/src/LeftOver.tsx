@@ -45,7 +45,7 @@ export function LeftDialog({ of, place, today, onSave, onClose }: { of: Pick<Lef
   return (
     <Dialog title={`Left over of ${of.name}`} sub={`Everyone in ${place} sees it above the week until ${LEFT_DAYS} days after the dinner, and can say that they have some.`} width={400} onClose={onClose}
       footer={<>{!!of.portions && <Button kind="ghost" disabled={busy} onClick={() => void save(0)}>Nothing left</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save(n)}>Save</BusyButton></>}>
-      <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(n); }}>
+      <form class="fields" noValidate onSubmit={(e) => { e.preventDefault(); void save(n); }}>
         <NumberField label="Portions" value={n} min={1} max={LEFT_MAX} steppers hint={`Of the dinner ${dayInWords(of.date, today)}.`} error={wrong} onInput={(v) => { setN(v); setWrong(""); }} />
         <ErrorNote error={error} />
         <button type="submit" hidden>Save</button>
