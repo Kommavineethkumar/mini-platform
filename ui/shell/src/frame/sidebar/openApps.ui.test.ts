@@ -114,7 +114,7 @@ describe("in the Browser layout", () => {
     act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
     expect(shown()).toEqual(["B0", "B1", "B2", "B3", "B4"]);
     act(() => open("canvas"));
-    act(() => { sidebarEntries.value = many.map((e, i) => (i === 8 ? { ...e, ownerInstance: layout.value.items[0]!.id } : e)); });
+    act(() => { sidebarEntries.value = many.map((e, i) => (i === 8 ? { ...e, ownerInstance: layout.value.items[0]?.id } : e)); });
     expect(shown()).toEqual(["B0", "B1", "B2", "B3", "B8"]);
   });
 
