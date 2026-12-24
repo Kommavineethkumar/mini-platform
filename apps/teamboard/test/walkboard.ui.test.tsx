@@ -180,7 +180,7 @@ it("passes over who is away, and ends in a summary that can be copied", async ()
   const text = String(writeText.mock.calls[0]?.[0]);
   expect(text).toContain("Stand-up, Team · Launch,");
   expect(text).toContain("Time: 12 min\nWent through: Ana (you), Unassigned\nAway: Zoe\nIn progress: 1\nBlocked or overdue: 1\nDone, changed since yesterday: 1\nNext: 3");
-  expect(text).toContain("- Task a-late (Ana (you)): overdue 2 d");
+  expect(text).toContain("- Task a-late (Ana (you)): overdue 2 days");
   expect(h.request.mock.calls.every(([, method]) => method === "GET")).toBe(true); // it changed no task and told nobody
 });
 
@@ -217,9 +217,10 @@ it("is not offered on an empty board, and shows every task whatever the board's 
   await mount(); await more();
   expect(byText("Walk the board")).toBeUndefined();
   await act(() => render(null, root));
-  tasks = [task("a", "ana", { column: "doing" })];
+  tasks = [task("a", "ana", { column: "doing" }), task("b", "ana", { due: "2026-03-09" })];
   await mount();
-  await press(byText("Filters", root)); await press(byText("Overdue", root));
+  await press(byText("Filters", root)); await press(root.querySelector<HTMLElement>('[aria-label="Quick filters"] button') ?? undefined);
+  expect(root.querySelector('[data-task="a"]')).toBeNull();
   await start();
   expect(view()?.querySelector('[data-lab-task="a"]')).toBeTruthy();
   expect(view()?.textContent).toContain("The board's filters do not apply here.");

@@ -131,18 +131,22 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pageno { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
 .pageno input { width: 3.2ch; min-width: 28px; height: 26px; box-sizing: content-box; padding: 0 var(--sp-1); border: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--lg-hover); color: inherit; text-align: center; font: calc(12.5px * var(--text-scale)) var(--mono); }
 .pageno .of { color: var(--ink-soft); white-space: nowrap; font: var(--fs-sm) var(--mono); }
-@container (max-width: 560px) { .lg-body .nav .of { display: none; } .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: 28px; } .tool { min-width: 28px; padding: 0 var(--sp-1); } }
+@container (max-width: 440px) { .lg-body .nav .of { display: none; } }
+@container (max-width: 560px) { .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: 28px; } .tool { min-width: 28px; padding: 0 var(--sp-1); } }
 /* Below 400 px the bar drops the controls that have another route, so it fits without shrinking a target or clipping:
    Previous and Next (the page field, N and P). The Zoom read-out is not drawn in the reading view at all. */
 @container (max-width: 400px) {
   .lg-body .nav .tool { display: none; }
+  .lg-body .nav .of { display: inline; }
 }
+/* How many pages there are has the room the two buttons left, down to a bar that is full without it. */
+@container (max-width: 360px) { .lg-body .nav .of { display: none; } }
 
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pop > .lg-filter { -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pop > .lg-overlay { background: var(--lg-tint-strong); }
-.pop { top: calc(54px + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(290px, calc(100% - 20px)); }
+.pop { top: calc(54px + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
 .pop.more { width: min(250px, calc(100% - 20px)); }
 .pop.more .lg-body { padding: 5px; gap: 1px; }
@@ -220,6 +224,13 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .outline button:hover, .results button:hover { background: var(--c-row-hov-c, var(--hover)); }
 .outline button.cur { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-medium); }
 .outline .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bookmarks { margin-bottom: var(--sp-2); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
+.bookmarks h2 { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.bookmarks li { display: flex; align-items: center; }
+.bookmarks .bm-go { flex: 1; width: auto; min-width: 0; }
+.bookmarks .bm-x { flex: none; opacity: 0; }
+.bookmarks li:hover .bm-x, .bookmarks li:focus-within .bm-x { opacity: 1; }
+@media (hover: none) { .bookmarks .bm-x { opacity: 1; } }
 .outline .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: calc(11.5px * var(--text-scale)); }
 .results button { flex-direction: column; gap: var(--sp-05); align-items: flex-start; }
 .results .pg { font-size: var(--fs-meta); color: var(--progress-ink); font-weight: var(--fw-semibold); }
@@ -228,18 +239,19 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
 .side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .thumbs { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; list-style: none; margin: 0; padding: var(--sp-2) var(--sp-15); display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); }
-.thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-2) var(--sp-25) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; outline: none; }
-.thumb:hover { background: var(--c-row-hov-c, var(--hover)); }
-.thumb.cur { background: var(--c-row-sel-c, var(--sel)); }
-.thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Under its list: `.thumb` alone is also the kit's name for the moving part of a segmented control and a switch. */
+.thumbs > .thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: var(--sp-2) var(--sp-25) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; outline: none; }
+.thumbs > .thumb:hover { background: var(--c-row-hov-c, var(--hover)); }
+.thumbs > .thumb.cur { background: var(--c-row-sel-c, var(--sel)); }
+.thumbs > .thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .thumb-box { width: 120px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: var(--r-2xs); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); }
-.thumb.cur .thumb-box { box-shadow: 0 0 0 2px var(--accent); }
-.thumb canvas { display: block; box-shadow: 0 0 0 1px var(--hair); }
+.thumbs > .thumb.cur .thumb-box { box-shadow: 0 0 0 2px var(--accent); }
+.thumbs > .thumb canvas { display: block; box-shadow: 0 0 0 1px var(--hair); }
 .thumb-label { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); font-variant-numeric: tabular-nums; }
-.thumb.cur .thumb-label { color: var(--ink); font-weight: var(--fw-medium); }
+.thumbs > .thumb.cur .thumb-label { color: var(--ink); font-weight: var(--fw-medium); }
 @media (forced-colors: active) {
   .thumb-box { box-shadow: none; border: 1px solid CanvasText; }
-  .thumb.cur, .thumb.cur:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .thumbs > .thumb.cur, .thumbs > .thumb.cur:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
   .tool.on, .side-head [role="tab"].on, .outline button.cur { outline: 2px solid Highlight; outline-offset: -2px; }
   .mode .swatch { forced-color-adjust: none; }
 }
@@ -285,6 +297,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reflow th, .reflow td { padding: .35em .7em; text-align: left; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .reflow th { font-weight: var(--fw-semibold); border-bottom-width: 2px; }
 .reflow mark.hit { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+.reflow mark.hit.current { background: var(--mark-current); outline: 2px solid var(--accent); }
 .reflow :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* ------------------------------------------------------------------ idle / empty & status states */
@@ -590,7 +603,8 @@ button.reader-at:hover { background: var(--hover); }
 .findbar:focus-within .find-key { display: none; }
 
 /* "40% read · 12 min left": quiet, in the corner, and only while the toolbar shows. */
-.readleft { position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0; padding: var(--sp-05) var(--sp-25); border: 1px solid var(--lg-edge); border-radius: var(--r-pill); background: var(--lg-tint-strong); color: var(--ink-soft); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
+.readleft { display: flex; gap: var(--sp-2); position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0; padding: var(--sp-05) var(--sp-25); border: 1px solid var(--lg-edge); border-radius: var(--r-pill); background: var(--lg-tint-strong); color: var(--ink-soft); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
+.readleft .kept { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--lg-ink); }
 .reader[data-chrome="away"] .readleft { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .readleft { transition: opacity var(--dur-slow) var(--ease); } }
 @media print { .readleft { display: none; } }
@@ -663,7 +677,8 @@ button.reader-at:hover { background: var(--hover); }
 .study-found:empty { display: none; }
 .study-pdf { display: flex; flex-direction: column; gap: var(--sp-1); }
 .study-pdf-name { margin: var(--sp-1) 0 0; overflow: hidden; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
-.study-gone { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.study-gone { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); margin-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.study-gone > p { margin: 0; }
 .study-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .study-row { display: flex; align-items: flex-start; gap: var(--sp-05); }
 .study-row > .mini-check { flex: none; padding: var(--sp-2) 0 var(--sp-2) var(--sp-1); }

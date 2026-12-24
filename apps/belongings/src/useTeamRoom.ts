@@ -3,6 +3,8 @@ import { useCollabRoom } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { CollabRoom, CollabScope } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
+import { localDay } from "./days";
+import { keepMe } from "./teamCopy";
 
 const readScope = (): CollabScope | undefined => { try { return mini.collab?.scope(); } catch { return undefined; } };
 
@@ -30,6 +32,8 @@ export function useTeamRoom<T>(name: string, place: string | undefined, validate
         if (!live || r.scope.key !== place) { r.close(); return; }
         opened = r;
         setRoom(r);
+        // For the morning reminder. Not kept: it then says nothing about this team.
+        if (r.scope.self) keepMe(mini.cap, r.scope.key, r.scope.self.id, localDay(Date.now())).catch(() => {});
       },
       () => { if (live) setUnopened(true); },
     );
