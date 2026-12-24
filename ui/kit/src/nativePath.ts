@@ -51,22 +51,21 @@ export const examplePath = (unix: string, platform: string): string =>
 /** What "Copy as path" in Explorer puts on the clipboard has quotes around it; a path field takes the path inside them. */
 export const unquotePath = (p: string): string => {
   const m = /^\s*"([^"]+)"\s*$/.exec(p);
-  return m && isWindowsPath(m[1]!) ? m[1]! : p;
+  return m?.[1] && isWindowsPath(m[1]) ? m[1] : p;
 };
 
 // ---------------------------------------------------------------- file names
 
 const DEVICE = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?$/i;
-// eslint-disable-next-line no-control-regex
-const REFUSED = /[<>:"/\\|?*\u0000-\u001f]/;
+const REFUSED = /[<>:"/\\|?*\p{Cc}]/u;
 
 /** Why this platform would refuse a file or folder name, in a sentence for a person, or null when it takes it. */
 export function fileNameProblem(name: string, platform: string): string | null {
   if (platform !== "windows") return null;
   const bad = REFUSED.exec(name);
-  if (bad) return bad[0] < " " ? "Windows does not allow line breaks or hidden characters in a name." : `Windows does not allow ${bad[0]} in a name. Try a dash instead.`;
+  if (bad) return /\p{Cc}/u.test(bad[0]) ? "Windows does not allow line breaks or hidden characters in a name." : `Windows does not allow ${bad[0]} in a name. Try a dash instead.`;
   if (/[. ]$/.test(name)) return "On Windows a name cannot end with a dot or a space.";
-  if (DEVICE.test(name)) return `Windows keeps the name ${name.split(".")[0]!.toUpperCase()} for itself. Pick another name.`;
+  if (DEVICE.test(name)) return `Windows keeps the name ${name.replace(/\..*$/, "").toUpperCase()} for itself. Pick another name.`;
   return null;
 }
 

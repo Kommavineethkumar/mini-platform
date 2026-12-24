@@ -26,8 +26,7 @@ export function installWindowsMouse(doc: Document, platform: PlatformKind = plat
   const wheel = (e: WheelEvent) => {
     if (e.defaultPrevented) return;
     const strip = closest(e.target, '[role="tablist"]');
-    const by = strip ? stripScroll(e, strip) : 0;
-    if (by) strip!.scrollLeft += by;
+    if (strip) strip.scrollLeft += stripScroll(e, strip);
   };
   doc.addEventListener("mousedown", down);
   doc.addEventListener("wheel", wheel, { passive: true });
