@@ -51,7 +51,8 @@
    has any is laid out whole, or its strokes and notes would be cut off at the text's edge. */
 .reflow .rpage:has(> .pass-pens) { position: relative; content-visibility: visible; }
 .reflow .pass-side { float: inline-end; clear: inline-end; display: flex; flex-direction: column; align-items: flex-start; max-width: 45%; margin-inline-start: var(--sp-2); }
-@container (min-width: 900px) { .reflow .pass-side { width: 116px; max-width: none; margin-inline: 0 calc(var(--sp-8) * -4); } }
+/* Wide enough for the ribbon of Read to here at the edge as well. */
+@container (min-width: 940px) { .reflow .pass-side { width: 116px; max-width: none; margin-inline: 0 calc(var(--sp-8) * -4); } }
 
 /* ------------------------------------------------------------------ the card of one mark */
 .pass-card { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2) var(--sp-1); }

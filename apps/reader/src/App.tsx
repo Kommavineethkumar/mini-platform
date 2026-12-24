@@ -1837,7 +1837,7 @@ export function App() {
       {passLab ? <PassOn session={session} s={s} view={view} root={rootRef} stage={scroller} quiet={presenting} chip={excerptChip} loading={excerptChip} onExcerpt={excerptChip ? study.excerpt : undefined} asked={passAsked}
         light={labs.go} seek={(quote, page, path, opening) => void arrivalRef.current?.seek(quote, page, path, opening)}
         tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} problem={setNotice} onApi={setPass} /> : excerptChip}
-      {ready && readTo && <Sitting session={session} s={s} left={wordsLeft} labels={pageLabels} stage={scroller} root={rootRef} quiet={sidebar || study.open || !!labs.panel}
+      {ready && readTo && <Sitting session={session} s={s} left={wordsLeft} labels={pageLabels} stage={scroller} root={rootRef} quiet={sidebar || study.open || !!labs.panel || !!pass?.open || paper.open}
         off={presenting || printOpen || !!visibleReviewTools || !!activeReview || !!recall.round} tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} refocus={() => scroller.current?.focus({ preventScroll: true })} onApi={setSitting}
         onLoadFailed={() => setNotice("Couldn’t load the ribbon for Read to here. Your PDF is still open.")} />}
       {propertiesOpen && propertiesFor && (

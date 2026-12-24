@@ -14,6 +14,8 @@ export interface PassApi {
   over(drawn: DrawnPage): ComponentChildren;
   /** In the reading view; the same object while nothing on that page changed. */
   reading(page: number): PassPage | undefined;
+  /** The slip or a mark's card is open: what else floats at the edge stands back. */
+  open: boolean;
   /** The row in More, only with something made from this PDF. */
   row: { label: string; run(): void } | null;
 }

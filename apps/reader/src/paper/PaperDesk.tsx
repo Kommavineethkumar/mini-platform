@@ -22,7 +22,7 @@ const REST_MS = 60;
 const SWING_MS = 1300, STAMP_MS = 500;
 const NO_TRIPS: readonly Trip[] = [];
 
-export function PaperDesk({ deps, workspace, onFront }: { deps: PaperDeps; workspace: string; onFront(front: TagFront | null): void }) {
+export function PaperDesk({ deps, workspace, onFront }: { deps: PaperDeps; workspace: string; onFront(front: TagFront | null, open: boolean): void }) {
   const { session, s, quiet } = deps, today = todayNumber(new Date());
   const now = useRef({ deps, onFront });
   now.current = { deps, onFront };
@@ -107,8 +107,8 @@ export function PaperDesk({ deps, workspace, onFront }: { deps: PaperDeps; works
   const has = !!face;
   // App.tsx is told when it comes, changes or goes: the front is drawn by its views.
   const look = face && [face.kind, face.front.word, ...face.front.facts, to, face.stamped, open, face.fresh, inked, doc, saving?.said, chosen].join("\n");
-  useLayoutEffect(() => { now.current.onFront(has ? Front : null); }, [look, has]);
-  useLayoutEffect(() => () => { now.current.onFront(null); now.current.deps.labs.unlight(); }, []);
+  useLayoutEffect(() => { now.current.onFront(has ? Front : null, open); }, [look, has]);
+  useLayoutEffect(() => () => { now.current.onFront(null, false); now.current.deps.labs.unlight(); }, []);
   useEffect(() => {
     if (!has) return;
     if (paper && !stamp) deps.say(`This looks like a ${paper.kind === "travel" ? "booking" : paper.kind}. The tag at the top of page 1 can add it to ${to}.`);

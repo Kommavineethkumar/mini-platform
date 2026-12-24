@@ -1,8 +1,8 @@
 // "Put a PDF where it belongs" (Labs, `labsPaperTag`): where the tag hangs on the first page, and where its back stands so that
 // it does not cover the words it is pointing at. The tag never lies over the page's text. Pure: boxes in, boxes out.
 
-export interface Rect { x: number; y: number; w: number; h: number }
-export const meets = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+import { meets, type Rect } from "../view/onPage";
+export { meets, type Rect };
 
 /** The tag as it hangs, its string included, and as one slim line; in px at the usual text size. */
 export const TAG = { w: 148, h: 104 }, LINE = { w: 300, h: 26 };
@@ -15,7 +15,7 @@ export type Hung = { as: "beside" | "corner" | "line"; side: "left" | "right" } 
 export interface Room {
   /** The page's width in px, and the free room beside it on the right. */
   w: number; gutter: number;
-  /** The words at the top of the page, in px from its top left corner. */
+  /** The words at the top of the page and the marks that take a press there, in px from its top left corner. */
   words: readonly Rect[];
   /** Whether anything is drawn in a part of the page: a logo, a line, a colour. Null when that cannot be told. */
   inked(at: Rect): boolean | null;
@@ -26,7 +26,8 @@ export interface Room {
 /** Beside the page where there is room; else in its empty top corner; else one slim line at its very top; else nowhere. */
 export function hang({ w, gutter, words, inked, scale, narrow }: Room): Hung {
   const tag = { w: TAG.w * scale, h: TAG.h * scale };
-  if (!narrow && gutter >= tag.w + 2 * AIR) return { as: "beside", side: "right" };
+  // At the edge of the pane the ribbon of Read to here has its strip.
+  if (!narrow && gutter >= tag.w + 3 * AIR) return { as: "beside", side: "right" };
   const free = (at: Rect) => !words.some((r) => meets(at, r));
   const corner = { x: w - tag.w - 3 * AIR, y: 0, w: tag.w + 3 * AIR, h: tag.h + AIR };
   if (!narrow && w >= tag.w * 3 && free(corner) && inked(corner) === false) return { as: "corner", side: "right" };

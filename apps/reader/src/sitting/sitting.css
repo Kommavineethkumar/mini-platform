@@ -6,13 +6,14 @@
 .sit-ribbon { position: absolute; top: 0; right: var(--sit-right); width: var(--sit-wide); height: 100%; transform: translateY(calc(var(--sit-end) - 100%)); outline: none; color: var(--on-accent); }
 .sit-silk { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% calc(100% - 60px); background: linear-gradient(90deg, color-mix(in srgb, var(--accent-fill) 88%, var(--ink-read)), var(--accent-fill) 28%, var(--accent-fill) 72%, color-mix(in srgb, var(--accent-fill) 88%, var(--ink-read))); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 7px), 0 100%); }
 .sit-sewn { padding-bottom: var(--sp-3); writing-mode: vertical-rl; white-space: nowrap; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
-.sit-grip { position: absolute; right: 0; bottom: -8px; width: 26px; height: 72px; pointer-events: auto; touch-action: none; cursor: grab; }
+.sit-grip { position: absolute; right: 0; bottom: -8px; width: var(--sit-wide); height: 72px; pointer-events: auto; touch-action: none; cursor: grab; }
 .sit[data-hung] .sit-grip { height: 104px; }
 .sit[data-held] .sit-grip { cursor: grabbing; }
 .sit-ribbon:focus-visible .sit-silk { clip-path: none; }
 .sit-ribbon:focus-visible::after { content: ""; position: absolute; inset: 0 1px 1px; border: 2px solid var(--focus-ring); }
 .sit:not([data-hung])[data-phase="rest"] .sit-silk { opacity: .72; }
 .sit:not([data-hung])[data-phase="rest"] .sit-ribbon:is(:hover, :focus-visible) .sit-silk { opacity: 1; }
+/* A finger needs more than the strip beside the page. Where that lies on a button of the page, the button has the press (Sitting.tsx). */
 @media (pointer: coarse) { .sit-grip { width: 36px; } }
 
 /* While the person chooses, the paper comes forward behind the ruler so its names can be read over the page. */

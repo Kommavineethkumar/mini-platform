@@ -707,3 +707,31 @@ describe("reading to the stop", () => {
     broken.mockRestore();
   });
 });
+
+describe("what the page has under the ribbon's end", () => {
+  it("has the press of a finger that came down beside the silk; on the silk the ribbon has it", async () => {
+    await set(ON);
+    await open();
+    const note = document.createElement("button"), pressed = vi.fn();
+    note.addEventListener("click", pressed);
+    must(host.querySelector(".stage")).append(note);
+    vi.spyOn(must(ribbon()), "getBoundingClientRect").mockReturnValue(new DOMRect(588, 0, 12, 60));
+    document.elementsFromPoint = () => [must(ribbon()), note];
+    const tapAt = async (x: number) => { await point("pointerdown", 40, must(ribbon()), { clientX: x }); await point("pointerup", 40, window, { clientX: x }); await press(ribbon()); };
+    await tapAt(575);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(note);
+    expect(card()).toBeNull();
+    // Nothing of the page there: the ribbon's own.
+    document.elementsFromPoint = () => [must(ribbon())];
+    await tapAt(575);
+    expect(card()).not.toBeNull();
+    await key("Escape");
+    document.elementsFromPoint = () => [must(ribbon()), note];
+    await tapAt(594);
+    expect(card()).not.toBeNull();
+    expect(pressed).toHaveBeenCalledTimes(1);
+    Reflect.deleteProperty(document, "elementsFromPoint");
+    note.remove();
+  });
+});

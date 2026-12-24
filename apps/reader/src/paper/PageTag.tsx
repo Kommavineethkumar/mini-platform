@@ -4,6 +4,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
+import { useMarksOn } from "../view/onPage";
 import type { DrawnPage } from "../view/PageView";
 import { hang, hasInk, type Hung, LINE, type Rect } from "./hang";
 import type { Front } from "./places";
@@ -30,10 +31,10 @@ const LOOK_DOWN = 200;
 const NARROW = 640;
 
 /** What the page has at its top: its words, and a look at the picture for what is no word. */
-function measure(page: HTMLElement, divs: readonly HTMLElement[]): Hung {
+function measure(page: HTMLElement, divs: readonly HTMLElement[], marks: readonly Rect[]): Hung {
   const box = page.getBoundingClientRect(), pages = page.closest<HTMLElement>(".pages"), pane = pages?.parentElement;
   if (!pages || !pane || box.width <= 0) return null;
-  const words: Rect[] = [];
+  const words: Rect[] = [...marks];
   for (const d of divs) {
     const r = d.getBoundingClientRect();
     if (r.width > 0 && r.top - box.top < LOOK_DOWN) words.push({ x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height });
@@ -64,13 +65,14 @@ function measure(page: HTMLElement, divs: readonly HTMLElement[]): Hung {
 export function PageTag({ face, drawn }: { face: TagFace; drawn: DrawnPage | null }) {
   const [hung, setHung] = useState<Hung>(null);
   const text = drawn?.text ?? null, width = drawn?.el()?.clientWidth ?? 0, was = useRef<Hung>(null);
+  const marks = useMarksOn(() => drawn?.el() ?? null);
   // Only once the page's words are there: before that every place looks free. While they are drawn again it stays where it was.
   useLayoutEffect(() => {
     const page = drawn?.el();
     if (!page || !text) return;
-    was.current = measure(page, text.divs);
+    was.current = measure(page, text.divs, marks);
     setHung(was.current);
-  }, [text, width]);
+  }, [text, width, marks]);
   if (drawn && !hung) return null;
   const { front: { word, facts }, to, stamped, open } = face;
   const says = stamped ? `${word}, ${facts.join(", ")}. In ${to} since ${stamped}. Open it in ${to}` : `${word}, ${facts.join(", ")}. Look it over to add it to ${to}`;

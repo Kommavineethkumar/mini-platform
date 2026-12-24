@@ -6,6 +6,7 @@ import { blockWith } from "../passageSeek";
 import { rangeText, selectedPages } from "../selectionPages";
 import { selectedParagraphs } from "../view/copySelection";
 import { rectsFor } from "../view/MarksLayer";
+import { meets, type Rect } from "../view/onPage";
 import type { SelectionEnd } from "../study/ExcerptChip";
 import { LIMITS } from "./model";
 import { passageOf } from "./words";
@@ -84,14 +85,14 @@ export interface NotePlace { side: "left" | "right"; top: number; room: number }
 /** Under this much room a note is only its icon. */
 export const WORDS_ROOM = 56;
 /** About how wide a letter of a note is and how high its line, in px: only for keeping two notes off each other. */
-const LETTER = 5.8, LINE = 14, EDGE = 4;
+const LETTER = 5.8, LINE = 14, EDGE = 4, BARE = 20;
 
 /**
  * Where each note stands beside its passage: in the margin nearer to the words, beside their first line, and under the note
  * above it where they would lie on each other. `text`: the page's words, as fractions of it, to know how wide the margin is.
- * One without lines stands at the top of the page.
+ * One without lines stands at the top of the page. `taken`: what stands in the margins already, in px, which a note goes under too.
  */
-export function notesBeside(notes: readonly { lines: readonly UnitBox[]; words: string }[], text: readonly UnitBox[], page: { w: number; h: number }): NotePlace[] {
+export function notesBeside(notes: readonly { lines: readonly UnitBox[]; words: string }[], text: readonly UnitBox[], page: { w: number; h: number }, taken: readonly Rect[] = []): NotePlace[] {
   const free = { left: EDGE, right: EDGE };
   const out = notes.map(({ lines: [first], words }) => {
     const side = first && first.x + first.w < page.w * 0.55 ? "left" as const : "right" as const, top = first ? first.y : 0;
@@ -99,10 +100,14 @@ export function notesBeside(notes: readonly { lines: readonly UnitBox[]; words: 
     const edge = side === "left" ? Math.min(page.w / 2, ...near.map((b) => b.x * page.w)) : page.w - Math.max(page.w / 2, ...near.map((b) => (b.x + b.w) * page.w));
     // With nothing beside it the margin is as wide as half the page; a note needs far less.
     const room = Math.max(0, Math.min(edge - 2 * EDGE, 170));
-    return { side, top, room, high: LINE * (room < WORDS_ROOM ? 1 : Math.ceil((words.length * LETTER) / room)) + 6 };
+    const wide = room < WORDS_ROOM ? BARE : Math.min(room, words.length * LETTER + BARE);
+    return { side, top, room, wide, high: LINE * (room < WORDS_ROOM ? 1 : Math.ceil((words.length * LETTER) / room)) + 6 };
   });
   for (const o of [...out].sort((a, b) => a.top - b.top)) {
-    o.top = Math.max(Math.min(Math.max(o.top, free[o.side]), page.h - o.high), 0);
+    const from = Math.max(o.top, free[o.side]), x = o.side === "left" ? EDGE : page.w - EDGE - o.wide;
+    // From the top down, so one pass finds the first place that is free of all of them.
+    const under = [...taken].sort((a, b) => a.y - b.y).reduce((y, t) => (meets({ x, y, w: o.wide, h: o.high }, t) ? t.y + t.h : y), from);
+    o.top = Math.max(Math.min(under, page.h - o.high), 0);
     free[o.side] = o.top + o.high;
   }
   return out.map(({ side, top, room }) => ({ side, top, room }));

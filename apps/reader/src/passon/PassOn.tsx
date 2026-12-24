@@ -246,12 +246,12 @@ export function PassOn(p: PassOnProps) {
   }, [asked]);
 
   // ---- what the App draws ---------------------------------------------------------------------------------------------------------
-  const count = marks.length, rotation = s.rotation;
+  const count = marks.length, rotation = s.rotation, open = !!slip || !!cardMark;
   const api = useMemo<PassApi>(() => ({
     over: (d) => { const list = pens.get(d.page); return list && <PagePens key={`pass-${d.page}`} drawn={d} pens={list} rotation={rotation} onOpen={onPen} />; },
     reading: (n) => reading.get(n)?.page,
-    row: count ? { label: "Made from this PDF", run: step } : null,
-  }), [pens, reading, count, rotation]);
+    row: count ? { label: "Made from this PDF", run: step } : null, open,
+  }), [pens, reading, count, rotation, open]);
   useLayoutEffect(() => { onApi(api); }, [api, onApi]);
   useEffect(() => () => onApi(null), [onApi]);
 

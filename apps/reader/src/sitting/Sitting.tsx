@@ -212,6 +212,9 @@ export function Sitting(p: SittingProps) {
     deps.current.say(`${stopLine(n.doc, n.page, stop)}.`);
   };
   const press = () => {
+    const to = beneath.current;
+    beneath.current = null;
+    if (to?.isConnected) { to.focus({ preventScroll: true }); to.click(); return; }
     if (phase === "pull") { hang(draft, true); return; }
     if (phase !== "rest") { close(); return; }
     if (ahead !== null) { setDraft(ahead); toCard.current = true; setPhase("ask"); } else pull(firstStop(ruler, words, pace, chapters));
@@ -220,8 +223,18 @@ export function Sitting(p: SittingProps) {
   // One finger, pen or mouse. It is followed on the window, so the ribbon may be anywhere under it.
   const held = useRef<(() => void) | null>(null);
   const swallow = useRef(false);
+  /** What the page has under a finger that came down beside the silk: a note, a tag or a mark in its margin has the press. */
+  const beneath = useRef<HTMLElement | null>(null);
+  const under = (e: PointerEvent): HTMLElement | null => {
+    const b = ribbon.current?.getBoundingClientRect();
+    if (!b || e.clientX >= b.left) return null;
+    const hit = document.elementsFromPoint?.(e.clientX, e.clientY).find((el) => p.stage.current?.contains(el));
+    return hit?.closest<HTMLElement>("button, a[href]") ?? null;
+  };
   const take = (e: PointerEvent, at: "ribbon" | "ruler") => {
     if (held.current || (e.pointerType === "mouse" && e.button !== 0)) return;
+    beneath.current = at === "ribbon" && phase === "rest" ? under(e) : null;
+    if (beneath.current) return;
     const id = e.pointerId, from = e.clientY;
     let moving = at === "ruler";
     const top = () => (self.current?.getBoundingClientRect().top ?? 0) + TOP;
@@ -268,7 +281,7 @@ export function Sitting(p: SittingProps) {
     // The Reader's own keys (the arrows turn pages) do nothing here.
     e.preventDefault();
     e.stopPropagation();
-    if (enter) { if (!e.repeat) press(); } else if (phase === "pull") setDraft(to ?? null); else pull(to ?? null);
+    if (enter) { beneath.current = null; if (!e.repeat) press(); } else if (phase === "pull") setDraft(to ?? null); else pull(to ?? null);
   };
   // Escape leaves it as it was, and so does a press anywhere else.
   useEffect(() => {

@@ -236,6 +236,16 @@ describe("where a note stands", () => {
     expect(must(at[2]).top).toBe(200);
     expect(must(at[3]).top).toBeLessThan(785);
   });
+  it("under what takes a press there already: a review marker, a dot of Study's, the paper tag", () => {
+    const note = (y: number, x = 300) => ({ lines: [{ x, y, w: 200, h: 16 }], words: "Card" });
+    const marker = { x: 569, y: 192, w: 36, h: 36 }, tag = { x: 430, y: 0, w: 170, h: 110 };
+    expect(notesBeside([note(200)], text, page, [marker])[0]?.top).toBe(228);
+    // Two of them one under the other, told in any order, and a second note under the first.
+    expect(notesBeside([note(200), note(204)], text, page, [{ ...marker, y: 226 }, marker]).map((p) => p.top)).toEqual([262, 282]);
+    expect(notesBeside([{ lines: [], words: "Card" }], text, page, [tag])[0]?.top).toBe(110);
+    // On the other side of the page, or further down, it is in nobody's way.
+    expect(notesBeside([note(200)], text, page, [{ x: 60, y: 190, w: 26, h: 26 }, { ...marker, y: 300 }])[0]?.top).toBe(200);
+  });
   it("as an icon where the text runs to the edge, and at the top of the page for words that are gone", () => {
     expect(notesBeside([{ lines: [], words: "Task" }], [{ x: 0, y: 0, w: 1, h: 1 }], page)).toEqual([{ side: "right", top: 4, room: 0 }]);
   });

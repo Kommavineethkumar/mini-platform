@@ -207,6 +207,31 @@ describe("the switch and the other apps", () => {
   });
 });
 
+describe("beside the other tools", () => {
+  it("one thing floats by the words, and the ribbon of Read to here stands back while a slip or a mark's card is open", async () => {
+    await import("../src/sitting/Sitting");
+    fx.disk.set(PATH, synthPdf([...PAGES, ...Array.from({ length: 6 }, (_, i) => [`More about part ${i + 3}.`])].map((lines) => ({ lines }))));
+    fx.settings = Object.fromEntries(["PassOn", "Study", "ReadTo", "PaperTag", "ReviewMarks", "TeamMarks", "PhonePresent", "Terms", "References", "CopyTable"].map((k) => [`labs${k}`, true]));
+    await tell("settings", fx.settings);
+    keep(mark({}));
+    await open();
+    const ribbon = () => host.querySelector(".sit-ribbon");
+    await vi.waitFor(() => expect(ribbon()).not.toBeNull());
+    await select(SEND);
+    expect([host.querySelectorAll(".pass-pill").length, host.querySelectorAll(".excerpt-chip").length]).toEqual([1, 0]);
+    expect(ribbon()).not.toBeNull();
+    await press(byText(".pass-pill", "Task"));
+    expect([!!slip(), !!host.querySelector(".pass-pill"), ribbon()]).toEqual([true, false, null]);
+    await press(host.querySelector('[aria-label="Close without adding"]'));
+    expect(ribbon()).not.toBeNull();
+    await press(host.querySelector(".pass-note"));
+    expect([!!document.querySelector(".pass-card"), ribbon()]).toEqual([true, null]);
+    await press(byText('[role="dialog"]', "Take this mark off the page"));
+    expect(ribbon()).not.toBeNull();
+    expect(fx.calls.filter((c) => !c.id.endsWith("list.v1"))).toEqual([]);
+  });
+});
+
 describe("what leaves the Reader", () => {
   it("a task: only on the press, with its title, day, the PDF's name and page, and never the path", async () => {
     await open();

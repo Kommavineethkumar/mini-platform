@@ -7,6 +7,7 @@ import { Icon } from "@mini/kit";
 import type { UnitBox } from "../labs/passage";
 import type { DrawnPage } from "../view/PageView";
 import { runsDown } from "../view/dotPlace";
+import { useMarksOn } from "../view/onPage";
 import { KIND_ICON, noteWords, type Status } from "./apps";
 import type { Kind } from "./model";
 import { penOf } from "./pen";
@@ -104,10 +105,11 @@ export function PagePens({ drawn, pens, rotation, onOpen }: { drawn: DrawnPage; 
     });
   }, [pens, text, textless]);
   useWordPress(el, at?.drawn ?? [], onOpen);
+  const taken = useMarksOn(el, ".paper-tag");
   if (!at) return null;
   const { size } = at, noted = at.drawn.filter((d) => !d.pen.draft && (d.lines.length || !d.pen.pending)), first = at.drawn.find((d) => d.lines.length)?.lines[0];
   const down = first && runsDown({ w: first.w / size.w, h: first.h / size.h }, size, rotation) ? (rotation === 90 ? "left" as const : "right" as const) : undefined;
-  const places = notesBeside(noted.map(({ pen, lines }) => ({ lines, words: noteWords(pen.kind, pen.status) })), at.words ?? [{ x: 0, y: 0, w: 1, h: 1 }], size);
+  const places = notesBeside(noted.map(({ pen, lines }) => ({ lines, words: noteWords(pen.kind, pen.status) })), at.words ?? [{ x: 0, y: 0, w: 1, h: 1 }], size, taken);
   return (
     <div class="pass-pens">
       <Strokes drawn={at.drawn} size={size} down={down} />

@@ -32,6 +32,8 @@ export interface PaperTag {
   reading: JSX.Element | null;
   /** What works it out, and the back of the tag. */
   desk: JSX.Element | null;
+  /** The tag is turned over: what else floats at the edge stands back. */
+  open: boolean;
 }
 
 const Desk = lazyPanel(() => import("./PaperDesk").then((m) => m.PaperDesk));
@@ -50,12 +52,13 @@ function useWorkspace(on: boolean): string {
 
 export function usePaperTag(deps: PaperDeps): PaperTag {
   const { s, quiet, labs } = deps, workspace = useWorkspace(labs.on.paper);
-  const [shown, setShown] = useState<{ key: string; Front: TagFront } | null>(null);
+  const [shown, setShown] = useState<{ key: string; Front: TagFront; open: boolean } | null>(null);
   const key = workspace && s.status === "ready" && s.model && !s.model.partial && s.pages <= PAPER_PAGES ? `${workspace} ${s.generation}` : "";
   const Front = shown && shown.key === key && !quiet ? shown.Front : null;
   return {
     over: (rest) => (Front ? (d) => <>{rest?.(d)}{d.page === 1 && <Front drawn={d} />}</> : rest),
     reading: Front && <Front drawn={null} />,
-    desk: key ? <Desk key={key} deps={deps} workspace={workspace} onFront={(F) => setShown(F && { key, Front: F })} /> : null,
+    desk: key ? <Desk key={key} deps={deps} workspace={workspace} onFront={(F, open) => setShown(F && { key, Front: F, open })} /> : null,
+    open: !!Front && !!shown?.open,
   };
 }

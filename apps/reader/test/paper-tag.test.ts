@@ -19,6 +19,10 @@ describe("where the tag hangs", () => {
     expect(hang(room({ inked: (r) => r.x > 100 }))).toEqual({ as: "line", side: "left" });
     expect(hang(room({ inked: () => true }))).toBeNull();
   });
+  it("leaves the strip at the pane's edge to the ribbon of Read to here", () => {
+    const least = TAG.w + 24;
+    expect([hang(room({ gutter: least }))?.as, hang(room({ gutter: least - 1 }))?.as]).toEqual(["beside", "corner"]);
+  });
   it("a narrow pane has the line, and large text needs more room", () => {
     expect(hang(room({ w: 360, gutter: 200, narrow: true }))?.as).toBe("line");
     expect(hang(room({ gutter: 180, scale: 1.3 }))?.as).toBe("corner");
