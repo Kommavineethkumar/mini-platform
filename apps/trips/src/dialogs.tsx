@@ -12,8 +12,8 @@ import type { TripList, TripOut } from "./worker";
 export interface TripValues { /** Everything on the plan moves with the first day. */ movePlan?: boolean; name: string; from: string; to: string; when: string; places: string; note: string }
 
 /** `planned`: how many things on the plan have a day. */
-export function TripForm({ trip, planned = 0, name: start = "", sub, onSave, onClose }: { trip?: TripRow; planned?: number; name?: string; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
-  const [name, setName] = useState(trip?.name ?? start);
+export function TripForm({ trip, planned = 0, sub, onSave, onClose }: { trip?: TripRow; planned?: number; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(trip?.name ?? "");
   const [dated, setDated] = useState<"yes" | "no">(trip && !trip.from ? "no" : "yes");
   const [from, setFrom] = useState(trip?.from ?? "");
   const [to, setTo] = useState(trip?.to ?? "");

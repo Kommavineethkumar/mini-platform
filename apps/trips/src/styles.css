@@ -51,7 +51,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-sec { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .trips .tr-sec { padding-bottom: var(--sp-15); }
 .tr-starters { justify-content: center; }
-.tr-starters + p { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+/* The first trip, typed as one line, with its packing list. */
+.tr-first { display: grid; gap: var(--sp-3); box-sizing: border-box; width: min(440px, 100%); margin-inline: auto; }
+.tr-first-row { display: flex; align-items: center; gap: var(--sp-2); }
+.tr-first-row > .inp { flex: 1; min-width: 0; }
+.trips .tr-first-says { color: var(--muted); font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; }
+.tr-first-says b { color: var(--ink); font-weight: var(--fw-semibold); }
+.tr-first-says[data-wrong] { color: var(--danger-ink); }
+.tr-first-pack { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); text-align: start; }
+.tr-first-more { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); padding-top: var(--sp-4); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- lists */
 .tr-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
