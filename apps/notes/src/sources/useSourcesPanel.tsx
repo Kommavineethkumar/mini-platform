@@ -1,10 +1,12 @@
 // "Sources in this note", from the note's More menu: a side sheet with every page and PDF the note quotes, once each, and the
 // quotes taken from it. It opens a source, goes to a quote in the note, writes a source list at the note's end the way typing
-// does, and copies that list. Nothing is read but the note's own text.
+// does, and copies that list. Its References side does the same with a reference list in the style the person uses
+// (references.ts), for which the Reader is asked what it knows of the note's PDFs. Nothing else is read but the note's own text.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { SourceRef } from "@mini/sdk";
-import { Button, ListRow, Portal, Sheet } from "@mini/kit";
+import { formatReferences } from "@mini/sdk/cite";
+import { Button, ListRow, Portal, Segmented, Sheet } from "@mini/kit";
 import { MAX_TEXT } from "../core";
 import type { Edit } from "../insert/rules";
 import { applyEdit } from "../insert/textEdit";
@@ -13,6 +15,9 @@ import { focusMore } from "../ui/EditorMenus";
 import type { Ref, Sel } from "../ui/types";
 import { PANEL_FROM, detailOf, hasList, listEdit, listMarkdown, listSources, type ListedSource } from "./list";
 import { citesOf, type Quote } from "./parse";
+import { ReferencesList } from "./ReferencesList";
+import { hasReferences, referenceLines, referencesEdit } from "./references";
+import { useReferences } from "./useReferences";
 import "./sources.css";
 
 /** Quotes shown under a source before "Show all". */
@@ -87,8 +92,10 @@ function SourcesSheet({ text, now, write, goTo, onOpen, onClose }: {
   const [all, setAll] = useState<ReadonlySet<string>>(new Set());
   const [said, setSaid] = useState("");
   const [made, setMade] = useState<{ before: string; after: string } | null>(null);
-  const listed = useMemo(() => hasList(text), [text]);
-  const current = listed && !listEdit(text, sources);
+  const [side, setSide] = useState<"sources" | "references">("sources");
+  const refs = useReferences(sources, side === "references"), citing = side === "references";
+  const listed = useMemo(() => (citing ? hasReferences(text, refs.works, refs.wrote) : hasList(text)), [text, citing, refs.works, refs.wrote]);
+  const current = citing ? !referencesEdit(text, refs.works, refs.style, refs.wrote) : listed && !listEdit(text, sources);
   // The offer to take it back stands while the note is as the list left it.
   const undo = made && write && text === made.after ? made : null;
 
@@ -98,6 +105,20 @@ function SourcesSheet({ text, now, write, goTo, onOpen, onClose }: {
     const had = hasList(at), done = write(edit);
     setMade(done);
     setSaid(done ? (had ? "The source list is up to date." : "Added at the end of the note.") : "The list was not added. Finish typing, or shorten the note, then try again.");
+  };
+  const [adding, setAdding] = useState(false);
+  const addReferences = async () => {
+    if (!write || adding) return;
+    setAdding(true);
+    const works = await refs.settled(listSources(citesOf(now())));
+    setAdding(false);
+    // The note as it is now: it may have changed while the Reader was asked.
+    const at = now(), edit = referencesEdit(at, works, refs.style, refs.wrote), had = hasReferences(at, works, refs.wrote);
+    if (!edit) { setSaid("The reference list is up to date."); return; }
+    const done = write(edit);
+    if (done) refs.keep(referenceLines(works, refs.style));
+    setMade(done);
+    setSaid(done ? (had ? "The reference list is up to date." : "Added at the end of the note.") : "The list was not added. Finish typing, or shorten the note, then try again.");
   };
   const takeBack = () => {
     if (!undo || !write) return;
@@ -113,7 +134,7 @@ function SourcesSheet({ text, now, write, goTo, onOpen, onClose }: {
     setSaid("Taken back. The note is as it was.");
   };
   const copy = async () => {
-    const list = listMarkdown(sources);
+    const list = citing ? formatReferences(refs.works, refs.style).join(refs.style === "bibtex" ? "\n\n" : "\n") : listMarkdown(sources);
     try {
       try { await navigator.clipboard.writeText(list); }
       catch { if (!copyByHand(list)) throw new Error("copy blocked"); }
@@ -142,10 +163,15 @@ function SourcesSheet({ text, now, write, goTo, onOpen, onClose }: {
       <>
         <span class="sources-said" role="status">{said}</span>
         {undo && <Button kind="ghost" onClick={takeBack}>Undo</Button>}
-        <Button icon="copy" disabled={!sources.length} onClick={() => void copy()}>Copy sources</Button>
-        {write && !current && sources.length > 0 && <Button kind="primary" onClick={add}>{listed ? "Update the source list" : "Add a source list at the end"}</Button>}
+        <Button icon="copy" disabled={!sources.length} onClick={() => void copy()}>{citing ? "Copy references" : "Copy sources"}</Button>
+        {write && !current && sources.length > 0 && (citing
+          ? <Button kind="primary" disabled={adding} onClick={() => void addReferences()}>{listed ? "Update the reference list" : "Add a reference list"}</Button>
+          : <Button kind="primary" onClick={add}>{listed ? "Update the source list" : "Add a source list at the end"}</Button>)}
       </>}>
-      {sources.length ? <ul class="sources-list">{sources.map(row)}</ul> : <p class="muted">This note names no sources now.</p>}
+      {sources.length ? <>
+        <div class="sources-sides"><Segmented label="Show" items={[{ value: "sources", label: "Sources" }, { value: "references", label: "References" }]} value={side} onChange={(v) => { setSide(v); setSaid(""); }} /></div>
+        {citing ? <ReferencesList refs={refs} canAdd={!!write} /> : <ul class="sources-list">{sources.map(row)}</ul>}
+      </> : <p class="muted">This note names no sources now.</p>}
     </Sheet>
   );
 }

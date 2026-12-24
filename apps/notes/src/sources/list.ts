@@ -83,13 +83,13 @@ function written(line: string): boolean {
   return PDF_LINE.test(words);
 }
 
-interface Section { /** Where its heading starts, where the heading's line ends, and where the section ends. */ at: number; from: number; to: number; lines: string[] }
+export interface Section { /** Where its heading starts, where the heading's line ends, and where the section ends. */ at: number; from: number; to: number; lines: string[] }
 
-/** The note's own list: the last "Sources" heading with nothing but a list under it. A note titled "Sources" is not one. */
-function sectionOf(text: string): Section | null {
+/** The note's own list: the last "Sources" heading with nothing but a list under it. A note titled "Sources" is not one. `any`: whatever stands under it. */
+export function sectionOf(text: string, name = /^sources$/i, any = false): Section | null {
   let found: Section | null = null, open: Section | null = null, fence: string | null = null, first = true;
   const close = (to: number) => {
-    if (open && open.lines.every((l) => !l.trim() || ITEM.test(l) || /^\s{2,}\S/.test(l))) found = { ...open, to };
+    if (open && (any || open.lines.every((l) => !l.trim() || ITEM.test(l) || /^\s{2,}\S/.test(l)))) found = { ...open, to };
     open = null;
   };
   for (let at = 0; at <= text.length; ) {
@@ -100,7 +100,7 @@ function sectionOf(text: string): Section | null {
     else if (mark?.[1]) fence = mark[1];
     if (head) {
       close(at);
-      if (!first && /^sources$/i.test(head[1] ?? "")) open = { at, from: end, to: end, lines: [] };
+      if (!first && name.test(head[1] ?? "")) open = { at, from: end, to: end, lines: [] };
     } else (open as Section | null)?.lines.push(line);
     if (line.trim()) first = false;
     at = end + 1;
@@ -134,8 +134,16 @@ export function listEdit(text: string, sources: readonly ListedSource[]): Edit |
   return edit(s.from, to, to === s.from && !last ? `${body}\n` : body);
 }
 
-/** Where something added "at the end" goes: before a source list that closes the note, else its very end. */
+/** The heading a reference list stands under (references.ts). */
+export const REFERENCES = /^references$/i;
+
+/** Where something added "at the end" goes: before the source list and the reference list that close the note, else its very end. */
 export function endBeforeList(text: string): number {
-  const s = sectionOf(text);
-  return s && s.to >= text.length && s.lines.some(written) ? s.at : text.length;
+  let head = text;
+  for (;;) {
+    const s = sectionOf(head), r = sectionOf(head, REFERENCES, true);
+    if (s && s.to >= head.length && s.lines.some(written)) head = head.slice(0, s.at);
+    else if (r && r.to >= head.length && r.lines.some((l) => ITEM.test(l))) head = head.slice(0, r.at);
+    else return head.length;
+  }
 }
