@@ -18,6 +18,10 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // The row the keys are on is lit in a menu that was opened with the mouse too (tokens.css).
+  "[data-keys] .mi:focus{background: var(--accent-fill);color: var(--on-accent, #fff) !important;outline: none;}",
+  "[data-keys] .mi:focus :not(.mini-opt-lead, .mini-opt-lead *){color: var(--on-accent, #fff) !important;}",
+  "@media (forced-colors: active){[data-keys] .mi:focus{background: Highlight;color: HighlightText !important;forced-color-adjust: none;}}",
   // A segmented control wider than its place scrolls by itself, and its cut edge fades (tokens.css).
   ".mini-seg{max-width: 100%;}",
   ".mini-seg[data-more-x]{overflow-x: auto;overscroll-behavior-x: contain;scrollbar-width: none;}",

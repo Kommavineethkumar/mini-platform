@@ -237,7 +237,7 @@ describe("the sheet", () => {
       ? { status: "ok", output: { notes: [{ id: "n_ferry1" }] }, invocation: "i2" }
       : { status: "ok", output: { places: [{ value: VALUE, origin: SITE, spots: [NOTE, FILE] }] }, invocation: "i1" }));
     act(() => render(h(StainKeptOpener, {}), root));
-    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
     await flush();
     expect(opens().map((b) => b.textContent)).toEqual(["Note “Ferry refund” is in Trash", "Open refund-final.md"]);
     act(() => opens()[0]?.click());
@@ -250,7 +250,7 @@ describe("the sheet", () => {
     agentOn(false);
     const invoke = vi.spyOn(api, "invoke");
     act(() => render(h(StainKeptOpener, {}), root));
-    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
     await flush();
     expect(invoke).not.toHaveBeenCalled();
     expect(opens()).toEqual([]);

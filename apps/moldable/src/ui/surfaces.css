@@ -69,6 +69,16 @@
 .sf-pin-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--sp-3); width: 100%; }
 .sf-pin-sides > div { min-width: 0; }
 .sf-pin-sides h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+/* How a shared page ran for people: a quiet line at its top, each person's own line inside, and a copy before it goes. */
+.sf-ran { margin: var(--sp-1) var(--sp-1) 0; }
+.sf-ran .mini-disc-title { font-size: var(--fs-sm); }
+.sf-ran-people, .sf-ran-failed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); overflow-wrap: anywhere; }
+.sf-ran-failed { gap: var(--sp-1); margin-bottom: var(--sp-1); }
+.sf-ran-failed li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.sf-ran-failed .sf-error-text { min-width: 0; }
+.sf-ran-mine { flex-wrap: wrap; }
+.sf-ran-goes { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-sm); }
+.sf-snip[data-found]:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sf-snips { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 .sf-snip { border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: calc(var(--sp-1) + 1px) calc(var(--sp-2) + 1px) calc(var(--sp-2) + 1px); }
 @media (forced-colors: active) { .sf-snip { border: 1px solid CanvasText; } }

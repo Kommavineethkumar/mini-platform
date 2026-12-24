@@ -629,6 +629,38 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bring-input { flex: 1; min-width: 0; }
 .bring-found { max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
 .bring-found:empty { display: none; }
+/* ---------------------------------------------------------------- earlier times of a repeating meeting, as one thread (Labs: labsEarlier, earlier.ts) */
+.ear-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-height: var(--row); margin-inline: calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.ear-toggle:hover { background: var(--hover); }
+.ear-toggle:focus-visible, .ear-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ear-name { font-weight: var(--fw-semibold); }
+.ear-sum { min-width: 0; overflow-wrap: anywhere; }
+/* One line down the side holds the dates together; each date is a dot on it. */
+.ear-list { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0 0 0 var(--sp-15); padding: 0; border-inline-start: 1px solid var(--hair); list-style: none; }
+.ear-time { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding-inline-start: var(--sp-35); }
+.ear-time::before { content: ""; position: absolute; inset-inline-start: -4px; top: .45lh; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--faint); box-shadow: 0 0 0 3px var(--pop); }
+.ear-day { margin: 0; border-radius: var(--r-sm); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ear-lines { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.ear-line { display: flex; align-items: flex-start; gap: var(--sp-15); min-width: 0; }
+.ear-mark { flex: none; display: grid; place-items: center; height: 1lh; color: var(--muted); }
+.ear-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ear-of, .ear-here { color: var(--muted); font-size: var(--fs-sm); }
+.ear-of { display: block; }
+.ear-here { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.ear-more { align-self: flex-start; }
+/* ---------------------------------------------------------------- get ready for what is next (Labs: labsGetReady, getReady.ts) */
+.schedule-app .card.prep { grid-column: 1 / -1; }
+.get-ready { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding-top: var(--sp-2); border-top: 1px solid var(--hair-0); }
+.gr-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.gr-who { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.gr-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--sp-3) var(--sp-5); }
+.gr-part { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.gr-title { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.gr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.gr-lines { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.gr-line { min-width: 0; overflow-wrap: anywhere; }
+.gr-sub { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.gr-more { align-self: flex-start; margin-left: calc(-1 * var(--sp-2)); }
 /* Which meeting something sent here is for (ReadyForDialog.tsx). */
 .ready-for { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .ready-thing { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }

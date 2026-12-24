@@ -145,6 +145,18 @@ function alike(a: Shape, b: Shape): number {
 const NEAR = 0.6;
 
 /** `sure`: the same words but for the date, capitals and small words. Not sure: most of the words are the same. */
+/**
+ * The note's open to-dos whose task on Board is finished. `sent` knows the lines its own sheet sent; a task that was made of the
+ * note any other way ("Send to…") is known by its title, as if it had been sent with those words.
+ */
+export function finishedLines(markdown: string, tasks: readonly { id: string; title: string; done: boolean }[], sent: readonly Sent[], today: string): NoteLine[] {
+  const done = new Set(tasks.flatMap((t) => (t.done ? [t.id] : []))), known = new Set(sent.map((s) => s.id));
+  if (!done.size) return [];
+  const lines = taskLines(markdown);
+  const matched = matchSent(lines, [...sent, ...tasks.flatMap((t): Sent[] => (known.has(t.id) ? [] : [{ key: t.id, board: "", words: t.title, title: t.title, id: t.id, at: 0 }]))], today);
+  return lines.filter((l) => { const m = l.done ? undefined : matched.get(l.line); return !!m?.sure && !!m.sent.id && done.has(m.sent.id); });
+}
+
 export interface Match { sent: Sent; sure: boolean }
 
 /** Which remembered line each line of the note is, each used once: its own words first, then the same words, then the closest. */

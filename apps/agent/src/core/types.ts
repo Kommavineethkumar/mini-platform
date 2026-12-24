@@ -177,14 +177,16 @@ export interface Step {
    * person a surface in the chat (Labs: generative UI).
    */
   virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
-  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`). */
-  virtualKind?: "fanout" | "escalate" | "report";
+  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`, `"upkeep"` for the run keeping its own checklist, plan or goal: `UPKEEP_TOOLS`). */
+  virtualKind?: "fanout" | "escalate" | "report" | "upkeep";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
   /** Child sub-agent runs of a parallel `fanout` step (`delegate_parallel`). */
   children?: FanoutChild[];
   /** Storage key (`out:<runId>:<stepId>`) holding the untruncated tool output when `output` was shortened. */
   outputRef?: string;
+  /** Storage key holding what the model was shown of this step, once it gave way in the history (core/old-results.ts). */
+  keptRef?: string;
   /** Total character length of the untruncated tool output when shortened. */
   outputChars?: number;
   /** Set when a mutating tool call was simulated rather than executed (`dryRun` / Bot Test Bench). */

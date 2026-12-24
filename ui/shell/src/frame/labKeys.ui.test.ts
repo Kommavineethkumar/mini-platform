@@ -177,7 +177,7 @@ describe("a forwarded key", () => {
 
 describe("with a real SDK frame", () => {
   it.each([
-    { name: "the cue sheet", lab: labCueSheet, key: "G", go: CUE_GO },
+    { name: "the meeting plan", lab: labCueSheet, key: "G", go: CUE_GO },
     { name: "the desk", lab: labZoomOut, key: "D", go: ZOOM_TOGGLE },
   ])("the press in the app reaches the shell only while the lab is on: $name", async ({ lab, key, go }) => {
     const appListeners = new Set<(d: unknown, fromParent: boolean) => void>();
