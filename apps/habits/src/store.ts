@@ -53,10 +53,10 @@ export async function changeHabit(ctx: WorkerCtx, id: string, next: (h: Habit) =
   });
 }
 
-export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (was: Mark) => Mark): Promise<void> {
-  await change(ctx, ticksKey(h.id, yearOf(day)), (stored) => {
+export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (was: Mark) => Mark): Promise<{ was: Mark; now: Mark }> {
+  return change(ctx, ticksKey(h.id, yearOf(day)), (stored) => {
     const page = readPage(stored), was = markIn(page, day), now = next(was);
-    return { store: now.n === was.n && now.skip === was.skip ? stored : withMark(page, day, now), answer: undefined };
+    return { store: now.n === was.n && now.skip === was.skip ? stored : withMark(page, day, now), answer: { was, now } };
   });
 }
 
