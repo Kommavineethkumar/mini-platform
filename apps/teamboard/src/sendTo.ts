@@ -14,7 +14,7 @@ export const taskBack = (task: Task): TaskBack => ({ view: "main", params: { tas
 /** The task as text: a line that says where it stands, then its notes as they are written. */
 export function taskShare(task: Task, board: Pick<Board, "columns" | "project">, today: string): TaskShare {
   const column = board.columns.find((c) => c.id === task.column)?.name;
-  const where = [column, isDay(task.due) ? `Due ${dayWords(task.due, today)}` : "", board.project?.name].filter(Boolean).join(" · ");
+  const where = [column ? `Task in ${column}` : "", isDay(task.due) ? `Due ${dayWords(task.due, today)}` : "", board.project?.name].filter(Boolean).join(" · ");
   const text = [where, task.notes.trim()].filter(Boolean).join("\n\n");
   return { title: task.title, text: text || task.title, back: taskBack(task) };
 }

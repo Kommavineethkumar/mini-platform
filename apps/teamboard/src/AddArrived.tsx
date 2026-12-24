@@ -2,7 +2,7 @@
 // person presses Add task. A task whose adding went unanswered is looked for on the board before it is sent again.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, DateField, Dialog, ErrorNote, Field, Icon, LinkButton, Select, TextArea, modPressed } from "@mini/kit";
+import { AppIcon, Button, DateField, Dialog, ErrorNote, Field, Icon, LinkButton, Select, TextArea, modPressed } from "@mini/kit";
 import { originWords, undated } from "./arrive";
 import type { Arrival, Origin } from "./arrive";
 import { explain, missingRequired } from "./core";
@@ -12,17 +12,22 @@ import { LIST_NOTES_MAX, LIST_TITLE_MAX } from "./listTasks";
 import { mayHaveSaved } from "./severalTasks";
 import type { ListItem } from "./TasksFromList";
 
-/** "From Notes: Launch plan", a press that opens it there when the app said how. */
+/** "From Notes: Launch plan" beside that app's icon, a press that opens it there when the app said how. */
 export function OriginLine({ from }: { from: Origin }) {
   const words = originWords(from), back = from.back;
-  return <span class="arr-from"><Icon name="link" size={12} />
+  if (!words) return null;
+  const at = mini.hostUrl;
+  return <span class="arr-from">{at ? <AppIcon src={`${at.replace(/\/+$/, "")}/api/v1/apps/${encodeURIComponent(from.app)}/icon`} size={14} fallback="link" /> : <Icon name="link" size={12} />}
     {back ? <LinkButton size="inline" tone="muted" underline="always" onClick={() => { mini.ui.openView({ app: from.app, view: back.view, params: back.params }); }}>{words}</LinkButton> : <span>{words}</span>}</span>;
 }
+
+/** The dialog's second line: none for the person's own words. */
+const subOf = (from: Origin) => (originWords(from) ? <OriginLine from={from} /> : undefined);
 
 /** The form could not be offered: why, in words, with the text still there to copy. */
 export function ArrivedNowhere({ arrival, why, onRetry, onClose }: { arrival: Arrival; why: string; onRetry?: () => void; onClose: () => void }) {
   return (
-    <Dialog title="Add as a task" sub={<OriginLine from={arrival.from} />} width={480} onClose={onClose}
+    <Dialog title="Add as a task" sub={subOf(arrival.from)} width={480} onClose={onClose}
       footer={<><Button onClick={onClose}>Close</Button>{onRetry && <Button kind="primary" icon="refresh" onClick={onRetry}>Try again</Button>}</>}>
       <div class="arr">
         <p class="arr-say" role="status">{why}</p>
@@ -46,7 +51,7 @@ export interface AddArrivedProps {
   /** The board as it is now, read again. */
   onRead: () => Promise<Task[]>;
   onMade: (t: Task) => void;
-  /** Tasks from a list (Labs): how many of the lines make a task, and the way to its own form. */
+  /** The text holds a list: how many of its lines make a task, and the way to the form that makes them all (TasksFromList.tsx). */
   list: { count: number; open: () => void } | null;
   onClose: () => void;
 }
@@ -105,14 +110,18 @@ export function AddArrived(p: AddArrivedProps) {
     return () => el?.removeEventListener("keydown", onKey, true);
   }, []);
   const close = () => { if (!sending.current) p.onClose(); };
-  const clearDue = (e: MouseEvent) => {
-    const field = (e.currentTarget as HTMLElement).closest(".arr-due")?.querySelector("input");
-    edit(() => { setDue(""); if (title === arrival.title) setTitle(undated(arrival)); }); // the words the date came from are the person's own
-    field?.focus();
+  // The date's field is there once a date is wanted: an empty one looks filled in on some systems.
+  const [dated, setDated] = useState(!!arrival.due);
+  const dueBox = useRef<HTMLDivElement>(null);
+  const focusDue = (what: string) => setTimeout(() => dueBox.current?.querySelector<HTMLElement>(what)?.focus(), 0);
+  const addDue = () => { edit(() => setDated(true)); focusDue("input"); };
+  const clearDue = () => {
+    edit(() => { setDue(""); setDated(false); if (title === arrival.title) setTitle(undated(arrival)); }); // the words the date came from are the person's own
+    focusDue("button");
   };
 
   return (
-    <Dialog title="Add as a task" sub={<OriginLine from={arrival.from} />} width={480} onClose={close} class="arr-dialog"
+    <Dialog title="Add as a task" sub={subOf(arrival.from)} width={480} onClose={close} class="arr-dialog"
       footer={<>
         {p.list && <Button icon="list" disabled={busy} onClick={p.list.open}>Make {p.list.count} tasks</Button>}
         <span class="grow" />
@@ -126,10 +135,10 @@ export function AddArrived(p: AddArrivedProps) {
           hint={arrival.cut ? `The text is long, so only the first ${LIST_NOTES_MAX.toLocaleString("en-US")} characters are here.` : undefined} />
         <div class="arr-row">
           <Select label="Column" value={column} options={p.columns.map((c) => ({ value: c.id, label: c.name }))} disabled={busy} onChange={(v) => edit(() => setColumn(v))} />
-          <div class="arr-due">
+          <div class="arr-due" ref={dueBox}>
             <span class="lbl" aria-hidden="true">Due date</span>
-            <div class="arr-date"><DateField ariaLabel="Due date" value={due} disabled={busy} min="1970-01-01" max="2200-12-31" onInput={(v) => edit(() => setDue(v))} />
-              {due && <Button size="sm" kind="ghost" disabled={busy} label="Clear the due date" onClick={clearDue}>Clear</Button>}</div>
+            {!dated ? <Button icon="cal" class="arr-add-date" label="Add a due date" disabled={busy} onClick={addDue}>Add a date</Button> : <div class="arr-date"><DateField ariaLabel="Due date" value={due} disabled={busy} min="1970-01-01" max="2200-12-31" onInput={(v) => edit(() => setDue(v))} />
+              <Button size="sm" kind="ghost" disabled={busy} label="Clear the due date" onClick={clearDue}>Clear</Button></div>}
           </div>
         </div>
         {p.required.map((d) => { const id = `arr-${d.id}`; return (

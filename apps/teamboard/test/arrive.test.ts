@@ -14,11 +14,11 @@ const board = { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "D
 describe("a task sent from Board", () => {
   it("is its title, where it stands, its notes and its id, and nothing else the card keeps", () => {
     const sent = taskShare(task, board, TODAY);
-    expect(sent).toEqual({ title: "Send the slides", text: "Doing · Due Fri, Mar 13 · Launch\n\nTo Ana first.\n- [ ] Page 3", back: { view: "main", params: { task: "t1" } } });
+    expect(sent).toEqual({ title: "Send the slides", text: "Task in Doing · Due Fri, Mar 13 · Launch\n\nTo Ana first.\n- [ ] Page 3", back: { view: "main", params: { task: "t1" } } });
     expect(JSON.stringify([sent, taskFocus(task)])).not.toMatch(/zoe|secret|layoffs|salary|90k|author|usr_|claude|high|ws_1|b1/i);
   });
   it("always has words, also with no notes, no date and no project", () => {
-    expect(taskShare({ ...task, notes: " ", due: null }, { columns: board.columns, project: null }, TODAY).text).toBe("Doing");
+    expect(taskShare({ ...task, notes: " ", due: null }, { columns: board.columns, project: null }, TODAY).text).toBe("Task in Doing");
     expect(taskShare({ ...task, notes: "", due: null, column: "gone" }, { columns: [], project: null }, TODAY).text).toBe("Send the slides");
     expect(taskFocus(task)).toEqual({ title: "Send the slides", back: { view: "main", params: { task: "t1" } } });
   });
@@ -57,21 +57,40 @@ describe("text another app sent to Board", () => {
   it.each([
     [null], [[]], ["text"], [{}], [{ text: 7 }], [{ text: " \n--- " }], [{ text: ["a"] }], [{ title: "Only a name" }],
   ])("makes nothing of %j", (data) => { expect(read(data)).toBeNull(); });
-  it("takes no other intent", () => { expect(readArrival({ intent: "share.url", data: { text: "a" } }, TODAY)).toBeNull(); expect(readArrival(undefined, TODAY)).toBeNull(); });
+  it("knows a text that is a list from one that has a list in it", () => {
+    const first = (text: string) => read({ title: "M", text })?.listFirst;
+    expect([first("Before we go\n- Call Ana\n## Later\n- Book it"), first("Long story.\n- [ ] Call Ana\nMore of it.\n- [ ] Book it")]).toEqual([true, true]);
+    expect([first("- Call Ana\n- Book it\nThe end"), first("- [ ] Call Ana"), first("One.\nTwo.")]).toEqual([false, false, false]);
+  });
+  it("takes no other intent", () => { expect(readArrival({ intent: "open.url", data: { text: "a" } }, TODAY)).toBeNull(); expect(readArrival(undefined, TODAY)).toBeNull(); });
   it("believes Mini and not the data about who sent it, and drops a way back it cannot use", () => {
     const back = { view: "main", params: { noteId: "n1" } };
     const of = (data: Record<string, unknown>, from?: unknown) => read({ text: "Call Ana", ...data }, from)?.from;
     expect(of({ title: "Plan", back, from: "dev.mini.vault", app: "Vault" }, "dev.mini.notes")).toEqual({ app: "dev.mini.notes", title: "Plan", back });
     expect(of({ back: { ...back, app: "dev.mini.vault", extra: 1 } })?.back).toEqual(back);
-    for (const bad of ["main", [], { view: "main" }, { params: {} }, { view: "a b", params: {} }, { view: "main", params: [] }, { view: "x".repeat(65), params: {} }, { view: "main", params: { big: "x".repeat(5000) } }]) expect(of({ back: bad })?.back).toBeUndefined();
+    for (const bad of ["main", [], { view: "main" }, { params: {} }, { view: " ", params: {} }, { view: "main", params: [] }, { view: "x".repeat(65), params: {} }, { view: "main", params: { big: "x".repeat(5000) } }]) expect(of({ back: bad })?.back).toBeUndefined();
     // Nobody is named: nothing can be opened, and nothing is made up.
     const nobody = read({ text: "Call Ana", back }, { id: "dev.mini.notes" });
-    expect([nobody?.from.back, nobody && originWords(nobody.from), originWords({ app: "constructor", title: "" })]).toEqual([undefined, "From another app", "From another app"]);
+    expect([nobody?.from.back, nobody && originWords(nobody.from), originWords({ app: "constructor", title: "" })]).toEqual([undefined, "", "From another app"]);
   });
   it("keeps words as words: control characters go, markup is only text, and its key holds none of it", () => {
     const a = read({ title: "A\u0000B\nC", text: "<img src=x onerror=alert(1)>\u0007 call\nmore" });
     expect([a?.title, a?.notes, a?.from.title]).toEqual(["AB C", "<img src=x onerror=alert(1)> call\nmore", "AB C"]);
     expect(a?.key).toMatch(/^[a-z0-9]+\.[a-z0-9]+$/);
     expect(read({ text: "one" })?.key).not.toBe(read({ text: "two" })?.key);
+  });
+});
+
+describe("a page another app sent to Board", () => {
+  const page = (data: unknown) => { const a = readArrival({ intent: "share.url", data, from: "dev.mini.browser" }, TODAY); return a && [a.title, a.notes, a.list, originWords(a.from)]; };
+  it("is a task with the page's title, and its address and excerpt as notes", () => {
+    expect(page({ url: "https://example.org/venues", title: " Venues in\nLisbon ", excerpt: "Ten rooms.\n- one\n- two" })).toEqual(["Venues in Lisbon", "https://example.org/venues\n\nTen rooms.\n- one\n- two", null, "From Browser"]);
+  });
+  it("goes by the site's name when the page has no title of its own", () => {
+    for (const title of [undefined, "", " ", 7, "https://www.example.org/a"]) expect(page({ url: "https://www.example.org/a", title })?.[0]).toBe("example.org");
+  });
+  it("takes web pages only, and no name or password with them", () => {
+    for (const url of [undefined, 7, "", "javascript:alert(1)", "file:///etc/passwd", "mailto:a@example.org", "example.org", `https://example.org/${"x".repeat(5000)}`]) expect(page({ url, title: "T" })).toBeNull();
+    expect(page({ url: "https://ana:secret@example.org/a", title: "T" })?.[1]).toBe("https://example.org/a");
   });
 });

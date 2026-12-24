@@ -43,6 +43,7 @@ import type { KindFilter } from "./decisions";
 import { ShareDialog, ShortcutsDialog } from "./Overlays";
 import { useBoardLabs } from "./useBoardLabs";
 import { parseList } from "./listTasks";
+import { originWords } from "./arrive";
 import { useArrivals, useTaskOrigins } from "./useArrivals";
 import { handOver } from "./room";
 import { QuietChip, QuietChoice, QuietLine, useQuietCards } from "./QuietCards";
@@ -281,8 +282,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [allNotices, setAllNotices] = useState(false);
   const labs = useBoardLabs();
   const listDraft = useRef(""), listUnsure = useRef<UnsureItem | null>(null); // Tasks from a list (Labs): what is still in its box, and what may have been added
-  const arrivals = useArrivals(); // text another app sent here (share.text)
-  const [arrivedList, setArrivedList] = useState<{ draft: { current: string }; unsure: { current: UnsureItem | null } } | null>(null); // its lines, as Tasks from a list (Labs)
+  const arrivals = useArrivals(); // text or a page another app sent here (share.text, share.url)
+  // Its lines as several tasks, for the one on screen: what is left of the list, and whether the person asked for one task instead.
+  const arrivedList = useRef<{ id: number; draft: { current: string }; unsure: { current: UnsureItem | null }; made: string[] } | null>(null);
+  const [arrivedMany, setArrivedMany] = useState<{ id: number; many: boolean } | null>(null);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [milestoneError, setMilestoneError] = useState<string | null>(null);
   const [retryingMilestones, setRetryingMilestones] = useState(false);
@@ -1112,7 +1115,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     mini.ui.toast(words);
     say(words);
   };
-  /** Tasks from a list (Labs), and text from another app: makes one task as the quick add does, and throws when it is not confirmed, so the list stops there. */
+  /** Tasks from a list (Labs), and what another app sent: makes one task as the quick add does, and throws when it is not confirmed, so the list stops there. */
   const addListed = async (item: ListItem): Promise<Task> => {
     const now = latestBoard.current;
     if (!now || quickAddFlight.current || liveBoardApi.current !== api) throw notReady("The board is not ready. Try again in a moment.");
@@ -1492,7 +1495,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!arrivals.now || !!arrivedList || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!arrivals.now || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -1621,8 +1624,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;
   const openFrom = open ? origins.of(open.id) : undefined;
-  // Tasks from a list (Labs) owns making several at once: the lines it would tick, when it is on.
-  const arrivedLines = labs.list && arrived?.arrival.list ? parseList(arrived.arrival.list, { today, people, meId }).rows.filter((r) => r.include).length : 0;
+  // A list that was sent becomes several tasks through the form Labs' Tasks from a list uses: how many of its lines are still to do.
+  const arrivedLines = arrived?.arrival.list ? parseList(arrived.arrival.list, { today, people, meId }).rows.filter((r) => r.include).length : 0;
+  const many = !!arrived && arrivedLines > 1 && (arrivedMany?.id === arrived.id ? arrivedMany.many : arrived.arrival.listFirst);
+  if (arrived && many && arrivedList.current?.id !== arrived.id) arrivedList.current = { id: arrived.id, draft: { current: arrived.arrival.list ?? "" }, unsure: { current: null }, made: [] };
+  const sentList = arrived && many ? arrivedList.current : null;
   // a task sheet or a dialog above a Labs view has the keyboard
   const labCovered = !!open || !!held || !!completion || !!recoveredTaskDraft;
 
@@ -1816,7 +1822,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           filtering={filtering} required={requiredDefs} tasks={tasks} draft={listDraft} unsure={listUnsure} onAdd={addListed} onRead={async () => (await api.board()).tasks} onFound={addCard}
           onAdded={listAdded} onClose={() => labs.show(null)} />
       )}
-      {arrived && data && can.write && !arrivedList && (
+      {arrived && data && can.write && !sentList && (
         <AddArrived key={arrived.id} arrival={arrived.arrival} more={arrivals.more} columns={addColumns} column={firstAddColumn} required={requiredDefs} people={people} agents={allAgents} meId={meId}
           shared={personal ? "" : subtitle || "this board"} tasks={tasks} onTouch={arrivals.touch} onAdd={addListed} onRead={async () => (await api.board()).tasks}
           onMade={(t) => {
@@ -1825,15 +1831,18 @@ export function Board({ ctx }: { ctx: Ctx }) {
             mini.ui.toast(filtering ? `${words}. The board is filtered, so it may not show.` : words);
             say(`${t.title}. ${words}`); void sync(true); showCard(t.id);
           }}
-          list={arrivedLines > 1 ? { count: arrivedLines, open: () => { setArrivedList({ draft: { current: arrived.arrival.list ?? "" }, unsure: { current: null } }); arrivals.finish(arrived); } } : null}
+          list={arrivedLines > 1 ? { count: arrivedLines, open: () => setArrivedMany({ id: arrived.id, many: true }) } : null}
           onClose={() => arrivals.finish(arrived)} />
       )}
       {arrived && data && !can.write && <ArrivedNowhere key={arrived.id} arrival={arrived.arrival} why="You can view this board but not add tasks to it. Switch to a board you can change to add it there." onClose={() => arrivals.finish(arrived)} />}
       {arrived && !data && error && <ArrivedNowhere key={arrived.id} arrival={arrived.arrival} why={`This board could not be opened, so the task was not added. ${error}`} onRetry={() => { setError(null); void load(); }} onClose={() => arrivals.finish(arrived)} />}
-      {data && can.write && arrivedList && (
-        <TasksFromList columns={addColumns} column={firstAddColumn} people={people} meId={meId} agents={allAgents} today={today} personal={personal} checked
-          filtering={filtering} required={requiredDefs} tasks={tasks} draft={arrivedList.draft} unsure={arrivedList.unsure} onAdd={addListed} onRead={async () => (await api.board()).tasks} onFound={addCard}
-          onAdded={listAdded} onClose={() => setArrivedList(null)} />
+      {arrived && sentList && data && can.write && (
+        <TasksFromList key={`sent:${arrived.id}`} columns={addColumns} column={firstAddColumn} people={people} meId={meId} agents={allAgents} today={today} personal={personal}
+          sent={{ from: originWords(arrived.arrival.from) ? <OriginLine from={arrived.arrival.from} /> : undefined, one: () => setArrivedMany({ id: arrived.id, many: false }), onTouch: arrivals.touch }}
+          filtering={filtering} required={requiredDefs} tasks={tasks} draft={sentList.draft} unsure={sentList.unsure} onRead={async () => (await api.board()).tasks}
+          onAdd={async (item) => { const t = await addListed(item); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); return t; }}
+          onFound={(t) => { addCard(t); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); }}
+          onAdded={(n, column) => { listAdded(n, column); if (sentList.made[0]) showCard(sentList.made[0]); }} onClose={() => arrivals.finish(arrived)} />
       )}
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}

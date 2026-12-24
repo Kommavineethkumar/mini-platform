@@ -74,12 +74,12 @@ afterEach(async () => { while (form()) await press(byText("Cancel", form() ?? do
 const mount = async (ctx: Ctx = { workspace: WS } as Ctx) => { await act(async () => render(<Board key={ctx.workspace} ctx={ctx} />, root)); await settle(); };
 const back = { view: "main", params: { noteId: "n1" } };
 const NOTE = { title: "Launch plan", text: "Launch plan\nBook the room.\nCall Ana.", back };
-const arrive = async (data: unknown, from = "dev.mini.notes") => { await act(async () => { for (const fn of h.on.get("intent") ?? []) fn({ intent: "share.text", data, from }); }); await settle(); };
+const arrive = async (data: unknown, from: string | null = "dev.mini.notes", intent = "share.text") => { await act(async () => { for (const fn of h.on.get("intent") ?? []) fn({ intent, data, ...(from ? { from } : {}) }); }); await settle(); };
 const mine = () => (h.kv.get(personalKey(WS)) as { tasks: Task[] } | undefined)?.tasks ?? [];
 
 it("shows the task before anything is made, says where it came from, and adds it on a personal board", async () => {
   await mount(); await arrive(NOTE);
-  expect([field("Title").value, field<HTMLTextAreaElement>("Notes").value, field("Due date").value]).toEqual(["Launch plan", "Book the room.\nCall Ana.", ""]);
+  expect([field("Title").value, field<HTMLTextAreaElement>("Notes").value, byText("Add a date") !== undefined]).toEqual(["Launch plan", "Book the room.\nCall Ana.", true]);
   expect(document.activeElement).toBe(field("Title"));
   expect(form()?.textContent).toContain("This task stays on your personal board, on this device.");
   expect(byText("Make 2 tasks")).toBeUndefined();
@@ -124,7 +124,9 @@ it("says who can read a team's board, and stores no link to a private note there
 it("gives a cleared date its words back in the title, unless the title was changed", async () => {
   await mount(TEAM); await arrive({ text: "Send the slides, due Fri" });
   await press(form()?.querySelector<HTMLElement>('[aria-label="Clear the due date"]'));
-  expect([field("Title").value, field("Due date").value]).toEqual(["Send the slides, due Fri", ""]);
+  expect([field("Title").value, form()?.querySelector('input[type="date"]')]).toEqual(["Send the slides, due Fri", null]);
+  await press(byText("Add a date"));
+  expect(field("Due date").value).toBe("");
 });
 
 it("keeps the form when it is refused, and looks for a task that went unanswered before sending it again", async () => {
@@ -162,20 +164,67 @@ it("offers to try again when the board cannot be opened", async () => {
   expect(field("Title").value).toBe("Launch plan");
 });
 
-it("makes several tasks through Tasks from a list, only while that switch is on", async () => {
-  const todos = { title: "Launch plan", text: "- a thought\n- [ ] Book the room\n- [x] Old\n- [ ] Call Ana, due Fri", back };
-  await mount(TEAM); await arrive(todos);
-  expect(byText("Make 2 tasks")).toBeUndefined();
-  await press(byText("Cancel", form() ?? document));
-  await act(() => render(null, root));
-  h.settings = { labsTasksFromList: true };
-  await mount(TEAM); await arrive(todos);
-  await press(byText("Make 2 tasks"));
-  const list = await vi.waitFor(() => { const d = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Add from a list"]'); if (!d?.querySelector(".lst-row")) throw new Error("no list yet"); return d; });
+const TODOS = { title: "Launch plan", text: "- a thought\n- [ ] Book the room\n- [x] Old\n- [ ] Call Ana, due Fri", back };
+const list = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Add as tasks"]');
+
+it("opens a list as the tasks in it, with no Labs switch on, and starts on the button that adds them", async () => {
+  await mount(TEAM); await arrive(TODOS);
   expect(form()).toBeNull();
-  expect([...(list.querySelectorAll<HTMLElement>(".lst-row") ?? [])].map((r) => [r.querySelector<HTMLInputElement>("input.inp")?.value, r.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked])).toEqual([["Book the room", true], ["Old", false], ["Call Ana", true]]);
+  expect([...(list()?.querySelectorAll<HTMLElement>(".lst-row") ?? [])].map((r) => [r.querySelector<HTMLInputElement>("input.inp")?.value, r.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked])).toEqual([["Book the room", true], ["Old", false], ["Call Ana", true]]);
+  expect(list()?.textContent).toContain("From Notes: Launch plan");
+  expect(list()?.textContent).toContain("2 tasks from the list.");
+  expect(document.activeElement).toBe(byText("Add 2 tasks"));
   await press(byText("Add 2 tasks"));
+  expect(list()).toBeNull();
   expect(sent.map((s) => [s.title, s.due])).toEqual([["Book the room", undefined], ["Call Ana", "2026-03-13"]]);
+  expect(JSON.stringify([sent, [...h.kv]])).not.toMatch(/n1|Launch plan|dev\.mini\.notes/); // a team's board keeps no link to a private note
+  expect((document.activeElement as HTMLElement | null)?.dataset.task).toBe("new1");
+});
+
+it("makes one task of a list instead, or a list of one task, and nothing before a button that adds", async () => {
+  await mount(); await arrive(TODOS);
+  await press(byText("Make one task"));
+  expect([list(), field("Title").value]).toEqual([null, "Launch plan"]);
+  await press(byText("Make 2 tasks"));
+  expect(form()).toBeNull();
+  await press(byText("Cancel", list() ?? document));
+  expect([form(), list(), mine()]).toEqual([null, null, []]);
+  // Points inside a longer text are offered, and not taken for the whole of it.
+  await arrive({ text: "It went well.\n- the talk\n- the food\nAna will write to them." });
+  expect([list(), byText("Make 2 tasks") !== undefined]).toEqual([null, true]);
+});
+
+it("keeps the way back beside every task of a list on a personal board, and puts it back with a deleted one", async () => {
+  await mount(); await arrive(TODOS); await press(byText("Add 2 tasks"));
+  expect((h.kv.get("teamboard.from") as [string, unknown][]).map(([id]) => id)).toEqual(mine().map((t) => t.id));
+  const id = mine()[1]?.id;
+  await press(root.querySelector<HTMLElement>(`[data-task="${id}"]`));
+  await press(byText("Delete"));
+  await press([...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => /^Delete/.test(b.textContent?.trim() ?? "")).at(-1));
+  expect((h.kv.get("teamboard.from") as unknown[]).length).toBe(1);
+  await press([...document.querySelectorAll<HTMLButtonElement>(".tb-undo button")].find((b) => /Undo/.test(b.textContent ?? "")));
+  await press(root.querySelector<HTMLElement>(`[data-task="${id}"]`));
+  expect(byText("From Notes: Launch plan")).toBeDefined();
+});
+
+it("shows a page before it becomes a task, under its site's name when it has no title", async () => {
+  await mount(); await arrive({ url: "https://www.example.org/venues" }, "dev.mini.browser", "share.url");
+  expect([field("Title").value, field<HTMLTextAreaElement>("Notes").value]).toEqual(["example.org", "https://www.example.org/venues"]);
+  expect(form()?.textContent).toContain("From Browser");
+  expect(mine()).toEqual([]);
+  await press(byText("Add task", form() ?? document));
+  expect(mine().map((t) => t.title)).toEqual(["example.org"]);
+  await arrive({ url: "file:///etc/hosts", title: "Hosts" }, "dev.mini.browser", "share.url");
+  expect(form()).toBeNull();
+  expect(h.toast).toHaveBeenLastCalledWith("That is not a web page, so there is nothing to add as a task.");
+});
+
+it("says nothing of an app when the words are the person's own, sent from the launcher", async () => {
+  await mount(); await arrive({ text: "Call Ana" }, null);
+  expect(field("Title").value).toBe("Call Ana");
+  expect(form()?.textContent).not.toMatch(/From/);
+  await press(byText("Add task", form() ?? document));
+  expect(h.kv.get("teamboard.from")).toBeUndefined();
 });
 
 it("puts the newest first until something is typed, then lets it wait its turn", async () => {
@@ -210,7 +259,7 @@ it("sends a task on, and starts a focus block from it, from the task's More menu
   await press(root.querySelector<HTMLElement>('[data-task="one"]'));
   const more = () => press(document.querySelector<HTMLElement>('[aria-label="More task actions"]'));
   await more(); await press(byText("Send to…"));
-  expect(h.send).toHaveBeenLastCalledWith({ intent: "share.text", choose: true, data: { title: "Task one", text: "To do · Due Fri, Mar 13 · Launch\n\nPage 3", back: { view: "main", params: { task: "one" } } } });
+  expect(h.send).toHaveBeenLastCalledWith({ intent: "share.text", choose: true, data: { title: "Task one", text: "Task in To do · Due Fri, Mar 13 · Launch\n\nPage 3", back: { view: "main", params: { task: "one" } } } });
   await more(); await press(byText("Start a focus block"));
   expect(h.send).toHaveBeenLastCalledWith({ intent: "focus.start", data: { title: "Task one", back: { view: "main", params: { task: "one" } } } });
   await press(byText("Close"));

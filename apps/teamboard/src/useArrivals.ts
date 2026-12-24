@@ -1,7 +1,7 @@
-// The text other apps have sent to this view and that waits for the person (arrive.ts reads it, AddArrived.tsx shows it), and
+// What other apps have sent to this view and that waits for the person (arrive.ts reads it, AddArrived.tsx shows it), and
 // where the tasks made from it came from. What waits outlives the board on screen, so switching to a board they may write on
 // keeps it. View params come back with a restored layout: a hand-off that was finished here is not offered a second time.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { originOf, readArrival } from "./arrive";
 import type { Arrival, Origin } from "./arrive";
@@ -46,7 +46,11 @@ export function useArrivals(): Arrivals {
     const opened = (mini.view?.params as { data?: unknown } | null | undefined)?.data;
     const off = mini.on("intent", (d) => {
       const arrival = readArrival(d, dayString(new Date()));
-      if (!arrival) return;
+      if (!arrival) {
+        if (d.intent === "share.url") mini.ui.toast("That is not a web page, so there is nothing to add as a task.");
+        else if (d.intent === "share.text") mini.ui.toast("There were no words in it, so there is nothing to add as a task.");
+        return;
+      }
       if (d.data === opened) void finishedHere(arrival.key).then((was) => { if (!was) take(arrival); });
       else take(arrival);
     });
@@ -70,14 +74,16 @@ export function useTaskOrigins(store: KvStore | null): TaskOrigins {
     store?.get(ORIGINS).then((raw) => { if (live) setKnown((now) => new Map([...readOrigins(raw), ...now])); }, () => {});
     return () => { live = false; };
   }, [store]);
+  // One after another: several tasks from one list are kept in quick succession.
+  const line = useRef<Promise<unknown>>(Promise.resolve());
   const change = (edit: (list: [string, Origin][]) => [string, Origin][]) => {
     if (!store) return;
     setKnown((now) => new Map(edit([...now])));
-    void store.get(ORIGINS).then((raw) => store.set(ORIGINS, edit([...readOrigins(raw)]).slice(-ORIGINS_MAX))).catch(() => { /* the task is made; only the way back is not kept */ });
+    line.current = line.current.then(() => store.get(ORIGINS)).then((raw) => store.set(ORIGINS, edit([...readOrigins(raw)]).slice(-ORIGINS_MAX))).catch(() => { /* the task is made; only the way back is not kept */ });
   };
   return {
     of: (id) => (store ? known.get(id) : undefined),
-    keep: (id, from) => change((list) => [...list.filter(([x]) => x !== id), [id, from]]),
+    keep: (id, from) => { if (from.app) change((list) => [...list.filter(([x]) => x !== id), [id, from]]); },
     forget: (id) => { if (known.has(id)) change((list) => list.filter(([x]) => x !== id)); },
   };
 }
