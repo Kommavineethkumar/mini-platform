@@ -259,7 +259,7 @@ fn app(worker: &str, actions: Value) -> App {
     let app = InstalledApp {
         id: manifest.id.clone(),
         version: manifest.version.clone(),
-        manifest,
+        manifest: manifest.into(),
         scope: Scope {
             kind: ScopeKind::User,
             id: None,
@@ -977,7 +977,7 @@ async fn cache_invalidates_on_change_and_paths_are_confined() {
         json!(22)
     );
 
-    a.app.manifest.entry.worker = Some("../escape.js".into());
+    Arc::make_mut(&mut a.app.manifest).entry.worker = Some("../escape.js".into());
     let e = run(&exec, &a, "calc.v.v1", json!({}), env)
         .await
         .unwrap_err();
@@ -1020,7 +1020,7 @@ async fn a_widgets_action_runs_from_the_small_worker() {
     }
     assert_eq!(exec.compiles(), 2, "each file is compiled once");
 
-    a.app.manifest.entry.widget_worker = Some("../escape.js".into());
+    Arc::make_mut(&mut a.app.manifest).entry.widget_worker = Some("../escape.js".into());
     let e = exec
         .run(
             a.app.clone(),

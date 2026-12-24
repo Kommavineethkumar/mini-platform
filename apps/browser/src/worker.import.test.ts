@@ -18,7 +18,7 @@ function ctx(initial: Record<string, unknown> = {}) {
         kv.set(args.key, structuredClone(args.replacement.value));
         return { swapped: true };
       }
-      throw new Error("unexpected op " + op);
+      throw new Error(`unexpected op ${op}`);
     },
   };
 }

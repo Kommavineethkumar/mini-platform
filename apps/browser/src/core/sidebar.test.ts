@@ -84,12 +84,12 @@ describe("entries", () => {
   it("keeps thumbnails inside a size budget", () => {
     let s = emptyTabs();
     for (let i = 0; i < 30; i++) s = open(s, `t${i}`, { activate: false }, i);
-    const big = "data:image/jpeg;base64," + "A".repeat(60_000);
+    const big = `data:image/jpeg;base64,${"A".repeat(60_000)}`;
     const thumbs = Object.fromEntries(s.tabs.map((t) => [t.id, big]));
     const withThumb = buildEntries(s, { now: 1, thumbs }).filter((e) => e.thumbnail);
     expect(withThumb.length).toBeGreaterThan(5);
     expect(withThumb.length * big.length).toBeLessThanOrEqual(900_000);
-    expect(buildEntries(s, { now: 1, thumbs: { t1: "data:image/jpeg;base64," + "A".repeat(70_000) } }).some((e) => e.thumbnail)).toBe(false); // over 64 KB
+    expect(buildEntries(s, { now: 1, thumbs: { t1: `data:image/jpeg;base64,${"A".repeat(70_000)}` } }).some((e) => e.thumbnail)).toBe(false); // over 64 KB
   });
 
   it("the context menu follows the tab's state", () => {

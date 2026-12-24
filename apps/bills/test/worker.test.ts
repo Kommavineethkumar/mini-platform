@@ -98,6 +98,26 @@ describe("adding and changing", () => {
     await expect(undo(first.undo)).rejects.toThrow("changed again since");
     expect((await list()).bills[0]?.note).toBe("Two");
   });
+  it("takes several changes back one after the other, down to the bill itself", async () => {
+    const made = await add("Net", 20, { payMyself: true, next: "2026-12-20" }), id = made.bill.id, shown = async () => (await list()).bills, states = [await shown()], undos = [];
+    for (const step of [() => run("bills.update.v1", { id, amount: 25 }), () => run("bills.paid.v1", { id }), () => run("bills.update.v1", { id, name: "Internet" }), () => run("bills.cancel.v1", { id }), () => run("bills.delete.v1", { id })]) {
+      undos.push((await step()).undo);
+      states.push(await shown());
+    }
+    states.pop();
+    for (const back of undos.reverse()) {
+      await undo(back);
+      expect(await shown()).toEqual(states.pop());
+      await expect(undo(back)).rejects.toThrow("no change left to take back");
+      await expect(run("bills.restore.v1", { id })).rejects.toThrow("no change left to take back");
+    }
+    // One made after that is the last one again.
+    const last = await run("bills.update.v1", { id, note: "Ask Sam" });
+    await expect(undo(made.undo)).rejects.toThrow("changed again since");
+    await undo(last.undo);
+    await undo(made.undo);
+    expect([...host.kv.keys()]).toEqual(["book"]);
+  });
   it("reads again when someone else changed the bill at the same moment", async () => {
     const { bill } = await add("Rent", 100, { payMyself: true, next: "2026-12-20" });
     await Promise.all([run("bills.update.v1", { id: bill.id, note: "Ask Sam" }), run("bills.paid.v1", { id: bill.id })]);

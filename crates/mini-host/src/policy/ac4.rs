@@ -53,7 +53,7 @@ async fn fixture_c_ac4_effective_policy_readers() {
         "input":{"type":"object","properties":{"url":{"type":"string"}}}
     })).unwrap());
     state.store.app_upsert(&InstalledApp {
-        id: manifest.id.clone(), manifest, version: "1.0.0".into(),
+        id: manifest.id.clone(), manifest: manifest.into(), version: "1.0.0".into(),
         scope: Scope { kind: ScopeKind::User, id: None },
         enabled: true, required: false, source: "local".into(), sha256: String::new(), installed_at: 0, dir: Default::default(),
     }).unwrap();

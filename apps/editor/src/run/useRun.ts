@@ -78,7 +78,7 @@ const code = (e: unknown) => (e as { code?: unknown } | null)?.code;
 const GONE = "Terminal is not installed, or it is turned off. Runs need it.";
 
 async function noTerminal(): Promise<NoTerminal | null> {
-  const [caps, actions] = await Promise.all([mini.capabilities().catch(() => null), mini.actions.list().catch(() => null)]);
+  const [caps, actions] = await Promise.all([mini.capabilities().catch(() => null), mini.actions.list({ apps: [TERMINAL] }).catch(() => null)]);
   if (caps?.["host.pty"]?.available === false) return { line: "Mini can't open terminals where it runs now, so it can't run commands here.", library: false };
   if (!Array.isArray(actions)) return null; // not known: the run itself will say
   const own = actions.filter((a: { appId?: unknown }) => a?.appId === TERMINAL);
