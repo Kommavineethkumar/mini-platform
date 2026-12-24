@@ -8,10 +8,10 @@ import { HostError, explain } from "../api/client";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
 import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
-import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, lookQuestion, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
+import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, lookQuestion, openQuestionWords, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
 import { lastLook, lookOf, type Look } from "./itemLook";
 import { lookUp, newClientId, sendWords, type Said, type Thread } from "./itemThread";
-import { wireBody } from "./itemThreadLogic";
+import { wireBody, withLinks, type PickedLink } from "./itemThreadLogic";
 import { CORE } from "./layout";
 import { selfWindowId } from "./runtimeBus";
 import { eventTaps } from "./store";
@@ -93,6 +93,11 @@ export function toLookFor(t: Thread, now: number): { id: string; seq: number }[]
   const r = picks.value;
   return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => Object.hasOwn(t.looked, id) || t.messages.some((m) => m.id === id), now) : [];
 }
+/** What the list says of the open questions of each discussion. Nothing until they are known. */
+export const questionsIn = (scope: CollabScope, now: number): ReadonlyMap<string, string> => {
+  const r = picks.value;
+  return r?.status === "ready" && r.scope.key === scope.key ? openQuestionWords(r.entries.values(), now) : new Map();
+};
 /** Find them. What belongs to a question the discussion does not have goes, by someone who may write. */
 export async function findAsked(t: Thread, list: readonly { id: string; seq: number }[]): Promise<void> {
   const gone = await lookUp(t.ref, list), slots = [...(picks.peek()?.entries.values() ?? [])];
@@ -187,14 +192,14 @@ export async function reopenQuestion(t: Thread, m: Message): Promise<string | nu
 
 // ---------------------------------------------------------------- asking, and the words kept for as long as the window lives
 
-export interface AskDraft { text: string; people: Person[]; answers: string[]; several: boolean; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
+export interface AskDraft { text: string; people: Person[]; items?: PickedLink[]; answers: string[]; several: boolean; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
 const drafts = new Map<string, AskDraft>();
 export const askDraft = (ref: string): AskDraft | undefined => drafts.get(ref);
 export function keepAsk(ref: string, d: AskDraft | null): void { if (d && (d.text || d.answers.some(Boolean))) drafts.set(ref, d); else drafts.delete(ref); }
 
 /** Send a question to the discussion. The words stay in the draft when it did not go. */
 export async function ask(t: Thread, d: AskDraft, q: Question): Promise<Said> {
-  const body = questionBody({ ...q, text: wireBody(q.text, d.people) }), clientId = d.sent?.body === body ? d.sent.clientId : newClientId();
+  const body = questionBody({ ...q, text: wireBody(withLinks(q.text, d.items), d.people) }), clientId = d.sent?.body === body ? d.sent.clientId : newClientId();
   drafts.set(t.ref, { ...d, sent: { body, clientId } });
   return (await sendQuestion(t, d.people, body, clientId, () => drafts.delete(t.ref))).said;
 }

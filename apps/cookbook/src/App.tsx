@@ -3,7 +3,7 @@
 import { type BroughtFile, useBrought } from "@mini/bring";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
+import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type DishOut, toBuyText } from "./answers";
 import { call, type Desk, type Done, type ToastExtra, type Undo, words } from "./api";
@@ -20,6 +20,7 @@ import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
 import { everyWeek, makeNote, openNote, useEveryWeek, useNotes } from "./neighbours";
 import { focusSoon } from "./parts";
+import { namedText } from "./notEaten";
 import { PlanDialog, type Side } from "./PlanDialog";
 import { useRowStops } from "./rowStops";
 import { readSent, type Sent } from "./sent";
@@ -183,9 +184,10 @@ export function App() {
   useEffect(() => { mini.ui.setTitle("Cookbook", state); }, [state]);
 
   /** The last message, and its Undo, stay behind with the screen it was about. */
-  const go = (to: Screen): void => { setScreen(to); setToasts([]); root.current?.parentElement?.scrollTo?.({ top: 0 }); };
-  /** Back to the lists, with the focus on the dish or the dinner the person was in. */
-  const leave = (id?: string): void => { go({ at: "tab" }); focusSoon(() => (id ? root.current?.querySelector<HTMLElement>(`[data-dish="${CSS.escape(id)}"]`) : null) ?? root.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")); };
+  const go = (to: Screen): void => { if (screen.at === "tab" && to.at !== "tab") opener.current = openedFrom(); setScreen(to); setToasts([]); root.current?.parentElement?.scrollTo?.({ top: 0 }); };
+  /** Back to the lists, with the focus on the dish or the dinner the person was in, else on the button that brought them here. */
+  const opener = useRef<ReturnType<typeof openedFrom> | null>(null);
+  const leave = (id?: string): void => { const from = opener.current; go({ at: "tab" }); focusSoon(() => (id ? root.current?.querySelector<HTMLElement>(`[data-dish="${CSS.escape(id)}"]`) : null) ?? from?.(root.current) ?? root.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")); };
 
   const show = (text: string, actions: StackToast["actions"], icon: string): void => { const id = ++ids; setToasts([{ id, text, icon, duration: UNDO_WINDOW_MS, actions }]); };
   const fail = (e: unknown): void => show(words(e), undefined, "info");
@@ -303,7 +305,7 @@ export function App() {
       </div>
       {files?.way === "import" && <ImportDialog dishes={data?.dishes ?? []} brought={files.brought} desk={desk} onClose={() => setFiles(null)} />}
       {files?.way === "export" && <ExportDialog dishes={data?.dishes ?? []} dish={files.dish} desk={desk} onClose={() => setFiles(null)} />}
-      {planning && data && <PlanDialog dish={planning} side={planning.team ? "shared" : side} weeks={{ ...(planning.team ? {} : { yours: { plan: ownWeek(data.week, desk).plan } }), ...(dinners?.plan?.mayWrite ? { shared: { plan: dinners.plan.plan, place: dinners.place } } : {}) }} dishes={planning.team ? teamRows : data.dishes} desk={desk} notFor={eaters?.notFor} onClose={() => setPlanning(null)} />}
+      {planning && data && <PlanDialog dish={planning} side={planning.team ? "shared" : side} weeks={{ ...(planning.team ? {} : { yours: { plan: ownWeek(data.week, desk).plan, notFor: namedText(data.week.avoid ?? []) } }), ...(dinners?.plan?.mayWrite ? { shared: { plan: dinners.plan.plan, place: dinners.place, notFor: eaters?.notFor } } : {}) }} dishes={planning.team ? teamRows : data.dishes} desk={desk} onClose={() => setPlanning(null)} />}
       {sharing && pot && data && <ShareDishesDialog one={sharing.one} dishes={data.dishes} shared={pot} rows={teamRows} desk={desk} onClose={() => setSharing(null)} onDone={() => { setSharing(null); if (screen.at === "tab") setSide("shared"); }} />}
       {held && (
         <Dialog title={held.screen.at === "form" ? "Open the new dish?" : "Leave without saving?"} sub="The dish you are writing is not saved yet." width={380} onClose={() => setHeld(null)}

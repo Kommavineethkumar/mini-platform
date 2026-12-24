@@ -2,6 +2,7 @@
 // agent's tools and instructions. That the limit holds is the host's to prove (crates/mini-host/src/app_limits_tests.rs).
 import { describe, expect, it } from "vitest";
 import { appsLine, appsUsed, limitsNote, useWords } from "../src/core/apps-used";
+import { virtualActionId } from "../src/core/gate";
 import { systemPrompt } from "../src/core/prompt";
 import { filterActions } from "../src/core/tools";
 import type { ActionInfo, Run, Step } from "../src/core/types";
@@ -32,6 +33,13 @@ describe("the line under a run", () => {
   it("says nothing for a run that used no app: its own checklist, memory, questions and helpers are not apps", () => {
     expect(line([])).toBe("");
     expect(line([step("todo_write", { virtual: undefined }), step("agent.memory.remember.v1", { risk: "write_local" }), step("ask.v1", { virtual: "ask" }), step("m", { kind: "model" })])).toBe("");
+  });
+
+  it("names every app that one search, or one look at what is coming up, read", () => {
+    const search = step(virtualActionId("search_apps"), { output: { found: ["Notes"], none: ["Schedule"], failed: ["Board"], closed: ["Bills"], things: [] } });
+    expect(line([search, change("notes.append.v1")])).toBe("Read Schedule · Changed Notes");
+    expect(line([step("agent.coming.list.v1", { output: { read: ["Schedule", "Notes"], days: [] } })])).toBe("Read Schedule and Notes");
+    expect(line([step("agent.coming.list.v1", { output: "cut short" })])).toBe("");
   });
 
   it("claims a change only when the app confirmed it", () => {

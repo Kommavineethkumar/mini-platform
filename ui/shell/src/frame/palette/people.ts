@@ -32,6 +32,8 @@ export interface PeopleHave {
   actions: readonly Pick<ActionInfo, "id" | "sideEffect">[];
   /** The Portal is here to write in. */
   portal: boolean;
+  /** Is something known that this teammate did here, for "from Sam" (byTeam.ts) to list. */
+  did?: (id: string) => boolean;
   /** The floating launcher sees no other window, so it cannot go where someone is. */
   standalone: boolean;
   now: number;
@@ -51,6 +53,7 @@ export function personVerbs(r: PersonRow, t: Together | null, h: PeopleHave): Pe
   if (kept) out.push({ id: "open", title: "Open in Keep in touch", icon: "user", short: "open", does: { do: "open", app: "kept", params: { person: kept } } });
   if (p.card) out.push({ id: "card", title: "Open their contact card", icon: "user", short: "open", does: { do: "open", app: "contacts", params: { person: p.card.id } } });
   if (team && has(h, TASKS_LIST)) out.push({ id: "tasks", title: "See their tasks", icon: "kanban", short: "see their tasks", does: { do: "fill", text: `tasks for ${p.name}` } });
+  if (team && h.did?.(p.id)) out.push({ id: "did", title: "See what they shared and changed", icon: "users", short: "see their items", does: { do: "fill", text: `from ${p.name}` } });
   if (team && has(h, TASK_CREATE)) out.push({ id: "assign", title: `Give ${first(p.name)} a task`, icon: "plus", short: "write the task", does: { do: "fill", text: `task for ${p.name}: ` } });
   if (has(h, EVENT_CREATE)) out.push({ id: "plan", title: "Plan a call with them", icon: "cal", short: "plan a call", does: { do: "fill", text: `call with ${p.name} ` } });
   if (!h.standalone && p.at) out.push({ id: "goto", title: `Go to ${p.at}`, icon: "right", short: "go to it", does: { do: "goto", id: p.id } }, { id: "follow", title: `Follow ${first(p.name)}`, icon: "users", short: "follow them", does: { do: "follow", id: p.id } });

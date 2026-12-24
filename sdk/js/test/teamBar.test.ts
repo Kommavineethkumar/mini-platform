@@ -420,6 +420,15 @@ describe("comments on a record", () => {
     expect(bar()?.textContent).toContain("Someone removed this record.");
   });
 
+  it("opening the record leaves the keyboard where the app puts it", async () => {
+    const { team } = talkTeam({}, [ben("Nice")]), field = document.createElement("input");
+    document.body.append(field);
+    off = mountTeamBar(team, document, undefined, { words, open: () => field.focus() }); await tick();
+    await press("1 comment"); await press("Acme"); await press("Open Acme");
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
   it("someone who may only look reads them, and sees no way to write", async () => {
     const quiet = talkTeam({ readOnly: true });
     off = mountTeamBar(quiet.team, document, undefined, { words }); await tick();

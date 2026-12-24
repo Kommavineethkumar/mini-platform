@@ -68,8 +68,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one shopping list, two people in the sh
 
     await asha.press("Clear ticked");
     await vic.says("Nothing is on it yet.");
+    expect(vic.control("Buy something again")).toBeUndefined();
+
+    // What was bought is offered again: Ben puts the milk back, and it is no longer offered to Asha.
+    await ben.press("Buy something again");
+    const row = (name: string) => until(name, () => [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] li input')].find((i) => i.closest("li")?.textContent?.startsWith(name)));
+    await row("Onion"); (await row("Milk")).click();
+    (await until("the way to add it", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Add 1 thing"))).click();
+    await asha.says("Milk"); await vic.says("Milk");
     const room = await vic.mini.collab.room("shopping", { presenceMs: 0 });
-    expect(room.entries()).toEqual([]);
+    expect(room.entries().map((e) => e.id.split(":")[0]).sort()).toEqual(["b", "b", "l"]);
     room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }

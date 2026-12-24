@@ -2,8 +2,8 @@
 // More, the line of choices in an empty new note, the blanks still to fill in, one quiet offer under a note that is one of a
 // series, and the two side sheets. With the switch off, or where the notes are view only, it draws nothing and reads nothing.
 //
-// Templates are the person's own and stay on this device, also in a shared room: starting from one writes an ordinary note
-// there, the way typing does.
+// Templates are the person's own and stay on this device, also in a shared room, until the person shares one: then their team has a
+// template of its own (team.ts). Starting from either writes an ordinary note, the way typing does.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
@@ -17,6 +17,8 @@ import { FillBlanks, type Filler } from "./FillBlanks";
 import { DECLINED_KEY, MOST_TEMPLATES, STARTERS, TEMPLATE_PREFIX, freeName, inUseOrder, leftIn, namesIn, startText, type Template } from "./model";
 import { alike, notesLike, seriesKey, type Source } from "./propose";
 import { MakeSheet, ManageSheet, type Outcome } from "./Sheets";
+import { sharer } from "./team";
+import { useTeamTemplates } from "./useTeamTemplates";
 import { decline, readDeclined, readTemplates, removeTemplate, writeTemplate } from "./store";
 import "./templates.css";
 
@@ -27,8 +29,10 @@ const MOST_TEXT = 40_000;
 const OURS = ["# Meeting notes\n\n## Agenda\n\n## Action items\n", "# Meeting\n\n## Notes\n\n## Decisions\n\n## To-dos\n", ...STARTERS.map((s) => s.text)];
 
 /** What the menu of templates shows (ui/EditorMenus.tsx). */
-export interface TemplateMenu { own: readonly { id: string; name: string }[]; starters: typeof STARTERS; start: (id: string) => void; manage: () => void }
+export interface TemplateMenu { own: readonly { id: string; name: string }[]; starters: typeof STARTERS; /** The ones the team shares, and what they are called there. */ team?: { title: string; list: readonly { id: string; name: string; by: string }[] }; start: (id: string) => void; manage: () => void }
 export interface Templates { menu?: TemplateMenu; make?: () => void; line: ComponentChildren; blanks: ComponentChildren; offer: ComponentChildren; sheets: ComponentChildren }
+/** In the menu, before the id of a template of the team's. */
+const TEAM = "team:";
 const NOTHING: Templates = { line: null, blanks: null, offer: null, sheets: null };
 
 export function useTemplates({ refs: { taRef, workspace, selRef }, sel, current, draft, text, notes, personal, readOnly, blocked, writing, visit, startFrom, onInput, menu }: {
@@ -81,7 +85,8 @@ export function useTemplates({ refs: { taRef, workspace, selRef }, sel, current,
 
   const mine = kept?.ws === ws ? kept : null;
   const own = useMemo(() => inUseOrder(mine?.list ?? []), [mine]);
-  const known = useMemo(() => namesIn([...own, ...STARTERS].map((t) => t.text)), [own]);
+  const team = useTeamTemplates(on && notes !== null), shared = team?.list;
+  const known = useMemo(() => namesIn([...own, ...(shared ?? []), ...STARTERS].map((t) => t.text)), [own, shared]);
   const put = (t: Template | null, id: string) => setKept((k) => (k ? { ...k, list: [...k.list.filter((x) => x.id !== id), ...(t ? [t] : [])] } : k));
 
   // ---- starting a note from one
@@ -103,7 +108,8 @@ export function useTemplates({ refs: { taRef, workspace, selRef }, sel, current,
   };
   const start = (id: string) => {
     const t = own.find((x) => x.id === id), s = STARTERS.find((x) => x.name === id);
-    if (t) void begin(t, t); else if (s) void begin(s);
+    const ours = id.startsWith(TEAM) ? shared?.find((x) => x.id === id.slice(TEAM.length)) : undefined;
+    if (ours) void begin(ours); else if (t) void begin(t, t); else if (s) void begin(s);
   };
 
   // ---- making and keeping them
@@ -112,7 +118,8 @@ export function useTemplates({ refs: { taRef, workspace, selRef }, sel, current,
     const like = notesLike({ id, text: draft }, notes ?? []);
     setMaking({ visit, note: { text: draft, createdAt: current?.createdAt ?? now }, others: like });
   };
-  const save = async (name: string, body: string): Promise<Outcome> => {
+  /** A new template of the person's own, or why there is none. */
+  const add = async (name: string, body: string): Promise<Template | string> => {
     const at = workspace.current;
     if (body.length > MOST_TEXT) return "This note is too long for a template. Take some of it out first.";
     try {
@@ -123,11 +130,16 @@ export function useTemplates({ refs: { taRef, workspace, selRef }, sel, current,
       const now = Date.now(), t: Template = { id: newId(now), name: freeName(name, list), text: body, createdAt: now, updatedAt: now, used: [] };
       await writeTemplate(t, null, at);
       if (here(at)) put(t, t.id);
-      setMaking(null);
-      void mini.ui.toast(`Saved the template “${t.name}”`);
-      setTimeout(focusMore, 0);
-      return null;
+      return t;
     } catch (e) { return explain(e); }
+  };
+  const save = async (name: string, body: string, forTeam: boolean): Promise<Outcome> => {
+    const made = forTeam && team ? await team.share(name, body) : await add(name, body);
+    if (typeof made === "string") return made;
+    setMaking(null);
+    void mini.ui.toast(forTeam && team ? `Everyone in ${team.where} can use “${made.name}” now` : `Saved the template “${made.name}”`);
+    setTimeout(focusMore, 0);
+    return null;
   };
   const change = async (was: Template, name: string, body: string): Promise<Outcome> => {
     const at = workspace.current;
@@ -178,8 +190,8 @@ export function useTemplates({ refs: { taRef, workspace, selRef }, sel, current,
   // A new note that was only opened to start from a template goes as the first letter is typed.
   const empty = sel.kind === "new" && !draft && writing;
   if (!on) return NOTHING;
-  const names: TemplateMenu = { own, starters: STARTERS, start, manage: () => setManaging(true) };
-  const quick = [...own.map((t) => ({ id: t.id, name: t.name })), ...STARTERS.map((s) => ({ id: s.name, name: s.name }))].slice(0, 2);
+  const names: TemplateMenu = { own, starters: STARTERS, start, manage: () => setManaging(true), ...(team && shared?.length ? { team: { title: "Your team's", list: shared.map((t) => ({ id: TEAM + t.id, name: t.name, by: `by ${sharer(t, team.me)}` })) } } : {}) };
+  const quick = [...own.map((t) => ({ id: t.id, name: t.name })), ...(names.team?.list ?? []), ...STARTERS.map((s) => ({ id: s.name, name: s.name }))].slice(0, 2);
   const canMake = (sel.kind === "note" || sel.kind === "new") && (!current || kindOf(current) === "note") && !blocked;
   return {
     menu: names,
@@ -200,8 +212,8 @@ export function useTemplates({ refs: { taRef, workspace, selRef }, sel, current,
       </section>
     ),
     sheets: <>
-      {making && making.visit === visit && <Portal><MakeSheet key={titleOf(making.note.text)} note={making.note} others={making.others} templates={own} onSave={save} onClose={() => { setMaking(null); setTimeout(focusMore, 0); }} /></Portal>}
-      {managing && <Portal><ManageSheet templates={own} loading={!mine && !error} error={mine ? null : error} retry={() => void load()} onSave={change} onDelete={remove} onUndo={giveBack}
+      {making && making.visit === visit && <Portal><MakeSheet key={titleOf(making.note.text)} note={making.note} others={making.others} templates={own} team={team?.canWrite ? team : null} onSave={save} onClose={() => { setMaking(null); setTimeout(focusMore, 0); }} /></Portal>}
+      {managing && <Portal><ManageSheet team={team} onCopy={(t) => add(t.name, t.text)} templates={own} loading={!mine && !error} error={mine ? null : error} retry={() => void load()} onSave={change} onDelete={remove} onUndo={giveBack}
         onClose={() => { setManaging(false); setTimeout(() => (document.querySelector<HTMLElement>('.notes .editor [data-templates-menu] button') ?? taRef.current)?.focus({ preventScroll: true }), 0); }} /></Portal>}
     </>,
   };

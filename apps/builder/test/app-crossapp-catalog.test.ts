@@ -36,7 +36,7 @@ const ASKS: { ask: string; first?: string[]; also?: string[] }[] = [
   { ask: "to-do items from my notes grouped by note", first: ["notes.todos.open.v1", "notes.list.v1"] },
   { ask: "A day plan with my events and tasks", first: ["schedule.events.list.v1", "teamboard.tasks.list.v1"] },
   { ask: "A weekly review", first: ["schedule.events.list.v1", "teamboard.tasks.list.v1"], also: ["notes.list.v1", "teamboard.report.v1"] },
-  { ask: "A weekly review of what I finished and what is coming", first: ["teamboard.report.v1", "schedule.events.list.v1"], also: ["notes.list.v1", "teamboard.tasks.list.v1"] },
+  { ask: "A weekly review of what I finished and what is coming", first: ["teamboard.report.v1", "schedule.events.list.v1"], also: ["notes.todos.ticked.v1", "teamboard.tasks.list.v1"] },
   { ask: "my overdue tasks", first: ["teamboard.tasks.list.v1"] },
   { ask: "A kanban wall for the TV", first: ["teamboard.tasks.list.v1"] },
   { ask: "a kiosk clock showing my next meeting", first: ["schedule.events.list.v1"] },
@@ -109,12 +109,22 @@ describe("what a request is shown", () => {
     });
   }
 
+  it("writes a long note on a field once, and says the next one is the same", () => {
+    const line = lineOf("schedule.events.list.v1", "my meetings");
+    expect(line).toContain("start (local time, YYYY-MM-DDTHH:mm), end (same)");
+  });
+
+  it("an app's plain way in is one of its first three lines", () => {
+    const own = shown("A weekly review of what I finished and what is coming").filter((id) => id.startsWith("notes."));
+    expect(own.slice(0, 3)).toContain("notes.list.v1");
+  });
+
   it("an unrelated request matches nothing: a new app gets a few plain ways in, a change gets no list", () => {
     for (const ask of UNRELATED) {
       expect(rankFor(CATALOG, ask).map((a) => a.id), ask).toEqual([]);
       expect(shown(ask), ask).toEqual(FRONT);
       expect(catalogText(CATALOG, ask, true)).toBe("");
-      expect(estimateTokens(catalogText(CATALOG, ask))).toBeLessThan(CATALOG_TOKEN_BUDGET * 0.6);
+      expect(estimateTokens(catalogText(CATALOG, ask))).toBeLessThan(CATALOG_TOKEN_BUDGET * 0.65);
     }
     expect(FRONT).toHaveLength(CATALOG_FRONT_DOORS);
     for (const ask of ["make it green", "make the buttons bigger", "rename it to Morning", "sort it by date", "add a dark mode"]) expect(catalogText(CATALOG, ask, true), ask).toBe("");

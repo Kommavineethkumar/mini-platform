@@ -12,6 +12,7 @@ import { isAhead, plural, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import type { FirstTripValues } from "./FirstTrip";
 import { ImportTrip } from "./ImportTrip";
+import { giveUpSeats } from "./leaving";
 import { useScreenSettles } from "./motion";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { attempt, explain, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
@@ -62,7 +63,9 @@ export function App() {
   useEffect(() => team?.show(named?.id ?? null));
   const sharing: Sharing | null = team && !team.personal ? {
     place: team.place, canWrite: team.canWrite, offline: team.offline, canStop: team.canStop(id),
-    share: (codes) => team.share(id, codes), stop: () => team.stop(id), going: (yes) => team.going(id, yes),
+    share: (codes) => team.share(id, codes), stop: () => team.stop(id), going: async (yes) => { if (!yes) await team.run((ctx) => giveUpSeats(ctx, id)); await team.going(id, yes); },
+    // An Undo that is still on screen has nothing left to undo then.
+    gone: { past: named && team.past(id), there: (of) => team.inRoom(id, of), back: async (item) => { await team.bringBack(id, item); setToasts([]); await reload(); } },
   } : null;
 
   const desk: Desk = {
@@ -79,6 +82,11 @@ export function App() {
     tell: (text, undo, sub) => {
       const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
         drop(id);
+        if (typeof undo === "function") {
+          await attempt(desk, async () => { const left = await undo(); if (left) say({ text: left }); });
+          await reload();
+          return;
+        }
         // The undone thing may be the trip on screen: a copy that goes away again.
         const leaving = undo.action === "trips.delete.v1" && undo.input.trip === place?.trip;
         try {

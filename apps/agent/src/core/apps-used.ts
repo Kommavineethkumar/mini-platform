@@ -3,9 +3,11 @@
 //
 // The risk the gate put on a step before it ran says whether it only read. A step that did not run is not a use: one that was
 // refused is named as not allowed, one that was cut off, or whose effect is not known, only as one that may have changed.
+import { COMING_UP } from "./coming-up";
 import { classifyActionRisk } from "./permissions";
 import { AGENT_APP_ID, type ActionInfo, type Run, type Step } from "./types";
-import { isUpkeepStep } from "./virtual-names";
+import { virtualActionId } from "./gate";
+import { isUpkeepStep, SEARCH_APPS } from "./virtual-names";
 
 export interface AppUse {
   /** The app's id, or `mcp.<server>` for a connected tool: what a limit is kept under (crates/mini-host/src/app_limits.rs). */
@@ -39,11 +41,18 @@ function appOf(action: string, info: Info | undefined): { app: string; name: str
   return { app: info?.appId ?? first, name: info?.appName || capital(first) };
 }
 
+/** The two tools that ask many apps in one step: what each is called under an app, and which apps answered it, by name. */
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
+const MANY: Readonly<Record<string, { title: string; answered: (o: Record<string, unknown>) => string[] }>> = {
+  [virtualActionId(SEARCH_APPS)]: { title: "Search", answered: (o) => [...strings(o.found), ...strings(o.none)] },
+  [COMING_UP]: { title: "What is coming up", answered: (o) => strings(o.read) },
+};
+
 const add = (m: Map<string, number>, title: string) => m.set(title, (m.get(title) ?? 0) + 1);
 
 /** `runs` looks a helper's run up; `actions` is the catalog the view already holds. */
 export function appsUsed(run: UsedRun, runs: Readonly<Record<string, UsedRun | undefined>> = {}, actions: readonly Info[] = []): AppsUsed {
-  const infoOf = new Map(actions.map((a) => [a.id, a]));
+  const infoOf = new Map(actions.map((a) => [a.id, a])), idOf = new Map(actions.map((a) => [a.appName, a.appId]));
   const found = new Map<string, AppUse>();
   const seen = new Set<string>();
   let partial = false;
@@ -59,7 +68,18 @@ export function appsUsed(run: UsedRun, runs: Readonly<Record<string, UsedRun | u
       note(s);
     }
   };
+  const useOf = (app: string, name: string): AppUse => {
+    const use = found.get(app) ?? { app, name, read: new Map(), changed: new Map(), unsure: new Map(), refused: new Map(), tried: new Map() };
+    found.set(app, use);
+    return use;
+  };
   const note = (s: Step) => {
+    const many = s.kind === "tool" && s.status === "ok" && s.action && Object.hasOwn(MANY, s.action) ? MANY[s.action] : undefined;
+    if (many) {
+      const out = s.output !== null && typeof s.output === "object" ? (s.output as Record<string, unknown>) : {};
+      for (const name of many.answered(out)) add(useOf(idOf.get(name) ?? name, name).read, many.title);
+      return;
+    }
     // The loop's own tools and the Agent's memory are not apps.
     if (s.kind !== "tool" || s.virtual || isUpkeepStep(s) || !s.action?.includes(".") || s.blocked) return;
     if (s.status === "running" || s.status === "waiting") return;
@@ -75,9 +95,7 @@ export function appsUsed(run: UsedRun, runs: Readonly<Record<string, UsedRun | u
               // A write that failed says so itself; one that was stopped, or never confirmed, may have taken effect.
               : s.status === "stopped" || s.unsettled ? "unsure" : undefined;
     if (!into) return;
-    const use = found.get(app) ?? { app, name, read: new Map(), changed: new Map(), unsure: new Map(), refused: new Map(), tried: new Map() };
-    found.set(app, use);
-    add(use[into], info?.title || s.title);
+    add(useOf(app, name)[into], info?.title || s.title);
   };
   visit(run);
   const all = [...found.values()];
