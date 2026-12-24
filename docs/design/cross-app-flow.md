@@ -151,6 +151,34 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## Send to… from the launcher
+
+"Send to…" in the Actions menu of a launcher row (⌘K on the row, or Mod+Shift+S) gives what the row holds to another app without
+opening either app first. The launcher closes, the row's own app is asked for the content (`ui/shell/src/frame/palette/sendContent.ts`,
+read-only actions only, and only on this press), then the chooser asks which app, every time, a remembered one included. Something an
+app holds is sent as that app (`POST /api/v1/intents/deliver`, `from` = the app the row came from), and text selected in an app as the
+app it was selected in, as the Lasso card sends it; the host checks both as for any send. Words the person typed or copied have no
+sending app, and the host delivers only as an installed one, so no app is named in its place: `sendOwn` (`frame/IntentChooser.tsx`)
+offers only handlers that open a view, and the shell opens that view itself with `params: { intent, data }` and no `from`. Every row
+is checked against the workspace in front before and after the read. Left out while Mini is locked and in the floating launcher.
+
+| Row | Read with | What is sent (`data`, exact keys) | Private state left out | Test |
+|---|---|---|---|---|
+| open tab | `browser.tabs.list.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a private tab is never listed, and one marked `private` is refused; a tab that is gone is refused; its group, project and times stay | `frame/palette/sendContent.test.ts` |
+| bookmark | `browser.kept.about.v1` | `share.url` `{ url, title }`, as the Browser | the person's own list holds bookmarks made in a private tab, unmarked; this action never names one, and a bookmark it does not name is refused | the same |
+| history page | nothing more | `share.url` `{ url, title }`, as the Browser | private tabs are never recorded; only http(s) addresses leave | the same |
+| note | `notes.get.v1` | `share.text` `{ title?, text }`, as Notes | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
+| file | `files.read.v1` (`trackRecent: false`) | `share.text` `{ title, text }`, as Files: the file's name, and its text up to 100,000 bytes, else its path in the workspace | contents of a bigger file, a picture, a PDF or a table | the same |
+| file open in the Editor | `editor.read.v1` | `share.text` `{ title, text }`, as the Editor, the same way | the same | the same |
+| chat | `agent.conversations.read.v1` with `turns` | `share.text` `{ title, text }`, as the Agent: Mini's last answer | the person's own messages; a private chat, or one kept in a Room, is refused by the Agent | the same |
+| board task | `teamboard.tasks.list.v1` | `share.text` `{ title, text }`, as Board: title, notes (as the Board lists them, up to 600 characters) and due day | who it is for, who made it, comments, labels | the same |
+| selected text | nothing more | `share.text` `{ text }`, or `share.url` `{ url, title }` when it is one web address, as the app it was selected in | a password field's or a private tab's selection is never reported (`readBarSelection`) | the same |
+| typed text, clipboard entry | nothing more | the same two shapes, with no sender | copies that look like a secret never reach the clipboard list | the same; `frame/palette.sendTo.ui.test.ts`, `frame/intentChooser.choose.ui.test.ts` |
+
+The chooser keeps which app took each kind of thing last on this device only (`ui/shell/src/state/intentLast.ts`,
+`mini.intents.last.v1`): the kind (`share.text`, `open.url:web`) and the handler's id, never what was sent
+(`state/intents.choose.test.ts`). "Copy instead" puts the text or the address on the clipboard and sends nothing; the sender hears `cancelled`.
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.
