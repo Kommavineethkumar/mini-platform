@@ -286,6 +286,14 @@ describe("what is left over", () => {
     const button = find("I’ll have some Dal"); await act(async () => { team.put("dinners", "asha", haveKey("a1", "asha"), { name: "Asha", said: "x" }); button.click(); }); await settle();
     expect(text()).toContain("Someone else has the last of it."); expect(ids()).not.toContain(haveKey("a1", "me1")); expect(lines()).toEqual([]);
   });
+  it("says who was first when two take the last of it, or say what is left, in the same moment", async () => {
+    await dinner("a1", "Dal"); await put(leftKey("a1"), { portions: 1, date: TODAY, said: "x" }); await open(); const left = () => team.all("dinners").find((e) => e.id === leftKey("a1"))?.value.portions;
+    team.state.first = () => team.put("dinners", "kim", haveKey("a1", "kim"), { name: "Kim", said: "x" }); await press("I’ll have some Dal");
+    expect(text()).toContain("Someone else has the last of it."); expect(ids()).not.toContain(haveKey("a1", "me1"));
+    team.state.first = () => team.put("dinners", "kim", leftKey("a1"), { portions: 4, date: TODAY, said: "x" });
+    await press("More for Dal"); await press("Change what is left over"); await write("Portions", "2"); await press("Save"); expect(left()).toBe(4);
+    await press("Save"); expect(left()).toBe(2); team.put("dinners", "kim", leftKey("a1"), { portions: 5, date: TODAY, said: "x" }); await settle(); await press("Undo"); expect(left()).toBe(5);
+  });
   it("counts nobody from the time before when it is said again", async () => {
     await dinner("a1", "Dal"); await put(haveKey("a1", "kim"), { name: "Kim", said: "x" }, "kim"); await open();
     await press("More for Dal"); await press("Say what is left over"); await press("Save"); expect(lines()).toEqual(["Dal from today: 1 portion left over"]);
