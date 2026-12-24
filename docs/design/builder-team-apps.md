@@ -41,6 +41,9 @@ It is there where Builder is open in a workspace or project, and nothing about i
    Teammates go between the two with the switch in the header, comment on either, and press **I prefer version 3** in place of the two
    answers above. The maker reads "Ben and Chen prefer version 3" there and where they publish, and **Go to version 3** takes the app
    to it, with Undo and Redo as for any version. What was said counts for those two versions only.
+   **Show what changed**, under the app, is there wherever two versions can be compared: the two to choose from, a suggested version and
+   the maker's own, a copy and the maker's newer version, and the version that was open before the maker showed another. A pointer goes
+   to each part that is new or changed and rings it, as in [Show where it changed](builder-where.md), and a line counts them.
 7. **Make my own copy** starts an app of the teammate's own from the page they see. The maker's app does not change.
 8. **Suggest to Asha…** is in that copy's More menu. The note to the maker starts with what was asked for since the copy was made, and
    can be changed before anything is sent. The maker reads "Ben suggests a version of this app", tries it beside their own (a switch in
@@ -83,6 +86,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | Two versions to choose from, and who prefers which | `src/core/teamPicks.ts` |
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
 | Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
+| The app in its frame, and what changed in it | `src/ui/TeamPreview.tsx`, `src/core/whereChanged.ts` |
 | A copy of one's own, and what it started from | `src/core/teamCopy.ts`, `teamBase.ts` |
 | Two people's changes in one page | `src/core/teamMerge.ts` |
 | The ask that comments make, and which of them a version answers | `src/core/teamTodo.ts` |
@@ -108,6 +112,9 @@ to a teammate. Only an app that its maker shows is ever named there.
 
 - An ask says that someone is making it until they say otherwise or show the app. That they stopped is not noticed by itself.
 - What a person has read is kept on each device, so an app can be new again on another one.
+- **Show what changed** compares what each version shows when it starts. A change further in, behind a press, is not found, and what the
+  person typed doesn't count. The team has no page of an older version, so someone who opens the app after the maker showed a newer one
+  has nothing to compare it with.
 - Showing needs a connection. A comment written offline waits on the device and says so.
 - The team has one version of each app at a time, or two while the maker asks which one they prefer, and one suggested version from
   each copy. Mini before this shows a teammate the first of the two only.
