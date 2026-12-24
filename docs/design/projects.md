@@ -136,6 +136,7 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   "more". In the tabs-only sidebar the shelf is one folded line, which opens by itself when a tab is held over it.
 * **Going in.** The tile glides from its row to the top, and the list becomes the project: the band, now made of buttons that open
   each app, then its things by app, open ones first. "Everything" goes back.
+* **The home page** is the project's too while the window is in it: [home.md](home.md), "Inside a project".
 * **Adding.** Drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
   The plus in a project lists what is open and the apps, and from two letters on also finds notes, chats, files, tasks, bookmarks
   and visited pages that are not open, with the search the palette uses. "New note" inside a project puts the note in it.

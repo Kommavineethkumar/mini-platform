@@ -14,13 +14,39 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | Team shelf | The first three things on the shelf of this workspace or project, one line each: its name, then the line a teammate wrote, or its app and who kept it. "See the shelf" when it has more | The team shelf (`shelfRows`), which Mini keeps already | A personal workspace, an empty shelf, or nothing on it that opens here and is not on the page already |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
 | Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
-| Apps | The first eight apps and Library, opened in this pane | The installed apps | Never |
+| Apps | The first eight apps and Library, opened in this pane. In a project, the project's own apps first | The installed apps | Never |
+| In a project | The page is the project's while the window is in one (Projects, a Labs switch): see "Inside a project" below | The project and the sidebar's rows | The lab is off, the window is in no project or in "Not in a project", or someone else may be looking |
 
 The cards other labs put on the start page (Seasons, Mise en place, The next thing) sit under the question. A suggestion (Mise en
 place, The next thing) lies along the page, words on the left and answers on the right, so the apps stay in sight below it. In a
 team's workspace or project where nobody has made anything yet, the suggestion is to start it with a set of first items
 (`project-starters.md`); it waits while another is shown. Someone who has just been added there gets a welcome instead, and every
 suggestion waits for it.
+
+## Inside a project
+
+The sidebar turns into the project the person is in (`projects.md`), and so does this page. In order:
+
+1. **The project** in place of the greeting: its tile, its name, and one muted line, which is what it is for (two lines at most, all of it
+   in the tooltip) or else what is in it, in the words of its row in the sidebar. "Show everything" leaves the project.
+2. **The question,** as it always is. Nothing about the project goes with it: what the Agent is given is the person's to say.
+3. **What to start:** "New chat" (the project is the chip the person sees), "New note" and "New tab", each only when its app is here. With a
+   folder in the project's environment, "New terminal" takes the place of "New note". What is made goes in the project, also in a team's
+   project that had nothing in it.
+4. **Right now,** only the rows the project holds, a run through its chat. A request always shows, because it waits on the person wherever
+   they are. "2 more outside this project" says what was left out, and a press leaves the project. It is there also when nothing of the
+   project's own is going on.
+5. **In this project:** a card per app, the app with the most things first and larger. The band at the top of a card is in the app's colour
+   and as long as that app's part of the project, as in the sidebar; the count says it in words. Things are in the sidebar's order, five
+   in the large card and three in the others, and "Show 4 more" opens the rest in place. A row says "Open", or when it was last used if its
+   app says so, and a press does what the project's row in the sidebar does.
+6. **With your team and the team shelf** only in a team's project while the window is in the team's own space for it, since they describe
+   that place. "Pick up where you left off", the suggestions of other labs and the day's list are not on this page.
+
+An empty project has one calm line in place of the cards. A thing whose row is private or hidden is neither shown nor counted, and while
+Mini is locked, presenting, or someone is beside the person, the page is the usual one. The page follows when the person goes to another
+project; the question being typed and the focus stay, and coming in never takes the focus from the sidebar. The cards come in once,
+quickly, and not at all with reduced motion. What is in Right now can also be on a card, because the cards are all of the project.
 
 ## Rules
 
@@ -72,6 +98,8 @@ one press away). The ideas are theirs to share; the layout, drawing and words ar
 
 `ui/shell/src/state/home.ts` (what is on it, pure), `frame/Home.tsx`, `frame/HomeSection.tsx`, `frame/home.css`; With your
 team is `state/homeTeam.ts` (rows and marks, pure), `state/homeTeamStore.ts` and `frame/HomeTeam.tsx`; the shelf's rows are
-`shelfShown` in `state/homeTeam.ts` and `frame/HomeShelf.tsx`; the pane itself is
+`shelfShown` in `state/homeTeam.ts` and `frame/HomeShelf.tsx`; inside a project it is `state/homeProject.ts` (pure),
+`frame/HomeProject.tsx` and `frame/homeProject.css`; the pane itself is
 `EmptySlot` in `frame/Panes.tsx`. Tests: `state/home.test.ts`, `frame/home.ui.test.ts`,
-`frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`.
+`frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`,
+`state/homeProject.test.ts`, `frame/homeProject.ui.test.ts`.
