@@ -306,7 +306,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.25.0",
+    "version": "1.26.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -327,7 +327,8 @@
           "portal.page.publish.v1",
           "portal.page.takeDown.v1",
           "files.picture.keep.v1",
-          "files.picture.read.v1"
+          "files.picture.read.v1",
+          "teamboard.work.tasks.v1"
         ]
       },
       "model": {},
