@@ -835,25 +835,26 @@ export function recapDay(at: number, locale?: string): string {
 export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS): string {
   const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
   const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
-  for (const { lane, cards } of board.lanes) {
-    out.push("", ...laneLines(lane, cards, answers));
-  }
+  // A lane with nothing in it is left out: a heading over nothing says little in a note.
+  for (const { lane, cards } of board.lanes) if (cards.length > 0) out.push("", ...laneLines(lane, cards, answers));
   return `${out.join("\n")}\n`;
 }
 
+/** A card that says what someone will do: any card in a meeting's Actions, or one labelled Action elsewhere. */
+const isTask = (lane: Lane, card: Card): boolean => lane.id === "actions" || card.label === "action";
+
 /** One lane of the outline: its heading, then its cards, most votes first, each with its label and votes, and under it what
- *  people answered. */
+ *  people answered. An action is written as a task with an empty box, which Notes and most editors tick. */
 function laneLines(lane: Lane, cards: readonly CardView[], answers = NO_ANSWERS): string[] {
-  const head = [`## ${lane.title}`, ""];
-  if (cards.length === 0) return [...head, "No cards."];
-  return [...head, ...mostVotesFirst(cards).flatMap((c) => [cardLine(c), ...answers(c.id).map((a) => `  - ${a}`)])];
+  return [`## ${lane.title}`, "", ...mostVotesFirst(cards).flatMap((c) => [cardLine(c, isTask(lane, c.card)), ...answers(c.id).map((a) => `  - ${a}`)])];
 }
 
 export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenPlace);
-/** One card of an outline: its label, its words on one line, and its votes when it has any. */
-export function cardLine(c: CardView): string {
-  const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
-  return `- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
+/** One card of an outline: its label, its words on one line, and its votes when it has any. `task`: with an empty box, which
+ *  says what the Action label would. */
+export function cardLine(c: CardView, task = false): string {
+  const label = isLabel(c.card.label) && !(task && c.card.label === "action") ? `${LABEL_TEXT[c.card.label]}: ` : "";
+  return `- ${task ? "[ ] " : ""}${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
 }
 
 /** One lane alone, as it reads in the whole outline: a meeting's actions to paste into a message. Null when the lane is not
