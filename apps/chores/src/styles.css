@@ -64,6 +64,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- one chore */
 .ch-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
 .ch-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.ch-beside:focus { outline: none; }
+.ch-beside:focus-visible > .ch-beside-card { outline: 2px solid var(--focus-ring); }
 .ch-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }
 .ch-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .ch-page { display: flex; flex-direction: column; gap: var(--sp-4); }

@@ -304,6 +304,70 @@ describe("showing an app to the team", () => {
     await press(ben.button("Looks good"));
     await until("it to be taken back", () => !ben.root.querySelector(".bd-answers"));
   });
+  it("asks which of two versions the team prefers, and takes the maker to the one they chose", async () => {
+    const { team, asha } = await shown();
+    const select = () => dialog()?.querySelector("select"), choose = async (i: number) => { const el = select(); if (!el) throw new Error("no list"); await act(async () => { el.value = el.options[i].value; el.dispatchEvent(new Event("change", { bubbles: true })); }); };
+    expect([...(select()?.options ?? [])].map((o) => o.textContent)).toEqual(["Only version 2", "Version 2 or version 1: A habit tracker"]);
+    await press(asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    await choose(1);
+    await press(asha.button("Ask which they prefer", document));
+    await until("the two to be shown", () => asha.button("Close", dialog() ?? document));
+    expect(select()?.selectedIndex).toBe(1);
+    await press(asha.button("Close", dialog() ?? document));
+
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf"));
+    expect(ben.root.querySelector(".bd-team-card-ask")?.textContent).toBe("Which of two versions do you prefer?");
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    const radio = (words: string) => [...ben.root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"], label, button')].find((b) => b.textContent?.trim() === words);
+    await until("both versions", () => radio("Version 1"));
+    expect(ben.root.querySelector(".bd-team-side")?.textContent).toContain("Asha asks Which do you prefer, version 2 or version 1?");
+    expect(ben.button("Looks good")).toBeUndefined();
+    expect(ben.root.querySelector("iframe")?.getAttribute("srcdoc")).toContain("<h1>Two</h1>");
+    await press(radio("Version 1"));
+    expect(ben.root.querySelector("iframe")?.getAttribute("srcdoc")).toContain("<h1>One</h1>");
+    // What is different is worked out in the app itself, from the parts of the other version, which is drawn unseen for that.
+    const line = () => ben.root.querySelector(".bd-team-under > p")?.textContent, frames = () => [...ben.root.querySelectorAll("iframe")];
+    const tells = (frame: HTMLIFrameElement | undefined, data: object) => act(async () => {
+      const channel = /"channel":"([^"]+)"/.exec(frame?.getAttribute("srcdoc") ?? "")?.[1];
+      window.dispatchEvent(new MessageEvent("message", { data: { miniPreview: 1, channel, payload: JSON.stringify(data) }, source: frame?.contentWindow ?? null, origin: "null" }));
+    });
+    await press(ben.button("Show what changed"));
+    const [unseen, app] = frames(), sent = vi.spyOn(app.contentWindow as Window, "postMessage"), toured = () => sent.mock.calls.map(([m]) => m as unknown as { type: string; before?: unknown }).filter((m) => m.type === "tour");
+    expect(unseen.getAttribute("srcdoc")).toContain("<h1>Two</h1>"); expect(unseen.getAttribute("aria-hidden")).toBe("true");
+    expect(line()).toBe("Comparing the two versions");
+    await tells(unseen, { type: "marks", marks: [["body > h1", "H1|Two"]] });
+    expect(toured()).toMatchObject([{ before: [["body > h1", "H1|Two"]] }]);
+    expect(frames()).toHaveLength(1);
+    await tells(app, { type: "toured", added: 0, changed: 1, removed: 0 });
+    expect(line()).toBe("1 part changed compared with version 2.");
+    await press(ben.button("Show what changed"));
+    expect(frames()).toHaveLength(1); expect(toured()).toHaveLength(2);
+    await tells(app, { type: "toured", added: 0, changed: 0, removed: 0 });
+    expect(line()).toBe("Nothing that shows is different from version 2.");
+    // What is said is said about the version on screen.
+    await type(ben.root.querySelector("textarea"), "Calmer");
+    await press(ben.button("Comment"));
+    await press(ben.button("I prefer version 1"));
+    await until("the pick", () => ben.button("I prefer version 1")?.getAttribute("aria-pressed") === "true");
+    expect(ben.button("I prefer version 2")?.getAttribute("aria-pressed")).toBe("false");
+    expect((await openTeamApps(team.person("ua", "Asha")) as TeamApps).comments([...team.of("team-apps").keys()].find((k) => k.startsWith("app~")) ?? "")).toMatchObject([{ text: "Calmer", number: 1 }]);
+
+    await whatTheySay(asha);
+    expect(dialog()?.querySelector(".bd-answers")?.textContent).toBe("Ben prefers version 1.");
+    await press(asha.button("Go to version 1", document));
+    await until("the first version on screen", () => [...asha.root.querySelectorAll("iframe")].some((f) => f.getAttribute("srcdoc")?.includes("<h1>One</h1>")));
+    await whatTheySay(asha);
+    await press(asha.button("Show version 1", document));
+    await until("one version", () => dialog()?.textContent?.includes("The team has version 1"));
+    await until("the usual question", () => ben.root.textContent?.includes("Version 1 is here."));
+    expect(ben.button("Show what changed")).toBeUndefined();
+    await press(ben.button("Show it"));
+    await until("the usual answers", () => ben.button("Looks good"));
+    expect(radio("Version 2")).toBeUndefined();
+  });
   it("lets a teammate change a copy and suggest it, and the maker try it and use it", async () => {
     const { team, asha, draft } = await shown();
     await press(asha.button("Show it", document));

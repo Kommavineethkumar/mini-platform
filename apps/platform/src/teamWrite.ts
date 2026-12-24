@@ -54,11 +54,13 @@ interface OpsAnswer { applied?: { i: number; seq: number }[]; rejected?: { i: nu
 const write = (ctx: WorkerCtx, at: Place, room: "items" | "shelf", op: CoreOp): Promise<OpsAnswer> =>
   portal(ctx, "POST", `${roomPath(at, room)}/ops`, { session: `platform-${newId()}`, ops: [op] });
 
-/** Put a change on top of whatever the newest entry says, only as the one that was read (`ifSeq`). */
-async function changeEntry(ctx: WorkerCtx, at: Place, item: Item, conversation: string, change: DiscussionChange): Promise<void> {
+/** Put changes on top of whatever the newest entry says, only as the one that was read (`ifSeq`). `still` stops them when that entry is no longer what they were meant for. */
+async function changeEntry(ctx: WorkerCtx, at: Place, item: Item, conversation: string, changes: DiscussionChange | DiscussionChange[], still?: (e: DiscussionEntry | null) => void): Promise<void> {
   for (let i = 0; i < TRIES; i++) {
     const raw = (await readRoom(ctx, at, "items")).entries.find((e) => e.id === item.id);
-    const next = applyChange(raw ? parseEntry(raw) : null, { app: item.app, ...(item.view ? { view: item.view } : {}), key: item.key, title: item.title, conversation }, change);
+    const now = raw ? parseEntry(raw) : null, base = { app: item.app, ...(item.view ? { view: item.view } : {}), key: item.key, title: item.title, conversation };
+    still?.(now);
+    const next = [changes].flat().reduce<DiscussionEntry | null>((e, c) => applyChange(e, base, c), now) as DiscussionEntry;
     const r = await write(ctx, at, "items", { op: "set", id: item.id, value: entryValue(next), ifSeq: raw?.seq ?? 0 });
     if (r.applied?.length) return;
     if (r.rejected?.[0]?.code !== "conflict") break;
@@ -150,6 +152,39 @@ export async function handOver(ctx: WorkerCtx, input: ItemInput & { to?: unknown
     words.push(`${told ? `${to.name} was told, but the` : "The"} item does not show as with them: ${why(e)}`);
   }
   return { to: to.name, told, ...(words.length ? { note: words.join(" ") } : {}) };
+}
+
+// ---------------------------------------------------------------- finished
+
+/** Why there is nothing to do, in words, or null when there is. Throws for a hand-over between two other people: only they end it. */
+function already(e: DiscussionEntry, end: "done" | "resolve", me: Actor): string | null {
+  if (end === "resolve") return e.resolved ? `It is resolved already, by ${e.resolved.by.id === me.id ? me.name : e.resolved.by.name}.` : null;
+  if (!e.with) return "It is not with anyone.";
+  if (e.with.to.id !== me.id && e.with.by.id !== me.id) throw coded("forbidden", `It is with ${e.with.to.name}, from ${e.with.by.name}. Only they can mark that done.`);
+  return null;
+}
+
+/** Say that an item is finished: what was handed over is done, or its discussion is resolved. Two actions, since the card names an action and not what is in its fields. A note goes in the discussion first. */
+export async function finish(ctx: WorkerCtx, end: "done" | "resolve", input: ItemInput & { note?: unknown }): Promise<{ changed: boolean; note?: string }> {
+  const note = saidBy(input.note, "The note", COMMENT_MAX, false);
+  const asked = askedItem(input), at = await placeOf(ctx), seen = await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)), item = itemOf(input, seen);
+  if (!seen.entry) throw coded("not_found", "Nobody has written about this item or handed it over here, so there is nothing to finish.");
+  const held = seen.entry.with, not = already(seen.entry, end, at.me);
+  if (not) return { changed: false, note: not };
+  // What was looked at is what is ended: a hand-over made meanwhile is another one, and stays.
+  const still = (e: DiscussionEntry | null): void => {
+    if (end === "done" && (e?.with?.at !== held?.at || e?.with?.to.id !== held?.to.id)) throw coded("conflict", "It was handed over again meanwhile. Look at it again first.");
+  };
+  const said = note ? await send(ctx, at, item, note) : null, via = agentName(ctx.actor);
+  const change: DiscussionChange = end === "resolve" ? { kind: "resolve", at: Date.now(), by: at.me, ...(via ? { via } : {}) } : { kind: "done" };
+  try {
+    await changeEntry(ctx, at, item, said?.channel.id ?? seen.entry.conversation, [...(said ? [{ kind: "said" as const, seq: said.message.seq, at: said.message.at, by: at.me }] : []), change], still);
+  } catch (e) {
+    const f = (e as { status?: number } | null)?.status === 403 ? coded("forbidden", `${at.me.name} may look here but not change it.`) : e;
+    if (!said) throw f;
+    return { changed: false, note: `The note was sent, but the item stands as it did: ${why(f)}` };
+  }
+  return { changed: true };
 }
 
 // ---------------------------------------------------------------- the shelf

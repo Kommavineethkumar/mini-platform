@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countWords, findProblems, flat, PROBLEM_LIMIT, shownPath, stripAnsi, workFolder, worthReading } from "../src/problems";
+import { countWords, findProblems, flat, PROBLEM_LIMIT, shownPath, stripAnsi, workFolder, worthReading } from "./problems";
 
 const read = (text: string, command: string | null = "npm test", cwd = "/w") => findProblems(text.split("\n"), { command, cwd });
 /** "error /w/a.ts:3:5 message" for each problem, in the order listed. */
