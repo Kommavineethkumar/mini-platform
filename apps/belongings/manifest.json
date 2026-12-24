@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2632,7 +2632,24 @@
           {
             "title": "Cordless drill",
             "subtitle": "Lent to Ana since 3 Nov",
-            "icon": "users"
+            "icon": "users",
+            "action": {
+              "id": "belongings.returned.v1",
+              "label": "It's back",
+              "icon": "check",
+              "input": {
+                "id": "drill"
+              },
+              "done": "Marked as back",
+              "undo": {
+                "id": "belongings.lend.v1",
+                "input": {
+                  "id": "drill",
+                  "to": "Ana",
+                  "since": "2026-11-03"
+                }
+              }
+            }
           }
         ]
       }

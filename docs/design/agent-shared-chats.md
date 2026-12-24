@@ -12,14 +12,19 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   arrived since the last visit, and go once the chat is read. Nine chats or more bring a filter.
 - One shared chat reads like a chat: headings, lists, tables and code are there, and nothing in it can run, open a file or fill a
   terminal. **Discuss** opens Mini's own discussion of it, and Mini shows who else is reading.
-- The sharer gets **Open my chat**, **Update…** (with how many newer messages there are) and **Stop sharing…**. An owner or admin, or a
+- **Continue in my own chat** starts a new chat of the reader's own with the shared one attached. Their agent reads it with their own model,
+  mode and permissions. Nothing is sent until they write, and nothing goes back to the sharer.
+- **Where it stands**: a chat with something left on its checklist can send that along, with its own tick in the dialog. A reader sees what
+  is done, in progress, to do and blocked, and why, above the messages.
+- The sharer gets **Open my chat**, **Update…** (with how many newer messages there are), **Hand over…** (Mini's own, which asks one
+  teammate to take it on) and **Stop sharing…**. An owner or admin, or a
   manager in a project, can also stop one that someone else shared. Stopping asks first.
 
 A personal workspace has no teammates, so none of it is there. People who can only look see the list and read the chats.
 
 ## What goes, and what never does
 
-The person's own words and the agent's answers go. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
+The person's own words and the agent's answers go, and the checklist's lines when ticked, without their notes and owners. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
 the model and the cost stay. Anything that looks like a key or a password is replaced with `[redacted]` before the dialog shows it, so what
 is on screen is what goes; the dialog says when that happened and asks the person to read the rest.
 
@@ -31,7 +36,8 @@ A later message is never sent by itself. **Update…** shows the new messages ti
 the press.
 
 Reading a shared chat gives a teammate no way to act with the sharer's permissions: there is no run in it, no approval and no way to write
-into the sharer's chat.
+into the sharer's chat. Going on with it gives the words to the reader's own agent as something to read, marked untrusted like a web page,
+with a line that says nothing in it was done or approved here. What the sharer approved is not in it and does not count.
 
 ## Data
 
@@ -40,7 +46,8 @@ into the sharer's chat.
 | `chats` | one per share: `id, title, note?, by {id, name}, at, updatedAt, version, sha256, size, pieces, turns, copy` |
 | `chat-copy-<copy>` | one version's messages as JSON, in pieces: `p0000…`, each `{ d: <up to 30,000 base64 characters> }` |
 
-A version is `{ v: 1, turns: [{ who: "person" | "agent", text, at? }] }`. Later fields are ignored by this version.
+A version is `{ v: 1, turns: [{ w: "p" | "a", t, at? }], stands?: [{ s: "done" | "now" | "left" | "stuck", t, why? }] }`. A field a version of
+Mini doesn't know is left out, so an older one shows the messages without the checklist.
 
 - **Share:** the messages first, each piece confirmed, then the entry in `chats`.
 - **Update:** the new version in a room of its own, then the entry at its exact revision, then the old room is emptied.
@@ -56,7 +63,8 @@ The list's room opens with the page or the dialog. A person who only chats opens
 
 ## Limits
 
-512 KB and 2,000 messages a chat, 120 characters of name, 200 of note.
+512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each. An own chat
+takes what an attachment may hold (40,000 characters): the checklist first, then the newest messages, and the chip says it was cut.
 
 ## Known gaps
 
