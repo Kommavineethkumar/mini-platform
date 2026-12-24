@@ -123,7 +123,7 @@ describe("the Agents list", () => {
     const { c } = await setup({ empty: true });
     await panel(c);
     expect(all(".ag-agent-row")).toHaveLength(0);
-    expect(root.textContent).toContain("This run started no sub-agents.");
+    expect(root.textContent).toContain("This run started no helpers.");
   });
 
   it("lists every sub-agent as a row: going ones first, each with a face, its state and its task, children under their parent", async () => {
@@ -201,7 +201,7 @@ describe("the Agents list", () => {
     await click(row("Researcher"));
     expect(all(".ag-agents-head")).toHaveLength(0);
     const detail = the(".ag-agent-detail");
-    expect(detail.getAttribute("aria-label")).toBe("Sub-agent: Researcher");
+    expect(detail.getAttribute("aria-label")).toBe("Helper: Researcher");
     expect(the(".ag-agent-who .ag-agent-name", detail).textContent).toBe("Researcher");
     expect(one('.ag-agent-who .ag-face[data-size="lg"]', detail)).not.toBeNull();
     expect(the(".ag-agent-task", detail).textContent).toBe("Look into the logs");
@@ -223,15 +223,15 @@ describe("the Agents list", () => {
     expect(text(".ag-agent-steps button.step .t", detail)).toEqual(["Read server.log · 812 lines", "Find the config"]);
     expect(the(".ag-agent-reply strong", detail).textContent).toBe("timeouts");
     // What it started is listed and opens in turn, with the way back up.
-    expect(text('section[aria-label="Sub-agents it started"] .ag-agent-name', detail)).toEqual(["Explore"]);
+    expect(text('section[aria-label="Helpers it started"] .ag-agent-name', detail)).toEqual(["Explore"]);
     expect(document.activeElement?.textContent).toBe("Back to all agents");
-    await click(all('section[aria-label="Sub-agents it started"] button.ag-agent-open')[0]);
-    expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Sub-agent: Explore");
+    await click(all('section[aria-label="Helpers it started"] button.ag-agent-open')[0]);
+    expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Helper: Explore");
     expect(text(".ag-agent-crumbs button")).toEqual(["Researcher"]);
     expect(the('.ag-agent-crumbs [aria-current="page"]').textContent).toBe("Explore");
     expect(the(".ag-agent-reply").textContent).toContain("It is in config/app.toml.");
     await click(one(".ag-agent-crumbs button"));
-    expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Sub-agent: Researcher");
+    expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Helper: Researcher");
   });
 
   it.each(["read failed", "record not available"] as const)("retries only the exact child’s steps after %s without moving selection", async issue => {
@@ -255,7 +255,7 @@ describe("the Agents list", () => {
       await panel(c);
       await click(row("Researcher"));
       const steps = () => must(byLabel("Steps", the(".ag-agent-detail")));
-      expect(steps().textContent).toContain("Couldn’t read this sub-agent’s steps.");
+      expect(steps().textContent).toContain("Couldn’t read this helper’s steps.");
       expect(steps().textContent).not.toContain("Loading its steps");
       const retry = must(all("button", steps()).find(b => b.textContent === "Retry steps"));
       const heading = the(".cap", steps());
@@ -272,7 +272,7 @@ describe("the Agents list", () => {
       await click(row("Relay"));
       await act(async () => { finish(); await pending; });
       await vi.waitFor(() => expect(c.state.runs.sub_res?.id).toBe("sub_res"));
-      expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Sub-agent: Relay");
+      expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Helper: Relay");
       expect(the(".ag-agent-note").textContent).toContain("Relay could not be reached");
 
       await click(all("button").find(b => b.textContent === "Back to all agents"));
@@ -438,7 +438,7 @@ describe("ids, helpers and waiting", () => {
     await settle();
     await settle();
     expect(the(".ag-strip-line").textContent).toBe("1 waiting for you");
-    expect(the(".ag-strip-open").getAttribute("aria-label")).toBe("Sub-agents: 1 waiting for you. Show all agents");
+    expect(the(".ag-strip-open").getAttribute("aria-label")).toBe("Helpers: 1 waiting for you. Show all agents");
     expect(the(".ag-agents-sum").textContent).toBe("1 waiting for you");
     expect(one(".ag-strip-open .ag-attn-dot")?.getAttribute("aria-hidden")).toBe("true");
     expect(the(".ag-strip-chip").getAttribute("data-state")).toBe("waiting");
@@ -464,11 +464,11 @@ describe("the inspector's Agents tab", () => {
     expect(showLatest()).toBeUndefined();
     expect(load.mock.calls.some(([id]) => id === latest)).toBe(false);
     expect(opened).toEqual([]);
-    expect(note()?.textContent ?? "").toContain("Sub-agents of an earlier run.");
+    expect(note()?.textContent ?? "").toContain("Helpers of an earlier run.");
     expect(note()?.textContent).toContain("The latest run’s details aren’t available.");
 
     await act(() => { c.set({ runs: { ...c.state.runs, [latest]: run(latest, scout) } }); });
-    expect(note()?.textContent ?? "").toContain("Sub-agents of an earlier run.");
+    expect(note()?.textContent ?? "").toContain("Helpers of an earlier run.");
     expect(note()?.textContent).not.toContain("aren’t available");
     expect(showLatest()).toBeDefined();
     expect(row("Relay")).toBeDefined();
@@ -520,7 +520,7 @@ describe("the strip above the composer", () => {
     await strip(c);
     const el = the(".ag-strip");
     expect(el.getAttribute("role")).toBe("group");
-    expect(el.getAttribute("aria-label")).toBe("Sub-agents of this run");
+    expect(el.getAttribute("aria-label")).toBe("Helpers of this run");
     expect(the(".ag-strip-line").textContent).toBe("1 working · 2 done · 1 failed");
     // The chip carries the going piece's face: the button keeps its count and chevron, without a stack that repeats it.
     expect(one(".ag-strip-open .ag-face-stack")).toBeNull();
@@ -576,7 +576,7 @@ describe("the strip above the composer", () => {
     await click(one(".ag-strip-chip"));
     await settle(60); // the inspector is loaded on demand
     expect(one('.ag-inspector [role="tab"][aria-selected="true"]')?.textContent).toBe("Agents · 4");
-    expect(one(".ag-inspector .ag-agent-detail")?.getAttribute("aria-label")).toBe("Sub-agent: Researcher");
+    expect(one(".ag-inspector .ag-agent-detail")?.getAttribute("aria-label")).toBe("Helper: Researcher");
   });
 });
 
@@ -603,7 +603,7 @@ describe("the transcript cards", () => {
     expect(the(".sub-name", card).textContent).toBe("Researcher");
     expect(card.hasAttribute("data-going")).toBe(true);
     // In the order they are drawn (no CSS `order`), so Tab meets them left to right and View, at the line's end, last.
-    expect(text(".sub-acts button", card)).toEqual(["Cancel sub-agent", "See steps", "View"]);
+    expect(text(".sub-acts button", card)).toEqual(["Stop", "See steps", "View"]);
     expect(the(".sub-acts", card).lastElementChild?.textContent).toBe("View");
     await click(byLabel("View Researcher in the agents list", card));
     expect(seen).toEqual([["r1", "st_res"]]);
@@ -658,7 +658,7 @@ describe("the transcript cards", () => {
     const Host = () => { const s = useCtl(c); return <Inspector c={c} s={s} sheet />; };
     await act(() => render(<Host />, root));
     await settle();
-    expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Sub-agent: Explore");
+    expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Helper: Explore");
     expect(text(".ag-agent-crumbs button")).toEqual(["Researcher"]);
   });
 });

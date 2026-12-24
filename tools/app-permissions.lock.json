@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.58.0",
+    "version": "1.59.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -85,7 +85,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.46.0",
+    "version": "1.47.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -125,7 +125,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -139,7 +139,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -172,7 +172,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.16.0",
+    "version": "0.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -186,7 +186,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.31.0",
+    "version": "0.32.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -270,7 +270,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.17.0",
+    "version": "0.17.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -281,7 +281,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.22.0",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -291,7 +291,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -399,7 +399,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.28.0",
+    "version": "1.31.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -530,7 +530,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.16.0",
+    "version": "1.17.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -577,7 +577,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.5.1",
+    "version": "0.6.0",
     "permissions": {
       "host.fs": {
         "mode": "rw",
