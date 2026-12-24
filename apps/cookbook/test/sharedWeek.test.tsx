@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { eaterKey } from "../src/notEaten";
-import { bringKey, cookKey, dinnerKey, dishKey, eatKey, haveKey, leftKey, shoppedKey } from "../src/dinners";
+import { bringKey, cookKey, dinnerKey, dishKey, eatKey, haveKey, leftKey, shoppedKey, thanksKey } from "../src/dinners";
 import { teamDishKey, wishKey } from "../src/teamDishes";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
@@ -264,6 +264,8 @@ describe("guests at a shared dinner", () => {
   it("let anyone else make it enough from the menu, and say what went wrong", async () => {
     await dinner("a1", "Dal", { serves: 1 }, dal); await put(cookKey("a1", "asha"), { name: "Asha" }); await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true }, "kim"); await open();
     expect(has("Make Dal for 2")).toBe(false); await press("More for Dal");
+    // The menu stays short enough to read.
+    expect(has("Say thanks")).toBe(false); expect(document.querySelectorAll("[role=menuitem]").length).toBeLessThanOrEqual(10);
     team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Make it for 2"); expect(row()).toContain("2 people are in, and it is for 1");
     team.state.refuse = undefined; await press("More for Dal"); await press("Make it for 2"); expect(row()).not.toContain("and it is for");
     await press("More for Dal"); expect(text()).toContain("Change servings"); expect(has("Make it for 2")).toBe(false);
@@ -324,6 +326,33 @@ describe("what is left over", () => {
   it("is only read by a viewer", async () => {
     await dinner("a1", "Dal"); await put(leftKey("a1"), { portions: 1, date: TODAY, said: "x" }); team.say(team.scope({ role: "viewer" })); await open();
     expect(lines()).toEqual(["Dal from today: 1 portion left over"]); expect(has("I’ll have some Dal") || has("Change what is left of Dal")).toBe(false);
+  });
+});
+
+describe("thanks to whoever cooked", () => {
+  const lines = (): string[] => [...document.querySelectorAll('[aria-label="Thanks"] .line-text')].map((e) => e.textContent ?? "");
+  const cooked = async (date: string, by: "asha" | "me1", eats = "me1"): Promise<void> => { await dinner("a1", "Dal", { date }); await put(cookKey("a1", by), { name: by === "asha" ? "Asha" : "Ben" }, by); await put(eatKey("a1", eats), { name: eats === "me1" ? "Ben" : "Kim", date, in: true }, eats); };
+  it("is asked the day after of whoever was in, said once, and taken back with Undo", async () => {
+    await cooked("2026-12-23", "asha"); await open(); expect(lines()).toEqual(["Asha cooked Dal yesterday"]); h.did.mockClear();
+    team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Say thanks for Dal"); expect(lines()).toEqual(["Asha cooked Dal yesterday"]); expect(h.did).not.toHaveBeenCalled(); team.state.refuse = undefined;
+    await press("Say thanks for Dal"); expect(lines()).toEqual([]); expect(text()).toContain("You thanked Asha for Dal.");
+    expect(team.all("dinners").find((e) => e.id === thanksKey("a1", "me1"))?.value).toEqual({ name: "Ben", date: "2026-12-23" }); expect(h.did.mock.calls).toEqual([["said thanks for a dinner"]]);
+    expect(document.activeElement?.tagName).toBe("BUTTON"); await press("Undo"); expect(lines()).toEqual(["Asha cooked Dal yesterday"]);
+  });
+  it("is not asked of someone who was not in, and never says that nobody thanked", async () => {
+    await cooked("2026-12-23", "asha", "kim"); await dinner("a2", "Pie", { date: "2026-12-23" }); await put(cookKey("a2", "me1"), { name: "Ben" }, "me1"); await open();
+    expect(lines()).toEqual([]); await put(thanksKey("a2", "kim"), { name: "Kim", date: "2026-12-23" }, "kim"); expect(lines()).toEqual(["Kim thanks you for Pie from yesterday"]); expect(has("Say thanks for Pie")).toBe(false);
+    await press("Seven days later"); expect(lines()).toEqual([]); await press("Today");
+  });
+  it("is also said and taken back from today's dinner, not from one to come or one's own", async () => {
+    await cooked(TODAY, "asha"); await dinner("a2", "Pie", { date: "2026-12-25" }); await put(cookKey("a2", "asha"), { name: "Asha" }); await dinner("a3", "Soup"); await put(cookKey("a3", "me1"), { name: "Ben" }, "me1"); await open();
+    for (const name of ["Pie", "Soup"]) { await press(`More for ${name}`); expect(has("Say thanks")).toBe(false); await key("Escape"); }
+    await press("More for Dal"); await press("Say thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in, You say thanks");
+    await press("More for Dal"); await press("Take back your thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in"); expect(ids()).not.toContain(thanksKey("a1", "me1"));
+  });
+  it("is read by a viewer and not said", async () => {
+    await cooked(TODAY, "asha"); await put(thanksKey("a1", "kim"), { name: "Kim", date: TODAY }, "kim"); await dinner("a2", "Pie", { date: "2026-12-23" }); await put(cookKey("a2", "asha"), { name: "Asha" }); await put(eatKey("a2", "me1"), { name: "Ben", date: "2026-12-23", in: true }, "me1"); team.say(team.scope({ role: "viewer" })); await open();
+    expect(meals()[0]).toContain("Kim says thanks"); expect(lines()).toEqual([]);
   });
 });
 
