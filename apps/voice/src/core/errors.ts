@@ -107,3 +107,5 @@ export const TOO_SHORT: VoiceError = { kind: "too_short", message: "That was too
 
 /** A failed hand-off to the Agent. */
 export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${msg(e)}` });
+/** A voice message that could not be kept. */
+export const explainKeep = (e: unknown): VoiceError => ({ kind: "send", message: `Could not keep that message: ${msg(e)}` });

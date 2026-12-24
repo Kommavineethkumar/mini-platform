@@ -1537,6 +1537,8 @@ CREATE INDEX IF NOT EXISTS collab_entries_tomb
   ON collab_entries(org_id, scope_kind, scope_id, app_id, room, at) WHERE tomb = 1;
 CREATE INDEX IF NOT EXISTS users_name_compact ON users(REPLACE(name, ' ', ''));
 "# },
+    // An organisation page (D93) is a shared snapshot its author can bring up to date: which revision it is, and who changed it when.
+    Migration { name: "org_pages", hooks: &[org_page_columns], sql: "SELECT 1;" },
 ];
 
 fn perf_collab_and_mentions_columns(c: &Connection) -> MiniResult<()> {
@@ -1942,6 +1944,18 @@ fn snapshot_pin_columns(c: &Connection) -> MiniResult<()> {
         &[
             ("snapshots", "pinned_at", "ALTER TABLE snapshots ADD COLUMN pinned_at INTEGER NULL"),
             ("snapshots", "pinned_by", "ALTER TABLE snapshots ADD COLUMN pinned_by TEXT NULL"),
+        ],
+    )
+}
+
+/// An organisation page (D93): a snapshot of kind `page`, the one kind that can change after it was shared.
+fn org_page_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("snapshots", "revision", "ALTER TABLE snapshots ADD COLUMN revision INTEGER NOT NULL DEFAULT 1"),
+            ("snapshots", "updated_at", "ALTER TABLE snapshots ADD COLUMN updated_at INTEGER NULL"),
+            ("snapshots", "updated_by", "ALTER TABLE snapshots ADD COLUMN updated_by TEXT NULL"),
         ],
     )
 }
@@ -2826,7 +2840,7 @@ fn fed_share_row(r: &Row) -> rusqlite::Result<crate::federation::share::ShareRow
         last_opened_at: r.get(12)?,
     })
 }
-const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by, pinned_at, pinned_by";
+const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by, pinned_at, pinned_by, revision, updated_at, updated_by";
 const PACKET_COLS: &str = "revision,author_id,snapshot_id,published_at,content_hash";
 fn packet_revision_row(r: &Row) -> rusqlite::Result<PacketRevision> {
     Ok(PacketRevision { revision: r.get(0)?, author_id: r.get(1)?, snapshot_id: r.get(2)?,
@@ -2842,6 +2856,21 @@ fn playbook_row(r: &Row) -> rusqlite::Result<PlaybookRow> {
             rusqlite::Error::FromSqlConversionFailure(6, rusqlite::types::Type::Text, Box::new(e)))?,
         published_at: r.get(7)?, retired_at: r.get(8)?,
     })
+}
+
+/// Is there room for `more` bytes of shared content under the organisation's allowance, when it set one?
+fn snapshot_storage_room(tx: &mut SqliteTx<'_>, org_id: &str, more: u64) -> MiniResult<()> {
+    let limit = tx.policy_published(org_id, PolicyArea::Data)?
+        .and_then(|p| p.json.get("snapshotPayloadLimitBytes").and_then(Value::as_u64))
+        .filter(|n| *n > 0);
+    if let Some(limit) = limit.filter(|_| more > 0) {
+        if tx.snapshot_payload_bytes(org_id)?.saturating_add(more) > limit {
+            return Err(MiniError::new(ErrorCode::Conflict,
+                "This organization has reached its shared snapshot storage limit. Ask an administrator to review the limit.")
+                .with_detail(serde_json::json!({"code":"snapshot_storage_limit"})));
+        }
+    }
+    Ok(())
 }
 
 fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
@@ -2862,6 +2891,9 @@ fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
         revoked_by: r.get(13)?,
         pinned_at: r.get(14)?,
         pinned_by: r.get(15)?,
+        revision: r.get(16)?,
+        updated_at: r.get(17)?,
+        updated_by: r.get(18)?,
     })
 }
 
@@ -2958,7 +2990,7 @@ fn webhook_event_name(action: &str) -> &str {
         "milestone.create" => "milestone.created", "milestone.update" => "milestone.updated", "milestone.delete" => "milestone.deleted",
         "project_update.create" => "project_update.created", "project_update.delete" => "project_update.deleted",
         "policy.publish" => "policy.published", "skill.publish" => "skill.published", "skill.retract" => "skill.retracted",
-        "snapshot.create" => "snapshot.created", "snapshot.revoke" => "snapshot.revoked",
+        "snapshot.create" => "snapshot.created", "snapshot.update" => "snapshot.updated", "snapshot.revoke" => "snapshot.revoked",
         "board.columns" => "board.updated", "board.template.apply" => "board.template.applied",
         "appconfig.update" => "appconfig.updated", "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => "listing.decided",
         "device.approve" | "device.revoke" => "device.decided", "agent_request.create" => "agent_request.created",
@@ -6293,22 +6325,13 @@ impl Tx for SqliteTx<'_> {
     }
     fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()> {
         // Every publishing route writes here in the same immediate transaction as its other records.
-        let limit = self.policy_published(&s.org_id, PolicyArea::Data)?
-            .and_then(|p| p.json.get("snapshotPayloadLimitBytes").and_then(Value::as_u64))
-            .filter(|n| *n > 0);
-        if let Some(limit) = limit {
-            let used = self.snapshot_payload_bytes(&s.org_id)?;
-            if used.saturating_add(s.content.len() as u64) > limit {
-                return Err(MiniError::new(ErrorCode::Conflict,
-                    "This organization has reached its shared snapshot storage limit. Ask an administrator to review the limit.")
-                    .with_detail(serde_json::json!({"code":"snapshot_storage_limit"})));
-            }
-        }
+        snapshot_storage_room(self, &s.org_id, s.content.len() as u64)?;
         self.exec(
-            &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"),
+            &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)"),
             params![
                 s.id, s.org_id, s.token_hash, s.title, s.kind, s.content, s.visibility, s.workspace_id, s.project_id,
-                s.created_by, s.created_at, s.expires_at, s.revoked_at, s.revoked_by, s.pinned_at, s.pinned_by
+                s.created_by, s.created_at, s.expires_at, s.revoked_at, s.revoked_by, s.pinned_at, s.pinned_by,
+                s.revision, s.updated_at, s.updated_by
             ],
         )?;
         Ok(())
@@ -6357,6 +6380,17 @@ impl Tx for SqliteTx<'_> {
             [org_id, project_id],
             snap_row,
         )
+    }
+    fn update_page(&mut self, id: &str, from: i64, title: &str, content: &str, expires_at: i64, at: i64, by: &str) -> MiniResult<bool> {
+        let was: Option<(String, i64)> =
+            self.one("SELECT org_id, length(CAST(content AS BLOB)) FROM snapshots WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let Some((org, bytes)) = was else { return Ok(false) };
+        snapshot_storage_room(self, &org, (content.len() as u64).saturating_sub(bytes.max(0) as u64))?;
+        Ok(self.exec(
+            "UPDATE snapshots SET title = ?3, content = ?4, expires_at = ?5, updated_at = ?6, updated_by = ?7, revision = revision + 1
+             WHERE id = ?1 AND revision = ?2 AND kind = 'page' AND revoked_at IS NULL",
+            params![id, from, title, content, expires_at, at, by],
+        )? > 0)
     }
     fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
         Ok(self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)

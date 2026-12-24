@@ -9,6 +9,7 @@ import { sourceLabel, usable } from "../core/skills";
 import { streamOn } from "../core/stream/gate";
 import { readLook } from "../core/look";
 import { nightCrewOn } from "../core/nightcrew";
+import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf } from "../core/chat-mode";
 import { INTERACTION_MODES, type Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
@@ -127,6 +128,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   }
   if (conv) out.push({ id: "chat.find", label: "Find in this chat", group: "This chat", icon: "search", keys: "/", words: "search messages answers text", run: () => openFindInChat() });
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
+  const preset = chatModeOf(s.interactionMode, s.mode);
+  for (const m of CHAT_MODES) {
+    out.push({ id: `chatmode.${m}`, label: `Switch to ${CHAT_MODE_INFO[m].label}`, group: "Mode", icon: CHAT_MODE_INFO[m].icon, sub: preset === m ? "Current" : undefined, words: `mode ${CHAT_MODE_INFO[m].sub.toLowerCase()}`, run: () => c.setChatMode(m) });
+  }
   for (const m of INTERACTION_MODES) {
     out.push({ id: `imode.${m}`, label: `Switch to ${IMODE_LABEL[m]}`, group: "Mode", icon: IMODE_ICON[m], sub: s.interactionMode === m ? "Current" : undefined, words: "interaction mode", run: () => c.setInteractionMode(m) });
   }
@@ -179,6 +184,12 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     const key = modelKey(m);
     out.push({ id: `model.${key}`, label: `Use model: ${m.name ?? m.id}`, group: "Models", icon: "cpu", sub: key === s.model ? "Current" : m.provider, run: () => c.setModel(key) });
   }
+  // Setups (core/setups.ts): the choices for one kind of work, picked in one press. A bot keeps its own settings.
+  if (!conv?.bot && c.setups) {
+    if (!s.session.running) for (const x of s.setups ?? []) out.push({ id: `setup.${x.id}`, label: `Use setup: ${x.name}`, group: "Setups", icon: "gear", sub: x.id === s.setup?.id ? "Current" : undefined, words: "profile preset harness", run: () => c.setups.choose(x.id) });
+    out.push({ id: "setups.open", label: "Setups…", group: "Setups", icon: "gear", sub: "Saved choices for one kind of work", words: "profile preset harness model limits apps save", run: () => c.setups.open() });
+  }
+  if (conv && !conv.bot && conv.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function") out.push({ id: "model.move", label: "Move to another model…", group: "Models", icon: "columns", sub: "Try your last messages on it first", words: "compare check migrate switch upgrade test", run: () => c.openModelCheck() });
   const seen = new Set<string>();
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {
     if (seen.has(t.name)) continue;

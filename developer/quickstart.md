@@ -1,6 +1,6 @@
 # Quickstart
 
-In about ten minutes you will scaffold an app, run it in the dev host, install it into a real Mini, call its action from the command line, and know how to publish it. Commands assume a checkout of the Mini repository as the working directory and a built `mini` binary at `target/debug/mini` (use `target/release/mini` if that is what you built).
+In about ten minutes you will scaffold an app, run it in the dev host, install it into a real Mini, call its action from the command line, and know how to publish it. Commands assume a checkout of the Mini repository as the working directory and a built `mini` binary at `target/debug/mini` (use `target/release/mini` if that is what you built). To build in a folder of your own instead, see [Build outside the repository](outside.md).
 
 ## 1. Scaffold
 
