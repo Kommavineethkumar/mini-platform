@@ -30,6 +30,37 @@ describe("platform.team.discussion.reply", () => {
     // A comment does not undo Ben's Resolve.
     expect(talkEntry(p, "a")).toMatchObject({ count: 2, lastSeq: 2, last: { id: "u_asha", name: "Asha" }, resolved: { by: BEN } });
   });
+  it("answers one comment, as the person was shown it", async () => {
+    const p = fakePortal({ items: [talk("a")] }), one = { text: "Yes, Friday", replyTo: 1, answering: "Is Friday fine?" };
+    expect((await failed(run("discussion.reply", item("a", one), p))).message).toMatch(/not opened|not joined|has not/);
+    const c = p.channel(discussionTitle(APP, "a"), ["u_asha", "u_ben"]);
+    p.say(c, "u_ben", "Is Friday fine?");
+    p.say(c, "u_ben", "Or Monday?");
+    expect(await run("discussion.reply", item("a", one), p)).toEqual({ sent: true, seq: 3 });
+    expect(c.messages[2]).toMatchObject({ body: "Yes, Friday", replyTo: c.messages[0].id });
+    for (const [over, words] of [[{ answering: "Is Monday fine?" }, /not what the message says now/], [{ replyTo: undefined }, /together/], [{ replyTo: 8 }, /no message 8/]] as const)
+      expect((await failed(run("discussion.reply", item("a", { ...one, ...over }), p))).message).toMatch(words);
+    expect(c.messages).toHaveLength(3);
+  });
+  it("corrects a comment an agent wrote, and takes one of the person's back", async () => {
+    const [id, value] = talk("a"), p = fakePortal({ items: [[id, entryValue({ ...parseEntry({ id, seq: 1, value })!, decided: [{ id: "m", seq: 3, text: "Friday", by: BEN, at: T }] })]] });
+    const c = p.channel(discussionTitle(APP, "a"), ["u_asha", "u_ben"]), at = { app: APP, key: "a", to: "Board a" };
+    p.say(c, "u_asha", "See the frist page", { via: "Claude" });
+    p.say(c, "u_asha", "Never mind");
+    p.say(c, "u_asha", "Friday", { via: "Claude" });
+    p.say(c, "u_asha", "Please finish it", { via: "Claude", subject: HANDOVER_SUBJECT });
+    p.say(c, "u_ben", "Fine");
+    const correct = (over: object) => run("message.correct", { ...at, seq: 1, was: "See the frist page", text: "See the first page", ...over }, p);
+    expect(await correct({})).toEqual({ changed: true, seq: 1 });
+    expect(c.messages[0]).toMatchObject({ body: "See the first page" });
+    for (const [over, words] of [
+      [{ to: "Board b" }, /called “Board a”/], [{ conversation: c.id }, /Give conversation .* or app and key/], [{ app: undefined, key: undefined }, /Give conversation .* or app and key/],
+      [{ seq: 2, was: "Never mind" }, /wrote that message themselves/], [{ seq: 3, was: "Friday" }, /marked this comment as decided/], [{ seq: 4, was: "Please finish it" }, /note of a hand-over/], [{ seq: 5, was: "Fine" }, /did not write that one/],
+    ] as const) expect((await failed(correct(over))).message).toMatch(words);
+    expect(await run("message.takeback", { ...at, seq: 2, was: "Never mind" }, p)).toEqual({ changed: true, seq: 2 });
+    expect(c.messages[1].removed).toBeTruthy();
+    expect((await failed(run("message.correct", { ...at, app: "dev.mini.tasks", seq: 1, was: "x", text: "y" }, p))).code).toBe("not_found");
+  });
   it("starts the discussion of an item nobody wrote about, in the view it says", async () => {
     const p = fakePortal({});
     await run("discussion.reply", item("new", { text: "First", view: "board" }), p);

@@ -87,7 +87,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The weeks to come. */
 .ch-ahead { display: grid; gap: var(--sp-4); }
 .ch-ahead ul { margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style: none; }
-.ch-history .mini-lr-actions { opacity: 1; }
+.ch-history .mini-lr-actions, .ch-lately .mini-lr-actions { opacity: 1; }
 
 /* ---------------------------------------------------------------- one chore */
 .ch-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }

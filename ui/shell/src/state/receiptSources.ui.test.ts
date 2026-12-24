@@ -11,7 +11,7 @@ import { emptyJournal, type JournalEntry } from "./journal";
 import { labCairn, labRecall, labTape } from "./labs";
 import { activeWorkspaceId, apps, toasts } from "./store";
 import {
-  HOST_PAGE, RECEIPT_SOURCES, activitySource, agentMemorySource, cookiesSource, downloadsSource, historySource, journalSource, layoutsSource, lookAgainSource, readReceipt, stonesSource, tapeSource, usageSource,
+  HOST_PAGE, RECEIPT_SOURCES, activitySource, agentMemorySource, cookiesSource, downloadsSource, historySource, journalSource, layoutsSource, lookAgainSource, pageWordsSource, readReceipt, stonesSource, tapeSource, usageSource,
 } from "./receiptSources";
 import { TAPE_KEY } from "./deskTape";
 import { __resetTapeForTests } from "./deskTapeStore";
@@ -196,6 +196,14 @@ describe("lines kept inside apps", () => {
     settings.mockResolvedValue({ labsLookAgain: true } as never);
     expect(await lookAgainSource.read(ctx)).toMatchObject({ label: "Page text kept to show what changed", keptBy: { name: "Browser" } });
   });
+
+  it("lists the words of pages read only while that Browser switch is on", async () => {
+    apps.value = [app("dev.mini.browser", "Browser")];
+    const settings = vi.spyOn(api, "settings").mockResolvedValue({ labsPageWords: false } as never);
+    expect(await pageWordsSource.read(ctx)).toBeNull();
+    settings.mockResolvedValue({ labsPageWords: true } as never);
+    expect(await pageWordsSource.read(ctx)).toMatchObject({ label: "Words of pages you read", keptBy: { name: "Browser" } });
+  });
 });
 
 describe("the whole receipt", () => {
@@ -207,6 +215,6 @@ describe("the whole receipt", () => {
     const r = await readReceipt(now);
     expect(r.failed).toEqual(["history"]);
     expect(r.lines.map((l) => l.id)).toEqual(["layouts", "usage", "activity"]);
-    expect(RECEIPT_SOURCES.map((s) => s.id)).toEqual(["history", "layouts", "opened", "removed-workspaces", "journal", "tape", "stones", "usage", "activity", "lookagain", "downloads", "cookies", "agent-memory"]);
+    expect(RECEIPT_SOURCES.map((s) => s.id)).toEqual(["history", "layouts", "opened", "removed-workspaces", "journal", "tape", "stones", "usage", "activity", "lookagain", "pagewords", "downloads", "cookies", "agent-memory"]);
   });
 });

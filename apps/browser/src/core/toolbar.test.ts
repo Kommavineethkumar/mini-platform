@@ -263,6 +263,9 @@ describe("toolbarMenu", () => {
     expect(toolbarMenu({ ...base, print: "Print…" }).find((e) => e.id === "menu:print")).toMatchObject({ label: "Print…", shortcut: "Mod+P" });
     expect(ids({ ...base, print: "Print…", web: false })).not.toContain("menu:print");
     expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
+    expect(ids(base)).toContain("snooze:pick");
+    expect(ids(base)).not.toContain("snooze:stop");
+    expect(toolbarMenu({ ...base, repeats: "every weekday at 9:00 AM" }).find((e) => e.id === "snooze:stop")).toMatchObject({ label: "Stop repeating", sub: "every weekday at 9:00 AM" });
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     for (const id of ["menu:copyLink", "menu:openSystem"]) expect(ids({ ...base, web: false })).not.toContain(id);
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
@@ -362,7 +365,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, dates: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, watchPart: true, tables: true, dates: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     // The shell cuts from the end: the row that closes the private tabs is still there, and in no group.
     expect(full.slice(-2).map((x) => x.id)).toEqual(["s6", "menu:closePrivate"]);

@@ -94,6 +94,9 @@ changed, the last 365, kept on this device and gone with the watch or when it ge
 period, instalments, old prices, and a price "per month, billed yearly", which nobody pays each month. `intro` is a price for the first
 months or for new customers. `tax` is there when the page says it. `guessed` marks a bare "$" that nothing on the page names.
 
+A page that shows "$1.65 per month" and bills "$19.80 annually" gives the yearly price alone, also when the page says it once for all its
+plans ("based on an annual subscription"). Twelve months are a year. "Prices in US dollars" on the page settles whose "$" it is.
+
 ## How often it is right
 
 | Pages | Price right | Asked instead | Wrong price |
