@@ -314,7 +314,7 @@ body {
   align-items: center;
   gap: var(--sp-2);
 }
-.done { margin: 0; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
+.done { margin: 0; text-align: center; text-wrap: balance; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
 
 /* Quiet inline stats */
 .stats {
@@ -602,6 +602,6 @@ body {
 .spent-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
 .spent-m { font-variant-numeric: tabular-nums; }
 .spent-bar { grid-column: 1 / -1; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
-.spent-bar i { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--ink2); }
-.spent-bar[data-quiet] i { background: var(--faint); }
-@media (forced-colors: active) { .spent-bar i { background: CanvasText; forced-color-adjust: none; } }
+.spent-fill { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--ink2); }
+.spent-fill[data-quiet] { background: var(--faint); }
+@media (forced-colors: active) { .spent-fill { background: CanvasText; forced-color-adjust: none; } }

@@ -54,6 +54,8 @@ try {
     });
   };
   const open = (o = {}) => { let ready; return t.open(FOCUS, { w: 1180, h: 900, settings: on, ...o, onPage: (page) => { ready = plan(page); } }).then(async (r) => { await ready; return r; }); };
+  /** What coming back to the window does: Focus reads its timer and its blocks again. The real host says so by itself. */
+  const lookAgain = (frame) => frame.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
   const button = (frame, name) => frame.getByRole("button", { name });
 
   await check("switch off: no card, whatever is planned", async () => {
@@ -86,7 +88,8 @@ try {
   await check("by keyboard: the finished block's task goes to done on the board, and comes back", async () => {
     // The time is up: the block ends by itself, as it would after 47 minutes.
     const { value } = await kv("get", { key: "focus.session" });
-    await kv("set", { key: "focus.session", value: { ...value, startedAt: new Date(Date.now() - 47 * MIN).toISOString(), endsAt: new Date(Date.now() - 500).toISOString() } });
+    await kv("set", { key: "focus.session", value: { ...value, endsAt: new Date(Date.now() - 500).toISOString() } });
+    await lookAgain(frame);
     await button(frame, "Done with this task").waitFor();
     assert.equal(await frame.locator(".planned").count(), 0, "the plan waits for the answer");
     await snap(page, "finished-light");
@@ -127,6 +130,7 @@ try {
       ...[["Review Theo's budget draft", 50, budget], ["email", 25], ["Email ", 15], ["Plan the offsite with the whole team", 40], ["Update the hiring page", 25], ["Read the survey", 20], ["Clean up the shared drive", 15], ["Expenses", 15]].map(([a, b, c], i) => kept(a, b, Math.min(early + i * 1000, now), c)),
       ...log,
     ] });
+    await lookAgain(frame);
     await button(frame, "Where your time went").click();
     await frame.locator(".spent li").first().waitFor();
     const rows = await frame.locator(".spent li").allTextContents();
@@ -160,4 +164,6 @@ try {
     await slim.page.close();
   });
 } finally { await t.close(); }
-done(t.errors);
+// The borrowed shell page gives the frame no clipboard permission, so Focus copies the older way; and on the dev host it may not
+// open its event stream from here.
+done(t.errors.filter((e) => !/Clipboard API has been blocked/.test(e) && (t.host.install || !/WebSocket connection .*LOCAL_NETWORK_ACCESS/.test(e))));

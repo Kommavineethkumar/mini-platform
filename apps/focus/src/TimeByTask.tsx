@@ -12,7 +12,7 @@ function Line(props: { title: string; said: string; share: number; quiet?: boole
   return <li class="spent-row">
     <span class="spent-t" title={props.title}>{props.title}</span>
     <span class="spent-m">{props.said}</span>
-    <span class="spent-bar" data-quiet={props.quiet ? "" : undefined} aria-hidden="true"><i style={{ width: `${Math.round(props.share * 1000) / 10}%` }} /></span>
+    <span class="spent-bar" aria-hidden="true"><i class="spent-fill" data-quiet={props.quiet ? "" : undefined} style={{ width: `${Math.round(props.share * 1000) / 10}%` }} /></span>
   </li>;
 }
 
