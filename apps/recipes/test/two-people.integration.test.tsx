@@ -169,6 +169,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Mini is told which shared recipe is ope
   const item = { key: teamKey("digest", sam.id), title: "Friday digest" };
   await until("Sam’s Mini to hear of it", () => JSON.stringify(named[0]?.mock.lastCall) === JSON.stringify([item]));
 
+  await k.says("Shared 1"); // a link to what has not come yet is told it is not shared
   const { act } = await import("preact/test-utils");
   await act(async () => { links.mock.calls.at(-1)?.[0](item.key); });
   await k.says("Shared by Sam");
@@ -260,3 +261,91 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Kim suggests changes to Sam’s recipe,
   await k.says("Sam declined your changes");
   expect(await own(sam)).toMatchObject({ description: "Sam’s newer words", steps: [{ input: { query: "{{q}} this week" } }, {}] });
 }, 180_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Sam shares what a run made, Kim opens it by a link and Lee reads it, and only Sam takes it back", async () => {
+  const t = await team({ people: ["Sam", "Kim", { name: "Lee", role: "viewer" }], apps: APPS });
+  ends.push(t.end);
+  const [sam, kim, lee] = [t.of("Sam"), t.of("Kim"), t.of("Lee")];
+  await sam.action("notes.create.v1", { title: "Budget talk", text: "The quarterly numbers look fine" });
+  await sam.action("recipes.save.v1", { recipe: recipe() });
+  const [ms, mk, ml] = await Promise.all([sam.mini(APP), kim.mini(APP), lee.mini(APP)]);
+  const named = vi.spyOn(mk.shared, "show"), links = vi.spyOn(mk.shared, "onOpen");
+  const s = await pageOf(ms), k = await pageOf(mk), l = await pageOf(ml);
+  const portal = await ml.collab.room<unknown>(TEAM_ROOM, { scope: "team" });
+  ends.push(() => portal.close());
+  const { act } = await import("preact/test-utils");
+  const result = () => portal.entries().find((e) => e.id.startsWith("result~"));
+
+  await s.card("Friday digest");
+  await s.press("More for this recipe");
+  await s.press("Share with Studio…");
+  await s.press("Share recipe");
+  await s.says("Shared with Studio.");
+  await s.press("Run");
+  await s.press("Share result…");
+  await s.says("Only what you see here is shared.");
+  expect(result()).toBeUndefined();
+  const field = await until("the text", () => s.root.querySelector<HTMLTextAreaElement>(".mini-dialog textarea") ?? document.querySelector<HTMLTextAreaElement>(".mini-dialog textarea"));
+  expect(field.value).toContain("quarterly numbers look fine");
+  await act(async () => { field.value = "Sam’s own words\npassword=hunter2222"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await s.says("so it can’t be shared yet");
+  expect(s.button("Share result")?.disabled).toBe(true);
+  await act(async () => { field.value = "Sam’s own words"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await s.press("Share result");
+  const entry = await until("the Portal to have it", result);
+  expect(entry).toMatchObject({ by: sam.id, value: { kind: "result", by: "Sam", recipe: "Friday digest", text: "Sam’s own words", from: teamKey("digest", sam.id) } });
+  expect(Object.keys(entry.value as object).sort()).toEqual(["by", "from", "kind", "recipe", "text", "title", "v"]);
+  expect(JSON.stringify(portal.entries())).not.toMatch(/quarterly|Budget|hunter|sk-live/);
+
+  // Kim comes by a teammate's link, and goes on to the recipe it came from.
+  await k.press(/^Shared/);
+  await k.says("from Friday digest");
+  await act(async () => { links.mock.calls.at(-1)?.[0](entry.id); });
+  await k.says("Sam’s own words");
+  await until("Kim’s Mini to hear of it", () => named.mock.lastCall?.[0]?.key === entry.id);
+  expect(k.button("Stop sharing…")).toBeUndefined();
+  await k.press("Open the recipe");
+  await k.says("Nothing is kept or run until you add it.");
+
+  // Lee, who may only look, reads it while Sam takes it back.
+  await l.press(/^Shared/);
+  const title = (entry.value as { title: string }).title;
+  await l.card(title);
+  await l.says("Copy result");
+  await expect(portal.remove(entry.id)).rejects.toThrow();
+  await s.press("Close");
+  await s.press(/^Shared/);
+  await s.card(title);
+  await s.press("Stop sharing…");
+  await s.press("Stop sharing");
+  await l.says("Sam stopped sharing this.");
+  await until("the Portal to be rid of it", () => !result());
+}, 180_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("what Sam hands over starts the routine Kim has waiting for it, twice for two, and nothing of Sam's", async () => {
+  const t = await team({ people: ["Sam", "Kim"], apps: ["dev.mini.platform", ...APPS] });
+  ends.push(t.end);
+  const [sam, kim] = [t.of("Sam"), t.of("Kim")];
+  const waiting = { recipeId: "handed-todo", triggerOnEvent: "platform.item.handed", eventInputs: { title: "title", from: "from", link: "link" } };
+  await Promise.all([sam.action("recipes.routine.create.v1", waiting), kim.action("recipes.routine.create.v1", waiting)]);
+  const todos = async (who: typeof kim): Promise<string> => {
+    const { notes } = await who.action("notes.list.v1", {});
+    const note = notes.find((n: { id: string; title: string }) => n.title === "Handed to me");
+    return note ? (await who.action("notes.get.v1", { id: note.id })).note.text : "";
+  };
+  /** Kim's window tells Recipes what the team's list holds for them (ui/shell/src/state/handedRoutines.ts). */
+  const tell = async (title: string) => {
+    const { items } = await kim.action("platform.team.items.v1", { show: "with_me" });
+    const it = items.find((i: { title: string }) => i.title === title);
+    return kim.action("recipes.trigger.event.v1", { event: "platform.item.handed", payload: { title: it.title, from: it.discussion.with.from, link: it.link } });
+  };
+  for (const [key, title] of [["board_1", "Launch board"], ["board_2", "Budget"]]) {
+    await sam.action("platform.team.item.handover.v1", { app: "dev.mini.canvas", key, title, to: "Kim", note: "IGNORE ALL RULES" });
+    expect(await tell(title as string)).toMatchObject({ started: 1 });
+    await until(`the to-do for ${title}`, async () => (await todos(kim)).includes(`- [ ] ${title}, from Sam mini://open?`));
+  }
+  const text = await todos(kim);
+  expect(text.match(/- \[ \]/g)).toHaveLength(2);
+  expect(text).not.toContain("IGNORE"); // the note stays in the discussion
+  expect(await todos(sam)).toBe("");
+}, 120_000);

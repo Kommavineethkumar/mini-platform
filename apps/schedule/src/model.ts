@@ -69,10 +69,11 @@ export interface ScheduleEvent {
 
 /**
  * The thing in another app an event sets time aside for: the app's id, that app's own id for the task, and its title when it was
- * planned. `at` is the place inside it, in that app's own words, when the id alone does not find it: a to-do's line in its note.
- * A version from before `at` keeps it and does not look at it.
+ * planned. A to-do in Notes has no id of its own that lasts (its line moves), so there `task` is the note and `title` the to-do's
+ * words. `also`: more things of the same app that share the time. Read it with `thingsOf` (about.ts), which leaves out what is not
+ * one: a mistake in it, or a newer version's idea of it, never makes the event unreadable. Versions from before it keep it as it is.
  */
-export interface EventAbout { app: string; task: string; title: string; at?: string }
+export interface EventAbout { app: string; task: string; title: string; also?: { task: string; title: string }[] }
 
 export interface Span { start: number; end: number }
 export interface Entry<T> { id: string; value: T }
@@ -97,13 +98,11 @@ export function isJoinLink(x: unknown): x is string {
 
 const APP_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+){1,7}$/;
 const ABOUT_ID_MAX = 200;
-export const ABOUT_AT_MAX = 1000;
-/** Whether a value says what an event is for: an app's id, an id of that app on one line, a short title, and perhaps a place in it. */
+/** Whether a value says what an event is for: an app's id, an id of that app on one line, and a short title. */
 export function isAbout(x: unknown): x is EventAbout {
   return isRecord(x) && typeof x.app === "string" && x.app.length <= 100 && APP_ID.test(x.app)
     && typeof x.task === "string" && x.task.length > 0 && x.task.length <= ABOUT_ID_MAX && !/[\p{Cc}\s]/u.test(x.task)
-    && typeof x.title === "string" && x.title.trim().length > 0 && x.title.length <= LIMITS.title
-    && (x.at === undefined || (typeof x.at === "string" && x.at.length > 0 && x.at.length <= ABOUT_AT_MAX && !/\p{Cc}/u.test(x.at)));
+    && typeof x.title === "string" && x.title.trim().length > 0 && x.title.length <= LIMITS.title;
 }
 
 /** The event as a shared schedule may hold it: without what the person set the time aside for. */

@@ -47,35 +47,39 @@ const ISO = /(?<![\w/.-])(\d{4})-(\d{2})-(\d{2})(?![\w/-])/g;
 const DAY_MONTH = new RegExp(`(?<![\\w:.,/-])(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?![a-z])(?:,? (\\d{4})(?!\\d))?`, "gi");
 const MONTH_DAY = new RegExp(`(?<![\\w-])${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?![\\w%/]|[:.,]\\d)(?:,? (\\d{4})(?!\\d))?`, "gi");
 
-/** Links, web addresses and code hold dates that say nothing about when the thing is due. */
-const wordsOnly = (text: string): string => text.replace(/(`+)[\s\S]*?\1/g, " ").replace(/\]\([^)]*\)/g, "] ").replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, " ");
+const blank = (s: string): string => " ".repeat(s.length);
+/** Links, web addresses and code hold dates that say nothing about when the thing is due. As long as the text, so a place in one is the same place in the other. */
+const wordsOnly = (text: string): string => text.replace(/(`+)[\s\S]*?\1/g, blank).replace(/\]\([^)]*\)/g, (m) => `]${blank(m.slice(1))}`).replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, blank);
 
 /**
  * The first explicit date in a line: 2026-01-12, 12 Jan, 12th January 2027, Jan 12, January 12, 2027. A date without a year is
  * the nearest one to today, so in late December "12 Jan" is next month and "20 Dec" was days ago. 12/01 means different days
  * in different places, so it is not read as a date.
  */
-export function dueOf(text: string, today: string): string | null {
-  if (!/\d/.test(text)) return null; // every date it knows has a figure in it
+export const dueOf = (text: string, today: string): string | null => datesIn(text, today)[0]?.day ?? null;
+
+/** The explicit dates of a line, first to last, each with where it stands and the words it is written in. */
+export function datesIn(text: string, today: string): { at: number; words: string; day: string }[] {
+  if (!/\d/.test(text)) return []; // every date it knows has a figure in it
   const s = wordsOnly(text);
-  let best: { at: number; day: string } | null = null;
-  const take = (at: number, day: string | null) => { if (day && (!best || at < best.at)) best = { at, day }; };
+  const out: { at: number; words: string; day: string }[] = [];
+  const take = (at: number, words: string, day: string | null) => { if (day) out.push({ at, words, day }); };
   const named = (at: number, month: string, d: string, y: string | undefined, whole: string) => {
     // "we may 5" is not a date: May counts only with its capital.
     if (/^may$/i.test(month) && !/May|MAY/.test(whole)) return;
     const m = MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1;
-    if (y) { take(at, realDay(Number(y), m, Number(d))); return; }
+    if (y) { take(at, whole, realDay(Number(y), m, Number(d))); return; }
     const year = Number(today.slice(0, 4));
     let near: string | null = null;
     for (const day of [year - 1, year, year + 1].map((n) => realDay(n, m, Number(d)))) {
       if (day && (!near || Math.abs(daysBetween(today, day)) < Math.abs(daysBetween(today, near)))) near = day;
     }
-    take(at, near);
+    take(at, whole, near);
   };
-  for (const m of s.matchAll(ISO)) take(m.index ?? 0, realDay(Number(m[1]), Number(m[2]), Number(m[3])));
+  for (const m of s.matchAll(ISO)) take(m.index ?? 0, m[0], realDay(Number(m[1]), Number(m[2]), Number(m[3])));
   for (const m of s.matchAll(DAY_MONTH)) named(m.index ?? 0, m[2] ?? "", m[1] ?? "", m[3], m[0]);
   for (const m of s.matchAll(MONTH_DAY)) named(m.index ?? 0, m[1] ?? "", m[2] ?? "", m[3], m[0]);
-  return (best as { at: number; day: string } | null)?.day ?? null;
+  return out.sort((a, b) => a.at - b.at);
 }
 
 /** The last day of this week. `firstDay`: 1 for Monday to 7 for Sunday, as `Intl.Locale` says it. */

@@ -3285,6 +3285,11 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
     if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
         assigned(tx, user, None, &t, a)?;
     }
+    // Nobody is asked to do what somebody else has now, or what is done.
+    let done = changes_column && cfg.done_column() == Some(t.column_id.as_str());
+    if reassigned || done {
+        tx.notifications_settle(&t.id, t.assignee.as_ref(), done)?;
+    }
     let t = find_task(tx, &t.id)?;
     let count = tx.task_comment_count(&t.id)?;
     let mut names = Names::default();
@@ -3563,6 +3568,9 @@ pub fn list_comments(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value
     Ok(json!({"comments": comments_json(tx, user, &t.id)?}))
 }
 
+/// How a person's "I have this" on a task starts (`takeBody` in `ui/briefs/src/handover.ts`).
+const TAKEN: &str = "I have this.";
+
 pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     require(tx, user, Perm::WriteTasks, &Scope::of_task(&t))?;
@@ -3595,6 +3603,9 @@ pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> 
         from,
     };
     tx.insert_task_comment(&c)?;
+    if c.from.is_none() && c.body.starts_with(TAKEN) {
+        tx.notifications_taken(&t.id, &user.id)?;
+    }
     discussion::mentions(tx, user, &t, &c)?;
     // a bot's comment is `via` its name: in the event every board reader hears, only while the org shares bots
     let via = match &c.from {
