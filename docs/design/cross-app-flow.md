@@ -21,9 +21,20 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Agent** (`ask.agent`): `prompt` (string); `attachments[]`, each `{ kind: "page", title, url, text }`. `text` is the page's visible text up to 4000 characters, or the person's selection. Nothing else: no profile, engine, cookie, history, tab id or webview id.
 
-**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, `from`, where the words came from, read with `parseSource`, and `ran` of a `terminal` one), `send`, `source`; `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
+**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, `from`, where the words came from, read with `parseSource`, and `ran` of a `terminal` one), `send`, `source`, `chat` (of `ask.agent` only); `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
 
 **Terminal to Agent** (`ask.agent`, "Ask the Agent about it"): one attachment `{ kind: "terminal", title, text, ran? }`. `ran` is exactly `{ command, cwd?, session? }`, sent only for a command that failed by itself, is one line and holds nothing that looks like a secret (`apps/terminal/src/askLast.ts` `ranHere`, `apps/terminal/test/last-command.test.ts`). The Agent checks each field and drops any other (`apps/agent/src/core/launch.ts` `ranOf`, `apps/agent/test/launch.test.ts`), keeps it with the message and leaves it out of the prompt (`apps/agent/test/controller.test.ts`). It is where the command of "Run … again to check the fix" comes from, never a model's words (`apps/agent/src/ui/afterChanges.tsx`, `apps/agent/test/after-changes.ui.test.tsx`).
+
+**The same chat again** (the fix still fails). Every field is optional and additive:
+
+| Field | Who sends it | What the receiver does | Test |
+|---|---|---|---|
+| `open.terminal` `reply: { chat }` | the Agent with "Put in Terminal" under a fix (`apps/agent/src/ui/toTerminal.tsx`): the chat's own id | Terminal keeps it with the sender the host stamped, in memory, for that session's next runs of exactly that command in that folder that begin after it (`apps/terminal/src/sameChat.ts`). A run that passed ends it | `apps/terminal/test/same-chat.test.ts`, `apps/agent/test/after-changes.ui.test.tsx` |
+| `ask.agent` `chat` | Terminal with "Tell the Agent it still fails" or "it passed" (that id, `apps/terminal/src/stillFails.ts`) and "Ask in a new chat" (`"new"`) | the Agent opens that chat with the draft after what is typed there; archived or gone, a new chat, and says so (`launchInChat`, `apps/agent/src/ui/controller.ts`). Never sent by itself | `apps/terminal/test/after-fail-app.ui.test.tsx`, `apps/agent/test/after-changes.ui.test.tsx`, `apps/agent/test/launch.test.ts` |
+| `replyTo` of the send itself, not of `data` | Terminal: the app the chat came from | the shell delivers to that app only, and only when it delivered an intent of that app to Terminal in this window (`mayAnswer`, `ui/shell/src/state/intents.ts`). `from` in params an app opens a view with is replaced by that app (`stampSender`) | `ui/shell/src/frame/intentChooser.reply.ui.test.ts` |
+| the link `coding.checks` | Terminal tells the Agent how the commands of its own chats went; the Agent names them (`follow`) and asks for the text on "Add the result" (`result`) | "Passed" or "still fails" under the fix, for that command and folder and a run that began after the last file was written (`apps/agent/src/ui/checks.ts`, `apps/terminal/src/checksLink.ts`) | `sdk/js/test/coding-checks.test.ts`, `ui/shell/src/state/codingChecksMixed.test.ts` |
+
+The attachment told again holds this run only: its errors, "(new)" beside one the chat was not told of, and the end of its output, with what looks like a secret covered. A pass sends the command, folder, exit code and time, not the output.
 
 **Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
 
@@ -33,7 +44,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 |---|---|---|
 | `open.file` | `{ path, mime?, page?: { line, column? } }` | the Editor finds the file in the workspace folder (`apps/editor/src/openPath.ts`), after its own tabs are back, and opens it at the line; a file somewhere else is said once |
 | `show.file` | `{ path }` | Files shows the file chosen in its folder, or the folder (`apps/files/src/showFile.ts`); unsaved edits are asked about first |
-| `open.terminal` | `{ cwd?, command?, name?, session? }` | Terminal opens a new tab in the folder and puts the command at the prompt, never Enter (`apps/terminal/src/openTerminal.ts`); with `session`, that session takes it instead while it waits at an empty prompt in `cwd` (`apps/terminal/test/open-terminal.ui.test.tsx`); a folder that is gone opens nothing and is said. Used once: the shell drops it from the pane (`state/agentHandoff.ts`) |
+| `open.terminal` | `{ cwd?, command?, name?, session?, reply? }` | Terminal opens a new tab in the folder and puts the command at the prompt, never Enter (`apps/terminal/src/openTerminal.ts`); with `session`, that session takes it instead while it waits at an empty prompt in `cwd` (`apps/terminal/test/open-terminal.ui.test.tsx`); a folder that is gone opens nothing and is said. Used once: the shell drops it from the pane (`state/agentHandoff.ts`) |
 | `show.changes` | `{ paths?, title? }` | the Editor opens its list of the files changed since the last commit, the named ones first. Sent by the Agent under a run that changed files (that run's files and the chat's title) and by Terminal after a coding agent's turn (nothing: Terminal does not know which files, and does not say that any did). Used once, like `open.terminal` |
 
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
