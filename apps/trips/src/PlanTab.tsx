@@ -6,6 +6,7 @@ import { addDays, dateText, dayName, dayTitle } from "./days";
 import { DatesPart } from "./DatesPart";
 import { ToSchedule } from "./dialogs";
 import { ItemForm } from "./ItemForm";
+import { newsText, type Pages } from "./PagePart";
 import { AddedBy, AddSection, dots, TypeIcon, type Ticks } from "./parts";
 import { forText, itemEvent, type Day, type Entry, type TripEvent } from "./plan";
 import { useRowStops } from "./rowStops";
@@ -20,9 +21,9 @@ type Menu = { x: number; y: number; id: string; days: boolean };
 /** A stay stands on the plan twice, when it starts and when it ends; anything else keeps its name when it goes to another day. */
 const flipOf = (e: Entry): string => (e.kind === "booking" ? `${e.id} ${e.what ?? ""}` : e.id);
 
-function EntryRow({ entry, timed, date, wanted, onOpen, onMenu, onShift }: { entry: Entry; /** For an idea of a shared trip. */ wanted?: { wants?: Ticks<Entry> }; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; /** Left out where the plan can only be read, with `onMenu` and `onShift`. */ onOpen?: () => void; onMenu?: (e: MouseEvent, days: boolean) => void; onShift?: (by: 1 | -1) => void }) {
+function EntryRow({ entry, timed, date, news, wanted, onOpen, onMenu, onShift }: { entry: Entry; /** For an idea of a shared trip. */ wanted?: { wants?: Ticks<Entry> }; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; /** What the page of a booking says now, until the person has seen it. */ news?: string; /** Left out where the plan can only be read, with `onMenu` and `onShift`. */ onOpen?: () => void; onMenu?: (e: MouseEvent, days: boolean) => void; onShift?: (by: 1 | -1) => void }) {
   const booked = entry.kind === "booking", by = entry.addedBy && <AddedBy name={entry.addedBy} />;
-  const facts = [date, ...(booked ? [entry.open ? "Not booked yet" : "Booking", entry.what, forText(entry), entry.code && `Code ${entry.code}`] : [wanted && entry.addedBy && `Added by ${entry.addedBy}`, entry.note])];
+  const facts = [date, news, ...(booked ? [entry.open ? "Not booked yet" : "Booking", entry.what, forText(entry), entry.code && `Code ${entry.code}`] : [wanted && entry.addedBy && `Added by ${entry.addedBy}`, entry.note])];
   return (
     <li data-id={entry.id} data-flip-key={flipOf(entry)}>
       <ListRow size="lg" wrap data-col="open" title={entry.text} onClick={onOpen}
@@ -38,7 +39,7 @@ function EntryRow({ entry, timed, date, wanted, onOpen, onMenu, onShift }: { ent
   );
 }
 
-export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; desk: Desk; onBooking: (id: string) => void; onDates: () => void }) {
+export function PlanTab({ data, desk, pages, onBooking, onDates }: { data: TripOut; desk: Desk; pages: Pages; onBooking: (id: string) => void; onDates: () => void }) {
   const { trip, days, outside, today } = data, { fixed } = desk, ideas = useSteady(data.ideas), wants = useWants(data, desk);
   const [menu, setMenu] = useState<Menu | null>(null);
   const plans = useSchedule(), [event, setEvent] = useState<TripEvent | null>(null);
@@ -76,7 +77,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
   const list = (entries: readonly Entry[], dated = false) => entries.length > 0 && (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
     <ul role="list" class="tr-card" onKeyDown={moveRows}>
-      {entries.map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined}
+      {entries.map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined} news={e.kind === "booking" && (e.day ?? "") >= today ? newsText(pages.of(e.id)) : undefined}
         wanted={entries === ideas && trip.shared ? (fixed ? {} : { wants }) : undefined}
         onOpen={e.kind === "booking" ? () => onBooking(e.id) : fixed ? undefined : () => setEditing(e)} onMenu={fixed ? undefined : (ev, picking) => setMenu({ ...under(ev, MENU), id: e.id, days: picking })}
         onShift={fixed ? undefined : (by) => { const to = beside(e, by); if (to) void move(e, to); }} />)}

@@ -8,6 +8,7 @@ import { readBooking, typeOf, type Suggestion } from "./paste";
 import { momentsOf, TYPE_NAMES } from "./plan";
 import type { TripRow } from "./core";
 import type { Someone } from "./people";
+import type { PageOut } from "./pageStore";
 import type { BookingOut } from "./worker";
 
 const TEXT_FIELDS = ["title", "from", "fromTime", "to", "toTime", "code", "place", "phone", "note"] as const;
@@ -30,8 +31,8 @@ function ForField({ people, value, onChange }: { people: readonly Someone[]; val
   );
 }
 
-export function BookingForm({ booking, found, trip, people = [], claim = false, mine = false, onSave, onBack, onClose }: { booking?: BookingOut; found?: Suggestion; trip: TripRow; /** Who can have booked it, on a shared trip. */ people?: readonly Someone[]; /** The person says that they booked it now. */ claim?: boolean; /** Their own way there or home, so it is for them alone to begin with. */ mine?: boolean; onSave: (v: BookingValues) => Promise<void>; onBack?: () => void; onClose: () => void }) {
-  const given: Partial<BookingOut> | undefined = booking ?? found, other: BookingType = mine ? "flight" : "other";
+export function BookingForm({ booking, found, trip, people = [], claim = false, mine = false, news, onSave, onBack, onClose }: { booking?: BookingOut; found?: Suggestion; trip: TripRow; /** Who can have booked it, on a shared trip. */ people?: readonly Someone[]; /** The person says that they booked it now. */ claim?: boolean; /** Their own way there or home, so it is for them alone to begin with. */ mine?: boolean; /** What changed on its page: a new time is filled in, for the person to check. */ news?: PageOut["news"]; onSave: (v: BookingValues) => Promise<void>; onBack?: () => void; onClose: () => void }) {
+  const given: Partial<BookingOut> | undefined = booking && news ? { ...booking, ...(news.fromTime ? { fromTime: news.fromTime } : {}), ...(news.toTime ? { toTime: news.toTime } : {}) } : (booking ?? found), other: BookingType = mine ? "flight" : "other";
   const [v, setV] = useState<BookingValues>(() => ({ type: given?.type ?? other, ...(Object.fromEntries(TEXT_FIELDS.map((k) => [k, (given as Partial<BookingValues> | undefined)?.[k] ?? ""])) as Record<(typeof TEXT_FIELDS)[number], string>) }));
   /** Until the person picks a kind, a title like "Hotel Giotto" or "Train to Pisa" picks it. */
   const [chosen, setChosen] = useState(!!given?.type);
@@ -44,13 +45,13 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
   const kept = booking?.for ?? [], [its, setIts] = useState<string[]>(mine ? [me] : kept);
   const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(!people.length ? (claim ? { bookedBy: "me" } : {}) : by === was ? {} : still ? { willBook: by, instead: true } : { bookedBy: by }), ...(its.join() !== kept.join() ? { for: its } : {}) }));
   // What was read out of a mail is lost with the form, so it counts as typed from the start.
-  const opened = useOpened();
+  const opened = useOpened(), filled = !!news?.fromTime || !!news?.toTime;
   const codeRow = useRef<HTMLDivElement>(null);
   useEffect(() => { if (claim) codeRow.current?.querySelector("input")?.focus(); }, []);
   const set = <K extends keyof BookingValues>(k: K) => (value: BookingValues[K]) => setV((all) => ({ ...all, [k]: value }));
   const words = momentsOf(v.type), missed = found ? SOUGHT.filter(([k]) => !found[k]).map(([, say]) => say) : [];
   return (
-    <Dialog title={claim ? "Mark as booked" : still ? "Edit what to book" : booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} typed={[v, onlyMe !== usual, by, its, !!found && opened]} onClose={onClose}
+    <Dialog title={claim ? "Mark as booked" : still ? "Edit what to book" : booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} typed={[v, onlyMe !== usual, by, its, (!!found || filled) && opened]} onClose={onClose}
       footer={<>{onBack && <Button kind="ghost" class="tr-foot-start" onClick={onBack}>Back to the text</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{claim ? "Mark as booked" : booking ? "Save changes" : "Add booking"}</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
@@ -60,6 +61,13 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
             <p>{missed.length === SOUGHT.length ? "Nothing was found in the text. Fill in what you need." : "Filled in from the text. Compare it with your mail before you save."}</p>
             {missed.length > 0 && missed.length < SOUGHT.length && <p>Not found: {missed.join(", ")}.</p>}
             {found.notes.map((n) => <p key={n}>{n}</p>)}
+          </div>
+        </div>}
+        {news && <div class="tr-found">
+          <Icon name="info" size={16} />
+          <div>
+            <p>{`Its page now says “${news.now}”, and said “${news.was}” before.`}</p>
+            <p>{filled ? "The new time is filled in. Check it before you save." : "Change what is different, then save."}</p>
           </div>
         </div>}
         <div class="tr-row tr-row-title">

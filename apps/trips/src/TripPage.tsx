@@ -9,6 +9,7 @@ import { useTripCosts } from "./costs";
 import { ExportTrip } from "./ImportTrip";
 import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
 import { PackingTab, untickAll } from "./PackingTab";
+import { usePages } from "./PagePart";
 import { dots } from "./parts";
 import { PlanTab } from "./PlanTab";
 import { attempt, trips, under, type Desk, type Sharing, type Tab } from "./shared";
@@ -22,6 +23,7 @@ type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop" | "export"
 export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
   const { trip, packing } = data, { shared } = trip, { fixed } = desk;
   const costs = useTripCosts(data, !sharing, asked === "costs"), tab: Tab = asked === "costs" && costs === null ? "plan" : asked;
+  const pages = usePages(data, desk);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const made = useRef<Made | undefined>(undefined);
@@ -61,8 +63,8 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
         : shared?.unread && tab !== "packing" ? (sharing?.offline
         ? <EmptyPanel level={2} icon="cloudoff" title="This trip has not been read yet" body="It was shared while this computer was away. It comes as soon as you are online." />
         : <div class="tr-parts" aria-busy="true"><Skeleton height={48} /><Skeleton height={120} /></div>)
-        : tab === "plan" ? <PlanTab data={data} desk={desk} onDates={edit} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
-        : tab === "bookings" ? <BookingsTab data={data} desk={desk} costs={costs} show={show} onShown={() => setShow(null)} />
+        : tab === "plan" ? <PlanTab data={data} desk={desk} pages={pages} onDates={edit} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
+        : tab === "bookings" ? <BookingsTab data={data} desk={desk} pages={pages} costs={costs} show={show} onShown={() => setShow(null)} />
         : <PackingTab data={data} desk={desk} starting={starting} onStart={setStarting} />}
     </div>
     {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>

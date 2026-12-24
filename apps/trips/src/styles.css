@@ -138,6 +138,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-found { display: flex; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--info-wash); }
 .tr-found > svg { margin-top: var(--sp-05); }
 .tr-found > div { display: grid; gap: var(--sp-1); min-width: 0; }
+/* What changed on a booking's page, in the page's own words. */
+.trips .tr-page p, .tr-page-code { margin: 0; overflow-wrap: anywhere; }
+.tr-page-now { font-weight: var(--fw-semibold); }
+.tr-page-do { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-1); }
+.tr-page-code { display: flex; gap: var(--sp-2); }
+.tr-page-code > svg { flex: none; margin-top: var(--sp-05); }
 .tr-sources { display: grid; gap: var(--sp-1); }
 .tr-sources > li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
 .tr-preview { display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
