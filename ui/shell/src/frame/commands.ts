@@ -51,7 +51,7 @@ import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands
 import { TOUR_COMMANDS, TOUR_PALETTE_COMMANDS } from "./tourCommands";
 import { BRING_COMMANDS, BRING_PALETTE_COMMANDS } from "./bringIn/commands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
-import type { InvokeResponse } from "@mini/types";
+import type { ActionInfo, InvokeResponse } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { RECDO_COMMANDS, RECDO_PALETTE_COMMANDS } from "./recdoCommands";
 import { noteRecdoAction } from "../state/recdoStore";
@@ -82,6 +82,7 @@ import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView, focusHome } from "./focusReturn";
 import { madeNotice, readQuickMade, sayStarts, type QuickMade } from "./palette/quickAddMade";
+import { readSaid } from "./palette/readSaid";
 import { showForAction } from "./showForAction";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { canSplitWorkspaces, openOtherWorkspace } from "../state/otherWorkspace";
@@ -810,7 +811,10 @@ export async function runDispatchedAction(actionId: string, input: Record<string
   // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
   void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);
   const made = r.status === "ok" && opts.made ? madeNotice(opts.made, r.output) : null;
+  const info = owner?.manifest.actions?.find((a) => a.id === actionId);
+  const read = r.status === "ok" && !made && owner && info ? readSaid({ ...info, title, appId: owner.id, appName: owner.manifest.name } as ActionInfo, input, r.output) : null;
   if (made) toast(made.text, made.more);
+  else if (read) toast(read.text, read.more);
   else if (r.status === "ok") {
     const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
       ? (r.output as { message: string }).message
