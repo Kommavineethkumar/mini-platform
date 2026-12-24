@@ -324,6 +324,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-fold > summary:hover::before { border-color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .ag-fold > summary::before { transition: none; } }
 :root[data-motion="reduced"] .ag-fold > summary::before { transition: none; }
+.ag-fold > .ask-fold-line { padding-left: var(--sp-4); }
 
 /* run inspector */
 .run { flex: 1; min-height: 0; display: flex; }
@@ -720,8 +721,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .br-note { color: var(--muted); }
 .br-requests, .br-reconcile { display: flex; flex-direction: column; gap: var(--sp-15); }
 .br-log { font-size: var(--fs-meta); }
-.br-log > ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
-.br-log > ul > li { min-width: 0; overflow-wrap: anywhere; }
+.br-log-list { overflow-wrap: anywhere; list-style: none; margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- responsibilities strip and quiet checks */
 .bot-duties { margin: var(--sp-2) var(--sp-35) 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--wash); box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; gap: var(--sp-1); font-size: calc(12.5px * var(--text-scale)); }
@@ -800,7 +800,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-fold-head { cursor: pointer; list-style: none; width: fit-content; max-width: 100%; }
 .ask-fold-head::-webkit-details-marker { display: none; }
 .ask-fold-head:hover, .ask-fold[open] > .ask-fold-head { color: var(--ink); }
-.ask-fold-line { padding-left: var(--sp-4); }
+.ask-fold-line { padding-left: var(--sp-3); }
 /* The sources under a reply: a plain label, the pages as chips, and how many more there are. */
 .sources-label, .sources-more { align-self: center; font-size: var(--fs-meta); }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); flex-wrap: wrap; }
@@ -1663,7 +1663,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }
 /* The small print under a reply: its sources, what was answered, how the run went and what it changed. */
-.ag-art-thread :is(.run-foot, .ag-rewind-row, .sources, .run-waiting, .noticed, .agent-said, .ask-fold, .ask-answered:not(.ask-fold > *)) { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--cushion-msg); }
+.ag-art-thread :is(.run-foot, .ag-rewind-row, .ag-sources, .sources:not(.ag-sources > *), .run-waiting, .noticed, .agent-said, .ask-fold, .ask-answered:not(.ask-fold > *)) { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--cushion-msg); }
 /* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
 .ag-art-thread .msg-actions { align-self: flex-start; margin-left: 0; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--cushion); }
 /* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
@@ -1929,6 +1929,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-notice > .ag-mail-subject { white-space: normal; overflow-wrap: anywhere; }
 /* Why a run failed can be a whole sentence: the kit's pill keeps to one line and ran out of the card. */
 .ag-mail-state { grid-column: 4; min-width: 0; }
+/* biome-ignore lint/complexity/noImportantStyles: the kit's Pill sets these inline */
 .ag-mail-state > span { max-width: 100%; box-sizing: border-box; border-radius: var(--r-lg) !important; line-height: var(--lh-tight) !important; white-space: normal !important; overflow-wrap: anywhere; }
 /* A task's remarks take a line of their own: in a column they squeezed the title beside them to nothing. */
 .ag-mail-note { grid-column: 1 / -1; overflow-wrap: anywhere; }

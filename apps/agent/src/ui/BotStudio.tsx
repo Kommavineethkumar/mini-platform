@@ -1416,7 +1416,7 @@ function ReconcileLog({ log }: { log: readonly ReconcileLogEntry[] }) {
   return (
     <details class="ag-fold br-log">
       <summary>Follow-ups settled on release ({log.length})</summary>
-      <ul>
+      <ul class="br-log-list">
         {log.map((r) => (
           <li key={`${r.at}:${r.runId ?? ""}`}>
             {r.resolution?.how === "repaired" ? "Saved on release" : r.resolution?.how === "acknowledged" ? "Settled by hand" : "Kept"}
