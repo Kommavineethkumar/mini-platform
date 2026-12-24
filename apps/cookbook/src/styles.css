@@ -35,7 +35,7 @@ body { background: var(--ground); color: var(--ink); }
 .head, .top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 :is(.head, .top) h1 { padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); }
 .top > .ib, .week-nav > .ib { height: var(--hit); }
-.head > h1, .head-text { flex: 1 1 auto; min-width: 0; }
+.head > h1, .head-text { flex: 1 1 7em; min-width: 0; }
 .head-text p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); font-size: var(--fs-sm); }
 .top h1 { flex: 1 1 140px; min-width: 0; }
 .top > .ib:first-child, .week-nav > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
