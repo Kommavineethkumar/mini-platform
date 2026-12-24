@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.99.0",
+    "version": "1.100.0",
     "sha256": "25d1da7fb6c353e851dde8106eecae7be6357982ed72d16365f08b821d3405d8",
     "size": 3051302,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.99.0",
+      "version": "1.100.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.106.0",
-    "sha256": "674500a021b18b33ac364f1f33643d390ed22cb60ba5478ef3998019c5d054a4",
-    "size": 2016710,
+    "version": "1.109.0",
+    "sha256": "0c2180623389949e19080a76cd5e2eb42b01016c19e6951a7669b4b10cb9549c",
+    "size": 2016772,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.106.0",
+      "version": "1.109.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -115609,14 +115609,14 @@
   },
   {
     "packageId": "dev.mini.vehicles",
-    "version": "0.1.0",
-    "sha256": "e5a8a681078ea22092eb0310752cd5e6a819cf5ba2c716a7c597e345e5cac2ea",
-    "size": 279648,
+    "version": "0.2.0",
+    "sha256": "85b47e27e8e8192857c741aeb58d5ee9c2fa12e140581850abb5e3adee70ac32",
+    "size": 259337,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vehicles",
       "name": "Car and bike",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -116475,6 +116475,329 @@
             "kind": "text",
             "template": "Takes the change back"
           }
+        },
+        {
+          "id": "vehicles.export.v1",
+          "title": "Export a vehicle",
+          "description": "Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. Use it when the person wants their entries in a spreadsheet or another app.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "vehicle": {
+                "type": "string",
+                "description": "The vehicle, by its name or id. Not needed when there is only one."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "csv": {
+                "type": "string"
+              },
+              "rows": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "csv",
+              "rows"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "vehicles.import.preview.v1",
+          "title": "Check a file of fill-ups before importing",
+          "description": "Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 2000000,
+                "description": "The content of the CSV file."
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one."
+              },
+              "dayFirst": {
+                "type": "boolean",
+                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "adds": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "sample": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": "The first of what would be added"
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What is already here and what does not come along"
+              },
+              "leftOut": {
+                "type": "integer"
+              },
+              "leftReasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "leftRows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "line": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "reason"
+                  ]
+                }
+              },
+              "from": {
+                "type": "string",
+                "description": "The app it came from, like Fuelio, when that is known"
+              },
+              "newName": {
+                "type": "string",
+                "description": "What a new vehicle would be called"
+              },
+              "dayFirst": {
+                "type": "boolean"
+              },
+              "dayExample": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text",
+                  "date"
+                ],
+                "description": "A date that fits both ways, and how it was read"
+              }
+            },
+            "required": [
+              "adds",
+              "message",
+              "sample",
+              "notes",
+              "leftOut",
+              "leftReasons",
+              "leftRows",
+              "newName",
+              "dayFirst"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "vehicles.import.v1",
+          "title": "Import fill-ups and work",
+          "description": "Adds the fill-ups and work of a CSV file from Fuelio, Drivvo or Fuelly, one that Car and bike saved, or a table with a date, an odometer and an amount. Entries that are already here are not added again. Check it first with vehicles.import.preview.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 2000000,
+                "description": "The content of the CSV file."
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one."
+              },
+              "dayFirst": {
+                "type": "boolean",
+                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 500,
+                "description": "The file's name, to show the person."
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "vehicle": {
+                "type": "string"
+              },
+              "added": {
+                "type": "integer"
+              },
+              "alreadyHere": {
+                "type": "integer"
+              },
+              "leftOut": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "undo": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "vehicle",
+              "added",
+              "alreadyHere",
+              "leftOut",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the fill-ups and work in {name} that are not here yet; Undo takes them back"
+          }
+        },
+        {
+          "id": "vehicles.import.undo.v1",
+          "title": "Take back an import",
+          "description": "Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. Entries the person changed since then stay.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The import's id, from vehicles.import.v1 or vehicles.import.last.v1."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "removed",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Removes the entries that import added, except the ones changed since"
+          }
+        },
+        {
+          "id": "vehicles.import.last.v1",
+          "title": "See the last import",
+          "description": "The last file that was imported and can still be taken back, when there is one.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer"
+                  },
+                  "at": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "count",
+                  "at"
+                ]
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         },
         {
           "id": "vehicles.widget.next.v1",
@@ -117399,14 +117722,14 @@
   },
   {
     "packageId": "dev.mini.watchread",
-    "version": "0.1.1",
-    "sha256": "988624c5da1ea94baf938872d1d278fcb8e16fcac56f50b9ee0cc4b44e29553d",
-    "size": 294614,
+    "version": "0.2.0",
+    "sha256": "8d8e3a9879fe18843e85cefa2de09a83c3945868a189eff1287b82909d9257b9",
+    "size": 264429,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.watchread",
       "name": "Watch and read",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -119480,14 +119803,14 @@
   },
   {
     "packageId": "dev.mini.workouts",
-    "version": "0.1.0",
-    "sha256": "4c7eb16652fbaec6ca03c66160f6cc0400e2d5128fec7bd3c7afc98e0dce457e",
-    "size": 306190,
+    "version": "0.2.0",
+    "sha256": "614932a2eb631ecc5f07b773615734f95a5fdc260f84801d79f8c227ec897079",
+    "size": 285708,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.workouts",
       "name": "Workouts",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -122577,6 +122900,326 @@
               "rows",
               "workouts"
             ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "workouts.import.preview.v1",
+          "title": "Check a file of workouts before importing",
+          "description": "Says what importing a file would add, which workouts are already here and which rows are left out and why. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 4000000,
+                "description": "The content of the CSV file."
+              },
+              "dayFirst": {
+                "type": "boolean",
+                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+              },
+              "weightUnit": {
+                "type": "string",
+                "enum": [
+                  "kg",
+                  "lb"
+                ],
+                "description": "What weights are in when the file does not say. Left out, the person's own unit."
+              },
+              "distanceUnit": {
+                "type": "string",
+                "enum": [
+                  "km",
+                  "mi"
+                ],
+                "description": "What distances are in when the file does not say. Left out, the person's own unit."
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "adds": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "sample": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": "The first of what would be added"
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What is already here and what does not come along"
+              },
+              "leftOut": {
+                "type": "integer"
+              },
+              "leftReasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "leftRows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "line": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "reason"
+                  ]
+                }
+              },
+              "from": {
+                "type": "string",
+                "description": "The app it came from, like Strong, when that is known"
+              },
+              "dayFirst": {
+                "type": "boolean"
+              },
+              "dayExample": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text",
+                  "date"
+                ],
+                "description": "A date that fits both ways, and how it was read"
+              },
+              "asksWeight": {
+                "type": "boolean",
+                "description": "True when the file has weights without a unit"
+              },
+              "weightUnit": {
+                "type": "string"
+              },
+              "asksDistance": {
+                "type": "boolean"
+              },
+              "distanceUnit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "adds",
+              "message",
+              "sample",
+              "notes",
+              "leftOut",
+              "leftReasons",
+              "leftRows",
+              "dayFirst",
+              "asksWeight",
+              "weightUnit",
+              "asksDistance",
+              "distanceUnit"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "workouts.import.v1",
+          "title": "Import workouts",
+          "description": "Adds the workouts of a CSV file from Strong, Hevy or FitNotes, one that Workouts saved, or any table with a date, an exercise and numbers. Workouts that are already here are not added again. Check it first with workouts.import.preview.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 4000000,
+                "description": "The content of the CSV file."
+              },
+              "dayFirst": {
+                "type": "boolean",
+                "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+              },
+              "weightUnit": {
+                "type": "string",
+                "enum": [
+                  "kg",
+                  "lb"
+                ],
+                "description": "What weights are in when the file does not say. Left out, the person's own unit."
+              },
+              "distanceUnit": {
+                "type": "string",
+                "enum": [
+                  "km",
+                  "mi"
+                ],
+                "description": "What distances are in when the file does not say. Left out, the person's own unit."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The file's name, to show the person."
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "added": {
+                "type": "integer"
+              },
+              "alreadyHere": {
+                "type": "integer"
+              },
+              "leftOut": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "undo": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "added",
+              "alreadyHere",
+              "leftOut",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the workouts in {name} that are not here yet; Undo takes them back"
+          }
+        },
+        {
+          "id": "workouts.import.undo.v1",
+          "title": "Take back an import",
+          "description": "Removes the workouts one import added, and the exercises it brought that nothing else uses. Workouts the person changed since then stay.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The import's id, from workouts.import.v1 or workouts.import.last.v1."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "removed",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Removes the workouts that import added, except the ones changed since"
+          }
+        },
+        {
+          "id": "workouts.import.last.v1",
+          "title": "See the last import",
+          "description": "The last file that was imported and can still be taken back, when there is one.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "last": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer"
+                  },
+                  "at": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "count",
+                  "at"
+                ]
+              }
+            }
           },
           "sideEffect": "none",
           "handler": "worker"
