@@ -235,10 +235,31 @@ describe("platform worker", () => {
       const { c, calls } = timer(kept(AT));
       expect(await run("platform.reminder.fire.v1", { id: "mum" }, c)).toEqual({ shown: true });
       expect(calls.slice(1)).toEqual([
-        { capability: "notify", op: "toast", args: { text: "Reminder: Call mum" } },
         { capability: "schedule", op: "remove", args: { id: "reminder-mum" } },
+        { capability: "notify", op: "toast", args: { text: "Reminder: Call mum" } },
         { capability: "storage.kv", op: "delete", args: { key: "reminder:mum" } },
       ]);
+    });
+    it("a window that counted it down shows it at its moment, and whoever takes it off is the only one to show it", async () => {
+      vi.setSystemTime(AT);
+      const first = ctx({ ...kept(AT), "schedule/remove": () => ({ removed: true }) }), second = ctx({ ...kept(AT), "schedule/remove": () => ({ removed: false }) });
+      expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, first.c)).toEqual({ shown: true });
+      expect(first.calls.map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "schedule/remove", "notify/toast", "storage.kv/delete"]);
+      expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, second.c)).toEqual({ shown: false });
+      expect(second.calls.map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "schedule/remove"]);
+    });
+    it("a window that asks too early, or for one that repeats, changes nothing", async () => {
+      const early = ctx(kept(AT)), repeats = ctx({ "storage.kv/get": () => ({ value: { text: "Drink water" } }) });
+      expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, early.c)).toEqual({ shown: false });
+      expect(await run("platform.reminder.fire.v1", { id: "mum", due: true }, repeats.c)).toEqual({ shown: false });
+      expect([...early.calls, ...repeats.calls].map((x) => `${x.capability}/${x.op}`)).toEqual(["storage.kv/get", "storage.kv/get"]);
+    });
+    it("is kept for another try when the message could not be shown", async () => {
+      vi.setSystemTime(AT + 2_000);
+      const { c, calls } = timer({ ...kept(AT), "schedule/remove": () => ({ removed: true }), "notify/toast": () => { throw new Error("no"); } });
+      await expect(run("platform.reminder.fire.v1", { id: "mum" }, c)).rejects.toThrow("no");
+      expect(calls.at(-1)).toMatchObject({ capability: "schedule", op: "set", args: { every: 1 } });
+      expect(calls.some((x) => x.op === "delete")).toBe(false);
     });
     it("reaches a day further than the timer goes in steps, showing nothing on the way", async () => {
       const far = NOW + 10 * 86_400_000;

@@ -63,6 +63,7 @@ export function EntryForm({ desk, entry, onClose }: { desk: Desk; entry: EntryOu
             <TextArea label="Note" value={note} onInput={setNote} rows={2} maxLength={NOTE_MAX} />
           </div>
         </Disclosure>
+        {entry.addedBy && <p class="written-by muted">{`Written here by ${entry.addedBy}. Once you change the amount, the day or the words, it is yours: ${entry.addedBy === "another app" ? "the app" : entry.addedBy} leaves it alone.`}</p>}
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>

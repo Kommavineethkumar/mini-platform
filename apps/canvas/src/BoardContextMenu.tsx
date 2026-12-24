@@ -11,6 +11,7 @@ import { KIND_NAME } from "./kinds";
 import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
+import { TIDY_UP_KEY } from "./Tidy";
 import { ToolIcon } from "./toolIcons";
 
 /** One row: its words, the key that does the same, and what it does. */
@@ -31,6 +32,8 @@ export interface ContextActs {
   paste(): void;
   duplicate(): void;
   order(side: OrderSide): void;
+  /** Put the selected shapes in even rows. */
+  tidyUp(): void;
   copyLink(): void;
   remove(): void;
   zoomToSelection(): void;
@@ -62,7 +65,7 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * `task` (MakeTask.tsx) makes the shape's task on the team's Board or opens it. It takes the place of Copy link, which the toolbar
  * shows too and which waits behind "More…" then, so the menu keeps its ten rows.
  */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
@@ -84,8 +87,9 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     { label: "Bring forward", keys: "Shift+]", run: () => a.order("forward") },
     { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
   ];
+  const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
   return { more: [...(o.task ? [link] : []), ...steps, ...change, ...around, ...off, ...same, zoom], groups: [
-    only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : [],
+    only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
       copy,
