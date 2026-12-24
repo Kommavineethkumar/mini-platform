@@ -1,17 +1,31 @@
 // A remote-environment window keeps its device-local layout and follow-host-apps choice under the stable environment id,
 // not under the Relay session id (which changes on every launch). A browser over Relay keeps the session id.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
 let responses: Record<string, unknown> = {};
 const mem = new Map<string, string>();
 const win: Record<string, unknown> = { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } };
 
-beforeEach(() => {
+/** What a module needs to find as it loads. */
+function stubBrowser(): void {
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {} }, addEventListener() {}, visibilityState: "visible" });
+}
+
+// The first load of the shell's modules is slow on a busy computer. It happens here, once, so that it does not count
+// against the first test's five seconds; each test still loads them afresh.
+beforeAll(async () => {
+  stubBrowser();
+  vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "[]" }));
+  await import("./store");
+  await import("./sidebar");
+}, 60_000);
+
+beforeEach(() => {
+  stubBrowser();
   vi.useFakeTimers();
   vi.resetModules();
   calls.length = 0;
