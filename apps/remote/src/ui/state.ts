@@ -84,6 +84,8 @@ export interface SheetRequest {
   preset?: Record<string, unknown>;
   confirm?: string | null;
   key: string;
+  /** Called once the action ran and it went well, never while it waits for a yes. */
+  onDone?: () => void;
 }
 
 export interface Notice { text: string; kind: "ok" | "err" | "info" }
