@@ -1086,7 +1086,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   }
   // A skill with a stop holds the run from its start, or from when it is steered in (`applySteers`); a resumed run keeps the hold.
   const holdFor = (skill: string | undefined) => {
-    if (!skill || conv!.bot) return;
+    if (!skill || conv?.bot) return;
     run.heldBySkill = skill;
     opts.hooks = holdForStops(skill, opts.hooks);
   };
@@ -1807,9 +1807,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (run.todo) conv!.todo = run.todo;
     // A skill's steps belong to the run that followed them. They stay with the chat only while one
     // of its stops still has to hold (`keepSkillPlan`).
-    if (executingPlan?.skill && conv!.activePlan?.id === executingPlan.id) {
+    if (executingPlan?.skill && conv?.activePlan?.id === executingPlan.id) {
       if (untouched(executingPlan)) delete run.plan;
-      if (!keepSkillPlan(executingPlan, status === "done")) delete conv!.activePlan;
+      if (!keepSkillPlan(executingPlan, status === "done")) delete conv.activePlan;
     }
     if (board?.on) {
       // The board's last picture: the flow as it ended, drawn before the run is saved as finished.
