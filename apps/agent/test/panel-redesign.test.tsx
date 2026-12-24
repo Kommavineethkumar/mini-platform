@@ -568,7 +568,7 @@ describe("the panel's transcript, drawn", () => {
     // Nothing chosen: the same plain words as in the full view.
     vi.spyOn(c, "followUpDefault").mockReturnValue("ask");
     await act(() => c.set({ newChatKey: c.state.newChatKey }));
-    expect(one<HTMLTextAreaElement>("#ag-input").placeholder).toBe("Add something, or ask the next thing");
+    expect(one<HTMLTextAreaElement>("#ag-input").placeholder).toBe("Message while it works");
   });
 });
 
