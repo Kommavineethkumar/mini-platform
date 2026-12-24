@@ -1,19 +1,22 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
+import type { SiteScope } from "./siteSearch";
 import type { Bookmark, HistoryEntry, SearchChoice, Tab } from "./types";
 import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, unicodeHost, urlKey } from "./url";
 
-export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask";
+export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site";
 export interface Suggestion {
   kind: SuggestKind;
   title: string;
   url: string;
-  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search Google" (the engine's name), "Go", "Ask Mini" */
+  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search Google" (the engine's name), "Go", "Ask Mini", "Press Tab" */
   label: string;
   /** Secondary text after the title (host, folder, time) */
   sub?: string;
   score: number;
   top?: boolean;
   tabId?: string;
+  /** On a "site" row: picking it keeps the field open and searches this site (core/siteSearch.ts). */
+  site?: SiteScope;
 }
 
 export interface SuggestInput {
@@ -358,7 +361,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
  * completed address text (host/path); otherwise null.
  */
 export function completion(query: string, top: Suggestion | undefined): string | null {
-  if (!top || top.kind === "search") return null;
+  if (!top || top.kind === "search" || top.kind === "site") return null;
   const q = query.trim().toLowerCase();
   if (!q || /\s/.test(q)) return null;
   const shown = displayUrl(top.url);
