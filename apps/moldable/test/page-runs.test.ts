@@ -13,7 +13,7 @@ const SECRET = `ghp_${"a1B2".repeat(9)}`;
 const run = (over: Partial<PageRun> = {}): PageRun => ({ mark: "m", scripts: 3, failed: [], stopped: 0, examples: 0, passed: 0, ...over });
 const failing = (...errors: string[]): Partial<PageRun> => ({ stopped: errors.length, failed: errors.map((error, i) => ({ part: `s_${i}`, n: i + 1, error })) });
 const sent = (over: Partial<PageRun> = {}, by = "Kim"): RunEntry => ({ ...runEntry(run(over)), by });
-const entry = (value: unknown, { person = "usr_kim", by = person, at = 1, page = "w_1" } = {}) => ({ id: runKey(person, page), value, by, at });
+const entry = (value: unknown, { person = "usr_kim", by = person, at = 1, page = "w_1" }: { person?: string; by?: string; at?: number; page?: string } = {}) => ({ id: runKey(person, page), value, by, at });
 
 describe("paths", () => {
   it("are cut to the name at their end, and nothing else is", () => {
