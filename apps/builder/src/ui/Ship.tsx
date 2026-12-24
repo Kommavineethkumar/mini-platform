@@ -5,6 +5,7 @@ import { zipFiles } from "../core/zip";
 import { canExport, validateDraft } from "../core/validate";
 import type { Draft, Issue } from "../core/types";
 import { base64, installPackage } from "../core/package";
+import { rowOf } from "../core/sideRows";
 import { CopyButton } from "./CopyButton";
 import { DownloadToast, useDownload } from "./useDownload";
 import { FirstLookEditor } from "./FirstLook";
@@ -165,7 +166,7 @@ function LocalInstall({ draft, ok, busy, fsState, onDownload, onError }: { draft
   useEffect(() => { setSent(false); }, [draft.projectId, draft.id]);
   const inMini = fsState !== "standalone";
   const install = () => {
-    try { parent.postMessage({ type: "mini.builder.install", name: draft.name, base64: base64(installPackage(draft)) }, "*"); setSent(true); }
+    try { parent.postMessage({ type: "mini.builder.install", name: draft.name, base64: base64(installPackage(draft)), ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }, "*"); setSent(true); }
     catch (e) { onError(String(e)); }
   };
   return (

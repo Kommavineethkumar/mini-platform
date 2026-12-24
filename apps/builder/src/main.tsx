@@ -1,4 +1,4 @@
-import { inShell, watchProjectHere, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
+import { inShell, keepInProject, watchProjectHere, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
 import { mini, workFeedbackSource, workHereSource, type MiniLink, type MiniShared } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
@@ -208,7 +208,8 @@ async function boot() {
         credits: { get: () => mini.kv.get(TOGETHER_CREDITS_KEY), set: (v: unknown) => mini.kv.set(TOGETHER_CREDITS_KEY, v) },
       },
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
-      install: (name: string, base64: string, how?: { appId?: string; naming?: true }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
+      install: (name: string, base64: string, how?: { appId?: string; naming?: true; row?: string }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
+      keepInProject,
       installed: installedApps,
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },

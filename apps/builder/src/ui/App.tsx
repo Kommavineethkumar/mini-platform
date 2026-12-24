@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop, markActed } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useProjectHere, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop, markActed } from "@mini/kit";
 import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
 import { manifestJson, slugify } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -88,6 +88,8 @@ import { askedArrival } from "../core/draftCreate";
 import {
   APP_NAME, addSeen, changeAppParam, handoffId, nameAppParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
+import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
+import { rowOf } from "../core/sideRows";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
@@ -276,7 +278,9 @@ export interface Host extends TeamHost {
   /** Open another view of Builder in Mini, so a build here goes on. Absent outside Mini. */
   another?: (params: Record<string, unknown>) => void;
   /** Send an app package (base64) to Mini's own install review, the shell's, never one Builder draws. Absent outside Mini. */
-  install?: (name: string, base64: string, how?: { appId?: string; naming?: true }) => void;
+  install?: (name: string, base64: string, how?: { appId?: string; naming?: true; /** The app's row in the sidebar, for the projects that hold it. */ row?: string }) => void;
+  /** Projects (Labs): an app made here goes in a project: the one named, or the one the person is in. Absent outside Mini. */
+  keepInProject?: (row: string, project?: string) => void;
   /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
   installed?: () => Promise<InstalledApp[]>;
   /** Hands the app to Mini's Share window, which asks who gets it. Absent outside Mini. */
@@ -349,6 +353,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
   const [newChat, setNewChat] = useState<{ id: string; project?: string } | null>(null);
   const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
+  // Projects (Labs): the project the next app is for, from a press in it, else the one Mini says the person is in. The note by the box can
+  // be dismissed for one app. What the project is for waits by the new app's id until its first version is kept.
+  const [startedFor, setStartedFor] = useState<ForProject | null>(null);
+  const [notHere, setNotHere] = useState(false);
+  const projectHere = useProjectHere();
+  useEffect(() => { setNotHere(false); }, [projectHere?.name, projectHere?.color]);
+  const backgrounds = useRef(new Map<string, string>());
   const runCtl = useRef<AbortController | null>(null);
   const answer = useRef<((ok: boolean) => void) | null>(null);
   const [stageData, setStageData] = useState<StageData>("empty");
@@ -963,6 +974,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ask,
         // App notes (Labs): the person's own lines for this app go below the ask; off, nothing is added.
         ...(notesLab && base.notes?.length ? { appNotes: base.notes } : {}),
+        ...(!base.app && base.projectId && backgrounds.current.has(base.projectId) ? { background: backgrounds.current.get(base.projectId) } : {}),
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
@@ -1043,6 +1055,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         outcome.current = "unsent";
         asked = true;
       } else if (result.committed) {
+        if (base.projectId) backgrounds.current.delete(base.projectId);
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
         const lit = pointedPaths(ask);
         if (lit.length > 0) {
@@ -1108,7 +1121,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     }
   };
   // An ask from Start makes a new project, so whatever was open stays as it was, saved first.
-  const startApp = async (ask: string, ctl = new AbortController(), into?: string) => {
+  const startApp = async (ask: string, ctl = new AbortController(), into?: string, madeFor?: Partial<ForProject>) => {
     if (runCtl.current !== ctl) runCtl.current?.abort();
     runCtl.current = ctl;
     const chat = `new-${Date.now()}`;
@@ -1126,6 +1139,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       // The words stay with an agent's draft until it is built, so a build that came to nothing can be started again from Start.
       const fresh = into ? { ...empty, asked: ask } : empty;
       if (into) await host.store.save(fresh);
+      // Said as soon as the app is kept, not when it is built: by then the person may be in another project.
+      if (madeFor && fresh.projectId) {
+        host.keepInProject?.(rowOf(fresh.projectId), madeFor.id);
+        const background = madeFor.about && projectBackground({ name: madeFor.name ?? "", about: madeFor.about });
+        if (background) backgrounds.current.set(fresh.projectId, background);
+      }
       // Trail (Labs): the new app keeps the path its words came by. Kept on this device; the app is made either way.
       const trail = pendingTrail.current;
       pendingTrail.current = null;
@@ -1553,7 +1572,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const handedIn = useRef(new Set<string>());
   onParams.current = async (params: unknown) => {
     // The view another Builder that is building asked for (ui/useSideRows.ts): Start, with nothing made until the person asks.
-    if (startParam(params)) { if (host.model && !runCtl.current) toStart(); return; }
+    if (startParam(params)) {
+      if (!host.model) return;
+      const project = forProjectParam(params);
+      if (runCtl.current) { if (project) host.another?.({ start: true, forProject: project }); return; }
+      setStartedFor(project);
+      setNotHere(false);
+      if (project) setTeamKey(null);
+      toStart();
+      return;
+    }
     // Mini's own menu for an installed app: Name and icon. An app that is not kept here has nothing to change it with.
     const asked = nameAppParam(params);
     if (asked) {
@@ -1969,6 +1997,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   if (atStart) {
     const view = host.openView;
+    // One note by the box at a time: words from another app win, and then no project goes with them.
+    const madeFor: Partial<ForProject> & { name: string; color: string } | null = arrival && !arrival.quiet ? null : startedFor ?? (notHere ? null : projectHere);
     return (
       <div ref={screenRef} class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={startKey} initial={arrival?.prefill ?? host.prefill}
@@ -1981,6 +2011,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             // The words stay in the box; only the note goes. What is made from them then is a new app, as from any words typed here.
             onDismiss: () => setArrival((a) => a && { ...a, quiet: true, project: undefined, asked: undefined }),
           } : undefined}
+          {...(madeFor ? { forProject: {
+            name: madeFor.name, color: madeFor.color, ...(startedFor?.about ? { about: startedFor.about, onLeaveOut: () => setStartedFor((p) => { if (!p) return p; const { about: _about, ...rest } = p; return rest; }) } : {}),
+            onDismiss: () => { setStartedFor(null); setNotHere(true); },
+          } } : {})}
           {...(trailLab && arrival?.screen ? { sketch: <ArrivedSketch screen={arrival.screen} /> } : {})}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
           onSend={async (ask) => {
@@ -1998,7 +2032,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ...(arrival.review ? { review: arrival.review } : {}),
             } : null;
             pendingAsked.current = arrival?.asked ?? null;
-            const into = arrival?.project; setArrival(null); void startApp(ask, undefined, into);
+            const into = arrival?.project; setArrival(null); setStartedFor(null); setNotHere(false);
+            void startApp(ask, undefined, into, madeFor ? { name: madeFor.name, ...(startedFor ? { id: startedFor.id, ...(startedFor.about ? { about: startedFor.about } : {}) } : {}) } : undefined);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
@@ -2049,7 +2084,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
-            install={host.install} installed={host.installed} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
+            install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
             onOut={(version, to) => { void keepOut(draft.id, version, to); }} onName={() => { void naming.open(); }}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}

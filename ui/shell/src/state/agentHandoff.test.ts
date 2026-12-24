@@ -82,3 +82,13 @@ describe("someone's details sent to People are used once", () => {
     expect(restingParams("dev.mini.notes", text)).toBe(text);
   });
 });
+
+describe("a project a new app is for", () => {
+  it("is not kept with Builder's pane, and a start later does not open a new app again", () => {
+    const BUILDER = "dev.mini.builder", sent = { start: true, forProject: { id: "pj_aaaaaaaa", name: "Trip", color: "#0a84ff", about: "Private words" } };
+    expect(withoutHandoff(BUILDER, sent)).toBeUndefined();
+    expect(restingParams(BUILDER, sent)).toBeUndefined();
+    const plain = { start: true };
+    expect(withoutHandoff(BUILDER, plain)).toBe(plain);
+  });
+});

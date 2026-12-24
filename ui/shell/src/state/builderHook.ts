@@ -117,11 +117,13 @@ function openMade(appId: string, params: Record<string, string>): boolean {
   void switchContext(home).then(() => { if (sameContext(home, activeContext.peek())) openInBuilder(params); });
   return true;
 }
+/** A new app for a project (docs/design/projects.md): Start, with the project named by the box. A Builder that is building opens another view of itself. */
+export const startInBuilder = (forProject: { id: string; name: string; color: string; about?: string }): boolean => builderInstalled() && openInBuilder({ start: true, forProject });
 /**
  * The Builder that is on screen takes it, so there are not two of them on one app. Without this, a view that fills the window is
  * opened anew each time. One that is out of sight is brought back by `openView` itself.
  */
-function openInBuilder(params: Record<string, string>): boolean {
+function openInBuilder(params: Record<string, unknown>): boolean {
   const open = layout.peek().items.filter((i) => i.appId === BUILDER_APP);
   const at = open.find((i) => i.id === focusedId.peek()) ?? open[0];
   return openView({ appId: BUILDER_APP, params, ...(at ? { instance: at.id, viewId: at.viewId } : {}) }) !== null;
@@ -146,7 +148,7 @@ export function openAgentToBuild(): boolean {
 }
 
 /** The Builder can request the shell's normal install review, never grant itself permissions. */
-export const builderInstallRequest = signal<{name:string;base64:string;naming?:true}|null>(null);
+export const builderInstallRequest = signal<{name:string;base64:string;naming?:true;/** The app's row in Builder (`app:<id>`), for the projects that hold it. */row?:string}|null>(null);
 const APP_ID = /^[a-z0-9.-]{3,100}$/;
 /** Tells the open Builder where a version of its app went, so it can say which one people have. Never to whom. */
 export function tellBuilderSent(appId: string, version: string, to: "shared" | "file"): void {
@@ -193,5 +195,5 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
   if (value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string" || value.base64.length>8*1024*1024) return;
   if (!fromBuilderFrame(event.source)) return;
   if ("appId" in value) noteHome(value.appId);
-  builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64,...("naming" in value&&value.naming===true?{naming:true as const}:{})};
+  builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64,...("naming" in value&&value.naming===true?{naming:true as const}:{}),...("row" in value&&typeof value.row==="string"&&/^app:[\w.:-]{1,120}$/.test(value.row)?{row:value.row}:{})};
 });
