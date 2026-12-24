@@ -7,7 +7,9 @@ import { askProblem, type GlanceAskTo } from "../../state/glanceChat";
 import { GLANCE_PASTE_LONG, glanceFilesFit } from "../../state/glanceFiles";
 import { sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
-import { ATTACH_WORDS, type Attachment, attachCopied, attachPicture, attachText, picturesIn } from "./attach";
+import { openPictureSettings, pictureAnswer } from "../../state/screenPicture";
+import { AddMenu } from "./AddMenu";
+import { ATTACH_WORDS, type Attachment, attachCopied, attachPicture, attachScreen, attachText, picturesIn } from "./attach";
 
 export const ASK_MODES: Record<GlanceAskTo, { label: string; icon: string; hint: string; send: string }> = {
   agent: { label: "Chat", icon: "agent", hint: "Message Mini", send: "Send to Mini" },
@@ -71,6 +73,16 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, busy
       inputRef.current?.focus();
     }
   };
+  // A picture of the screen came back, or the system said no. Taken once, by whichever view of the window is up.
+  const [unseen, setUnseen] = useState(false);
+  const answer = pictureAnswer.value;
+  useEffect(() => {
+    if (!answer || !canAttach) return;
+    pictureAnswer.value = null;
+    setUnseen(!answer.ok && answer.reason === "not_allowed");
+    if (answer.ok) void add(() => attachScreen(answer.blob));
+    else if (answer.reason !== "not_allowed") setError(answer.reason === "too_large" ? ATTACH_WORDS.big : ATTACH_WORDS.screen);
+  }, [answer, canAttach]);
   const can = !!text.trim() && !reading && !problem && !busy;
   // The box grows with its words, up to a few lines, then scrolls.
   useEffect(() => {
@@ -112,8 +124,8 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, busy
       {chat && files.length > 0 && (
         <ul class="mb-files" aria-label="Sent with your message">
           {files.map((f) => (
-            <li class="mb-file" key={f.id}>
-              {f.src ? <img src={f.src} alt="" /> : <Icon name="copy" size={14} />}
+            <li class="mb-file" key={f.id} data-look={f.look ? "" : undefined}>
+              {f.src ? <img src={f.src} alt={f.look ? "The picture that goes with your message" : ""} /> : <Icon name="copy" size={14} />}
               <span class="mb-file-t">{f.file.name}</span>
               {f.note && <span class="mb-file-s num">{f.note}</span>}
               <IconButton icon="x" label={`Remove ${f.file.name}`} onClick={() => { onFiles((now) => now.filter((x) => x.id !== f.id)); inputRef.current?.focus(); }} />
@@ -156,13 +168,20 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, busy
           </div>
         )}
         <span class="mb-ask-gap" />
-        {chat && <IconButton icon="copy" label="Add what you copied" disabled={reading} onClick={() => { void add(() => attachCopied()); }} />}
+        {chat && <AddMenu disabled={reading} onCopied={() => { void add(() => attachCopied()); }} />}
         {voice && onVoice && <IconButton icon="mic" label="Start voice" onClick={onVoice} />}
         {held && <><span class="mb-held" role="status">Sends when Mini is done</span>{nowToo && <Button size="sm" kind="ghost" title="Mini takes it into account in what it is doing now" onClick={() => { void sendNow(); }}>Send now</Button>}</>}
         {busy && hold
           ? <button type="submit" class="mb-send" disabled={!text.trim() || !!problem} aria-pressed={held} aria-label="Send when Mini is done" title="Send when Mini is done"><Icon name={held ? "clock" : "send"} size={15} /></button>
           : <button type="submit" class="mb-send" disabled={!can} aria-label={bot ? "Send" : m.send} title={bot ? "Send" : m.send}><Icon name="send" size={15} /></button>}
       </div>
+      {unseen && (
+        <div class="mb-unseen" role="alert">
+          <span class="t">Mini may not see your screen yet. Turn on Mini in System Settings, then quit Mini and open it again.</span>
+          <Button size="sm" onClick={openPictureSettings}>Open System Settings</Button>
+          <IconButton icon="x" label="Dismiss" onClick={() => { setUnseen(false); inputRef.current?.focus(); }} />
+        </div>
+      )}
       {(problem || error) && <div class="mb-err" role="alert">{problem || error}</div>}
     </form>
   );

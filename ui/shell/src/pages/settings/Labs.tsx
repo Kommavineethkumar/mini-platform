@@ -8,6 +8,7 @@ import { Button, Chip, EmptyPanel, Field, Icon, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
 import { apps, boot, readSetting } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
@@ -311,7 +312,7 @@ export function Labs(props: PageProps) {
           if (was && !el.open) el.scrollIntoView?.({ block: "nearest" });
         }}>
         <summary>{lead(g)}<span class="lab-name">{g.name}</span><span class="lab-count num">{newHere ? `${newHere} new · ` : ""}{on ? `${on} of ${g.labs.length} on` : g.labs.length === 1 ? "1 switch" : `${g.labs.length} switches`}</span></summary>
-        <div class="lab-rows">{g.labs.map((l) => row(l))}</div>
+        <div class="lab-rows">{labShelves(g.place, g.labs).map((s) => <Fragment key={s.name ?? ""}>{s.name && <h4 class="lab-shelf">{s.name}</h4>}{s.labs.map((l) => row(l))}</Fragment>)}</div>
       </details>
     );
   };

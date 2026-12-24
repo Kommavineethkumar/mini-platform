@@ -53,12 +53,19 @@ describe("the end of a line", () => {
     ["due Fri", ["due Fri", null, null]],
     ["@Ana", ["@Ana", null, null]],
     ["Residue 5 Mar", ["Residue 5 Mar", null, null]],
+    ["Support rota (24/7)", ["Support rota (24/7)", null, null]],
+    ["Move the data (2/2)", ["Move the data (2/2)", null, null]],
+    ["Update TypeScript, 5.9", ["Update TypeScript, 5.9", null, null]],
+    ["Cut the load time by 1.5", ["Cut the load time by 1.5", null, null]],
+    ["Send the slides, 13.3.", ["Send the slides", null, "2026-03-13"]],
+    ["Send the slides due 13/3", ["Send the slides", null, "2026-03-13"]],
   ])("reads %s", (line, want) => { expect(read(line)).toEqual(want); });
 
   it("says why a name or a date stays in the title", () => {
     expect([one("Call @bob").title, one("Call @bob").hint]).toEqual(["Call @bob", "Nobody on this board is called “bob”, so it stays in the title."]);
     expect(one("Call @Jo").hint).toBe("More than one person here is called “Jo”, so it stays in the title.");
     expect(one("Call due 5/3").hint).toBe("“5/3” could be two dates, so it stays in the title.");
+    expect(one("Cover, 24/7").hint).toBe("“24/7” may not be a date, so it stays in the title. Write “due” before it if it is.");
     expect(read("Call @Jo Lee")).toEqual(["Call", "jo2", null]);
   });
 
@@ -89,4 +96,7 @@ it("keeps a line that is too long for a title in the notes", () => {
   const r = one(`- ${long}`);
   expect(r.title.length).toBeLessThanOrEqual(LIST_TITLE_MAX);
   expect([r.title.endsWith("word…"), r.notes, r.hint]).toEqual([true, long, "A long line: the task’s notes keep all of it."]);
+  // a new title does not cost the rest of the line when it goes back to the text
+  const back = one(rowLine({ ...r, title: "Write it up" }, r));
+  expect([back.title.startsWith("Write it up: Write word"), back.notes]).toEqual([true, `Write it up: ${long}`]);
 });
