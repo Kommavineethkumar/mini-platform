@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
-import { entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, siteLabel, strength, visibleFilters, type Item } from "../src/core";
+import { alphabets, entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, siteLabel, siteUrl, strength, visibleFilters, type Item } from "../src/core";
 
 Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
 const items: Item[] = [
@@ -43,6 +43,22 @@ describe("generator", () => {
     expect(generatePassword(12, [])).toBe("");
     expect(new Set(groups.digits).size).toBe(10);
   });
+  it("always holds one of each chosen kind, so a site that asks for a number and a symbol takes it", () => {
+    for (let i = 0; i < 200; i++) {
+      const password = generatePassword(8, ["lower", "upper", "digits", "symbols"]);
+      expect(password).toHaveLength(8);
+      for (const kind of alphabets(["lower", "upper", "digits", "symbols"])) expect([...password].some(c => kind.includes(c)), password).toBe(true);
+    }
+    expect(generatePassword(2, ["lower", "upper", "digits"])).toHaveLength(2);
+  });
+  it("can leave out characters that look alike", () => {
+    expect(alphabets(["lower", "upper", "digits"], true).map(a => a.length)).toEqual([24, 24, 8]);
+    expect(generatePassword(400, ["lower", "upper", "digits"], true)).not.toMatch(/[lI1Oo0]/);
+  });
+  it("can add capitals and a number to a passphrase", () => {
+    expect(generatePassphrase(4, true)).toMatch(/^([A-Z][a-z]+-){4}\d$/);
+    expect(generatePassphrase(0, true)).toBe("");
+  });
   it("generates the requested number of independent words", () => {
     expect(generatePassphrase(6).split("-")).toHaveLength(6);
     expect(generatePassphrase(0)).toBe("");
@@ -66,6 +82,17 @@ describe("noMatchTitle", () => {
     expect(noMatchTitle("bank", "Logins")).toBe("No logins match “bank”");
     expect(noMatchTitle("", "2FA")).toBe("No 2FA items here");
     expect(noMatchTitle("", "")).toBe("No matches found");
+  });
+});
+
+describe("siteUrl", () => {
+  it("is the web page a site opens, with https for a bare domain", () => {
+    expect(siteUrl("https://github.com/login")).toBe("https://github.com/login");
+    expect(siteUrl(" github.com ")).toBe("https://github.com/");
+    expect(siteUrl("localhost:3000")).toBe("https://localhost:3000/");
+  });
+  it("is nothing for what is not a web page, or an address that carries a sign-in", () => {
+    for (const site of [undefined, "", "My bank", "javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "https://ana:secret@example.com"]) expect(siteUrl(site), String(site)).toBeNull();
   });
 });
 

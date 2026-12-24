@@ -13,12 +13,14 @@ const mock = vi.hoisted(() => ({
   totp: vi.fn(),
   listStatus: vi.fn(),
   setTitle: vi.fn(),
+  send: vi.fn(),
   handlers: {} as Record<string, (value?: unknown) => void>,
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: () => Promise.resolve(),
   on: (name: string, cb: (value?: unknown) => void) => { mock.handlers[name] = cb; return () => {}; },
   ui: { setTitle: (...args: unknown[]) => mock.setTitle(...args) },
+  intents: { send: (...args: unknown[]) => mock.send(...args) },
   vault: {
     listStatus: (...args: unknown[]) => mock.listStatus(...args),
     create: (...args: unknown[]) => mock.create(...args),
@@ -243,6 +245,35 @@ it("prefills a new login password from the generator studio", async () => {
   await act(async () => press("New item"));
   await act(async () => button("Suggest password")?.click());
   expect(input("Password").value).toBe(generated);
+});
+
+it("opens an item's site with its address alone, and says so when nothing could open it", async () => {
+  mock.items = [{ id: "v1", name: "Work", kind: "login", site: "github.com", username: "ana", hasTotp: false }, { id: "v2", name: "Router", kind: "login", site: "the box in the hall", hasTotp: false }];
+  mock.send.mockResolvedValueOnce({ ok: true, handler: "dev.mini.browser" }).mockRejectedValueOnce(new Error("no"));
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => host.querySelectorAll<HTMLButtonElement>(".item")[0]!.click());
+  await act(async () => clickOn('[aria-label="Open github.com"]')); await flush();
+  expect(mock.send).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "https://github.com/" } });
+  expect(host.textContent).not.toContain("Could not open the site");
+  await act(async () => clickOn('[aria-label="Open github.com"]')); await flush();
+  expect(host.textContent).toContain("Could not open the site from here.");
+  await act(async () => host.querySelectorAll<HTMLButtonElement>(".item")[1]!.click());
+  expect(host.querySelector('[title="Open site"]')).toBeNull();
+});
+
+it("leaves look-alikes out, or adds capitals and a number, when asked", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => clickOn("#vault-gen-btn"));
+  const option = (text: string) => found(text, [...host.querySelectorAll<HTMLLabelElement>(".gen-option")].find(l => l.textContent?.startsWith(text))).querySelector("input")!;
+  const shown = () => found("secret", host.querySelector<HTMLInputElement>('[aria-label="Generated secret"]')).value;
+  await act(async () => option("Leave out look-alikes").click());
+  expect(host.querySelector("#vault-gen-chars-btn")?.textContent).toContain("All types, no look-alikes");
+  await act(async () => clickOn('[aria-label="Reveal generated secret"]'));
+  expect(shown()).toMatch(/^[^lI1Oo0]{20}$/);
+  await act(async () => press("Passphrase"));
+  await act(async () => option("Add capitals and a number").click());
+  await act(async () => clickOn('[aria-label="Reveal generated secret"]'));
+  expect(shown()).toMatch(/^([A-Z][a-z]+-){6}\d$/);
 });
 
 it("masks the generated secret again after 15 seconds", async () => {
