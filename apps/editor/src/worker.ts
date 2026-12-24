@@ -1,5 +1,6 @@
 // Headless file access for agents, the CLI and other apps. Everything goes through host.fs, which confines paths to the workspace.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { type CommentList, listComments } from "./comments/agentList";
 import { actionPath } from "./openPath";
 import { relPath, toHostPath } from "./paths";
 import { isNoWorkspaceError, projectWidget, recentWidget, scanChanged, type FsListEntry } from "./widgets";
@@ -20,6 +21,7 @@ export type EditorActions = {
   "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean; kinFrom?: string; expectedSha256?: string }; output: { path: string; bytes: number; undo?: EditorUndo } };
   "editor.write.undo.v1": { input: { id: string; path: string; writtenHash: string }; output: { path: string; bytes: number; restored: true; undo?: EditorUndo } };
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
+  "editor.comments.list.v1": { input: { path?: string } | undefined; output: CommentList };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
   "editor.widget.recent.v1": { input: Record<string, never>; output: ReturnType<typeof recentWidget> };
   "editor.widget.changes.v1": { input: Record<string, never>; output: WidgetData };
@@ -238,6 +240,13 @@ export default defineWorker<EditorActions>({
     if (!s) return { workspace, files: [] };
     const order = s.active ? [s.active, ...s.paths.filter((p) => p !== s.active)] : s.paths;
     return { workspace, files: order.map((p) => (p === s.active ? { path: p, active: true, ...(s.line ? { line: s.line } : {}) } : { path: p })) };
+  },
+
+  /** The open comments teammates left on lines (Labs, `labsComments`), of one file or of all: what this device already has of them. */
+  async "editor.comments.list.v1"(input, ctx) {
+    const path = input?.path === undefined ? undefined : await actionPath(input.path, (p) => ctx.cap("host.fs", "stat", { path: p }));
+    if (path === "") throw new Error('"path" must name a file, not the workspace root');
+    return listComments(ctx, path);
   },
 
   /** The "Project" widget: the workspace folder, the line edited last and the files changed in it lately, from a bounded walk through host.fs. */

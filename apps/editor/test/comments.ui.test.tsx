@@ -903,7 +903,7 @@ describe("naming a teammate", () => {
     await typeAt(box("Your reply"), "@sa");
     await act(async () => { root.querySelector(".ed-cm-pick")?.dispatchEvent(new Event("pointerdown", { bubbles: true, cancelable: true })); });
     await press(button("Reply"));
-    await until(() => expect(room().sent.findLast((x) => x.op === "set")?.value).toMatchObject({ t: "reply", text: "@Sam Reyes", people: [SAM] }));
+    await until(() => expect(room().sent.filter((x) => x.op === "set").at(-1)?.value).toMatchObject({ t: "reply", text: "@Sam Reyes", people: [SAM] }));
   });
   it("still offers those in the comments without the Board", async () => {
     wrote("w:ws-a", "plan.txt", 2, "Hello");
