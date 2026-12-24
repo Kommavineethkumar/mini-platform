@@ -7,13 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { addBring, updateBring } from "../src/bring";
 import { suggestDates } from "../src/dates";
+import { addDays, localDay } from "../src/days";
 import { TeamTrips } from "../src/teamRooms";
 import worker, { type TripOut } from "../src/worker";
+import { schedule } from "./neighbourApps";
 import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
-  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], did: [] as string[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
+  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], linkable: [] as unknown[], did: [] as string[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host")), off = () => () => {};
@@ -21,8 +23,8 @@ vi.mock("@mini/sdk", async (orig) => {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, settings: {},
-      get collab() { return shell.collab; }, on: off, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      get collab() { return shell.collab; }, on: off, activities: { onOpen: () => () => {} }, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -59,7 +61,7 @@ async function open(person: Person, host = createTestHost({ manifest }), params:
 }
 beforeEach(async () => {
   team = new Team();
-  shell.shown = []; shell.did = []; shell.apps = []; shell.opened = [];
+  shell.shown = []; shell.linkable = []; shell.did = []; shell.apps = []; shell.opened = [];
   shell.opener = null;
   const host = createTestHost({ manifest });
   asha = { host, trips: new TeamTrips({ cap: host.ctx.cap, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
@@ -609,6 +611,45 @@ describe("a teammate", () => {
     expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toBe("Asha changed this while you had it open. Close it and look at it again.");
     expect(JSON.stringify([...team.room(`trip.${lisbon}`).values()])).toContain("Tram 24");
   });
+  it("has its days go along on their own Schedule, and says so when a teammate moved the trip", async () => {
+    // Schedule takes nothing years ahead.
+    const at = (n: number) => addDays(localDay(Date.now()), 30 + n), days = (from: number) => [`Lisbon ${at(from)}..${at(from + 3)}`];
+    await run(asha.host, "update", { trip: lisbon, from: at(0), to: at(3) });
+    await ashaShares();
+    const calendar = schedule(), host = createTestHost({ manifest });
+    shell.apps = [{ id: "dev.mini.schedule" }];
+    await open(team.person("u2", "Ben"), host);
+    shell.call = async (action, input) => (action in calendar.actions ? calendar.actions[action as keyof typeof calendar.actions](input) : host.run(worker, action, input));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Tram 28");
+    await until("Schedule in the menu", async () => { await press("More"); return button("Add to Schedule"); });
+    await press("Add to Schedule");
+    await until("its days there", () => calendar.days.length);
+    expect([calendar.days, text().includes("as it was before")]).toEqual([days(0), false]);
+    // Their own change takes its days along, and so does the way back.
+    await press("More"); await press("Edit trip…");
+    await type("First day", at(1)); await type("Last day", at(4));
+    await press("Save changes");
+    await says("Changed on your Schedule too");
+    expect([calendar.days, text().includes("as it was before")]).toEqual([days(1), false]);
+    await press("Undo");
+    await until("the days as they were", () => calendar.days[0] === days(0)[0]);
+    // Without dates nothing can stand there. The way back puts it there again.
+    await press("More"); await press("Edit trip…"); await press("Not sure yet"); await press("Save changes");
+    await says("Taken off your Schedule too");
+    expect(calendar.days).toEqual([]);
+    await press("Undo");
+    await until("its days there again", () => calendar.days[0] === days(0)[0]);
+    // A teammate's change moves nothing of theirs. The page says it, and one press moves them.
+    await act(async () => { await worker["trips.update.v1"]({ trip: lisbon, from: at(7), to: at(10) }, asha.trips.ctx()); });
+    await says("Your Schedule shows this trip as it was before.");
+    expect(calendar.days).toEqual(days(0));
+    await press("Update");
+    await says("Updated on your Schedule");
+    await until("no word of it", () => !text().includes("as it was before"));
+    expect(calendar.days).toEqual(days(7));
+  });
   it("keeps the dates they are typing when a teammate suggests some first", async () => {
     await run(asha.host, "update", { trip: lisbon, from: "", to: "" });
     await ashaShares();
@@ -675,5 +716,36 @@ describe("a teammate", () => {
     expect(names().filter((n) => /everyone|bring/.test(n))).toEqual([]);
     await press("More");
     expect(names("[role=menuitem]").join()).not.toMatch(/Edit|Share|sharing|Delete|going/);
+  });
+});
+
+describe("linked to something in another app", () => {
+  const GONE = "That trip is not there any more.";
+  it("opens the person's own trip from its link, tells Mini that it can be linked, and tells the team nothing", async () => {
+    await open(team.person("u1", "Asha"), asha.host);
+    expect(shell.linkable).toEqual([null]);
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says("Tram 28");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${lisbon}`, title: "Lisbon" });
+    expect(shell.shown.filter(Boolean)).toEqual([]);
+  });
+  it("says so when the trip is gone, and does not open the person's own for a bare key", async () => {
+    await open(team.person("u1", "Asha"), asha.host);
+    await act(async () => { shell.opener?.("mine:nope"); });
+    await says(GONE);
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("That trip is not shared with you here, or not any more.");
+    expect(text()).not.toContain("Tram 28");
+  });
+  it("leaves out a trip that the team shares", async () => {
+    await ashaShares();
+    const ask = (key: string) => asha.host.run(worker, "trips.linked.items.v1", { keys: [key] });
+    for (const key of [lisbon, `mine:${lisbon}`]) expect(await ask(key)).toEqual({ items: [] });
+    await open(team.person("u1", "Asha"), asha.host);
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says(GONE);
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Tram 28");
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
   });
 });

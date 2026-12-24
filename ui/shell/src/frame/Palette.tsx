@@ -1939,7 +1939,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       ...(times.length ? [{ id: "snooze-other", title: "Snooze until another time…", icon: "cal", keywords: ["tonight", "weekend", "next week", "later", "date"], ...(own?.do === "snooze" ? { key: "Tab" } : {}), run: () => setRowActions({ title: "Snooze until", find: "Find a time", actions: times.map((r) => ({ ...act(r), title: r.title.replace(/^Snooze until (.)/, (_m, c: string) => c.toUpperCase()) })) }) }] : []),
     ];
   };
-  const pickLinkTime = (r: { url: string; action: ActionInfo }) => push({ kind: "form", title: "Snooze a link", icon: "clock", appId: r.action.appId, note: shortAddress(r.url), ...pickForm(Date.now()), submit: "Snooze it", done: (given) => {
+  const pickLinkTime = (r: { url: string; action: ActionInfo }) => push({ kind: "form", title: "Snooze a link", icon: "clock", appId: r.action.appId, note: shortAddress(r.url), ...pickForm(Date.now(), r.action), submit: "Snooze it", done: (given) => {
     const next = rowFromPick(r, given, Date.now());
     if (typeof next === "string") return next;
     run(next, { fromList: true });
@@ -2617,7 +2617,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       <ThingDetail it={cur} />
       {(() => { const s = sortOf(cur); return s ? <SortDetail item={s} find={(id) => actions.find((a) => a.id === id)} /> : null; })()}
       <InProjectDetail it={cur} />
-      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "watch" ? "Mini looks at the page for you and tells you when it is different. It asks once before it starts." : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
+      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "watch" ? "Mini looks at the page for you and tells you when it is different. It asks once before it starts." : linkCur.do === "snooze" && linkCur.repeat ? "The page is not opened now. Close it when you are done, and it comes back next time." : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
       {cur.kind === "verb" && !quickCur && !linkCur && !sortOf(cur) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
       {(() => {
         const ans = barOn ? answerOfItem(cur) : null;

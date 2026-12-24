@@ -50,3 +50,14 @@ it("adds the goal the person was shown, with the agent's name and the work by it
   const full = place(["1", "2", "3", "4", "5"].map((n) => [n, goalValue({ title: `Goal ${n}`, ...NONE, pos: 1 })]));
   await expect(run("goal.add", { title: "One more" }, full)).rejects.toThrow(/5 goals are the most/);
 });
+
+it("links more work to the goal the person was shown, and only adds", async () => {
+  const p = place([["a", goalValue({ title: "Open the beta", day: "2027-01-15", tasks: ["t1"], milestones: [], shelf: ["s1"], pos: 4, via: "Codex" })], ["r", goalValue({ title: "Old", ...NONE, reached: Date.now(), pos: 1 })]]);
+  const ask = { goal: "a", title: "Open the beta" };
+  expect(await run("goal.link", { ...ask, work: ["Write the page", "Call the printer", "Beta"] }, p)).toEqual({ linked: 2, goal: "a", done: 1, total: 3 });
+  expect(p.rooms.goals.get(goalId("a"))?.value).toEqual({ v: 1, title: "Open the beta", day: "2027-01-15", tasks: ["t1", "t2"], milestones: ["m2"], shelf: ["s1"], via: "Codex", pos: 4 });
+  for (const [input, words] of [
+    [{ ...ask, work: ["Beta"] }, /linked to this goal already/], [{ ...ask, title: "Open the alpha", work: ["Post it"] }, /is called “Open the beta” now/],
+    [{ ...ask, goal: "r", work: ["Post it"] }, /not here, or it is reached/], [{ ...ask, work: ["Nothing"] }, /No task or milestone/],
+  ] as const) await expect(run("goal.link", input, p)).rejects.toThrow(words);
+});

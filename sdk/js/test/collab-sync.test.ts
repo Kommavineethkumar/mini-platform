@@ -1260,6 +1260,39 @@ describe("presence", () => {
     room.close();
   });
 
+  it("says it is offline when a save gets no answer, and keeps a later change to the same item", async () => {
+    vi.useFakeTimers();
+    const portal = fakePortal(), waiting: (() => void)[] = [];
+    let hang = false;
+    const h = fakeCollabHost(teamScope("member"), {
+      request: async (...a: Parameters<typeof portal.request>) => {
+        if (hang) await new Promise<void>((go) => waiting.push(go));
+        return portal.request(...a);
+      },
+    });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("c", { title: "zero" });
+    hang = true;
+    const first = room.update("c", { title: "first" });
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(room.status).toBe("live");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(room.status).toBe("offline");
+    const second = room.update("c", { title: "second" });
+    await vi.advanceTimersByTimeAsync(6_000);
+    hang = false;
+    for (const go of waiting.splice(0)) go();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await Promise.all([first, second]);
+    expect(room.status).toBe("live");
+    expect(room.get("c")?.value.title).toBe("second");
+    expect(room.unsent()).toEqual([]);
+    const other = await createCollabRoom<Card, string[]>(fakeCollabHost(teamScope("member"), { request: portal.request }).host, "board", { presenceMs: 0 });
+    expect(other.get("c")?.value.title).toBe("second");
+    other.close();
+    room.close();
+  });
+
   it("comes back online by reading only what it missed, unless the portal is another run", async () => {
     vi.useFakeTimers();
     const { portal, request } = deltaPortal();

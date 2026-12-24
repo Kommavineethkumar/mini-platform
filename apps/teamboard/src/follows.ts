@@ -118,7 +118,10 @@ export function followNotice(h: Heard, o: { board: Pick<Board, "columns" | "revi
   if (!words.length) return null;
   const link = itemLink({ app: APP, key: `task:${h.task.id}`, workspace: o.scope.workspaceId, ...(o.scope.projectId ? { project: o.scope.projectId } : {}) });
   const names = people.flatMap((p) => { const a = userAddress(p.id); return a ? [mentionToken(a)] : []; });
-  return { people, channel: channelOf(h.task.title), body: `${words.join(" ")} Followed by ${names.join(" ")}${link ? `\n${link}` : ""}` };
+  // The inbox draws a name as "@you" or "@teammate" and leaves "@you" out where the message starts with it: one follower reads only what
+  // happened. Several share one message, so the channel says it once, and their names come last, after why they are told.
+  const said = names.length === 1 ? `${names[0]}: ${words.join(" ")}` : `${words.join(" ")}${"comment" in h ? "." : ""} For those who follow this task: ${names.join(" ")}`;
+  return { people, channel: channelOf(h.task.title), body: `${said}${link ? `\n${link}` : ""}` };
 }
 
 /**
