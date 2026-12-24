@@ -1218,6 +1218,8 @@ export interface WaitResult {
 }
 
 export type AgentEvent =
+  /** Labs (Live board): the person asked for a drawing in words, so the run moved their chat to Canvas. The view's own copy of the side follows. */
+  | { type: "canvas"; conversationId: string }
   | { type: "run"; run: Run }
   | { type: "text"; runId: string; delta: string }
   | { type: "thinking"; runId: string; delta: string }
