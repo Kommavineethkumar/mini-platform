@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
-import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, isZeroInput, plural } from "../model";
+import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural } from "../model";
 import { AppGlyph, FeedbackIcon } from "./bits";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
@@ -328,7 +328,7 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
                 <Icon name="star" size={13} />
               </button>
               <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} title={a.sideEffect === "external" ? "Reaches outside Mini" : undefined} onClick={() => launch(ctl, app, a.id, { action: a })}>
-                <FeedbackIcon state={ctl.feedback[`act:${a.id}`]} icon={isZeroInput(a) ? "play" : "edit"} size={12} />{isZeroInput(a) ? "Run" : "Run…"}
+                <FeedbackIcon state={ctl.feedback[`act:${a.id}`]} icon={runsAtOnce(a) ? "play" : "edit"} size={12} />{runsAtOnce(a) ? "Run" : "Run…"}
               </button>
             </li>
           );

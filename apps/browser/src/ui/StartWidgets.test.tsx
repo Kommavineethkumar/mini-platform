@@ -15,6 +15,7 @@ const handlers: Record<string, (v?: unknown) => void> = {};
 const settings = signal({ startWidgets: true });
 vi.mock("../state", () => ({ settings }));
 vi.mock("./StartClosed", () => ({ StartClosed: () => null })); // its own test: StartClosed.test.tsx
+vi.mock("./StartProject", () => ({ StartProject: () => null })); // its own test: StartProject.test.tsx
 vi.mock("./StartSlash", () => ({ StartSlash: () => null })); // its own test: StartSlash.test.tsx
 vi.mock("../mini", () => ({
   mini: {

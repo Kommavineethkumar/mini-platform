@@ -1,0 +1,35 @@
+// When an item was last changed, and what follows from it: the words on its details, the order of the list and the
+// "Not changed in a year" filter. All of it comes from the `updatedAt` Mini sends with the list. That moves with any
+// change, a new name included, so nothing here claims to know when the password itself changed.
+import type { Item } from "./core";
+
+const DAY = 86_400_000;
+const YEAR = 365 * DAY;
+export type Sort = "name" | "recent" | "oldest";
+export const SORTS: [Sort, string][] = [["name", "Name"], ["recent", "Recently changed"], ["oldest", "Oldest first"]];
+
+/** The time as Mini sent it, or undefined for anything that is not a moment in time. */
+export const changedAt = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) && value > 0 && value < 8.64e15 ? value : undefined;
+
+/** "today", "3 weeks ago", "14 months ago". A clock that was set back reads as today, never as a time to come. */
+export function changedAgo(at: number, now = Date.now()): string {
+  const days = Math.floor((now - at) / DAY);
+  if (days < 1) return "today";
+  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (days < 14) return say(days, "day");
+  if (days < 60) return say(Math.floor(days / 7), "week");
+  const months = Math.floor(days / 30.44);
+  return months < 24 ? say(months, "month") : say(Math.floor(days / 365.25), "year");
+}
+
+/** A login nobody touched for over a year. An item with no time is not called old. */
+export const isOldLogin = (item: Item, now = Date.now()): boolean => item.kind === "login" && item.updatedAt !== undefined && now - item.updatedAt > YEAR;
+
+/** Mini sends the list by name; the other two orders keep that order between equals and put items with no time last. */
+export function sortItems(items: Item[], sort: Sort): Item[] {
+  if (sort === "name") return items;
+  const way = sort === "recent" ? -1 : 1;
+  return [...items].sort((a, b) => a.updatedAt === undefined || b.updatedAt === undefined
+    ? Number(a.updatedAt === undefined) - Number(b.updatedAt === undefined)
+    : way * (a.updatedAt - b.updatedAt));
+}

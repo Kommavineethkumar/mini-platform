@@ -27,7 +27,7 @@ export function siteLetter(host: string): string {
  * The part of a host a person reads as the site's name: "wikipedia" for en.wikipedia.org, "ycombinator" for
  * news.ycombinator.com, "bbc" for www.bbc.co.uk. An address, a one-word host or a port is kept as it is.
  */
-function siteName(host: string): string {
+export function siteName(host: string): string {
   const h = host.replace(/:\d+$/, "").toLowerCase();
   if (!h.includes(".") || /^[\d.]+$/.test(h) || h.startsWith("[")) return h;
   const [tld = "", second = "", third = ""] = h.split(".").filter(Boolean).reverse();
@@ -42,7 +42,7 @@ export function fallbackIcon(url: string, opts: { private?: boolean; title?: str
   if (opts.private) return svgDataUrl(tileSvg("P", "#7047d6"));
   if (url.startsWith(INTERNAL_SCHEME)) {
     const p = url.slice(INTERNAL_SCHEME.length);
-    return svgDataUrl(tileSvg(p === "history" ? "H" : p === "bookmarks" ? "B" : p === "extensions" ? "E" : "+", "#6b6b73"));
+    return svgDataUrl(tileSvg(p === "history" ? "H" : p === "bookmarks" ? "B" : p === "readlater" ? "R" : p === "extensions" ? "E" : "+", "#6b6b73"));
   }
   const host = hostOf(url) || opts.title || "?";
   return svgDataUrl(tileSvg(siteLetter(host), tileColor(host)));

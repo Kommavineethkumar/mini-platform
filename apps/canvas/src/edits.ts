@@ -16,6 +16,8 @@ interface Board {
   changed(undo: number, redo: number): void;
   failed(error: unknown): void;
   incomplete(edit: IncompleteEdit): void;
+  /** What of an edit may be written on this board (shapeSource.ts): asked once, before anything is applied or kept for Undo. */
+  prepare?(ops: DocOp[]): DocOp[];
   replaced?(): void;
 }
 
@@ -250,7 +252,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (!writable() || !ops.length) return;
     if (staged) { board.failed(new Error("The frame is still saving. Try again in a moment.")); return; }
     requested.length = 0;
-    return start(ops, extend, undefined, revision, receipt);
+    return start(board.prepare ? board.prepare(ops) : ops, extend, undefined, revision, receipt);
   }
   function commit(ops: DocOp[], extend = false, onSettled?: (receipt: EditReceipt | null) => void) {
     const receipt: { current?: EditReceipt } | undefined = onSettled ? {} : undefined;

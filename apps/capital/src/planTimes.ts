@@ -1,0 +1,67 @@
+// When the next hour can start, and which planned hours stand outside today. Pure.
+import type { Row } from "./core";
+import { dayOf, hourStart } from "./todayGlanceModel";
+
+const HOUR_MS = 3600000;
+const pad = (n: number) => String(n).padStart(2, "0");
+const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+/** Another day's plan begins looking here. */
+const MORNING = 9;
+
+/** Whether an hour from `start` runs into one already on the plan. */
+const taken = (hours: readonly Row[], start: number, except?: string) => hours.some(h => {
+  const at = h.id === except ? null : hourStart(h);
+  return at !== null && Math.abs(at - start) < HOUR_MS;
+});
+
+/** The first full hour of `date` with nothing on it: from the next one today, from 09:00 on another day. Null when the day has none left. */
+export function freeTime(hours: readonly Row[], date: string, now: Date, except?: string): string | null {
+  if (!isDay(date)) return null;
+  const first = date === dayOf(now) ? now.getHours() + (now.getMinutes() || now.getSeconds() ? 1 : 0) : MORNING;
+  for (let h = first; h < 24; h++) {
+    const time = `${pad(h)}:00`;
+    if (!taken(hours, new Date(`${date}T${time}:00`).getTime(), except)) return time;
+  }
+  return null;
+}
+
+/** The day after `date`, by the calendar (a day the clocks change is a day like any other). */
+export function dayAfter(date: string): string {
+  const d = new Date(`${date}T12:00:00`);
+  d.setDate(d.getDate() + 1);
+  return dayOf(d);
+}
+
+/** Planned hours of later days, soonest first. */
+export const comingUp = (hours: readonly Row[], today: string): Row[] => outside(hours, d => d > today);
+/** Planned hours of earlier days that were never closed out, the latest first. */
+export const leftOpen = (hours: readonly Row[], today: string): Row[] => outside(hours, d => d < today).reverse();
+
+const when = (h: Row) => `${String(h.date)}T${String(h.startTime ?? "")}`;
+function outside(hours: readonly Row[], keep: (date: string) => boolean): Row[] {
+  return hours.filter(h => h.status === "planned" && typeof h.date === "string" && isDay(h.date) && keep(h.date))
+    .sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
+}
+
+/** A plan's "14:00" as this device writes a time ("2:00 PM"), like the Start time field above it. Anything else stays as it is. */
+export function clockWord(time: unknown): string {
+  const text = typeof time === "string" ? time : "";
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text);
+  if (!m) return text;
+  return new Date(2000, 0, 1, Number(m[1]), Number(m[2])).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0");
+}
+
+/** `dayWord` inside a sentence: "tomorrow", "Mon, Dec 28". */
+export function dayInWords(date: string, today: string): string {
+  const word = dayWord(date, today);
+  return /^(Today|Tomorrow|Yesterday)$/.test(word) ? word.toLowerCase() : word;
+}
+
+/** "Today", "Tomorrow", "Yesterday", or "Mon, Dec 28". */
+export function dayWord(date: string, today: string): string {
+  if (date === today) return "Today";
+  if (date === dayAfter(today)) return "Tomorrow";
+  if (dayAfter(date) === today) return "Yesterday";
+  const d = new Date(`${date}T12:00:00`);
+  return Number.isFinite(d.getTime()) ? d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : date;
+}

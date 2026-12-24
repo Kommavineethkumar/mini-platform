@@ -10,6 +10,7 @@ import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
+import { copyInHand } from "./leaveCopy";
 import { tellGlide } from "./glideSignal";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
@@ -65,6 +66,8 @@ export interface DrawLoopHost {
   madePinsRef?: { current: HTMLDivElement | null };
   /** Study from Reader (Labs; StudyWays.tsx): "Open in Reader" under a selected node, placed below its bottom-left corner. */
   studyPinsRef?: { current: HTMLDivElement | null };
+  /** Where a shape came from (useShapeSources.tsx): the button under the one selected shape, placed the same way. */
+  sourcePinsRef?: { current: HTMLDivElement | null };
   /** The theme's colours as last read; null to read them again at the next paint. */
   palette: { current: Palette | null };
   /** Where the canvas is on screen, as last measured; forgotten when the stage or the window moves. */
@@ -180,7 +183,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
     for (const p of peers()) { const d = liveDrag(p); if (d && (d.dx || d.dy)) shift(d.ids, d.dx, d.dy); }
     const m = mode.current;
-    if (m.kind === "dragging" && m.moved) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
+    if (m.kind === "dragging" && m.moved && !m.copy) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
     if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
     // Turning by a corner (Turn, Labs): the shape at the angle in hand, which is on the canvas; its own is under its frame's.
     if (m.kind === "turning") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, rot: wrap(m.rot - turnOf(layout.space(s.parent.id))) }); }
@@ -211,7 +214,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     // "Made in Builder" marks (Labs) just below a frame's bottom-left one.
-    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"]] as const) {
+    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
         const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);
@@ -529,7 +532,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const liftSeen = useRef<{ ids: readonly ShapeId[]; up: boolean; t0: number } | null>(null);
   const swaySeen = useRef<{ angle: number; dx: number; t: number; speed: number } | null>(null);
   const liftNow = (t: number, m: Mode, doc: Doc): { lift: Map<ShapeId, number> | null; sway: number; easing: boolean } => {
-    const holding = m.kind === "dragging" && m.moved ? m.ids : null, still = reduced();
+    const holding = m.kind === "dragging" && m.moved && !m.copy ? m.ids : null, still = reduced();
     let cur = liftSeen.current;
     if (holding) {
       if (!cur?.up) cur = liftSeen.current = { ids: holding, up: true, t0: still ? -Infinity : t };
@@ -706,8 +709,10 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     placePins(placed);
     welcome(t, doc, selRef.current);
     const grown = growing(t, doc), growingNow = grown.parts, settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
+    // Alt held while dragging (leaveCopy.ts): the shapes stay, and the copy in hand is drawn over the board.
+    const copying = m.kind === "dragging" && m.moved && !!m.copy, inHand = copying ? copyInHand(layout, m.ids, m.dx, m.dy) : [];
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
-    const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
+    const look = handleLook(t, m), picked = copying ? [] : selRef.current, group = groupBoxNow(t, picked, placed, m.kind === "idle" || m.kind === "editingText");
     const held = liftNow(t, m, doc), flat = printing(), flowing = flat ? { look: null, easing: false } : flowNow(t, m, doc);
     const lighted = flat ? null : lit(t, doc), haloed = flat ? { lit: null, easing: false } : haloNow(t, doc, lighted);
     const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
@@ -746,13 +751,14 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
     const scene: Scene = {
-      layout, moved: placed, selection: selRef.current,
+      // The outline belongs to what the hand moves; while that is a copy, the shapes left behind go without.
+      layout, moved: placed, selection: picked,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: inFlight.draft,
       link: m.kind === "connecting" ? { path: drafted, over: "shape" in m.tip ? m.tip.shape : null }
         // A dragged mind map node: the node it would hang from if let go here.
-        : m.kind === "dragging" && m.moved ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) }
+        : m.kind === "dragging" && m.moved && !copying ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) }
         // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
         : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha } : null,
       editing: m.kind === "editingText" ? m.id : null,
@@ -775,7 +781,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(glides.current?.over.size ? { over: glides.current.over } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
-      ...(gone.length ? { leaving: gone } : {}),
+      ...(gone.length || inHand.length ? { leaving: [...gone, ...inHand] } : {}),
       ...(settling.size ? { arriving: settling } : {}),
       ...(ringed?.size ? { lit: ringed } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),

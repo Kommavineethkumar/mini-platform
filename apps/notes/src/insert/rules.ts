@@ -43,10 +43,10 @@ export function inFence(text: string, pos: number): boolean {
   return open !== null;
 }
 
-const lineFrom = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) + 1;
+export const lineFrom = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) + 1;
 const lineTo = (text: string, pos: number) => { const i = text.indexOf("\n", pos); return i < 0 ? text.length : i; };
 /** Whether `before` (a line up to the caret) leaves a code span open. */
-const inCodeSpan = (before: string) => (before.split("`").length - 1) % 2 === 1;
+export const inCodeSpan = (before: string) => (before.split("`").length - 1) % 2 === 1;
 
 /**
  * What the text just before the caret asks for: "/word" at the start of a line or after a space, or "[[words". Nothing in
@@ -122,7 +122,7 @@ function markFor(id: AddId, text: string, ls: number, indent: string): string | 
 }
 
 /** What a block needs around it to stand on lines of its own between `left` and `right` (the text before and after it). */
-function gaps(left: string, right: string): [before: string, after: string] {
+export function gaps(left: string, right: string): [before: string, after: string] {
   const before = !left || left.endsWith("\n\n") || left === "\n" ? "" : left.endsWith("\n") ? "\n" : "\n\n";
   const after = !right ? "" : right.startsWith("\n") ? (right.startsWith("\n\n") || right === "\n" ? "" : "\n") : "\n\n";
   return [before, after];

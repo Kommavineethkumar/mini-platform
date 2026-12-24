@@ -223,8 +223,16 @@ export function hasInputs(schema: unknown): boolean {
   return isObj(schema) && isObj(schema.properties) && Object.keys(schema.properties).length > 0;
 }
 
-/** One tap runs it: nothing is required. */
-export const isZeroInput = (a: Pick<RemoteActionSchema, "input">) => requiredKeys(a.input).length === 0;
+/**
+ * An action made for an agent to fill in, like "Fire a bot trigger": it changes something, every input is optional on paper, and
+ * the app says nothing of what it will do. Pressed with nothing filled in it would fail or do nothing, so it asks first.
+ */
+const wantsDetails = (a: Pick<RemoteActionSchema, "input" | "sideEffect" | "handler" | "previewed">) =>
+  a.previewed === false && a.handler === "worker" && a.sideEffect !== "none" && hasInputs(a.input);
+
+/** One tap runs it: there is nothing to fill in first. */
+export const runsAtOnce = (a: Pick<RemoteActionSchema, "input" | "sideEffect" | "handler" | "previewed">) =>
+  requiredKeys(a.input).length === 0 && !wantsDetails(a);
 
 /** Actions Remote does not offer as buttons: widget feeds, launcher lists and status lines are read by the shell, not pressed. */
 export function isFeedAction(app: RemoteAppDescriptor, a: RemoteActionSchema): boolean {
@@ -294,10 +302,10 @@ export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = 
   const onBar = new Set(topbar.filter((t) => !t.topbar.input || Object.keys(t.topbar.input).length === 0).map((t) => t.topbar.action));
   const pinnedSet = new Set(pinned.map((a) => a.id));
   const rest = pressable.filter((a) => !pinnedSet.has(a.id));
-  const oneTap = rest.filter((a) => isZeroInput(a) && !onBar.has(a.id));
+  const oneTap = rest.filter((a) => runsAtOnce(a) && !onBar.has(a.id));
   const quick = oneTap.filter((a) => !isReader(a));
   const readers = oneTap.filter(isReader);
-  const inputs = rest.filter((a) => !isZeroInput(a));
+  const inputs = rest.filter((a) => !runsAtOnce(a));
   return { topbar, pinned, quick, readers, inputs, all: [...pinned, ...rest] };
 }
 

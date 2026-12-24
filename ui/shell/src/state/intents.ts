@@ -1,7 +1,9 @@
 // Intents (CONTRACT § 3.8), the shell's side: pure helpers for the chooser (frame/IntentChooser.tsx).
 // Which handlers fit the data, the remembered "Always use this" choice (core setting `intents.defaults`,
 // `{ [intent]: handlerId }`), plain-words labels and the one-line summary of what is being sent.
+import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
+import { clockTime } from "./offlineModel";
 
 export const DEFAULTS_KEY = "intents.defaults";
 
@@ -52,26 +54,73 @@ export function linkKind(url: unknown): LinkKind | null {
   return s === "http" || s === "https" ? "web" : s === "mailto" ? "mail" : s === "file" ? "file" : null;
 }
 
+// ---------------------------------------------------------------- files from other apps
+// `open.file` is remembered per kind of file, as a link is per kind of link: the app for PDFs says nothing about code. The host
+// decides who can open a file (a handler's `types` and `extensions`); a kind only says what one choice covers.
+
+export type FileKind = "pdf" | "picture" | "media" | "text" | "other";
+const FILE_NOUN: Record<FileKind, string> = { pdf: "PDFs", picture: "pictures", media: "sound and video", text: "text and code files", other: "other files" };
+const PICTURE = /^(?:png|jpe?g|gif|webp|avif|bmp|ico|tiff?|heic|svg)$/, MEDIA = /^(?:mp[34]|m4[av]|mov|webm|mkv|avi|wav|flac|og[gav]|aac|opus)$/;
+const OTHER = /^(?:zip|gz|tgz|bz2|xz|7z|rar|tar|dmg|pkg|exe|msi|app|deb|rpm|iso|jar|wasm|docx?|xlsx?|pptx?|od[tsp]|pages|numbers|key|epub|ttf|otf|woff2?|sqlite|db)$/;
+/** Types that are text although they do not say `text/`. */
+const TEXT_TYPE = /^(?:text\/|application\/(?:.*(?:json|xml|yaml|toml|script|sql|graphql|sh|php|perl|python|ruby|tex|dart)$))/;
+
+const fileName = (data: Record<string, unknown>) => [data.path, data.name].find((v): v is string => typeof v === "string" && !!v)?.split(/[\\/]/).pop() ?? "";
+
+/** The kind of a file by the type its sender gave, else by the ending of its name. A name that says nothing is text, as `Makefile` is. */
+export function fileKind(data: Record<string, unknown>): FileKind {
+  const name = fileName(data), ext = name.includes(".") ? name.split(".").pop()?.toLowerCase() ?? "" : "";
+  const type = typeof data.mime === "string" ? data.mime.toLowerCase().split(";")[0]?.trim() ?? "" : "";
+  if (type && type !== "application/octet-stream") {
+    if (type === "application/pdf") return "pdf";
+    if (type.startsWith("image/")) return "picture";
+    if (/^(?:audio|video)\//.test(type)) return "media";
+    return TEXT_TYPE.test(type) ? "text" : "other";
+  }
+  return ext === "pdf" ? "pdf" : PICTURE.test(ext) ? "picture" : MEDIA.test(ext) ? "media" : OTHER.test(ext) ? "other" : "text";
+}
+
+/** What the host needs to say who takes this file: its path or name and its type, never what is in it. Nothing for another intent. */
+export function fileFacts(intent: string, data: Record<string, unknown>): Record<string, string> {
+  if (intent !== "open.file" && intent !== "share.file") return {};
+  return Object.fromEntries((["path", "name", "mime"] as const).flatMap((k) => { const v = data[k]; return typeof v === "string" && v ? [[k, v]] : []; }));
+}
+
+/** The kind one remembered choice covers, for the two intents that have kinds. */
+const kindOf = (intent: string, data: Record<string, unknown>): { id: string; noun: string } | null => {
+  const link = intent === "open.url" ? linkKind(data.url) : null, file = intent === "open.file" ? fileKind(data) : null;
+  return link ? { id: link, noun: KIND_NOUN[link] } : file ? { id: file, noun: FILE_NOUN[file] } : null;
+};
+
 /** The `intents.defaults` key a choice for this send is remembered under. */
 export function defaultKey(intent: string, data: Record<string, unknown>): string {
-  const k = intent === "open.url" ? linkKind(data.url) : null;
-  return k ? `open.url:${k}` : intent;
+  const k = kindOf(intent, data);
+  return k ? `${intent}:${k.id}` : intent;
 }
 
-/** What "Always use this for …" names: the kind of link for `open.url`, the intent's noun otherwise. */
-export function choiceNoun(intent: string, data: Record<string, unknown>): string {
-  const k = intent === "open.url" ? linkKind(data.url) : null;
-  return k ? KIND_NOUN[k] : intentNoun(intent);
+/** What "Always use this for …" names: the kind of link or file for `open.url` and `open.file`, the intent's noun otherwise. */
+export const choiceNoun = (intent: string, data: Record<string, unknown>): string => kindOf(intent, data)?.noun ?? intentNoun(intent);
+
+/** What is said when no app here takes it. */
+export function noAppWords(intent: string, data: Record<string, unknown>): string {
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : `takes ${choiceNoun(intent, data)}`;
+  return `No app here ${what} yet. Get one in the Library.`;
 }
 
-/** The remembered handler for this send: by its own key, else (links only) a choice made for every link before kinds existed. */
+/** The remembered handler for this send: by its own key, else (links and files) a choice made for all of them before kinds existed. */
 export function rememberedChoice(defaults: unknown, intent: string, data: Record<string, unknown>, handlers: readonly IntentHandler[]): IntentHandler | undefined {
   const key = defaultKey(intent, data);
   return rememberedFor(defaults, key, handlers) ?? (key !== intent ? rememberedFor(defaults, intent, handlers) : undefined);
 }
 
-/** A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. */
-export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) => intent === "open.url" && handlers.length === 1;
+/** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal"]);
+/**
+ * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
+ * a file to show in its folder and a folder for a terminal, when that one app opens a view for it.
+ */
+export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
+  handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
 /** The one handler a sender named (a Lasso shortcut's `handler`) opens a view: it is used at once, with no chooser of one. */
 export const pinnedView = (handlers: readonly IntentHandler[]) => handlers.length === 1 && handlers[0]?.kind === "view";
 
@@ -98,15 +147,28 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
   "share.url": { verb: "Share link", noun: "links" },
   "share.file": { verb: "Share file", noun: "files" },
   "open.url": { verb: "Open with", noun: "opening links" },
+  "open.file": { verb: "Open with", noun: "opening files" },
+  "show.file": { verb: "Show in", noun: "showing files" },
+  "open.terminal": { verb: "Open a terminal in", noun: "opening terminals" },
   "create.note": { verb: "New note", noun: "new notes" },
   "create.task": { verb: "New task", noun: "new tasks" },
+  "create.event": { verb: "New event", noun: "new events" },
+  "focus.start": { verb: "Start a focus block", noun: "focus blocks" },
   "ask.agent": { verb: "Ask", noun: "questions" },
 };
 export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? "Send to";
+/** The words on the chooser's button. */
+export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" ? "Show" : "Send");
 export const intentNoun = (intent: string) => LABELS[intent]?.noun ?? intent;
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+
+/** A path as a person reads it: from the workspace folder where it says so, and its end kept when it is long, since the name is there. */
+const pathWords = (v: unknown, n = 90): string => {
+  const p = str(v), rest = p.startsWith(WORKSPACE) ? p.slice(WORKSPACE.length).replace(/^[\\/]+/, "") || "Workspace folder" : p;
+  return rest.length > n ? `…${rest.slice(1 - n)}` : rest;
+};
 
 /** One line saying what is being sent. */
 export function summarize(intent: string, data: Record<string, unknown>): string {
@@ -119,6 +181,8 @@ export function summarize(intent: string, data: Record<string, unknown>): string
       // A long title gives way before the site does: where the link goes is what the person checks.
       return title && title !== host && host.length < 60 ? `${clip(title, 87 - host.length)} · ${host}` : clip(title && title !== host ? `${title} · ${host}` : host || url, 90);
     }
+    case "open.file": case "show.file": return pathWords(data.path);
+    case "open.terminal": { const command = clip(str(data.command), 60), folder = pathWords(data.cwd, 87 - command.length); return [command, folder].filter(Boolean).join(" · "); }
     case "share.file": return clip(str(data.name) || str(data.path), 90);
     case "create.task": return clip(title, 90);
     case "ask.agent": return clip(str(data.prompt), 90);
@@ -132,8 +196,104 @@ export function linkAddress(intent: string, data: Record<string, unknown>): stri
   try { return new URL(data.url as string).href; } catch { return null; }
 }
 
+// ---------------------------------------------------------------- what is being sent, and to which app
+
+const MAX_SHOWN_LINES = 3, MAX_SHOWN_CHARS = 240;
+/** The marks at the start of a Markdown line, and the stars around words: what is sent keeps them, what is shown reads without them. */
+const unmarked = (line: string) => line.replace(/^(?:#{1,6}|>|[-*+](?: \[[ xX]\])?) /, "").replace(/\*\*(.+?)\*\*/g, "$1");
+/** The first lines of a text that say something (not `head` again), cut so a long text never fills the chooser. */
+function firstLines(text: string, head = ""): string {
+  const lines = text.slice(0, 4000).split("\n").map((l) => unmarked(l.replace(/\s+/g, " ").trim())).filter(Boolean);
+  if (head && lines.length > 1 && lines[0] === head) lines.shift();
+  const shown = lines.slice(0, MAX_SHOWN_LINES).join("\n");
+  return shown.length > MAX_SHOWN_CHARS ? `${shown.slice(0, MAX_SHOWN_CHARS - 1).trimEnd()}…` : shown;
+}
+const long = (text: string) => text.length > MAX_SHOWN_CHARS || text.trim().split("\n").length > MAX_SHOWN_LINES;
+const chars = (text: string) => `${text.length.toLocaleString("en-US")} characters`;
+
+/** A moment as an event shows it. A date with no time ("2026-12-28") is a whole day here, not midnight somewhere else. */
+function moment(v: unknown): { at: Date; allDay: boolean } | null {
+  const day = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim()) : null;
+  const at = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : typeof v === "number" || (typeof v === "string" && v.trim()) ? new Date(v as string | number) : null;
+  return at && !Number.isNaN(at.getTime()) ? { at, allDay: !!day } : null;
+}
+const dayWords = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+/** "Mon 28 Dec, 10:00 to 11:00", or "" when there is no start to say. */
+export function eventWhen(start: unknown, end: unknown): string {
+  const a = moment(start), b = moment(end);
+  if (!a) return "";
+  const sameDay = b && dayWords(a.at) === dayWords(b.at) && a.at.getFullYear() === b.at.getFullYear();
+  const first = `${dayWords(a.at)}${a.allDay ? "" : `, ${clockTime(a.at.getTime())}`}`;
+  if (!b || b.at <= a.at) return first;
+  if (sameDay) return b.allDay ? first : `${first} to ${clockTime(b.at.getTime())}`;
+  return `${first} to ${dayWords(b.at)}${b.allDay ? "" : `, ${clockTime(b.at.getTime())}`}`;
+}
+
+/** What the chooser shows of a send: its title, its address or its first lines, and what else goes with it. */
+export interface SentPreview { title?: string; address?: string; lines?: string; also?: string }
+export function sentPreview(intent: string, data: Record<string, unknown>): SentPreview {
+  const raw = (v: unknown) => (typeof v === "string" ? v : "");
+  const title = clip(str(data.title), 120);
+  const words = (text: string, head: string): SentPreview => {
+    const lines = firstLines(text, head);
+    return { ...(head && head !== lines ? { title: head } : {}), ...(lines ? { lines } : {}), ...(long(text) ? { also: chars(text) } : {}) };
+  };
+  switch (intent) {
+    case "share.url": case "open.url": {
+      const url = str(data.url), excerpt = raw(data.excerpt).trim();
+      const web = linkKind(url) === "web";
+      let address = url;
+      try { if (web) address = new URL(url).href; } catch { /* as it came */ }
+      // A file or mail link is named in full beside the sender already (`summarize`).
+      return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: `With ${chars(excerpt)} from the page` } : {}) };
+    }
+    case "share.file": case "open.file": case "show.file": case "open.terminal": return { title: summarize(intent, data) };
+    case "create.task": return words(raw(data.notes), title);
+    case "create.event": { const when = eventWhen(data.start, data.end); return { ...words(raw(data.notes), title), ...(when ? { also: when } : {}) }; }
+    case "focus.start": return { title, ...(typeof data.minutes === "number" && data.minutes > 0 ? { also: `${Math.round(data.minutes)} minutes` } : {}) };
+    case "ask.agent": {
+      const names = (Array.isArray(data.attachments) ? data.attachments : []).map((a) => clip(str((a as { title?: unknown } | null)?.title) || "an attachment", 60));
+      const also = names.length ? `With ${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ""}` : "";
+      return { ...words(raw(data.prompt), ""), ...(also ? { also } : {}) };
+    }
+    default: return words(raw(data.text), title);
+  }
+}
+
+/** What "Copy instead" copies: the text or the link itself. Null for a send that is neither. */
+export function copyable(intent: string, data: Record<string, unknown>): { text: string; what: "text" | "link" } | null {
+  if (intent === "share.url" || intent === "open.url") return typeof data.url === "string" && data.url ? { text: data.url, what: "link" } : null;
+  if (intent === "share.text" || intent === "create.note") return typeof data.text === "string" && data.text ? { text: data.text, what: "text" } : null;
+  return null;
+}
+
+/** The apps that match every word typed, in the order they had. */
+export function filterHandlers(handlers: readonly IntentHandler[], q: string): IntentHandler[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return handlers.filter((h) => { const hay = `${h.title} ${h.appName}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+}
+
+/** The handler used last for this kind of thing leads; the others keep the host's order. */
+export function lastFirst(handlers: readonly IntentHandler[], last: string | undefined): IntentHandler[] {
+  const lead = last ? handlers.find((h) => h.id === last) : undefined;
+  return lead ? [lead, ...handlers.filter((h) => h !== lead)] : [...handlers];
+}
+
 /** The digit of a ⌘-number shortcut (⌘1 … ⌘9), or null. */
 export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }): number | null {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || !/^[1-9]$/.test(e.key)) return null;
   return Number(e.key) - 1;
 }
+
+// ---------------------------------------------------------------- handlers that cannot take it yet
+/** What the shell knows about this computer that a handler can depend on. */
+export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: boolean }
+/** Handlers that would only say "not yet": offered once what they need is there. One line each. */
+const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts }[] = [
+  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired" },
+];
+const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent))?.fact;
+/** Whether any of `handlers` depends on a fact, so the shell only asks when it matters. */
+export const needsFacts = (handlers: readonly IntentHandler[]) => handlers.some((h) => needOf(h) !== undefined);
+/** `handlers` without those that cannot do anything with it now. */
+export const usable = (handlers: readonly IntentHandler[], facts: ReadyFacts) => handlers.filter((h) => { const f = needOf(h); return f === undefined || facts[f]; });
