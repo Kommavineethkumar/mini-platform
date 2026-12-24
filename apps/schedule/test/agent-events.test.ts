@@ -15,8 +15,8 @@ const mine = (id: string, o: Partial<ScheduleEvent> = {}): Stored => ({ id, valu
 /** Control characters and the characters that change reading direction. */
 const hasHidden = (s: string | undefined): boolean => [...(s ?? "")].some((c) => { const n = c.codePointAt(0) ?? 0; return n < 32 || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069); });
 const first = (events: AgentEvent[]): AgentEvent => events[0] as AgentEvent;
-const list = (stored: Stored[], input: unknown = {}, opts: { includePrivate?: boolean; incomplete?: boolean } = {}) =>
-  listEvents(stored, input, NOW, { includePrivate: opts.includePrivate ?? false, incomplete: opts.incomplete ?? false });
+const list = (stored: Stored[], input: unknown = {}, opts: { includePrivate?: boolean; incomplete?: boolean; me?: string[] } = {}) =>
+  listEvents(stored, input, NOW, { includePrivate: opts.includePrivate ?? false, incomplete: opts.incomplete ?? false, ...(opts.me ? { me: opts.me } : {}) });
 
 describe("listEvents", () => {
   it("lists occurrences in the range, inclusive of both days, sorted by start", () => {
@@ -81,6 +81,15 @@ describe("listEvents", () => {
       id: "t", title: "Planning", start: "2024-02-05T10:00", end: "2024-02-05T10:30", day: "2024-02-05", kind: "meeting",
       host: "Rico", people: ["Sam"], notes: "Bring the roadmap", link: "https://meet.example.com/p", live: true,
     });
+  });
+
+  it("says whether a team event is the person's once Schedule knows who they are, and nothing about it before", () => {
+    const ana: Person = { id: "u9", name: "Ana" };
+    const events = [team("a-asked"), team("b-hosts", { host: sam, attendees: [] }), team("c-others", { host: ana, attendees: [rico] })];
+    expect(list(events, {}, { me: ["old", "u2"] }).events.map((e) => e.yours)).toEqual([true, true, false]);
+    expect(list(events).events.some((e) => "yours" in e)).toBe(false);
+    expect(first(list([mine("m")], {}, { includePrivate: true }).events).yours).toBe(true);
+    expect(first(list([mine("m")], {}, { me: ["u2"] }).events)).not.toHaveProperty("yours");
   });
 
   it("with chatReadsPrivate on, private events come back in full and the output is marked private", () => {

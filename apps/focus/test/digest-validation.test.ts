@@ -45,10 +45,10 @@ async function finishBlock(f: ReturnType<typeof fake>, minutes: number, extra: R
 }
 
 describe("start validation", () => {
-  it.each([14, 181, 25.5, "25", null, NaN])("rejects minutes=%s", async (m) => {
-    await expect(fake().call("focus.session.start.v1", { minutes: m })).rejects.toThrow(/between 15 and 180/);
+  it.each([9, 181, 25.5, "25", null, NaN])("rejects minutes=%s", async (m) => {
+    await expect(fake().call("focus.session.start.v1", { minutes: m })).rejects.toThrow(/between 10 and 180/);
   });
-  it.each([15, 180])("accepts the boundary %i", async (m) => {
+  it.each([10, 180])("accepts the boundary %i", async (m) => {
     const { session } = await fake().call("focus.session.start.v1", { minutes: m });
     expect(session).toMatchObject({ status: "active", durationMin: m });
   });
