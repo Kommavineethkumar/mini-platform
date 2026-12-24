@@ -2,20 +2,19 @@
 // in the link chooser (frame/IntentChooser.tsx). Clearing one saved choice leaves other choices, including a legacy fallback, in place.
 import { Button } from "@mini/kit";
 import { DEFAULTS_KEY, linkChoices, withDefault } from "../../state/intents";
-import { appById } from "../../state/store";
+import { appWords } from "../../state/askWords";
 import { Setting } from "./SettingsUi";
 
 export function LinkApps({ get, save, busy }: { get<T>(key: string, fallback: T): T; save(key: string, value: unknown): Promise<unknown>; busy?: boolean }) {
   const defaults = get<unknown>(DEFAULTS_KEY, {});
   const choices = linkChoices(defaults);
   const fallback = choices.some((c) => c.kind === null);
-  const name = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
   return (
     <Setting id="link-apps" title="Links from other apps"
       sub={choices.length
         ? <>
           {choices.map((c) => <span key={c.key} style={{ display: "block", overflowWrap: "anywhere" }}>
-            {c.kind ? `Saved choice for ${c.noun}: ${name(c.appId)}.` : `Fallback choice for links: ${name(c.appId)}.`}
+            {c.kind ? `Saved choice for ${c.noun}: ${appWords(c.appId)}.` : `Fallback choice for links: ${appWords(c.appId)}.`}
           </span>)}
           {fallback && <span style={{ display: "block" }}>Mini may still use the fallback after you clear a web, mail, or file choice.</span>}
         </>
