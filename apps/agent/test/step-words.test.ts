@@ -24,6 +24,7 @@ describe("a step's line", () => {
     const t = (url: string) => stepTitle({ title: "Open a page", id: "browser.navigate.v1" }, "browser.navigate.v1", { url });
     expect(t("http://harbour.test:8099/quay")).toBe("Open a page · harbour.test:8099/quay");
     expect(t("https://www.example.com/")).toBe("Open a page · example.com");
+    expect(stepTitle({ title: "Run a command", id: "terminal.run.v1" }, "terminal.run.v1", { sessionId: "s_1", command: "ls -la" })).toBe("Run a command · ls -la");
     expect(t("file:///tmp/a")).toBe("Open a page · file:///tmp/a");
   });
 });
@@ -48,6 +49,8 @@ describe("what did not happen", () => {
   });
   it("says a known failure in plain words and keeps any other", () => {
     expect(plainFailure('This view does not handle "browser.navigate.v1".')).toBe("The app was not ready for this. It may still have been opening.");
+    expect(plainFailure("terminal.run.v1 needs sessionId")).toBe("The agent asked for this without everything it needs.");
+    expect(plainFailure("The printer needs paper")).toBe("The printer needs paper");
     expect(plainFailure("The disk is full.")).toBe("The disk is full.");
   });
 });

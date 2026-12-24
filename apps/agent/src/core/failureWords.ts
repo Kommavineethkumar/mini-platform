@@ -3,6 +3,8 @@
 
 const KNOWN: readonly [RegExp, string][] = [
   [/^This view does not handle "[^"]*"\.?$/, "The app was not ready for this. It may still have been opening."],
+  // The host's check of a call's input: which field is missing is the model's to put right.
+  [/^[\w-]+(?:\.[\w-]+)+ needs [\w-]+(?:\.[\w-]+)*\.?$/, "The agent asked for this without everything it needs."],
 ];
 
 /** The failure in plain words when it is one of the known ones, else the message as it came. Empty when there is none. */
