@@ -7,7 +7,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed, useCollabRoom } from "@mini/kit";
+import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed, useBringUp, useCollabRoom } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, isEmptyValue, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -765,6 +765,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const compareProposals = !personal && !!task.projectId && !!api.proposals;
   const reviewEdits = canEdit && canReview;
   const closeSheetMenu = () => setSheetMenu(null);
+  const bringUp = useBringUp(mini);
   const copyTitle = () => {
     closeSheetMenu();
     const text = task.title;
@@ -790,9 +791,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               params: { account: ctx.account, org: bare(ctx.org), project: bare(ctx.project), taskId: task.id } });
           }}>Draft proposal with Agent</MenuItem>}
           {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
+          {bringUp.can && <MenuItem icon="users" onClick={() => {
+            closeSheetMenu();
+            bringUp.ask({ text: task.title, from: { app: "dev.mini.teamboard", label: "Board", params: { task: task.id } } }, { ...sheetMenu, up: true });
+          }}>Bring up in a meeting…</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}
+      {bringUp.menu}
       <Sheet label={`Task: ${task.title}`} width={480} onClose={close}
         title={<span class="sheet-title-box" data-title={title}>
           {/* A long title wraps and stays readable; it is still one line of text, so Enter and pasted line breaks add none. */}

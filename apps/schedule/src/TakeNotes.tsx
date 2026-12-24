@@ -1,9 +1,9 @@
-// "Take notes" in the event dialog (meetingNotes.ts): one quiet button near the times, "Open notes" once there are some, and
-// one line about last time for a repeating event. Nothing is drawn until Notes has said it is here.
+// "Take notes" in the event dialog (meetingNotes.ts): one quiet button near the times, "Open notes" once there are some, how
+// many things are to be brought up, and one line about last time for a repeating event. Nothing is drawn until Notes has said it is here.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button } from "@mini/kit";
-import { NOTES_APP, comesAlong, findNotes, lastSaid, refusedSaid, startNotes, type MeetingFacts, type MeetingId, type NotesClient, type NotesFound } from "./meetingNotes";
+import { NOTES_APP, bringSaid, comesAlong, findNotes, lastSaid, refusedSaid, startNotes, type MeetingFacts, type MeetingId, type NotesClient, type NotesFound } from "./meetingNotes";
 
 const client: NotesClient = {
   invoke: (action, input) => mini.call(action, input) as Promise<unknown>,
@@ -25,7 +25,7 @@ export function TakeNotes({ meeting, facts, shared, changed, current }: {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const working = useRef(false), live = useRef(true), asks = useRef(0);
-  const lastId = useId(), aboutId = useId();
+  const lastId = useId(), aboutId = useId(), bringId = useId();
   const { key, series, start } = meeting;
   const here = useRef(current); here.current = current;
 
@@ -55,12 +55,13 @@ export function TakeNotes({ meeting, facts, shared, changed, current }: {
       const made = await startNotes(client, f, brings, mini.context?.workspace);
       if (!live.current || !here.current()) return;
       asks.current++;
-      setFound({ note: { noteId: made.noteId, openTodos: made.moved }, ...(last ? { last: { ...last, openTodos: Math.max(0, last.openTodos - made.moved) } } : {}) });
+      setFound({ note: { noteId: made.noteId, openTodos: made.moved }, ...(last ? { last: { ...last, openTodos: Math.max(0, last.openTodos - made.moved) } } : {}), ...(found.bring ? { bring: found.bring } : {}) });
       open(made.noteId);
     } catch (e) { if (live.current && here.current()) setFailure(refusedSaid(e)); }
     finally { working.current = false; if (live.current) setBusy(false); }
   };
 
+  const bring = found.bring ? bringSaid(found, facts()?.end ?? 0, Date.now()) : "";
   // The form shows a series' first day, so a repeating event says which day these notes are for.
   const about = [
     series ? `For ${new Date(start).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}.` : "",
@@ -71,7 +72,8 @@ export function TakeNotes({ meeting, facts, shared, changed, current }: {
       <div class="mn-row">
         <Button type="button" size="sm" icon="note" busy={busy} onClick={() => void press()}
           title={found.note ? "Open the notes of this event in Notes" : "Make a note for this event in Notes"}
-          describedBy={[about ? aboutId : "", brings ? lastId : ""].filter(Boolean).join(" ") || undefined}>{found.note ? "Open notes" : "Take notes"}</Button>
+          describedBy={[bring ? bringId : "", about ? aboutId : "", brings ? lastId : ""].filter(Boolean).join(" ") || undefined}>{found.note ? "Open notes" : "Take notes"}</Button>
+        {bring && <span class="mn-bring" id={bringId}>{bring}</span>}
         {about && <span class="mn-said" id={aboutId}>{about}</span>}
       </div>
       {last && (

@@ -1,9 +1,10 @@
-// The blockers of the person's own latest check-in, each with "Make a task" and, once it is one, "Open task". See blockerTasks.ts.
-// Until the Board is known to be here and has been read, and whenever it is not, the blockers show as they always did (`plain`).
+// The blockers of the person's own latest check-in, each with "Make a task" and, once it is one, "Open task" (blockerTasks.ts),
+// and "Bring up in a meeting…", which puts it on the list of one of the person's next meetings (the kit's bringUp.tsx).
+// Until the Board is known to be here and has been read, or Schedule and Notes are, the blockers show as they always did (`plain`).
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
-import { LinkButton } from "@mini/kit";
+import { LinkButton, useBringUp } from "@mini/kit";
 import { bareLine, type Entry } from "./checkinBody";
 import { explain, personal, type Context } from "./core";
 import { board, keep, key, type Client } from "./service";
@@ -19,7 +20,7 @@ const short = (text: string) => `“${text.length > 44 ? `${text.slice(0, 43).re
 
 /** `fresh` changes whenever the check-ins are read again, and the board is then read again too. `glance`: only this many lines show, without bullets. */
 export function BlockerLines({ body, ctx, client, fresh, glance, plain }: { body: string; ctx: Context; client: Client; fresh: unknown; glance?: number; plain: ComponentChildren }) {
-  const own = personal(ctx), id = useId();
+  const own = personal(ctx), id = useId(), bringUp = useBringUp(mini);
   const [seen, setSeen] = useState<Board | null>(null), [kept, setKept] = useState<Record<string, Kept>>({});
   const [now, setNow] = useState<Record<string, "making" | "asking" | "removing">>({});
   const [said, setSaid] = useState(""), [problem, setProblem] = useState("");
@@ -135,18 +136,25 @@ export function BlockerLines({ body, ctx, client, fresh, glance, plain }: { body
     catch (e) { setProblem(`Could not open the Board. ${explain(e)}`); }
   };
 
-  if (!seen) return <>{plain}</>;
-  const rows = blockerRows(body, glance).map(r => ({ ...r, task: r.entry && taskOf(r.entry, lineKey(r.entry.text), seen) }));
-  const offers = rows.some(r => r.entry && !r.task);
+  if (!seen && !bringUp.can) return <>{plain}</>;
+  const rows = blockerRows(body, glance).map(r => ({ ...r, task: seen && r.entry && taskOf(r.entry, lineKey(r.entry.text), seen) }));
+  const offers = seen && rows.some(r => r.entry && !r.task);
   return <div class="blocker-lines">
     {rows.map((r, i) => {
       const { entry, task } = r, line = entry && lineKey(entry.text), busy = line ? now[line] : undefined;
       return <div key={i} class="blocker-line">
         <p id={`${id}-${i}`}>{(glance === undefined ? r.lines : [bareLine(r.lines[0] ?? ""), ...r.lines.slice(1)]).join("\n")}</p>
-        {entry && <LinkButton describedBy={`${id}-${i}`} busy={!!busy} onClick={() => { if (task) open(task); else void make(entry); }}>
-          {busy === "asking" ? "Waiting for your OK…" : busy === "making" ? "Making the task…" : busy === "removing" ? "Taking it back…" : task ? "Open task" : "Make a task"}</LinkButton>}
+        {entry && <span class="blocker-does">
+          {bringUp.can && <LinkButton tone="muted" haspopup="menu" describedBy={`${id}-${i}`} onClick={e => {
+            const at = e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : null;
+            bringUp.ask({ text: taskInput(entry).title, from: { app: "dev.mini.checkin", label: "Check-ins" } }, { x: at?.left ?? 0, y: (at?.bottom ?? 0) + 4 });
+          }}>Bring up in a meeting…</LinkButton>}
+          {seen && <LinkButton describedBy={`${id}-${i}`} busy={!!busy} onClick={() => { if (task) open(task); else void make(entry); }}>
+            {busy === "asking" ? "Waiting for your OK…" : busy === "making" ? "Making the task…" : busy === "removing" ? "Taking it back…" : task ? "Open task" : "Make a task"}</LinkButton>}
+        </span>}
       </div>;
     })}
+    {bringUp.menu}
     {offers && <p class="muted lab-small">{boardWords({ personal: own, project: !!ctx.project, name: seen.name })}</p>}
     <p class="muted lab-small blocker-said"><span role="status">{Object.values(now).includes("asking") ? "Waiting for your OK in Requests. The task is added once you allow it there." : said}</span>
       {undo && <LinkButton onClick={() => void takeBack()}>Undo</LinkButton>}</p>

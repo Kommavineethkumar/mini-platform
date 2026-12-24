@@ -938,7 +938,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, and find open times on your Schedule and add the one you pick for a task"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the one you pick for a task, and list your next meetings and put a task on the list of the one you pick"
     },
     {
       "id": "portal.api",
