@@ -3,12 +3,13 @@ import { classifyActionRisk, evaluatePermissionRules } from "./permissions";
 import { minMode } from "./guard";
 import { boundedHook } from "./hooks";
 import { RUN_SCRIPT } from "./virtual-names";
+import { inputProblems } from "./step-failure";
 import { coerceArguments } from "./tool-repair";
 import type { ActionInfo, AgentHooks, Mode, PermissionRule, RiskClass, Run } from "./types";
 
 /** `mustAsk`: a hook asked for the person's yes, so a permission they gave for good does not answer it. */
 export interface PreparedToolCall { mustAsk?: true; cause?: import("./observability").StepCause; action: string; input: unknown; risk: RiskClass; mode: Mode; requiresApproval: boolean }
-export type GateResult = { kind: "ready"; call: PreparedToolCall } | { kind: "denied"; call: PreparedToolCall; reason: string };
+export type GateResult = { kind: "ready"; call: PreparedToolCall } | { kind: "denied"; call: PreparedToolCall; reason: string; /** The request was wrong, which the model can put right. Nobody refused anything. */ wrongInput?: true };
 
 /** Validate the JSON schema subset used by action and virtual-tool contracts. */
 export function validateArguments(value: unknown, schema: unknown): boolean {
@@ -42,6 +43,7 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
   const riskOf = (input: unknown): RiskClass => (ctx.action === SCRIPT_ACTION ? "read" : classifyActionRisk(ctx.action, ctx.info, input));
   const call: PreparedToolCall = { action: ctx.action, input: ctx.input, mode: ctx.mode, requiresApproval: false, risk: riskOf(ctx.input) };
   const deny = (reason: string): GateResult => ({ kind: "denied", call, reason });
+  const wrongInput = (): GateResult => ({ kind: "denied", call, reason: "Tool arguments do not match the tool schema.", wrongInput: true });
   const policy = () => {
     const r = evaluatePermissionRules(ctx.rules, { action: call.action, input: call.input, host: permissionHost(call.input, ctx.host) });
     if (r.decision === "ask") { call.mode = minMode(call.mode, "ask"); call.requiresApproval = true; }
@@ -49,10 +51,11 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
   };
   if (ctx.signal?.aborted) return deny("The task was stopped.");
   // A wrong JSON type whose meaning is plain ("20" for a number) is put right before anything judges the call, so the
-  // rules, the hooks and the person all see the input that will run. Kept only when the whole input then fits.
+  // rules, the hooks and the person all see the input that will run. Kept only when the whole input then fits (a text over
+  // its length is left to the app, which may cut it itself).
   if (!validateArguments(call.input, ctx.schema)) {
     const repaired = coerceArguments(call.input, ctx.schema);
-    if (validateArguments(repaired, ctx.schema)) {
+    if (validateArguments(repaired, ctx.schema) || !inputProblems(repaired, ctx.schema, "", false).length) {
       call.input = repaired;
       call.risk = riskOf(call.input);
     }
@@ -69,7 +72,7 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
     if (h?.decision === "ask") { call.mode = minMode(call.mode, "ask"); call.requiresApproval = true; call.mustAsk = true; }
     if (h?.input !== undefined) call.input = h.input;
     call.risk = riskOf(call.input);
-    if (ctx.hooks?.beforeToolCall && !validateArguments(call.input, ctx.schema)) return deny("Tool arguments do not match the tool schema.");
+    if (ctx.hooks?.beforeToolCall && !validateArguments(call.input, ctx.schema)) return wrongInput();
     const rewrittenDenial = policy();
     if (rewrittenDenial) return deny(rewrittenDenial);
     if (BG_NAMES.has(ctx.action.replace(/^agent\./, "").replace(/\.v1$/, ""))) {
@@ -78,7 +81,7 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
         if (call.mode === "read") return deny("Background commands are unavailable in read mode.");
         if (call.mode === "ask") call.requiresApproval = true;
       } else call.risk = "read";
-      if (!validateArguments(call.input, ctx.schema)) return deny("Tool arguments do not match the tool schema.");
+      if (!validateArguments(call.input, ctx.schema)) return wrongInput();
     }
     return { kind: "ready", call };
   } catch (e) { return deny(`A hook failed: ${e instanceof Error ? e.message : String(e)}`); }

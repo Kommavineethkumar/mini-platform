@@ -216,9 +216,14 @@ describe("a deck that somebody else shares", () => {
     // Another day keeps it; taking the day back takes it along, and Undo brings both.
     await press("More for this day"); await press("Change the day"); await write("Know it by", "2026-12-30"); await inDialog("Save the day"); await heard(); expect([by()?.day, who()]).toEqual([today + 6, ["Asha", "Ben"]]);
     await press("More for this day"); await press("Take the day back"); await heard(); expect(by()).toBeUndefined(); await press("Undo"); await heard(); expect([by()?.day, who()]).toEqual([today + 6, ["Asha", "Ben"]]);
-    // Undo keeps what others said since, and lets a newer day be.
+    });
+    it("has an Undo that keeps what others said since", async () => {
+    await change(() => team.put("decks", `b:${S}`, day(["Asha", "Ben"], today + 6)));
     await press("More for this day"); await press("Change the day"); await write("Know it by", "2026-12-28"); await inDialog("Save the day"); await heard();
     await change(() => team.put("decks", `b:${S}`, day(["Asha", "Ben", "Cy"], today + 4))); await press("Undo"); await heard(); expect([by()?.day, who()]).toEqual([today + 6, ["Asha", "Ben", "Cy"]]);
+    });
+    it("lets a newer day be on Undo, and is gone when the day is over", async () => {
+    await change(() => team.put("decks", `b:${S}`, day(["Asha", "Ben"], today + 6)));
     await press("More for this day"); await press("Change the day"); await write("Know it by", "2026-12-28"); await inDialog("Save the day"); await heard();
     await change(() => team.put("decks", `b:${S}`, day(["Asha"], today + 9))); await press("Undo"); await heard(); expect([by()?.day, who()]).toEqual([today + 9, ["Asha"]]); expect(text()).toContain("The day was changed since, so it stays.");
     // A day that is over took it along.
