@@ -82,7 +82,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   height: 24px;
   border-radius: var(--c-tile-r, var(--r-sm));
   background: var(--fill2);
-  box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-tile-sh, none);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -210,7 +210,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   border-radius: var(--c-chip-r, var(--r-sm));
   border: 0;
   background: var(--fill2);
-  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-chip-sh, none);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--ink);
