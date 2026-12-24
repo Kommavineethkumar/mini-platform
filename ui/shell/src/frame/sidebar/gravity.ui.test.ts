@@ -61,7 +61,7 @@ describe("with the lab off", () => {
     focus("Mail"); dwell(at(15, 10), 10);
     expect(localStorage.getItem(STORE)).toBeNull();
     expect(gravityWeights.value).toEqual({});
-    // A weight left over from an earlier time with the lab on, and a stored "By weight", change nothing.
+    // A weight left over from an earlier time with the lab on, and a stored "Most used", change nothing.
     localStorage.setItem(STORE, JSON.stringify(serializeWeights({ [k("Mail")]: { w: 9, at: at(15, 0) } })));
     resetGravityForTest();
     setTabsSort("weight");
@@ -110,22 +110,21 @@ describe("with the lab on", () => {
     expect(localStorage.getItem(STORE)).not.toContain("Docs");
   });
 
-  it("sorts the Tabs lens by weight behind a labelled control, with a cue", () => {
+  it("sorts the Tabs lens by weight behind a labelled control, with no marks on the rows", () => {
     localStorage.setItem(STORE, JSON.stringify(serializeWeights({ [k("Mail")]: { w: 6, at: at(15, 0) }, [k("Docs")]: { w: 1, at: at(15, 0) } })));
     resetGravityForTest();
     act(() => render(h(Both, {}), root));
     expect(sortGroup()).not.toBeNull();
     expect(sortRadio("Recent")?.getAttribute("aria-checked")).toBe("true");
     expect(titles()).toEqual(["Spec", "Docs", "Mail", "Bank"]);
-    // The cue is decorative; the row's label carries the words.
+    // How much a tab is used orders the list only when the person asks for that. No row carries a mark or a word for it.
     const mailRow = [...root.querySelectorAll<HTMLElement>(".sb-item[data-entry]")].find((el) => el.querySelector(".t")?.textContent === "Mail");
-    expect(mailRow?.querySelector(".th-weight")?.getAttribute("aria-hidden")).toBe("true");
-    expect(mailRow?.querySelector(".th-weight")?.getAttribute("data-level")).toBe("3");
-    expect(mailRow?.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("heavy weight");
+    expect(mailRow?.querySelector(".th-weight")).toBeNull();
+    expect(mailRow?.querySelector(".sb-r")?.getAttribute("aria-label")).not.toContain("weight");
 
-    act(() => sortRadio("By weight")?.click());
+    act(() => sortRadio("Most used")?.click());
     expect(tabsSortPref.value).toBe("weight");
-    expect(sortRadio("By weight")?.getAttribute("aria-checked")).toBe("true");
+    expect(sortRadio("Most used")?.getAttribute("aria-checked")).toBe("true");
     // Heaviest first; equal (no) weight keeps the newest-first order. The pinned tab stays in the favourites, not the list.
     expect(titles()).toEqual(["Mail", "Docs", "Spec", "Bank"]);
     // Arrow keys move the choice back.
@@ -151,7 +150,7 @@ describe("sinking into Later and floating back (lab on)", () => {
   const later = () => root.querySelector<HTMLButtonElement>(".th-later .th-pill");
   const rowOf = (title: string) => [...root.querySelectorAll<HTMLElement>(".sb-item[data-entry]")].find((el) => el.querySelector(".t")?.textContent === title);
 
-  it("leaves Recent as it was, and in By weight gathers light, long-untouched tabs under a collapsed Later with its count", () => {
+  it("leaves Recent as it was, and in Most used gathers light, long-untouched tabs under a collapsed Later with its count", () => {
     act(() => render(h(Both, {}), root));
     // Recent: nothing sinks and there is no Later (nothing is snoozed).
     expect(later()).toBeNull();
@@ -159,19 +158,19 @@ describe("sinking into Later and floating back (lab on)", () => {
     expect(titles()).toEqual(["Spec", "Docs", "Old", "Older"]);
     act(() => { root.querySelector<HTMLButtonElement>(".th-list .sb-r[aria-expanded]")?.click(); });
 
-    act(() => sortRadio("By weight")?.click());
+    act(() => sortRadio("Most used")?.click());
     expect(titles()).toEqual(["Spec"]);
     const pill = later();
     // A disclosure button: its name says what it holds and how many; it starts folded.
     expect(pill?.tagName).toBe("BUTTON");
     expect(pill?.getAttribute("aria-expanded")).toBe("false");
-    expect(pill?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(pill?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
     expect(pill?.querySelector(".sb-meta")?.textContent).toBe("2");
     act(() => pill?.click());
     expect(pill?.getAttribute("aria-expanded")).toBe("true");
     const sunk = [...root.querySelectorAll<HTMLElement>(".th-later .sb-item[data-entry]")];
     expect(sunk.map((el) => el.querySelector(".t")?.textContent)).toEqual(["Old", "Older"]);
-    expect(sunk[0]?.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("sunk, last visited 4 days ago");
+    expect(sunk[0]?.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("last opened 4 days ago");
     // Nothing was closed, and the pinned tab never sinks (it keeps its place in the favourites).
     expect(entries.value.map((e) => e.id)).toContain("Old");
     expect(sunk.some((el) => el.textContent?.includes("Pinned"))).toBe(false);
@@ -187,10 +186,10 @@ describe("sinking into Later and floating back (lab on)", () => {
   it("floats a sunk tab back up when it is opened: focused at once, then its visit counts", () => {
     setTabsSort("weight");
     act(() => render(h(Both, {}), root));
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
     act(() => focus("Old"));
     expect(titles()[0]).toBe("Old");
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 sunk tab");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 tab not opened lately");
     gravityTick(at(15, 0), entries.value);
     gravityTick(at(15, 0) + 5_000, entries.value);
     act(() => focus("Spec"));
@@ -198,10 +197,10 @@ describe("sinking into Later and floating back (lab on)", () => {
     act(() => { now.value = at(15, 2); });
     expect(weightOf(entryOf("Old"), at(15, 2))).toBeGreaterThanOrEqual(1);
     expect(titles()).toEqual(["Old", "Spec"]);
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 sunk tab");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 tab not opened lately");
   });
 
-  it("lifts a tab you keep returning to, with a brief cue in By weight only", () => {
+  it("lifts a tab you keep returning to, with a brief cue in Most used only", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       act(() => render(h(Both, {}), root));
@@ -219,12 +218,12 @@ describe("sinking into Later and floating back (lab on)", () => {
       // Recent stays calm: no cue.
       act(() => { now.value = at(15, 5); });
       expect(root.querySelector(".th-float")).toBeNull();
-      act(() => sortRadio("By weight")?.click());
+      act(() => sortRadio("Most used")?.click());
       expect(titles()[0]).toBe("Docs");
       expect(rowOf("Docs")?.querySelector(".th-float")?.getAttribute("aria-hidden")).toBe("true");
-      expect(rowOf("Docs")?.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("floated back up");
+      expect(rowOf("Docs")?.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("moved back up");
       // (Not the Tabs filter's count line, which is a polite status of its own just above.)
-      expect(root.querySelector('.sr-only[role="status"]:not(.sb-filter-n)')?.textContent).toBe("Docs floated back up");
+      expect(root.querySelector('.sr-only[role="status"]:not(.sb-filter-n)')?.textContent).toBe("Docs moved back up");
       act(() => { vi.advanceTimersByTime(CUE_MS); });
       expect(floated.value.size).toBe(0);
       expect(root.querySelector(".th-float")).toBeNull();
@@ -277,7 +276,7 @@ describe("a tab on screen in another pane (lab on): anything in a pane stays ful
     gravityTick(at(15, 0) + 13 * HOUR, entries.value);
     act(() => { now.value = at(15, 0) + 13 * HOUR; });
     act(() => render(h(Both, {}), root));
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 sunk tab");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 tab not opened lately");
     act(() => later()?.click());
     expect(sunkTitles()).toEqual(["Old"]);
     // Nothing was added to its weight: only that it was seen.

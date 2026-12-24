@@ -1,6 +1,6 @@
 // The two halves of the glance relay that run in the main shell and need no signals: sending the model out without flooding the
 // desktop, and doing what a presenter (menu bar popover, notch island) said the person pressed. glanceBoot.ts connects them to state.
-import { glanceAllows, parseGlanceAct, type GlanceModel, type GlanceSwitch, type GlanceTarget } from "./glanceModel";
+import { glanceAllows, parseGlanceAct, type GlanceKeep, type GlanceModel, type GlanceSwitch, type GlanceTarget } from "./glanceModel";
 import type { GlanceAskTo } from "./glanceChat";
 import { refusalWords } from "./refusalWords";
 import { decideRefusal, type OfferId } from "./trustModel";
@@ -36,6 +36,20 @@ export function createGlancePublisher(post: (model: GlanceModel) => void, delayM
   };
 }
 
+/** Work shorter than this never shows on the menu bar icon, and the icon stays at work this long after it, so a run's gaps do not blink. */
+export const BUSY_ON_MS = 700;
+export const BUSY_OFF_MS = 1500;
+
+/** Passes `true` on once it has been so for `BUSY_ON_MS`, and `false` once for `BUSY_OFF_MS`. */
+export function createSteady(set: (on: boolean) => void): (on: boolean) => void {
+  let shown = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return (on) => {
+    if (on === shown) { if (timer) clearTimeout(timer); timer = null; return; }
+    timer ??= setTimeout(() => { timer = null; shown = on; set(on); }, on ? BUSY_ON_MS : BUSY_OFF_MS);
+  };
+}
+
 /** The surface a decision was made on, as the host records it (`via`, TRUST-HOST.md "Surfaces"). */
 export type GlanceSurface = "menubar" | "island";
 /**
@@ -57,13 +71,17 @@ export interface GlanceEnv {
   invokeAction(appId: string, id: string): Promise<void>;
   open(target: GlanceTarget): void;
   /** The menu bar's box and what it made (state/glanceAsk.ts). Only the menu bar has a box, so only it may ask. */
-  ask?(to: GlanceAskTo, text: string): void;
+  ask?(to: GlanceAskTo, text: string, bot?: string): void;
   chat?(op: "stop" | "clear"): void;
   clearMade?(): void;
+  /** Rejects with words the person can read when the chat has to stay in the Agent. */
+  resume?(key: string): Promise<void>;
   /** Stop a run listed under Working now, with its own row's Stop. False when the run has gone. */
   stopWork?(key: string): Promise<boolean>;
   /** Do Not Disturb and Presenting, from the menu bar's control panel. */
-  setSwitch?(name: GlanceSwitch, on: boolean): void;
+  setSwitch?(name: GlanceSwitch, on: boolean, until?: number): void;
+  /** Remember what the menu bar window was left with. */
+  keep?(keep: GlanceKeep): void;
 }
 
 export interface GlanceResult { ok: boolean; message?: string }
@@ -72,17 +90,19 @@ export interface GlanceResult { ok: boolean; message?: string }
 export async function performGlanceAct(model: GlanceModel, raw: unknown, env: GlanceEnv, from?: string): Promise<GlanceResult> {
   const act = parseGlanceAct(raw);
   if (!act || !glanceAllows(model, act)) return { ok: false, message: GONE };
-  if ((act.kind === "ask" || act.kind === "switch") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
+  if ((act.kind === "ask" || act.kind === "switch" || act.kind === "resume" || act.kind === "keep") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
   try {
     switch (act.kind) {
       case "decide": await env.decide(act.id, act.decision, glanceSurface(from)); break;
       case "activity": if (env.routeActivity(act.key, act.action) !== "ok") return { ok: false, message: GONE }; break;
       case "action": await env.invokeAction(act.appId, act.id); break;
       case "open": env.open(act.target); break;
-      case "ask": env.ask?.(act.to, act.text); break;
+      case "ask": env.ask?.(act.to, act.text, act.bot); break;
       case "chat": env.chat?.(act.op); break;
       case "made": env.clearMade?.(); break;
-      case "switch": env.setSwitch?.(act.name, act.on); break;
+      case "resume": await env.resume?.(act.key); break;
+      case "switch": env.setSwitch?.(act.name, act.on, act.until); break;
+      case "keep": env.keep?.(act.keep); break;
       case "stop": if (!(await env.stopWork?.(act.key))) return { ok: false, message: GONE }; break;
     }
     return { ok: true };

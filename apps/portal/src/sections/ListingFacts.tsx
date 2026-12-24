@@ -8,13 +8,15 @@ import { sizeWords, versionChanges, type ChangeKind, type ChangeRow, type Versio
 import type { Listing, ScanFinding } from "../types";
 import { useTouch } from "../touch";
 import { ListingTouch } from "./ListingTouch";
+import { plainSize } from "../adminWords";
+import "./admin.css";
 
 function FindingRow({ f }: { f: ScanFinding }) {
   const tone = f.level === "block" ? "err" : f.level === "warn" ? "warn" : "ok";
   return (
     <div class="pt-finding">
       <span class={`pt-finding-mark pt-finding-${tone}`}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span>
-      <span class="pt-finding-text">{f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, "")}</span>
+      <span class="pt-finding-text">{plainSize(f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, ""))}</span>
     </div>
   );
 }
@@ -26,7 +28,8 @@ export function ScanCard({ listing }: { listing: Pick<Listing, "scan" | "sha256"
       <div class="cap">Scan</div>
       {listing.scan ? (findings.length === 0 ? <FindingRow f={{ level: "info", code: "ok", message: "No findings" }} /> : findings.map((f, i) => <FindingRow key={i} f={f} />))
         : <div class="muted pt-facts-small">Scan details for this version are not available.</div>}
-      {listing.sha256 && <div class="muted mono pt-facts-hash">sha256 {listing.sha256.slice(0, 12)}…{listing.sha256.slice(-4)}{listing.size ? ` · ${(listing.size / 1024).toFixed(1)} KB` : ""}</div>}
+      {listing.size ? <div class="muted pt-facts-small">{(listing.size / 1024).toFixed(1)} KB to download</div> : null}
+      {listing.sha256 && <details class="adm-tech"><summary>Fingerprint</summary><div class="muted mono pt-facts-hash" title={listing.sha256}>sha256 {listing.sha256.slice(0, 12)}…{listing.sha256.slice(-4)}</div></details>}
     </div>
   );
 }

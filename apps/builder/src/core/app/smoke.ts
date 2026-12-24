@@ -12,6 +12,7 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
+import { RECORD_PREFIX } from "./records";
 import { armedTries } from "./tries";
 import { isPreviewNote, UNCAUGHT_MESSAGE } from "./uses";
 import { MAX_TRY_STEPS, type TryStep } from "./planread";
@@ -246,12 +247,20 @@ function readTried(t: Record<string, unknown>): TryReport {
   return { done: Math.min(count0(t.done, MAX_TRY_STEPS), total), total, ...(failed ? { failed } : {}) };
 }
 
-/** The "With sample data" seed: up to 3 records of each `app:` key (every key, if the app used no `app:` prefix). */
+/** The "With sample data" seed: up to 3 records of each `app:` key (every key, if the app used no `app:` prefix) and of each table. */
 export function sampleOf(saved: Record<string, string>): Record<string, string> {
   const keys = Object.keys(saved);
   const own = keys.filter((k) => k.startsWith("app:"));
   const out: Record<string, string> = {};
-  for (const key of own.length > 0 ? own : keys) {
+  // Records are kept one to a key (records.ts), so the first few of each table are keys, not items of a list.
+  const perTable = new Map<string, number>();
+  for (const key of keys.filter((k) => k.startsWith(RECORD_PREFIX))) {
+    const table = key.slice(0, key.indexOf(":", RECORD_PREFIX.length));
+    const n = perTable.get(table) ?? 0;
+    if (n < SAMPLE_RECORDS) out[key] = saved[key] ?? "";
+    perTable.set(table, n + 1);
+  }
+  for (const key of own.length > 0 ? own : keys.filter((k) => !k.startsWith(RECORD_PREFIX))) {
     const raw = saved[key] ?? "";
     let value: unknown;
     try {
@@ -476,7 +485,11 @@ function smokeInFrame(
   const appLine = (line: number) => {
     for (const s of Array.from(doc.scripts)) {
       const m = /\},\{at:(\d+),from:(\d+)\}\)\s*$/.exec(s.textContent ?? "");
-      if (m) return line >= Number(m[1]) ? line - Number(m[1]) + Number(m[2]) : null;
+      if (!m) continue;
+      // A page with scheduled jobs has several of these: the one whose lines hold this one.
+      const at = Number(m[1]);
+      if (line >= at && line < at + (s.textContent ?? "").split("\n").length) return line - at + Number(m[2]);
+      if (line < at) return null;
     }
     return line > 0 ? line : null;
   };
@@ -494,6 +507,8 @@ function smokeInFrame(
     else win.addEventListener("load", () => resolve(), { once: true });
   });
   const shown = (el: Element) => {
+    // The panel Mini draws for scheduled jobs (jobs.ts) is not the app's own: the jobs are run on their own, below.
+    if (el.closest("[data-mini-jobs]")) return false;
     for (let n: Element | null = el; n; n = n.parentElement) {
       if ((n as HTMLElement).hidden || win.getComputedStyle(n).display === "none") return false;
     }
@@ -893,6 +908,9 @@ function smokeInFrame(
       await observe();
     }
     await wait(cfg.stepMs);
+    await (win as { __mbRunTools?: () => Promise<void> }).__mbRunTools?.();
+    // The app's scheduled jobs (jobs.ts), each once, with what the app holds by now.
+    await (win as { __mbRunJobs?: () => Promise<void> }).__mbRunJobs?.();
     await mb.flush();
     warnings = warnings.concat(lint());
   };

@@ -13,11 +13,19 @@ import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River } from "./RiverView";
+import { FindTime } from "./FindTimeView";
+import { HoldFocusLine } from "./HoldFocusLine";
+import { dayLoads, weekSaid } from "./dayLoad";
+import { endedEarly, type EndEarly } from "./endEarly";
+import { TypeEventLine } from "./TypeEventLine";
+import { NO_LABS, labsOf } from "./labs";
+import { spanIn } from "./secondClock";
+import { useSecondClock } from "./SecondClockView";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
-import { WeekGrid } from "./WeekGrid";
+import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
@@ -40,11 +48,12 @@ import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
-type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
+/** `line`: "Type an event" (Labs), before there is a form. */
+type Open = NewEvent | { mode: "line" } | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
   JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
@@ -217,6 +226,9 @@ export function App() {
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const riverRef = useRef(river);
+  // Schedule's other Labs switches (labs.ts), followed live with the River's.
+  const [labs, setLabs] = useState(() => { try { return labsOf(mini.settings); } catch { return NO_LABS; } });
+  const { clock: secondClock, dialog: clockDialog } = useSecondClock(labs.secondClock, now, hour12);
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
   const riverLayoutChosen = useRef(false);
@@ -354,11 +366,14 @@ export function App() {
       return mini.on("settings", (s) => {
         riverRef.current = riverLab(s);
         setRiver(riverRef.current);
+        setLabs(labsOf(s));
         setRemind(remindersOn(s));
       });
     } catch { return undefined; }
   }, []);
   useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
+
+  useEffect(() => { if (!labs.typeEvent) setOpen((o) => (o?.mode === "line" ? null : o)); }, [labs.typeEvent]);
 
   // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
   // check to match. Nothing is asked while it is off, unless it was on earlier in this session and must now be taken away.
@@ -559,6 +574,9 @@ export function App() {
     return [...people.values()];
   }, [rs.peers, stored]);
 
+  // "Type an event" (Labs) matches a "with" to these. The person themselves hosts what they make, so they are not among them.
+  const otherNames = useMemo(() => known.filter((p) => p.id !== selfId).map((p) => p.name), [known, selfId]);
+
   // "Join meeting" (joinAction.ts): cleared on every render and set again only once there is a room (below), so a render
   // without one, or after a change of scope, never leaves a closure over the old events for the action to use.
   const joiner = useRef<((id: string | undefined) => Promise<JoinAnswer>) | null>(null);
@@ -622,6 +640,10 @@ export function App() {
   // The month's grid also holds days of the months either side: "this period" is the month, not the grid.
   const showsToday = view === "month" ? startOfMonth(anchor) === startOfMonth(now) : days.includes(todayStart);
   const newEventDay = showsToday ? todayStart : startOfDay(anchor);
+  const plainDraft = (at: number): Draft => newDraft(at, undefined, defaultVisibility, newEventDay);
+  /** "End a little early" (Labs). `exact`: the length was chosen (drawn or typed), so it is left as it is. */
+  const early = (draft: Draft, exact: boolean) => (labs.endEarly && !exact ? endedEarly(draft) : null) ?? { draft };
+  const openNew = (draft: Draft, exact = false) => setOpen({ mode: "new", id: crypto.randomUUID(), ...early(draft, exact) });
   const period = oneDay ? "day" : view === "month" ? "month" : "week";
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();
@@ -1089,6 +1111,27 @@ export function App() {
     setBannerPick({ keys: bannerKeys, key: after.key });
   };
 
+  const otherZone = secondClock?.choice;
+  const elsewhere: EventDialogProps["elsewhere"] = otherZone ? (span) => spanIn(span, otherZone, hour12) : undefined;
+
+  // Both rooms have been read, so a day without events is one (Labs: an open time is never offered or said before that).
+  const eventsRead = rs.status !== "loading" && (privateRoom === null || ps.status !== "loading");
+  // "How full each day is" (Labs, dayLoad.ts), whatever the search shows. The line of Hold focus time already speaks of the open
+  // time of the week, so with both on there is still one line.
+  const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
+  const loadsNow = (): WeekGridProps["loads"] => {
+    if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
+    const mine = scope.kind === "personal" ? null : me;
+    const all = dayLoads(occurrences, days, mine, now);
+    return { days: all, said: holdShown ? null : weekSaid(all, occurrences, mine, now) };
+  };
+
+  // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
+  const finderFor = (id: string): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
+    <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} offline={rs.status === "offline"}
+      now={now} hour12={hour12} onPick={onPick} />
+  ) : undefined;
+
   // Up next is for what is on now or about to start (10 minutes); later events are in the grid, the Agenda and the widget.
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming");
 
@@ -1121,7 +1164,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind="primary" size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}><span class="new-ev-t">New event</span></Button>
+        <Button kind="primary" size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -1278,6 +1321,11 @@ export function App() {
         <>
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
+          {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
+          {holdShown && (
+            <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
+              now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} />
+          )}
           <WeekGrid
             days={days}
             entries={shown}
@@ -1285,11 +1333,13 @@ export function App() {
             sharedMilestones={portfolio.milestones}
             now={now}
             hour12={hour12}
+            secondClock={secondClock}
+            loads={loadsNow()}
             readOnly={!canCreate}
             draftAudience={defaultVisibility}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
-            onCreate={(span) => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, span, defaultVisibility) })}
+            onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
             onChange={change}
             onTimingConflict={(occ, reason) => {
               if (occ.private || occ.repeating || room.scope.kind === "personal" || roomFor(false) !== room || !room.capabilities?.canRead) return;
@@ -1303,9 +1353,14 @@ export function App() {
         </>
       )}
 
+      {clockDialog}
       {importReview && (
         <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private}
           onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />
+      )}
+      {open?.mode === "line" && labs.typeEvent && (
+        <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}
+          asOpened={(draft, exact) => early(draft, exact).draft} onOpen={openNew} onClose={() => setOpen(null)} />
       )}
       {open?.mode === "new" && (
         <EventDialog
@@ -1314,6 +1369,9 @@ export function App() {
           protectNewDraft={scope.kind !== "personal" && roomFor(false) === room && open.draft.visibility === "everyone"}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           openLinks={openMeetingLinks}
+          finder={finderFor(open.id)}
+          early={labs.endEarly ? open.early : undefined}
+          elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />
       )}
@@ -1328,6 +1386,8 @@ export function App() {
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
+          finder={finderFor(editing.id)}
+          elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />
       )}

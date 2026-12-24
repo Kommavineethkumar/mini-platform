@@ -1,0 +1,144 @@
+// Pick several files (Labs): one job over many items, done one at a time through Files' own actions, and its one Undo.
+// Pure but for the functions it is handed, so what it says can be checked.
+import { parentPath } from "../policy";
+
+export type JobKind = "move" | "copy" | "rename" | "trash";
+
+/** One item's step. `name` is the new name of a rename. */
+export interface JobItem { path: string; name?: string }
+/** What happened to an item that worked, and what takes it back. */
+export interface Done { from: string; to: string; trashId?: string; skipped?: number; trackingIncomplete?: boolean }
+export interface Failed { path: string; why: string }
+export interface JobResult { kind: JobKind; total: number; done: Done[]; failed: Failed[]; stopped: boolean; folder?: string; undo?: boolean }
+
+export interface JobSteps {
+  move(path: string, to: string): Promise<{ from?: string; path?: string; trackingIncomplete?: true }>;
+  copy(path: string, to?: string): Promise<{ from?: string; path?: string; skipped?: number }>;
+  rename(path: string, name: string): Promise<{ from?: string; path?: string; trackingIncomplete?: true }>;
+  trash(path: string): Promise<{ item?: { id?: string; from?: string } }>;
+  restore(id: string): Promise<{ from?: string; path?: string }>;
+}
+
+export interface JobWatch {
+  /** False once the job should end before the next item: the person stopped it, or the view it belongs to is gone. */
+  go(): boolean;
+  progress(finished: number): void;
+  /** Said right after each item that changed place, so the view can follow it. `to` is null when it went to Trash. */
+  moved(from: string, to: string | null): void;
+  /** Words for why an item must be left alone right now (unsaved edits begun while the job ran), or nothing. */
+  hold?(path: string): string | undefined;
+  words(error: unknown): string;
+}
+
+const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const text = (value: unknown): value is string => typeof value === "string" && !!value;
+
+/** Do `kind` to each item in turn. A step that fails, or whose answer does not name the item, is kept as failed and the rest go on. */
+export async function runJob(kind: JobKind, items: readonly JobItem[], folder: string | undefined, steps: JobSteps, watch: JobWatch): Promise<JobResult> {
+  const result: JobResult = { kind, total: items.length, done: [], failed: [], stopped: false, ...(folder === undefined ? {} : { folder }) };
+  for (const [index, item] of items.entries()) {
+    if (!watch.go()) { result.stopped = true; break; }
+    watch.progress(index);
+    const from = item.path;
+    try {
+      const held = watch.hold?.(from);
+      if (held) throw new Error(held);
+      if (kind === "trash") {
+        const out = await steps.trash(from);
+        if (out?.item?.from !== from || !text(out.item.id)) throw new Error("Files could not confirm the move to Trash. Open Trash to check.");
+        result.done.push({ from, to: "", trashId: out.item.id });
+        watch.moved(from, null);
+        continue;
+      }
+      const out: { from?: string; path?: string; skipped?: number; trackingIncomplete?: true } = kind === "move" ? await steps.move(from, folder ?? "")
+        : kind === "copy" ? await steps.copy(from, folder) : await steps.rename(from, item.name ?? leaf(from));
+      if (out?.from !== from || !text(out.path) || out.path === from) throw new Error("Files could not confirm this. Check the folder before trying again.");
+      result.done.push({ from, to: out.path, ...(out.skipped ? { skipped: out.skipped } : {}), ...(out.trackingIncomplete ? { trackingIncomplete: true } : {}) });
+      if (kind !== "copy") watch.moved(from, out.path);
+    } catch (error) { result.failed.push({ path: from, why: watch.words(error) }); }
+  }
+  watch.progress(result.done.length + result.failed.length);
+  return result;
+}
+
+/** Take a finished job back, newest first. `failed` names the items that stayed where the job put them, and why. */
+export async function undoJob(job: JobResult, steps: JobSteps, watch: JobWatch): Promise<JobResult> {
+  const result: JobResult = { kind: job.kind, total: job.done.length, done: [], failed: [], stopped: false, undo: true };
+  for (const [index, item] of [...job.done].reverse().entries()) {
+    if (!watch.go()) { result.stopped = true; break; }
+    watch.progress(index);
+    const at = item.to || item.from;
+    try {
+      const held = watch.hold?.(at);
+      if (held) throw new Error(held);
+      if (job.kind === "copy") {
+        const out = await steps.trash(item.to);
+        if (out?.item?.from !== item.to || !text(out.item.id)) throw new Error("Files could not confirm the move to Trash. Open Trash to check.");
+        watch.moved(item.to, null);
+        result.done.push({ from: item.to, to: "", trashId: out.item.id });
+        continue;
+      }
+      if (job.kind === "trash") {
+        const out = await steps.restore(item.trashId ?? "");
+        if (!text(out?.path) || out.from !== item.from) throw new Error("Files could not confirm this was put back. Open Trash to check.");
+        result.done.push({ from: item.from, to: out.path });
+        continue;
+      }
+      let now = item.to;
+      if (job.kind === "move") {
+        const out = await steps.move(now, parentPath(item.from));
+        if (out?.from !== now || !text(out.path)) throw new Error("Files could not confirm this move. Check both folders.");
+        now = out.path;
+      }
+      // A clash gave it a number on the way there (or back): give it its own name again when that is free.
+      if (now !== item.from) {
+        try {
+          const out = await steps.rename(now, leaf(item.from));
+          if (out?.from !== now || !text(out.path)) throw new Error("Files could not confirm this rename. Check the folder.");
+          now = out.path;
+        } catch (error) { if (job.kind === "rename") throw error; }
+      }
+      // Once, where it ended: the view does not look for the name it had for a moment.
+      if (now !== item.to) watch.moved(item.to, now);
+      result.done.push({ from: item.from, to: now });
+    } catch (error) { result.failed.push({ path: at, why: watch.words(error) }); }
+  }
+  watch.progress(result.done.length + result.failed.length);
+  return result;
+}
+
+export const countItems = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
+const place = (folder: string | undefined) => folder ? `“${leaf(folder)}”` : "the workspace folder";
+
+/** What the job is doing now: "Moving 3 of 12". */
+export function progressWords(kind: JobKind, undo: boolean, finished: number, total: number): string {
+  const verb = undo ? "Putting back" : kind === "move" ? "Moving" : kind === "copy" ? "Copying" : kind === "rename" ? "Renaming" : "Moving to Trash";
+  return `${verb} ${Math.min(finished + 1, total)} of ${total}`;
+}
+
+/** The one line a finished job ends with, honest about what worked and what did not. */
+export function resultWords(job: JobResult): string {
+  const did = job.done.length, all = did === job.total, some = all ? countItems(did) : `${did} of ${countItems(job.total)}`;
+  const said: string[] = [];
+  if (job.undo) said.push(did ? job.kind === "copy" ? `Moved ${all ? did === 1 ? "the copy" : `the ${did} copies` : `${did} of ${job.total} copies`} to Trash.` : `Put back ${some}.` : "Nothing was put back.");
+  else if (!did) said.push(job.kind === "copy" ? "Nothing was copied." : job.kind === "rename" ? "Nothing was renamed." : "Nothing was moved.");
+  else if (job.kind === "move") said.push(`Moved ${some} to ${place(job.folder)}.`);
+  else if (job.kind === "copy") said.push(`Copied ${some} to ${place(job.folder)}.`);
+  else if (job.kind === "rename") said.push(`Renamed ${some}.`);
+  else said.push(`Moved ${some} to Trash.`);
+  if (job.stopped) said.push(did ? "Stopped before the rest." : "Stopped before the first item.");
+  const renamed = job.undo ? job.done.filter((d) => d.to && leaf(d.to) !== leaf(d.from) && job.kind !== "copy").length
+    : job.kind === "move" ? job.done.filter((d) => leaf(d.to) !== leaf(d.from)).length : job.kind === "copy" ? job.done.filter((d) => leaf(d.to) !== leaf(d.from)).length : 0;
+  if (renamed) said.push(`${renamed === 1 ? "1 has a number in its name, because the name was" : `${renamed} have a number in their names, because the names were`} taken.`);
+  const skipped = job.done.reduce((n, d) => n + (d.skipped ?? 0), 0);
+  if (skipped) said.push(`${skipped === 1 ? "1 protected item was" : `${skipped} protected items were`} left out.`);
+  if (job.done.some((d) => d.trackingIncomplete)) said.push("Some saved bookmarks, Recent entries, or checkpoints may still use the old place.");
+  return said.join(" ");
+}
+
+/** Heads the list of what did not work: "2 were not moved". */
+export function failedWords(job: JobResult): string {
+  const n = job.failed.length, was = n === 1 ? "was" : "were";
+  if (job.undo) return `${n} ${n === 1 ? "stays as it is" : "stay as they are"}`;
+  return `${n} ${was} not ${job.kind === "copy" ? "copied" : job.kind === "rename" ? "renamed" : "moved"}`;
+}

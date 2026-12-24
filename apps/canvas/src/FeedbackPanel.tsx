@@ -420,7 +420,7 @@ export function FeedbackPanel(p: FeedbackProps) {
               : unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation`
                 : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
           </p>}
-          {!shown.length && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="pin" title={focus ? "No comments on this frame yet." : "No comments yet."}
+          {!shown.length && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="chat" title={focus ? "No comments on this frame yet" : "No comments yet"}
             sub={focus ? "Comments on this frame appear here."
               : readOnly ? "Comments on this board appear here." : "Select a frame on the board to comment on it."} /></div>}
           {reviewQueue &&

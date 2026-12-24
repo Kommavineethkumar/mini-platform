@@ -52,8 +52,8 @@ describe("Install: Confirm, Installing, installed (LIB-03)", () => {
     const { toast } = mountFlow([{ id: "notify" }]);
     await press("Continue");
     expect(install).not.toHaveBeenCalled();
-    expect(document.body.querySelector('[data-testid="install-confirm"]')?.textContent).toBe("Install Terminal Buddy 0.9.2 for Just me.");
-    await act(async () => { button("Install for Just me")?.click(); });
+    expect(document.body.querySelector('[data-testid="install-confirm"]')?.textContent).toBe("Install Terminal Buddy 0.9.2 for just me.");
+    await act(async () => { button("Install for just me")?.click(); });
     expect(install).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).toContain("Installing Terminal Buddy");
     expect(document.body.querySelector('[data-testid="install-progress"] [role="progressbar"]')).not.toBeNull();
@@ -88,7 +88,7 @@ describe("Install: Confirm, Installing, installed (LIB-03)", () => {
     await press("Continue");
     expect(document.body.textContent).toContain("Review install");
     expect(document.body.textContent).not.toContain("Installing Terminal Buddy");
-    await act(async () => { button("Install for Just me")?.click(); });
+    await act(async () => { button("Install for just me")?.click(); });
     expect(confirm).toHaveBeenCalledWith("r1", ["host.pty"]);
     expect(document.body.textContent).toContain("Installing Terminal Buddy");
     await act(async () => { resolve({ status: "installed", app: installed() }); });
@@ -100,7 +100,7 @@ describe("Install: Confirm, Installing, installed (LIB-03)", () => {
     vi.spyOn(api, "install").mockRejectedValue(new HostError(500, { code: "internal", message: "The package could not be read." }));
     mountFlow([]);
     await press("Continue");
-    await press("Install for Just me");
+    await press("Install for just me");
     expect(document.body.querySelector('[data-testid="install-confirm"]')).not.toBeNull();
     expect(document.body.textContent).toContain("could not be read");
   });

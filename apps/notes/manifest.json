@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1085,7 +1085,8 @@
     },
     {
       "id": "shell.sidebar",
-      "reason": "Show your pinned and recently edited notes in Mini's sidebar",
+      "create": "New note",
+      "reason": "Show your pinned, open and recently edited notes in Mini's sidebar",
       "privacy": "private"
     },
     {
@@ -1109,6 +1110,13 @@
   ],
   "settings": [
     {
+      "key": "labsToday",
+      "type": "boolean",
+      "title": "Labs: A note for today",
+      "description": "Adds Today to the notes list: it opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note can be brought over in one press, with Undo, and arrows walk between the days. For notes on this device, not shared ones. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "sort",
       "type": "enum",
       "title": "Sort notes by",
@@ -1117,6 +1125,27 @@
         "title"
       ],
       "default": "recent"
+    },
+    {
+      "key": "labsQuickInsert",
+      "type": "boolean",
+      "title": "Labs: Type / to add",
+      "description": "Type / at the start of a line or after a space for a small menu that adds a heading, a to-do, a list, a table, today's date and more, with no marks to remember. Type [[ to link to another note by its title. Cells pasted from a spreadsheet become a table, and a web address pasted over chosen words makes them a link; Undo takes either back to the plain text. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsOutline",
+      "type": "boolean",
+      "title": "Labs: Outline of a long note",
+      "description": "A note with three or more headings gets an outline beside its text, or behind one button where there is no room. It marks the heading you are under as you scroll or write, shows how many to-dos are done under each, and takes you to a heading when you press it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTodos",
+      "type": "boolean",
+      "title": "Labs: To-dos in one place",
+      "description": "Adds To-dos to the notes list: every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

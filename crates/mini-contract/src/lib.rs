@@ -43,6 +43,7 @@ pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `Action
 pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
 pub mod webview_data; // `host.webview` `data.clear` (CONTRACT § 3.1.1, PAR10): the arguments, their check and the answer
 pub mod webview_download; // `host.webview` `answerDownload` and `create {holdDownloads}` (CONTRACT § 3.1.1, CR F3-4)
+pub mod relay_access; // shared phone/relay pairing scope policy and snapshot filtering
 pub use action_preview::ActionPreview;
 pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 
@@ -241,7 +242,10 @@ pub struct Manifest {
     /// Plugins and packs: the host app extension points this package attaches to (design § 4.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extends: Vec<Extends>,
-    /// Plugins: what the package adds to each extension point, keyed by point id. Raw JSON until AK2 validates it against the point.
+    /// Apps: where add-ons may add something, `[{id, version, title, ui: {slot}}]` (`validate_extension_points`, kinds.rs). Kept as raw JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_points: Option<Value>,
+    /// Plugins: what the package adds to each extension point, keyed by point id. Raw JSON: the shell checks it against the point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contributes: Option<Value>,
     /// Extensions: the WebExtension that runs inside a browser engine (design § 3). Raw JSON until AK12.

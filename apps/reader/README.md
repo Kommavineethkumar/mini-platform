@@ -25,6 +25,7 @@ src/session.ts       one open document: bytes -> pdf.js -> reading model, positi
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
+src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
@@ -69,6 +70,19 @@ they are in the latest one. See [docs/design/document-review.md](../../docs/desi
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
 (`ask.agent` with the text attached) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Notes about this PDF** (under More › More…).
+
+## Several PDFs at once
+
+Every workspace PDF you have open is a row in Mini's sidebar, with its title and folder. Each row has a Reader view of its own:
+
+* **Pressing a row** opens that PDF at the page it was left at. It never takes the place of the PDF a view shows.
+* **Opening another PDF in the same view** leaves the first one in the list, ready to be opened again.
+* **Closing a row** goes back to the start screen, as Close PDF does. With a comment not sent yet, the PDF stays open and Reader says why.
+* **The plus** opens a Reader with nothing open, or uses this one when nothing is open in it.
+
+A pinned PDF keeps its pin's row and has no second one. *Back to where you were* in that row's menu still moves the view
+it is asked in. A PDF chosen from the computer and a review have no row, because they have
+no place in the workspace to open again. Rows belong to the workspace they were made in.
 
 ## Keyboard
 

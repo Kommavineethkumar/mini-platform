@@ -57,6 +57,8 @@ it("offers Add task at the foot of every column, and opens the quick add in that
   // the empty Doing column says so, with the next step right under it
   const doing = adds[1].closest(".col");
   expect(doing?.querySelector(".col-empty")).not.toBeNull();
+  // outside the part that scrolls, so a long column keeps it in sight
+  expect(adds[0].closest(".col-body")).toBeNull();
   await act(async () => adds[1].click());
   expect(doing?.querySelector('input[aria-label="New task in Doing"]')).not.toBeNull();
   expect(doing?.querySelector(".col-add")).toBeNull();
@@ -74,6 +76,7 @@ it("says once when nothing matches the search, with one step to show every task 
   expect(root.querySelector(".tb-nomatch")).toBeNull();
   await act(async () => { search.value = "zebra"; search.dispatchEvent(new Event("input", { bubbles: true })); });
   await vi.waitFor(() => expect(root.querySelector(".tb-nomatch")?.textContent).toContain("No tasks match \u201czebra\u201d."));
+  expect(root.querySelectorAll(".col-empty")).toHaveLength(0); // the columns do not each say it again
   const showAll = [...root.querySelectorAll<HTMLButtonElement>(".tb-nomatch button")].find((b) => b.textContent?.trim() === "Show all tasks");
   if (!showAll) throw new Error("Missing Show all tasks");
   await act(async () => showAll.click());
@@ -85,4 +88,21 @@ it("says once when nothing matches the search, with one step to show every task 
 it("says how many tasks are done in the header, counting the last column as done", async () => {
   await mount([task("a", "todo"), task("b", "doing"), task("c", "doing")]);
   expect(root.querySelector(".tb-head-done")?.textContent).toBe("2 of 3 done");
+});
+
+it("counts the matches in a column in words, and clears the filters from beside their button", async () => {
+  await mount([task("a", "todo"), { ...task("b", "todo"), labels: ["blocked"] }, task("c", "doing")]);
+  const button = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text));
+  const press = async (text: string) => { const b = button(text); if (!b) throw new Error(`Missing ${text}`); await act(async () => b.click()); };
+  await press("Filters");
+  await press("Blocked");
+  expect(root.querySelector(".col-count")?.textContent).toBe("1 of 2");
+  expect(button("Clear filters")?.closest(".tb-filters")).toBeNull();
+  await press("Clear filters");
+  expect(root.querySelectorAll("[data-task]")).toHaveLength(3);
+});
+
+it("marks the column of finished work, whatever its place, so its dot is green", async () => {
+  await mount([task("a", "todo")]);
+  expect([...root.querySelectorAll(".col")].map((c) => c.classList.contains("completed"))).toEqual([false, true]);
 });
