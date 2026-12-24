@@ -331,6 +331,12 @@ export function CardInk({ card }: { card: string }) {
     );
 }
 
+/** Whether a card can be drawn on here: Draw on cards is on, and the board can be changed. */
+export function useCanDraw(): boolean {
+  const store = useContext(InkContext);
+  return store !== null && !store.readonly;
+}
+
 /** "Draw on this card" in a card's menu. `pick` closes the menu first. */
 export function DrawMenuItem({ card, pick }: { card: string; pick: (run: () => void) => () => void }) {
   const store = useContext(InkContext);

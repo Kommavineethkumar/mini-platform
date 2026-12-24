@@ -14,6 +14,9 @@ import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf } from "../core/chat-mode";
 import type { Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
+import { undoGoBackAloud } from "./GoBack";
+import { undoneLine } from "./Replay";
+import { undoable } from "./replayModel";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { DICTATE_CHORD, dictationOffered, recognitionCtor, shadesOn } from "./shadesModel";
 import { keepMore, keepSpot, pinChat } from "./chatPlace";
@@ -170,10 +173,11 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (!s.session.running) out.push({ id: "chat.compact", label: "Summarize older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });
     if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare branches", group: "This chat", icon: "columns", words: "fork side by side diff versions", run: () => c.set({ branchCompare: true }) });
-    // AGT-22: the checkpoint picker, and naming the point the chat is at now so the picker lists it.
+    // Going back in the chat: the list to pick from, undoing the last going back, and saving the point the chat is at now.
     if (typeof c.toggleCheckpoints === "function") {
-      out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Hide checkpoints" : "Rewind to a turn…", group: "This chat", icon: "flag", words: "checkpoints rewind undo turn restore files go back", run: () => c.toggleCheckpoints() });
-      if (!s.session.running) out.push({ id: "chat.checkpoint.add", label: "Add a checkpoint", group: "This chat", icon: "flag", words: "checkpoint mark save point name rewind", run: () => c.addCheckpoint().then((r) => c.mini.ui.toast(r.ok ? `Checkpoint “${r.mark.label}” ${r.renamed ? "renamed" : "added"}` : r.error), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
+      out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Close Go back" : "Go back in this chat…", group: "This chat", icon: "history", words: "checkpoints rewind undo revert earlier message turn restore files go back", run: () => c.toggleCheckpoints() });
+      if (undoable(s)) out.push({ id: "chat.goback.undo", label: "Undo going back", group: "This chat", icon: "history", words: "undo rewind come back restore messages", run: () => undoGoBackAloud(c, undoneLine) });
+      if (!s.session.running) out.push({ id: "chat.checkpoint.add", label: "Save this point in the chat", group: "This chat", icon: "flag", words: "checkpoint mark save point name rewind", run: () => c.addCheckpoint().then((r) => c.mini.ui.toast(r.ok ? `Saved “${r.mark.label}”. Find it under Go back` : r.error), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     }
     if (conv.lastRunId && typeof c.canRegenerate === "function" && c.canRegenerate(conv.lastRunId)) {
       const runId = conv.lastRunId;

@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.55.0",
+    "version": "1.56.0",
     "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
     "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.55.0",
+      "version": "1.56.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7846,14 +7846,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.11.0",
-    "sha256": "483d3a3bb36056a3d7056dd18976d185ca6960e45cc3caa42e9cea117de03d04",
-    "size": 278484,
+    "version": "0.14.0",
+    "sha256": "46898c75c59d1ed2c64ef58d0468afc133442a057308e6561e1e665e80720c25",
+    "size": 288302,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.11.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10618,6 +10618,79 @@
           "handler": "worker"
         },
         {
+          "id": "belongings.dates.list.v1",
+          "title": "Give Schedule its dates",
+          "description": "For the person's Schedule: the last day to return something, the day a warranty ends and the day a loan is due back. Schedule asks only when the person picked Belongings there; other apps and assistants are refused. To answer a question, use belongings.coming.v1 or belongings.search.v1 instead.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "icon": {
+                "type": "string"
+              },
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    },
+                    "until": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "string"
+                    },
+                    "minutes": {
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "open": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "day",
+                    "open"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "belongings.remind.v1",
           "title": "Morning reminder",
           "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked. Nobody else can call it.",
@@ -10706,6 +10779,14 @@
                       "type": "string",
                       "description": "Only when it does not work: who said so, when, and what is wrong"
                     },
+                    "lastSeen": {
+                      "type": "string",
+                      "description": "The last day somebody said where it is, and who"
+                    },
+                    "notFound": {
+                      "type": "string",
+                      "description": "Only when somebody looked for it and did not find it: who, and when"
+                    },
                     "keptIn": {
                       "type": "string"
                     },
@@ -10715,6 +10796,10 @@
                     "lookedAfterBy": {
                       "type": "string",
                       "description": "“You” for the person"
+                    },
+                    "needsSomeoneToLookAfterIt": {
+                      "type": "boolean",
+                      "description": "Only when whoever looks after it wants somebody else to: any teammate who may change the list can take that over"
                     },
                     "askFirst": {
                       "type": "boolean",
@@ -10977,6 +11062,10 @@
           "features": [
             "list"
           ]
+        },
+        {
+          "id": "dates.items",
+          "version": "1.0.0"
         }
       ],
       "settings": [
@@ -10998,7 +11087,7 @@
           "key": "tellAtOnce",
           "type": "boolean",
           "title": "Tell me at once what is for me",
-          "description": "A notice when a teammate asks for something you hand out, hands you something, answers your ask, or says that something you look after does not work. Only while Belongings is open behind another app.",
+          "description": "A notice when a teammate asks for something you hand out, hands you something, answers your ask, looks after something in your place, or says that something you look after does not work. Only while Belongings is open behind another app.",
           "default": true
         }
       ],
@@ -11012,8 +11101,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.16.0",
-    "sha256": "38e1925d1ceac512b8e0d5be74a3b4170fc034778d44f4092431d4aff3eba008",
-    "size": 291705,
+    "sha256": "2b83e54d7004d2912c61e20b89fa3b73288d3e59b418e206e260c9e1c4e1e6c7",
+    "size": 292736,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -20509,6 +20598,16 @@
           "intent": "share.url",
           "title": "Put on a board",
           "view": "main"
+        },
+        {
+          "intent": "share.file",
+          "title": "Put on a board",
+          "view": "main",
+          "types": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ]
         }
       ],
       "capabilities": [
@@ -23918,8 +24017,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.16.0",
-    "sha256": "af2e1e371a5eb8c3ff4e59aaa39c29cc1a14b4ca08caed256a85408cf16f9568",
-    "size": 264272,
+    "sha256": "2ccb64c9c8e2c68f9aa2479442a5330a6f26e56105992e57f75f4873df847837",
+    "size": 265252,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -26712,14 +26811,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.13.0",
-    "sha256": "bd9d14e42dd99e5d84782c14eb1aa8a8f43cab5fc89d1dd2bebfb0319b017bbf",
-    "size": 312668,
+    "version": "0.15.0",
+    "sha256": "17c768e7bf18aadba354d8509f7ec2d0f1ba242fa705ebcc38621d505efc8579",
+    "size": 318993,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.13.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27621,7 +27720,7 @@
         {
           "id": "cookbook.team.v1",
           "title": "See what the team shares",
-          "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks and who eats along, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
+          "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks, who eats along and who brings what, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -27683,6 +27782,25 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "brings": {
+                      "type": "array",
+                      "description": "What people bring along, “You” for the person",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "what": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "what"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -27691,7 +27809,8 @@
                     "name",
                     "cooks",
                     "eatAlong",
-                    "notThisTime"
+                    "notThisTime",
+                    "brings"
                   ]
                 }
               },
@@ -30281,6 +30400,16 @@
           "intent": "share.url",
           "title": "Add to a Creative session",
           "view": "main"
+        },
+        {
+          "intent": "share.file",
+          "title": "Add to a Creative session",
+          "view": "main",
+          "types": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ]
         }
       ],
       "capabilities": [
@@ -30477,7 +30606,7 @@
           "key": "labsCarry",
           "type": "boolean",
           "title": "Labs: Take a session to another project",
-          "description": "Select cards and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. You pick the place, and a sheet there shows everything before you add it. Names and votes never go along. Off by default; also in Settings › Labs.",
+          "description": "Take cards: select them and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. Bring cards: choose Bring cards from another project in the same menu, pick a session there and tick the cards you want. You see everything before it is added. Names and votes never come along. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -35171,14 +35300,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.14.1",
-    "sha256": "0fad6226a2819eceadcecec3ed6b76acaf3eadaf85ae73778498e1baeddb4baa",
-    "size": 268325,
+    "version": "0.16.0",
+    "sha256": "7ef38f17a32d324045574a41189f6feb2fb35d5434af52a7f246f3bc6d09cdc6",
+    "size": 274402,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.14.1",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39049,8 +39178,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.9.0",
-    "sha256": "a9e5349cfb6f3274fe466d186cb056bedb5b592eecf915a7e72c6dfa48d0f559",
-    "size": 256268,
+    "sha256": "343ac2a9e2cde0adab1d83e7e7c219e631f994982efa1eb4104e1e41db46e3e9",
+    "size": 257280,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -42796,8 +42925,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.6.0",
-    "sha256": "05cd8d8d7cdfdf2ec3cc94e4084be8a4a37e7731b09ed529100a14f4888e40c2",
-    "size": 242085,
+    "sha256": "57687c0528bf76017e7d7ae0d827ea3a698d8cf3ba7466b169bedb5acc8546da",
+    "size": 245458,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -55959,14 +56088,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.17.0",
+    "version": "0.20.0",
     "sha256": "39c04719b16192026cce99843a53582c92ba4b73c85d6b5ea761582f816b6427",
     "size": 831482,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.17.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56359,7 +56488,7 @@
         {
           "id": "portal.launcher.search.v1",
           "title": "Find in your organisation in the launcher",
-          "description": "Projects, people and shared pages of your organisation as a screen of Mini's launcher. Answers only you, from Mini's own search; an agent or another app gets nothing.",
+          "description": "Projects, what your teams work from, people and shared pages of your organisation as a screen of Mini's launcher. Answers only you, from Mini's own search; an agent or another app gets nothing.",
           "input": {
             "type": "object",
             "properties": {
@@ -56388,7 +56517,7 @@
           {
             "id": "find",
             "title": "Find in your organisation",
-            "subtitle": "Projects, people and shared pages",
+            "subtitle": "Projects, boards, notes and people",
             "icon": "org",
             "keywords": [
               "project",
@@ -56399,6 +56528,9 @@
               "workspace",
               "shared page",
               "snapshot",
+              "board",
+              "note",
+              "file",
               "portal"
             ],
             "mode": "screen",
@@ -60561,14 +60693,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.48.0",
-    "sha256": "92c60aba426a7bdb69dca498c63f83798c72b1b81a0bb483e1a13dd30bc063a2",
-    "size": 443763,
+    "version": "0.49.0",
+    "sha256": "9497f04eec80baf282e44eeabba1970e947f70e54a72683efbcdec83c8bb422b",
+    "size": 446467,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.48.0",
+      "version": "0.49.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62207,14 +62339,14 @@
           "key": "labsAfterwards",
           "type": "boolean",
           "title": "Labs: After a meeting",
-          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsDuring",
           "type": "boolean",
           "title": "Labs: While a meeting is on",
-          "description": "While one of your meetings is on, its card in Up next also says which point it is at and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -62306,14 +62438,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.13.0",
-    "sha256": "2199c19e2dd35336f84f96345365ab6a6c425dc99d029a776cd8171e61c603e8",
-    "size": 316543,
+    "version": "0.13.1",
+    "sha256": "4e27cef229f9d889a8c91a6eefb2fcf7784c1344379aee29c8da2ead4a5da6c0",
+    "size": 318103,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.13.0",
+      "version": "0.13.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -68524,8 +68656,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "054877e0274a7f7f4e53e959a74f289356cdc0bf3c63e6705741b6e989e94cf9",
-    "size": 245699,
+    "sha256": "bf81326554c840166f162c7637964ebe09051e0b815758dac07a9313f5b72e8d",
+    "size": 248978,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -71122,14 +71254,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.26.0",
-    "sha256": "15e1b23d3ffe2b965d677077b8956b711020fe2a832da0162aa7896d65cd7b0f",
-    "size": 672448,
+    "version": "1.27.0",
+    "sha256": "fbdb21f5e0d8879d45ac1239fc49a6b6512002833c1a2a4d57fbd5a805e7ea7b",
+    "size": 674129,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.26.0",
+      "version": "1.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -73115,7 +73247,7 @@
           "key": "labsEverywhere",
           "type": "boolean",
           "title": "Labs: My tasks everywhere",
-          "description": "My tasks in the sidebar can show your open tasks from every workspace you have in one list: what is assigned to you in each organisation, on every account, and what is open on your personal boards. Here shows this workspace and Everywhere shows them all, by day, each with a dot and the name of its workspace. Press a workspace's name to see only its tasks, once three or more have some. A task in another workspace opens there, and this window moves to that workspace. An organisation that cannot be read says so and holds up nothing else. An organisation's tasks are never stored. For personal boards, Board keeps a short list of the open tasks (title, column, date) on this device where only Board can read it, up to 200 for each board; a board joins once you have opened it with this on, and with this off the lists are removed when a personal board next opens. While Mini is locked or you are presenting, only the workspace you are in shows. Off by default; also in Settings › Labs.",
+          "description": "My tasks in the sidebar can show your open tasks from every workspace you have in one list: what is assigned to you in each organisation, on every account, and what is open on your personal boards. Here shows this workspace and Everywhere shows them all, by day, each with a dot and the name of its workspace. Press a workspace's name to see only its tasks, once three or more have some. A task in another workspace opens beside this one, and this window stays where it is. An organisation that cannot be read says so and holds up nothing else. An organisation's tasks are never stored. For personal boards, Board keeps a short list of the open tasks (title, column, date) on this device where only Board can read it, up to 200 for each board; a board joins once you have opened it with this on, and with this off the lists are removed when a personal board next opens. While Mini is locked or you are presenting, only the workspace you are in shows. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -75452,14 +75584,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.13.0",
-    "sha256": "e6c65d373c57470591582d823e8b624356814263ab32f8921ecd8a9f49cd372b",
-    "size": 322000,
+    "version": "0.13.1",
+    "sha256": "9afda66cb73e82a469d8b3477882415847bc4a1db59d2c72807f09937e2a4730",
+    "size": 323487,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.13.0",
+      "version": "0.13.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"

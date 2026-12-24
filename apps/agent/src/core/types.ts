@@ -917,6 +917,11 @@ export interface FileSnapshot {
   truncated?: boolean;
   /** Action id used to delete a newly created item on restore (`notes.delete.v1`). */
   deleteAction?: string;
+  /**
+   * Out-of-band KV ref holding the person's own later version, kept when they chose to replace it while going back, so
+   * undoing that writes their version again and not the agent's.
+   */
+  mineRef?: string;
   /** Replay (labs): when the person let go of this snapshot's texts to free space; what it was about stays (core/replay-copies.ts). */
   letGoAt?: number;
   at: number;
@@ -931,6 +936,10 @@ export interface RunCheckpoint {
   historyLength: number;
   createdAt: number;
   files: FileSnapshot[];
+  /** Files the run changed whose copies were not kept because it changed too many: they stay as they are when going back. */
+  lost?: string[];
+  /** The person undid this run's changes from its reply: the files that went back, by label, so Redo can write them again. */
+  undone?: { at: number; files: string[]; /** Of those, the ones that held the person's own later version, kept to come back. */ mine?: string[] };
 }
 
 /**
@@ -966,6 +975,8 @@ export interface ReplayUndoRecord {
   runIds: string[];
   /** The files the rewind actually put back; absent until it has. */
   changed?: string[];
+  /** Of those, the ones that held the person's own later version, replaced at their word: Undo brings that version back. */
+  mine?: string[];
   /**
    * Steps of the set-aside turns the rewind took back through their own apps, in the order they ran (newest first), each
    * with the app's own way back from that: Undo puts them back in the reverse order (core/replay-turn-apps.ts).
@@ -973,14 +984,11 @@ export interface ReplayUndoRecord {
   apps?: import("./replay-to-step-apps").AppTakeBackDone[];
   /** Where taking steps back through their apps stopped (refused, or waiting for an OK in Requests); the toast says so. */
   appsStopped?: import("./replay-to-step-apps").AppStop;
+  /** Steps their app would not take back, each with why: they stay done. */
+  appsRefused?: import("./replay-to-step-apps").AppStop[];
   /** How the toast names the message. */
   text: string;
   at: number;
-  /**
-   * "picker": made by the checkpoint picker (AGT-22, on, files only), so Undo is offered whether or not the Replay lab
-   * is on. Absent: made by Replay, whose Undo shows only while the lab is on.
-   */
-  via?: "picker";
 }
 
 /** Where a kept snapshot is: its checkpoint and what it was taken for. Never its text. */
@@ -1321,7 +1329,8 @@ export interface AgentPlatform {
    * `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). `extra.stain` (Labs: Stain) says the input
    * carries text read from other sites; the host then always asks, and offers only Allow once and Don't allow.
    */
-  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse>;
+  /** `task` names the run the call belongs to; without one it is the Agent app's own call, for a press of the person's. */
+  invoke(action: string, input: unknown, task: string | undefined, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse>;
   /**
    * Long-poll an approval request. An `allowed` answer carries the action's `result` when the host ran it, or says
    * `execution: "not_run"` only when the host's contract guarantees it did not; otherwise the action may have run (see
@@ -1735,6 +1744,10 @@ export interface RewindPlanStep {
   op: "restore" | "delete" | "skip";
   input?: unknown;
   reason?: string;
+  /** What a person calls it, when it has no path (a note's title). */
+  title?: string;
+  /** Left as it is because it is already as it was before the run, so there is nothing to put back. */
+  already?: boolean;
 }
 
 export interface RewindReviewedFile {
@@ -1755,6 +1768,8 @@ export interface RewindFilesResult {
   errors: string[];
   /** Labels (path, or note title) whose restore or delete action returned ok, in the order they ran. */
   changed: string[];
+  /** The person's own versions this replaced at their word, kept under `ref` (`FileSnapshot.mineRef`). */
+  mine?: { path: string; ref: string }[];
 }
 
 export interface BotMemoryEntry {
