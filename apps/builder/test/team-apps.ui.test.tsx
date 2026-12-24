@@ -706,6 +706,69 @@ describe("showing an app to the team", () => {
     await act(async () => { open(key); });
     await until("the plain line", () => ben.root.textContent?.includes("This app isn't shown any more"));
   });
+  it("keeps to the team's rules in an app, until its maker turns them off there", async () => {
+    const complete = vi.fn(async function* (_: { role: string; content: string }[]) { yield { type: "done" as const }; });
+    const team = fakeTeam(), asha = await builder(team, "ua", "Asha", { model: { ...model, complete } }), ben = await builder(team, "ub", "Ben"), vic = await builder(team, "uv", "Vic", {}, false);
+    const draft = await ashasApp(asha.store), his = await openTeamApps(team.person("ub", "Ben")) as TeamApps;
+    // Nothing about rules while the team has shown nothing: Start stays as it is.
+    await ben.start(draftOf("focus"));
+    await until("the asks", () => ben.button("Ask for an app"));
+    expect(ben.root.querySelector(".bd-team-rules")).toBeNull();
+    await his.show({ projectId: "b1", name: "Keys", about: "", number: 1, page: { header, html: page("Keys") } });
+    await until("the way to add rules", () => ben.button("Add the rules for Garden's apps"));
+    await asha.start(draft);
+    expect(asha.root.querySelector(".bd-notes-line")).toBeNull();
+
+    await press(ben.button("Add the rules for Garden's apps"));
+    await until("the window", dialog);
+    expect(dialog()?.textContent).toContain("in every app that someone makes in Garden");
+    await press(ben.button("Write dates like 24 Dec 2026", document));
+    const field = dialog()?.querySelector("input");
+    expect(field?.value).toBe("Write dates like 24 Dec 2026");
+    expect(document.activeElement).toBe(field);
+    await act(async () => { field?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); await settle();
+    await until("the rule", () => dialog()?.querySelector(".bd-rules")?.textContent?.includes("Write dates like 24 Dec 2026You"));
+    // Removing one has a way back, where the keyboard is.
+    await press(ben.button("Remove the rule: Write dates like 24 Dec 2026", document));
+    await until("it to go", () => dialog()?.textContent?.includes("There are no rules yet."));
+    expect(document.activeElement?.textContent).toBe("Put it back");
+    await press(ben.button("Put it back", document));
+    await until("it to be back", () => dialog()?.querySelector(".bd-rules li"));
+    await press(ben.button("Close", dialog() ?? document));
+    expect(ben.root.querySelector(".bd-team-rules")?.textContent).toContain("Write dates like 24 Dec 2026.");
+
+    const line = () => asha.root.querySelector<HTMLButtonElement>(".bd-notes-line");
+    await until("the line over her box", () => line()?.textContent === "Keeps to the rule for Garden's apps");
+    const ask = async (words: string) => {
+      const before = complete.mock.calls.length;
+      await type(asha.root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea"), words);
+      await press(asha.button("Send"));
+      await until("the ask to be sent", () => complete.mock.calls.length > before);
+      return JSON.stringify(complete.mock.calls[before][0]);
+    };
+    expect(await ask("Add a total")).toContain("- Write dates like 24 Dec 2026");
+    await until("Builder to be done", () => !asha.button("Stop"));
+    await press(line());
+    await until("the window", dialog);
+    await press(asha.button("Bring this app in line…", document));
+    expect(dialog()).toBeNull();
+    expect(asha.root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea")?.value).toContain("our team's rules for apps");
+    await press(line());
+    await until("the window again", dialog);
+    await press(dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    expect(asha.button("Bring this app in line…", document)).toBeUndefined();
+    await press(asha.button("Close", dialog() ?? document));
+    expect(line()?.textContent).toBe("Garden's rules are off in this app");
+    expect(await ask("Add an average")).not.toContain("24 Dec 2026");
+
+    await vic.start(draftOf("focus"));
+    await until("the rules at Vic's", () => vic.button("See the rules for Garden's apps"));
+    await press(vic.button("See the rules for Garden's apps"));
+    await until("the window", dialog);
+    expect(dialog()?.textContent).toContain("You can read them, but not change them.");
+    expect(dialog()?.querySelector("input")).toBeNull();
+    await press(vic.button("Close", dialog() ?? document));
+  });
   it("asks the team for an app, which a teammate makes and shows", async () => {
     const team = fakeTeam(), asha = await builder(team, "ua", "Asha"), ben = await builder(team, "ub", "Ben"), vic = await builder(team, "uv", "Vic", {}, false);
     const list = (who: typeof asha) => who.root.querySelector(".bd-team-asks");
