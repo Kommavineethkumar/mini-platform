@@ -9,6 +9,7 @@ import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
 import { useFreeOfArrivals } from "./freeOverlay";
+import { useFootClear } from "./keepClear";
 import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
@@ -16,7 +17,7 @@ import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
-import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops, useKeepFocus } from "./focusPlace";
+import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, keepFocusIn, tabStops, useKeepFocus } from "./focusPlace";
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
@@ -150,7 +151,7 @@ export function Pill<N extends string>({ children, kind = "neutral", dot, icon }
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", maxWidth: "100%", boxSizing: "border-box", fontWeight: "var(--fw-semibold)" }}>
       {dot && <span style={{ width: 6, height: 6, flex: "none", borderRadius: "var(--r-round)", background: fg }} />}
-      {icon && <Icon name={icon} size={11} />}
+      {icon && <Icon name={icon} size={12} />}
       {typeof children === "string" ? <span style={PILL_WORDS}>{children}</span> : children}
     </span>
   );
@@ -367,14 +368,14 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
     const input = el?.parentElement?.querySelector<HTMLInputElement>(":scope > .inp");
     if (!on || !el || !input || typeof ResizeObserver === "undefined") return;
     const fit = () => {
-      input.style.paddingRight = "";
+      input.style.paddingInlineEnd = "";
       const room = el.offsetWidth + 12;
-      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingRight) || 0)) input.style.paddingRight = `${room}px`;
+      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingInlineEnd) || 0)) input.style.paddingInlineEnd = `${room}px`;
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    return () => { ro.disconnect(); input.style.paddingRight = ""; };
+    return () => { ro.disconnect(); input.style.paddingInlineEnd = ""; };
   }, [on]);
 }
 
@@ -391,7 +392,7 @@ export function Field<N extends string>(props: { label?: string; ariaLabel?: str
     <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
-        {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
+        {props.icon && <span style={{ position: "absolute", insetInlineStart: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
         <input id={id} name={props.name} class="inp" type={props.type ?? "text"} spellcheck={fieldSpellcheck(props.type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
@@ -402,12 +403,18 @@ export function Field<N extends string>(props: { label?: string; ariaLabel?: str
             e.preventDefault();
             if (!e.repeat) props.onEnter();
           }}
-          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
-        {props.trailing && <span ref={end} style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
+          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingInlineStart: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+        {props.trailing && <span ref={end} style={{ position: "absolute", insetInlineEnd: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
+}
+
+/** A group of fields under one name: a `<fieldset>` with its `<legend>` and no box. In a flex column WebKit counts a plain legend's height twice
+ *  and leaves that much empty room under the group; `.mini-fieldset` (controls.css) takes the legend out of that sum. */
+export function Fieldset({ legend, children, disabled, class: extra }: { legend: ComponentChildren; children?: ComponentChildren; disabled?: boolean; class?: string }) {
+  return <fieldset class={extra ? `mini-fieldset ${extra}` : "mini-fieldset"} disabled={disabled}><legend class="lbl">{legend}</legend><div class="mini-fieldset-in">{children}</div></fieldset>;
 }
 
 export function TextArea(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean; hint?: ComponentChildren; maxLength?: number; disabled?: boolean; invalid?: boolean; resizable?: boolean; error?: string; describedBy?: string; required?: boolean }) {
@@ -918,6 +925,8 @@ function overlayName(label: string | undefined, title: ComponentChildren, titleI
  * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last,
  * and so does Tab among those that trap it: a layer opened over a trapping one (a confirm over a sheet over a dialog, drawn in
  * the overlay root or inside the one under it) keeps Tab inside itself, and the one under it waits until it is gone.
+ * A layer the keyboard was moved into, or is trapped in, also keeps it when the control it is on goes with its own press ("Show 5
+ * more", "Try again"): it goes on to the nearest one left. `keep: false` for a layer that looks after that itself.
  */
 /** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
 const escapeScopes: { el: HTMLElement | null }[] = [];
@@ -936,7 +945,7 @@ function openedFrom(a: Element | null) {
   return focusPlace(el instanceof Element ? el : a);
 }
 
-export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean; mayRestore?: () => boolean } = {}) {
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean; mayRestore?: () => boolean; keep?: boolean } = {}) {
   // A menu's rows are every `menuitem`, `menuitemradio` and `menuitemcheckbox` (a zoom menu of radios, a View menu with a
   // checkbox); a list's rows are its `option`s. A row turned off with `aria-disabled` is still read out but is no stop.
   const row = `${o.items === "option" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`;
@@ -970,7 +979,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const onFirstKey = (e: KeyboardEvent) => { if (e.repeat) return; heard(); if (focusFree()) moveIn(); };
     const heard = () => document.removeEventListener("keydown", onFirstKey, true);
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) document.addEventListener("keydown", onFirstKey, true);
-    return () => { heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };
+    const letGo = el && !o.menu && o.keep !== false && (o.trap || o.autofocus !== false) ? keepFocusIn(el, { wait: true }) : undefined;
+    return () => { letGo?.(); heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
@@ -1162,6 +1172,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, typ
   const { leave, question } = useLeave(typed, onClose);
   useFocusScope(ref, { onEscape: leave, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
   const body = useRef<HTMLDivElement>(null);
@@ -1239,6 +1250,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   useFreeOfArrivals(ref);
   useExit(ref);
   useExit(scrimRef);
@@ -1346,10 +1358,10 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   useQuietTitles();
   const ready = useOverlayReady();
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal }
-    : role === "dialog" ? { first: ["[autofocus]", "input,select,textarea"], restore: false, trap: modal }
+    : role === "dialog" ? { first: ["[autofocus]", "input,select,textarea"], restore: false, trap: modal, keep: !ownPlace }
     : { menu: true, restore: false, trap: modal });
   // A menu that shows other rows in place ("Move to another day…" and then the days) keeps the keyboard.
-  useKeepFocus(ownPlace ? NOWHERE : ref);
+  useKeepFocus(ownPlace || role === "dialog" ? NOWHERE : ref);
   // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
   // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
   useEffect(() => {
@@ -1496,7 +1508,7 @@ export function MenuItem<N extends string>({ icon, children, shortcut, onClick, 
       aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
       <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
-      {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
+      {check && <span class="mi-ic"><Icon name="check" size={14} /></span>}
       {shortcut && (keys ? <span class="mi-k" aria-hidden="true">{shortcut}</span> : <span class="mi-k"><span class="sr-only">, </span>{shortcut}</span>)}
     </button>
   );
@@ -1536,4 +1548,9 @@ export function ago(ms: number, now = Date.now()): string {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   if (s < 172800) return "Yesterday";
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+/** `ago` in the middle of a sentence ("Saved just now", "edited Dec 3"): only the words that open a sentence lose their capital, a month never does. */
+export function agoInline(ms: number, now = Date.now()): string {
+  const s = ago(ms, now);
+  return s === "Just now" || s === "Yesterday" ? s.toLowerCase() : s;
 }

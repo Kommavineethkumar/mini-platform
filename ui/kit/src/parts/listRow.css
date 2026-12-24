@@ -14,7 +14,7 @@
   background: transparent; color: var(--ink);
   font: inherit; font-size: var(--fs-body); font-weight: var(--fw-regular);
   line-height: var(--lh-tight); letter-spacing: var(--track-body);
-  text-align: left; text-decoration: none;
+  text-align: start; text-decoration: none;
   cursor: default; user-select: none; -webkit-user-select: none;
   transition: background-color var(--dur-fast) var(--ease);
 }
@@ -32,7 +32,7 @@ a.mini-lr, a.mini-lr:is(:hover, :visited) { color: var(--ink); }
   padding: var(--lr-pb) var(--lr-pi);
   padding-inline-start: calc(var(--lr-pi) + var(--lr-level, 0) * var(--sp-3));
   border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent;
-  color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: inherit;
+  color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: inherit;
 }
 a.mini-lr-main, a.mini-lr-main:is(:hover, :visited) { color: inherit; }
 .mini-lr-actions { display: flex; flex: none; align-items: center; gap: var(--sp-05); }

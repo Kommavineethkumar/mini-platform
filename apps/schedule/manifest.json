@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.63.0",
+  "version": "0.65.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -43,7 +43,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, the dates of the apps you pick under Dates from your apps, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks and, while you use Fit my tasks, the dated to-dos in your notes to find time for them, tick such a to-do in its note when you press for it, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an event that is open, on now, about to start or just over has notes of yours, and make them only when you press Take notes, and when you open an event with other people on it, look for what is still open with them in your notes and on the Board, and put it on that event's list in Notes only when you press Bring up, and ask Canvas whether it can open a board for an event, and add a meeting's next step to the Board as a task only when you press Make it a task, and, while people take turns leading an event, ask the Board who can change things here, so that someone who left is taken out, and, with its Labs switch on, look in Notes, Files, Browser, Reader, Editor and Builder for something to have ready for an event while you search there, and see whether Focus is here to offer Start focus, and, with its Labs switch on, ask the Board which tasks an open event is on"
+      "reason": "Read due dates from the Board, the dates of the apps you pick under Dates from your apps, sessions from Focus, hour plans from Capital and, with its Labs switch on, dated to-dos from Notes to show them on the calendar, read your open Board tasks and, while you use Fit my tasks, the dated to-dos in your notes to find time for them, tick such a to-do in its note when you press for it, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask, and look in Notes whether an event that is open, on now, about to start or just over has notes of yours, and make them only when you press Take notes, and when you open an event with other people on it, look for what is still open with them in your notes and on the Board, and put it on that event's list in Notes only when you press Bring up, and ask Canvas whether it can open a board for an event, and add a meeting's next step to the Board as a task only when you press Make it a task, and, while people take turns leading an event, ask the Board who can change things here, so that someone who left is taken out, and, with its Labs switch on, look in Notes, Files, Browser, Reader, Editor and Builder for something to have ready for an event while you search there, and see whether Focus is here to offer Start focus, and, with its Labs switch on, ask the Board which tasks an open event is on, and, with its Labs switch Days away on, give a Board task another date only when you press for it"
     },
     {
       "id": "shell.views",
@@ -61,7 +61,7 @@
   "actions": [
     {
       "id": "schedule.widget.next.v1",
-      "title": "Up next widget",
+      "title": "Show what's up next in a widget",
       "description": "The next few events on your schedule, as a widget.",
       "input": {
         "type": "object",
@@ -83,7 +83,7 @@
     },
     {
       "id": "schedule.widget.calendars.v1",
-      "title": "Calendars a widget can show",
+      "title": "List the calendars a widget can show",
       "description": "Whose events there are to choose from for the Up next widget: only in a team's workspace.",
       "input": {
         "type": "object",
@@ -105,7 +105,7 @@
     },
     {
       "id": "schedule.widget.days.v1",
-      "title": "Days until widget",
+      "title": "Count the days until an event in a widget",
       "description": "The next whole days on your schedule with the days left until each, as a widget. To read events, use schedule.events.list.v1.",
       "input": {
         "type": "object",
@@ -124,7 +124,7 @@
     },
     {
       "id": "schedule.widget.days.events.v1",
-      "title": "Days a widget can count down to",
+      "title": "List the days a widget can count down to",
       "description": "The whole days ahead, to choose one from for the Days until widget. To read events, use schedule.events.list.v1.",
       "input": {
         "type": "object",
@@ -146,7 +146,7 @@
     },
     {
       "id": "schedule.live.upcoming.v1",
-      "title": "Live sessions coming up",
+      "title": "List live sessions coming up",
       "description": "The live sessions on your schedule in the next two weeks, with their host and who is invited, for Creative to show before they start. Read only.",
       "input": {
         "type": "object",
@@ -219,7 +219,7 @@
     },
     {
       "id": "schedule.event.join.v1",
-      "title": "Join meeting",
+      "title": "Join a meeting",
       "description": "Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. Needs Schedule to be open.",
       "input": {
         "type": "object",
@@ -476,7 +476,7 @@
     {
       "id": "schedule.blocks.list.v1",
       "title": "Read my time blocks",
-      "description": "Lists the time the person has set aside for their own work, for Focus, the Board and Check-ins: only blocks that Schedule made from a Board task (with the task's id) and time held with Hold focus time. Focus and the person are also told of blocks made for to-dos in Notes, with each to-do's note and words. No other event is ever in the answer, private or shared; use schedule.events.list.v1 for the schedule. Give from and to as local days (YYYY-MM-DD, both included, at most 31 days); leave them out for today. Other apps and agents are refused.",
+      "description": "Lists the time the person has set aside for their own work, for Focus, the Board, Check-ins and the Dashboard: only blocks that Schedule made from a Board task (with the task's id) and time held with Hold focus time. Focus and the person are also told of blocks made for to-dos in Notes, with each to-do's note and words. The Dashboard and the person are told whether Fit my tasks is on, with the lengths given to tasks there. No other event is ever in the answer, private or shared; use schedule.events.list.v1 for the schedule. Give from and to as local days (YYYY-MM-DD, both included, at most 31 days); leave them out for today. Other apps and agents are refused.",
       "input": {
         "type": "object",
         "properties": {
@@ -528,6 +528,13 @@
           "incomplete": {
             "type": "boolean",
             "description": "true when there were too many events to read them all"
+          },
+          "fit": {
+            "type": "object",
+            "description": "only for the Dashboard and the person, while Fit my tasks is on: the lengths given to Board tasks there, in minutes",
+            "properties": {
+              "lengths": {"type": "array", "items": {"type": "object", "properties": {"task": {"type": "string"}, "minutes": {"type": "number"}}}}
+            }
           }
         },
         "required": [
@@ -816,8 +823,8 @@
     },
     {
       "id": "schedule.meetings.next.v1",
-      "title": "Your next meetings",
-      "description": "The person's next five meetings, those with other people first: title, start, end and the key Notes knows each by. For the list Board and Check-ins show when you press Bring up in a meeting. Titles of Only me events are in it, so it is answered only to those two apps and to the person.",
+      "title": "List your next meetings",
+      "description": "The person's next five meetings, those with other people first: title, start, end and the key Notes knows each by, and for a team event whose shared list the person may add to, the first names of who else sees that list. For the list Board and Check-ins show when you press Bring up in a meeting. Titles of Only me events are in it, so it is answered only to those two apps and to the person.",
       "input": {
         "type": "object",
         "properties": {}
@@ -835,7 +842,8 @@
                 "title": {"type": "string"},
                 "start": {"type": "number", "description": "ms time"},
                 "end": {"type": "number", "description": "ms time"},
-                "others": {"type": "boolean", "description": "true when other people are on it"}
+                "others": {"type": "boolean", "description": "true when other people are on it"},
+                "sees": {"type": "string", "description": "who else sees its shared list, in words. Left out where there is none, or the person's role only looks"}
               }
             }
           }
@@ -848,8 +856,114 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.meeting.point.add.v1",
+      "title": "Add a point to a meeting's shared list",
+      "description": "Puts one line, in the person's own name, on What to talk about of one time of a team event that is not over. Everyone on the event sees it. For the press on Everyone in the meeting under Bring up in a meeting, in Board and Check-ins, and for the person: refused to every other app and to an assistant. The meeting is named as schedule.meetings.next.v1 names it. The same words are added once. Needs Schedule to be open; Mini opens it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The event, with @YYYY-MM-DD after it for one time of a repeating event"
+          },
+          "series": {
+            "type": "string",
+            "description": "The repeating event. Leave it out for an event that happens once"
+          },
+          "start": {
+            "type": "number",
+            "description": "ms time. When that time of it starts: refused when the event was moved since"
+          },
+          "text": {
+            "type": "string",
+            "description": "What to talk about, on one line, cut to 200 characters"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "key",
+          "start",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "description": "The point. With added false: it was on the list already"
+          },
+          "version": {
+            "type": "number",
+            "description": "For schedule.meeting.point.undo.v1"
+          },
+          "waits": {
+            "type": "boolean",
+            "description": "true while this computer is offline: it goes out later"
+          },
+          "message": {
+            "type": "string",
+            "description": "Why nothing was added, or that it waits"
+          }
+        },
+        "required": [
+          "added"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "ui"
+    },
+    {
+      "id": "schedule.meeting.point.undo.v1",
+      "title": "Take a point off a meeting's shared list",
+      "description": "Takes back the line that schedule.meeting.point.add.v1 added, only while it is as it was added and nobody has ticked it off. Only the person's own line, and only for Board, Check-ins and the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The point's id, from the answer that added it"
+          },
+          "version": {
+            "type": "number",
+            "description": "The version from the same answer"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "description": "Why it stays, when it does"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "ui"
+    },
+    {
       "id": "schedule.hours.read.v1",
-      "title": "My working hours, for Mini's own apps",
+      "title": "Read your working hours",
       "description": "The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. Refused to every other app, to assistants and to guests.",
       "input": {
         "type": "object",
@@ -913,7 +1027,7 @@
     },
     {
       "id": "schedule.about.list.v1",
-      "title": "When an app's tasks are planned",
+      "title": "Read when an app's tasks are planned",
       "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Board may also name to-dos in Notes it holds. Answered only to that app and to the person.",
       "input": {
         "type": "object",
@@ -969,7 +1083,8 @@
                 "task": {"type": "string"},
                 "eventId": {"type": "string"},
                 "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
-                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"}
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "repeats": { "type": "boolean", "description": "true for one time of an event that repeats." }
               }
             }
           },
@@ -989,8 +1104,90 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.about.free.v1",
+      "title": "Free the time of a task that is done",
+      "description": "Takes the named Only me events off the schedule, for Board when one of its tasks is done and the person presses Free it. Each has to be set aside for a named Board task, still to come and one time only; any other is left alone and reads as not there. Refused to other apps and to agents.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the Board tasks, at most 50."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the events, as schedule.about.list.v1 gives them, at most 50."
+          }
+        },
+        "required": [
+          "tasks",
+          "events"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "freed": {
+            "type": "number",
+            "description": "How many were taken off."
+          },
+          "key": {
+            "type": "string",
+            "description": "For schedule.about.restore.v1, for five minutes."
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "freed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "schedule.about.restore.v1",
+      "title": "Put back time that was just freed",
+      "description": "Puts back exactly the events one schedule.about.free.v1 took off, once and within five minutes. Refused to other apps than Board and to agents.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key from that answer."
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "restored": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "restored"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "schedule.from.list.v1",
-      "title": "When events made from an app's things are",
+      "title": "Read when events made from an app's things are",
       "description": "The coming events on this workspace's or project's shared schedule that were made from a thing in the asking app, and those over for less than a week: the way back to that thing, the event's id, its day, start and end. Answered only to that app.",
       "input": {
         "type": "object",
@@ -1026,7 +1223,7 @@
     },
     {
       "id": "schedule.about.today.v1",
-      "title": "Board tasks planned earlier today",
+      "title": "Read which tasks were planned earlier today",
       "description": "The Board tasks the person had set time aside for today, where that time is over and no other time is planned: each task's id and that time. Answered only to the Dashboard and to the person.",
       "input": {
         "type": "object",
@@ -1059,7 +1256,7 @@
     },
     {
       "id": "schedule.page.links.v1",
-      "title": "Pages your events link to",
+      "title": "List the pages your events link to",
       "description": "For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. Only me events are left out unless Chat may read them. Answers only the Browser acting for you; everyone else hears nothing.",
       "input": {
         "type": "object",
@@ -1079,7 +1276,7 @@
     },
     {
       "id": "schedule.dates.day.v1",
-      "title": "Dates from your apps, for the launcher",
+      "title": "List dates from your apps",
       "description": "The days that the apps picked under Dates from your apps know, such as a trip, a bill or a chore, for the launcher's answer about a day or a week. Answered only to the person; every other app and every assistant is refused. Empty while that Labs switch is off or no app is picked.",
       "input": {
         "type": "object",
@@ -1142,7 +1339,7 @@
     },
     {
       "id": "schedule.dates.morning.v1",
-      "title": "Morning note",
+      "title": "Show a morning note with the dates from your apps",
       "description": "Runs once a day at the time the person chose under Dates from your apps, and shows one note with what the picked apps have on that day. Only that note itself runs it.",
       "input": {
         "type": "object",
@@ -1164,7 +1361,7 @@
     },
     {
       "id": "schedule.event.when.v1",
-      "title": "When one event is",
+      "title": "Read when one event is",
       "description": "When one event pinned to the Dashboard is now, by its id: its start and end, also after it was moved, and its title unless only the person can see it. A repeating event answers with its time on the day given while that is still to come, else its next one. found is false when it is no longer on the Schedule. Answered only to the Dashboard and to the person.",
       "input": {
         "type": "object",
@@ -1192,7 +1389,7 @@
     },
     {
       "id": "schedule.origin.events.v1",
-      "title": "Events made from an app's own things",
+      "title": "List events made from an app's own things",
       "description": "The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered only to that app itself and to the person.",
       "input": {
         "type": "object",
@@ -1234,7 +1431,7 @@
     },
     {
       "id": "schedule.task.events.v1",
-      "title": "When the events on Board tasks are",
+      "title": "Read when the events on Board tasks are",
       "description": "For events on the schedule everyone here sees: the title now, the start and end of the date that is on or next (or the last one), and whether it repeats. An event that is not on that schedule comes back with gone, and so does an Only me event in a team workspace. Answered only to Board, for the events on its tasks, and to the person.",
       "input": {
         "type": "object",
@@ -1297,7 +1494,7 @@
     },
     {
       "id": "schedule.with.person.v1",
-      "title": "Private events with someone",
+      "title": "List private events with someone",
       "description": "The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.",
       "input": {
         "type": "object",
@@ -1353,7 +1550,7 @@
     },
     {
       "id": "schedule.day.v1",
-      "title": "My day, for Mini's own screens",
+      "title": "Read your day",
       "description": "The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. Same days and limits as that action. Titles, times and kinds only: no notes, links or people.",
       "input": {
         "type": "object",
@@ -1832,6 +2029,13 @@
       "type": "boolean",
       "title": "Labs: Catch up on meetings",
       "description": "Adds “Catch up on meetings…” to More: what came of your meetings in the last two weeks, the latest first, with what was decided and who does what next. It marks what others wrote since you last closed the list, and the meetings you said you could not come to. It shows only what you can read in the events already. When you last looked stays on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAway",
+      "type": "boolean",
+      "title": "Labs: Days away",
+      "description": "Mark whole days of yours, like a holiday, with “I’m away then”, and Schedule lists what falls inside them: meetings, Board tasks due, and time you planned. Say you can’t come, give a task another date, or free or move your own time, each with one press and an Undo. An answer shows on its meeting to everyone on the schedule, and a new date to everyone on the Board. The tick itself stays on this device, and nothing changes without a press. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.tables",
   "name": "Tables",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page.",
   "icon": "icon.svg",
@@ -16,7 +16,7 @@
       "id": "tables.open.v1",
       "title": "Open a table",
       "description": "Shows a CSV or Excel file of the workspace to the person in Tables. It only opens the view: nothing that is in the file is answered.",
-      "input": { "type": "object", "properties": { "path": { "type": "string", "description": "Workspace-relative path of a .csv, .tsv or .xlsx file. Leave it out to show the person the files they can choose from." } } },
+      "input": { "type": "object", "properties": { "path": { "type": "string", "description": "Workspace-relative path of a .csv, .tsv or .xlsx file. Leave it out to show the person the files they can choose from." }, "sheet": { "type": "string", "description": "The sheet to show" }, "ask": { "type": "object", "description": "An answer to show, as open.ask of tables.answer.v1 gave it" } } },
       "output": { "type": "object" },
       "sideEffect": "none",
       "preview": { "kind": "text", "template": "Opens {path} in Tables; a table that is open now stays open behind it, with its changes" },
@@ -50,7 +50,7 @@
     {
       "id": "tables.ask.v1",
       "title": "Ask about the table",
-      "description": "Puts the person in the field where they can ask something of the table that is open. Nothing is asked for them, and nothing of the table is answered.",
+      "description": "Puts the person in the field where they can ask something of the table that is open. Nothing is asked for them, and nothing of the table is answered: that is tables.answer.v1.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object" },
       "sideEffect": "none",
@@ -82,6 +82,46 @@
       "output": { "type": "object" },
       "sideEffect": "local",
       "preview": { "kind": "text", "template": "Takes {path} off the list of tables opened lately; the file itself is never touched" },
+      "handler": "worker"
+    },
+    {
+      "id": "tables.look.v1",
+      "title": "See what a table holds",
+      "description": "For Mini's Agent only, when the person asks it about a CSV or Excel file: the sheets, the columns with their kinds, how far numbers and dates run and values that come up often, how many rows there are, and questions worth asking. Never whole rows. Ask with tables.answer.v1.",
+      "input": { "type": "object", "properties": { "path": { "type": "string", "description": "Workspace-relative path of a .csv, .tsv or .xlsx file" }, "sheet": { "type": "string", "description": "The sheet's name. Left out: the first sheet" }, "asked": { "type": "boolean", "description": "Mini fills this in. Leave it out." }, "dayFirst": { "type": "boolean", "description": "Mini fills this in. Leave it out." }, "tzOffsetMinutes": { "type": "number", "description": "Mini fills this in. Leave it out." } }, "required": ["path"] },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "timeoutMs": 60000,
+      "handler": "worker"
+    },
+    {
+      "id": "tables.answer.v1",
+      "title": "Answer from a table",
+      "description": "For Mini's Agent only, when the person asks it about a CSV or Excel file: counts, adds up, averages, compares or picks rows, and answers the figures, the sentence the question was understood as (say) and up to 10 of the rows behind them. Tables does the counting: give its figures as they are, never your own from the rows, and tell the person what notes say. When the question is not clear (clear: false) nothing was counted: ask again with ask, or ask the person.",
+      "input": { "type": "object", "properties": {
+        "path": { "type": "string", "description": "Workspace-relative path of a .csv, .tsv or .xlsx file" }, "sheet": { "type": "string", "description": "The sheet's name. Left out: the first sheet" },
+        "question": { "type": "string", "description": "One question in plain English words, such as: total amount for each category in March" },
+        "ask": {
+          "type": "object",
+          "description": "The question put together from names exactly as tables.look.v1 gives them. Use it when the words were not clear.",
+          "properties": {
+            "measure": { "type": "object", "description": "The figure. rows counts rows, middle is the median, different counts different values. All but rows need a column; sum only one with adds: true.", "properties": { "of": { "type": "string", "enum": ["rows", "sum", "average", "middle", "lowest", "highest", "different"] }, "column": { "type": "string" } }, "required": ["of"] },
+            "by": { "type": "object", "description": "One figure for each value of a column. every is for dates.", "properties": { "column": { "type": "string" }, "every": { "type": "string", "enum": ["day", "week", "month", "quarter", "year", "weekday"] } }, "required": ["column"] },
+            "only": { "type": "array", "description": "Conditions on the rows, all of which must hold.", "items": { "type": "object", "properties": { "column": { "type": "string" }, "is": { "type": "string", "enum": ["any", "none", "has", "between", "outside", "weekday", "empty", "filled"] }, "values": { "type": "array", "items": { "type": "string" }, "description": "For any and none: values as the cells write them" }, "text": { "type": "string", "description": "For has" }, "from": { "description": "For between and outside: a number, or a date as YYYY-MM-DD" }, "to": { "description": "The other end, included" }, "days": { "type": "array", "items": { "type": "string" }, "description": "For weekday: Monday, Tuesday and so on" } }, "required": ["column", "is"] } },
+            "order": { "type": "string", "enum": ["most", "least", "own", "latest"], "description": "Of the groups; needs by" },
+            "top": { "type": "integer", "description": "Only the first so many groups; needs by" },
+            "share": { "type": "boolean", "description": "Each group as a part of the whole; needs by, with rows or sum" },
+            "mean": { "type": "boolean", "description": "The average of the groups' figures, such as spending per month; needs by" },
+            "pick": { "type": "object", "description": "Single rows, such as the 5 biggest orders: measure rows with this", "properties": { "column": { "type": "string" }, "down": { "type": "boolean", "description": "true for the highest" }, "top": { "type": "integer" } }, "required": ["column", "down", "top"] },
+            "compare": { "type": "object", "description": "Two stretches of a date column side by side, without by", "properties": { "column": { "type": "string" }, "of": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "object", "properties": { "from": { "type": "string" }, "to": { "type": "string" } }, "required": ["from", "to"] } } }, "required": ["column", "of"] }
+          },
+          "required": ["measure"]
+        },
+        "asked": { "type": "boolean", "description": "Mini fills this in. Leave it out." }, "dayFirst": { "type": "boolean", "description": "Mini fills this in. Leave it out." }, "tzOffsetMinutes": { "type": "number", "description": "Mini fills this in. Leave it out." }
+      }, "required": ["path"] },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "timeoutMs": 60000,
       "handler": "worker"
     },
     {
@@ -231,14 +271,21 @@
       "key": "askModel",
       "type": "boolean",
       "title": "Use my model when a question is not clear",
-      "description": "Tables reads your questions on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
+      "description": "Tables reads the questions you type here on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
+      "default": true
+    },
+    {
+      "key": "agentAnswers",
+      "type": "boolean",
+      "title": "Let the Agent answer from my tables when I ask",
+      "description": "When you ask the Agent about a CSV or Excel file, Tables counts the answer. The model in that chat gets the column names, some of their values, the figures and up to 10 of the rows behind them, and the chat keeps them. Tables does not answer bots, scheduled runs or other apps.",
       "default": true
     }
   ],
   "capabilities": [
-    { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Open the CSV and Excel files in your workspace, and save the ones you change, the tables you make and the answers you keep" },
+    { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Open the CSV and Excel files in your workspace, answer Mini's Agent from one when you ask it, and save the ones you change, the tables you make and the answers you keep" },
     { "id": "storage.kv", "reason": "Remember the tables you opened, where you were in them, and changes and new tables you have not saved yet, on this device" },
-    { "id": "model", "reason": "Work out what you mean when a question about a table is not clear. Your model gets the question, the column names and a few of their values, never your rows. You can switch this off in Tables' settings" },
+    { "id": "model", "reason": "Work out what you mean when a question you type in Tables is not clear. Your model gets the question, the column names and a few of their values, never your rows. You can switch this off in Tables' settings" },
     { "id": "actions.invoke", "reason": "Ask Canvas which of your boards the table you have open is on, to say so and take you there. Canvas gets the file's name and folder, never what is in it. Only while Boards as notes, tables and files is on in Canvas's Labs", "actions": ["canvas.copies.where.v1"] },
     { "id": "shell.sidebar", "create": "Open a table", "reason": "Show the tables you have open in Mini's sidebar", "privacy": "private" }
   ]

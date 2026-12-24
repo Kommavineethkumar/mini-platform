@@ -290,3 +290,13 @@ describe("the end of a log", () => {
     expect(await w.log(watch.id)).toBeNull();
   });
 });
+
+describe("a log of a price", () => {
+  it("has a row for each price, and none while it stays", () => {
+    const watch = { rule: { kind: "price" as const, below: 1000 } }, at = (over: object) => ({ at: 1, result: "no" as const, ms: 1, ...over });
+    const say = (over: object) => rowValue(watch, at(over), undefined, "changes");
+    expect([say({ price: { n: 1299, u: "INR" } }), say({ price: { n: 949, u: "INR", was: 1299 }, result: "match", quote: "Now ₹949" }), say({ price: { n: 949, u: "INR" }, out: true }), say({ out: true }), say({ result: "failed" })])
+      .toEqual(["₹1,299", "₹949", "₹949 · Sold out", "Sold out", null]);
+    expect(rowValue({ rule: { kind: "stock" } }, at({}), undefined, "changes")).toBe("In stock");
+  });
+});

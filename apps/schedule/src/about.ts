@@ -18,7 +18,7 @@ export const MAX_TASKS = 100;
 export const AHEAD_DAYS = 366;
 export const PER_TASK = 10;
 
-export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string }[]; incomplete?: boolean; /** "Time for your dates" (Labs) is on: the app may offer to set time aside for its own dates. */ dates?: true }
+export interface PlannedEvents { events: { task: string; eventId: string; start: string; end: string; /** One time of an event that repeats. */ repeats?: true }[]; incomplete?: boolean; /** "Time for your dates" (Labs) is on: the app may offer to set time aside for its own dates. */ dates?: true }
 
 /** Who is asking, as the host says it (never as the input says it). */
 export interface Asker { kind: string; appId?: string | undefined }
@@ -59,7 +59,7 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
       .flatMap(({ x, task }) => {
         const n = (count.get(task) ?? 0) + 1;
         count.set(task, n);
-        return n > PER_TASK ? [] : [{ task, eventId: x.eventId, start: localStamp(x.value.start), end: localStamp(x.value.end) }];
+        return n > PER_TASK ? [] : [{ task, eventId: x.eventId, start: localStamp(x.value.start), end: localStamp(x.value.end), ...(x.repeating ? { repeats: true as const } : {}) }];
       }),
     ...(incomplete ? { incomplete: true } : {}),
   };
@@ -103,10 +103,14 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 // ------------------------------------------------------------------ in the event's dialog
 
 /** The apps whose things an event can open, as a person says them. An event for any other app but Reader says nothing about it. */
-export const CANVAS_APP = "dev.mini.canvas";
-const APPS: ReadonlyMap<string, { thing: string; name: string }> = new Map([[BOARD_APP, { thing: "task", name: "Board" }], [CANVAS_APP, { thing: "note", name: "Canvas" }]]);
+export const CANVAS_APP = "dev.mini.canvas", TERMINAL_APP = "dev.mini.terminal";
+const APPS: ReadonlyMap<string, { thing: string; place: string }> = new Map([
+  [BOARD_APP, { thing: "task", place: "on Board" }],
+  [CANVAS_APP, { thing: "note", place: "on Canvas" }],
+  [TERMINAL_APP, { thing: "command", place: "in Terminal" }],
+]);
 
-/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, or "PDF" for one Reader made. */
+/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, "command" for one Terminal keeps, or "PDF" for one Reader made. */
 export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about?.app === READER_APP ? "PDF" : about && APPS.get(about.app)?.thing) ?? "task";
 
 /** Reader's events are for several things, told apart by how their id begins (`<what>:<id>`). One not known here says nothing. */
@@ -119,7 +123,7 @@ export const aboutSaid = (about: EventAbout | undefined): string | null => {
     return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
   }
   const app = about && APPS.get(about.app);
-  return app ? `For a ${app.thing} on ${app.name}:` : null;
+  return app ? `For a ${app.thing} ${app.place}:` : null;
 };
 
 /** The Board task a block of time is for, or null. */
@@ -141,7 +145,7 @@ export function taskPlace(about: EventAbout, here: TaskPlace | null | undefined)
 }
 
 /** One thing an event is for, as it is stored. */
-export interface Ref { app: string; task: string; title: string }
+export interface Ref { app: string; task: string; title: string; /** For a Board task, the project it is in, where that is known. */ project?: string }
 /** The same with the name it goes by here: a Board task's own id, or a to-do's note and words. */
 export interface Thing extends Ref { key: string }
 

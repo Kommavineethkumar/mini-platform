@@ -1,30 +1,69 @@
 // Habits outside its own window: the "today" widget and "Tick a habit" in the launcher. Data only: Mini draws both. Pure.
-import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetItem } from "@mini/types";
-import type { HabitView, Tally } from "./core";
+import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetDayMark, WidgetDays, WidgetItem } from "@mini/types";
+import type { DayState, HabitView, Tally } from "./core";
 
 const APP = "dev.mini.habits";
 const isOver = (h: Pick<HabitView, "today">): boolean => h.today.state === "done" || h.today.state === "skipped";
 const amountText = (h: HabitView): string => (h.amount > 1 ? `${h.today.amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""}` : "");
 
+/** Rows with their days drawn: more than any card shows at once. */
+const STRIPS = 20;
+const MARK: Record<DayState, WidgetDayMark> = { done: "done", partly: "partly", notdone: "missed", open: "today", skipped: "off", paused: "off", off: "off" };
+/** Whether anything was done on a day before today. Until then there is nothing to look back on, and a row of misses helps nobody. */
+const begun = (marks: readonly WidgetDayMark[]): boolean => marks.slice(0, -1).some((m) => m === "done" || m === "partly");
+const stillOpen = (marks: readonly WidgetDayMark[]): string => (["today", "partly"].includes(marks[marks.length - 1] ?? "") ? ", today still open" : "");
+const days = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`;
+
+/** The last 7 days of one habit: "5 of the last 7 days". */
+export function habitDays(h: HabitView): WidgetDays | undefined {
+  const marks = h.recent.map((d) => MARK[d.state]), from = h.recent[0]?.date;
+  if (!from || !begun(marks)) return undefined;
+  const done = marks.filter((m) => m === "done").length, asked = marks.filter((m) => m !== "off").length;
+  // With a number of times a week no one day is due, so the days are simply counted.
+  const text = h.every === "week" || asked === marks.length ? `${done} of the last ${days(marks.length)}` : `${done} of ${days(asked)} it was due in the last ${marks.length}`;
+  return { text: text + stillOpen(marks), from, marks };
+}
+
+/** The last 7 days of all of them together: a day is done when everything it asked for was. */
+export function allDays(habits: readonly HabitView[]): WidgetDays | undefined {
+  const from = habits[0]?.recent[0]?.date;
+  if (!from) return undefined;
+  const marks = (habits[0]?.recent ?? []).map((_, i): WidgetDayMark => {
+    const all = habits.map((h) => MARK[h.recent[i]?.state ?? "off"]).filter((m) => m !== "off");
+    if (!all.length) return "off";
+    if (all.every((m) => m === "done")) return "done";
+    if (i === (habits[0]?.recent.length ?? 0) - 1) return "today";
+    return all.some((m) => m !== "missed") ? "partly" : "missed";
+  });
+  if (!begun(marks)) return undefined;
+  const done = marks.filter((m) => m === "done").length, some = marks.filter((m) => m === "partly").length;
+  return { text: `${done ? `All habits done on ${days(done)}` : `Some habits done on ${days(some)}`} of the last ${marks.length}${stillOpen(marks)}`, from, marks };
+}
+
 /**
  * The habits due today as a ring ("2 of 4") over the rows, those still open first, so a small card shows what is left. One press
  * ticks a habit, or adds one to an amount, with Undo. `today` is written out, so a card drawn before midnight ticks the day it shows.
  */
-export function todayWidget(due: readonly HabitView[], t: Tally, today: string, any: boolean): WidgetData {
+export function todayWidget(due: readonly HabitView[], t: Tally, today: string, active: readonly HabitView[]): WidgetData {
   const title = "Habits today";
-  if (!any) return { kind: "empty", title, empty: { text: "No habits yet. Type your first one here." }, add: { id: "habits.add.v1", label: "Add habit", field: "name", placeholder: "Add habit, like Read", done: "Habit added" } };
+  if (!active.length) return { kind: "empty", title, empty: { text: "No habits yet. Type your first one here." }, add: { id: "habits.add.v1", label: "Add habit", field: "name", placeholder: "Add habit, like Read", done: "Habit added" } };
   if (!due.length) return { kind: "empty", title, glance: { text: "Nothing due", icon: "check" }, empty: { text: "Nothing is due today." } };
-  const items = [...due.filter((h) => !isOver(h)), ...due.filter(isOver)].map((h): WidgetItem => {
+  const items = [...due.filter((h) => !isOver(h)), ...due.filter(isOver)].map((h, i): WidgetItem => {
+    const strip = i < STRIPS ? habitDays(h) : undefined;
     const done = h.today.state === "done", skipped = h.today.state === "skipped";
-    const sub = amountText(h) || (h.every === "week" ? `${h.week.done} of ${h.week.of} this week` : h.run.count > 1 ? h.run.text : "");
+    // Beside the days there is room for the figure alone: "5 of 8", "12 in a row".
+    const run = strip && h.run.unit !== "weeks" ? `${h.run.count} in a row` : h.run.text;
+    const sub = (strip && h.amount > 1 ? `${h.today.amount} of ${h.amount}` : amountText(h)) || (h.every === "week" ? `${h.week.done} of ${h.week.of} this week` : h.run.count > 1 ? run : "");
     return {
-      id: h.id, title: h.name, ...(sub && !skipped ? { subtitle: sub } : {}), ...(done ? { badge: "Done", tint: "ok" as const } : skipped ? { badge: "Skipped" } : {}),
+      id: h.id, title: h.name, ...(sub && !skipped ? { subtitle: sub } : {}), ...(done ? { badge: "Done", tint: "ok" as const } : skipped ? { badge: "Skipped" } : {}), ...(strip ? { days: strip } : {}),
       open: { app: APP, view: "main", params: { habit: h.id } },
       ...(isOver(h) ? {} : { action: tickButton(h, today) }), more: [otherButton(h, today)],
     };
   });
   const left = t.total - t.done;
-  const rows = { title, items, glance: { text: t.total ? `${t.done} of ${t.total}` : "Skipped", icon: "check", ...(t.total && !left ? { tint: "ok" as const } : {}) } };
+  // A small card has no rows, so it shows one strip for all of them.
+  const all = allDays(active);
+  const rows = { title, items, ...(all ? { days: all } : {}), glance: { text: t.total ? `${t.done} of ${t.total}` : "Skipped", icon: "check", ...(t.total && !left ? { tint: "ok" as const } : {}) } };
   // With everything skipped there is nothing to count, so there is no ring.
   if (!t.total) return { kind: "list", subtitle: `${items.length === 1 ? "habit" : "habits"}, skipped`, ...rows };
   return { kind: "progress", progress: { value: t.done, max: t.total, label: left ? `${left} left today` : "All done today" }, ...rows };

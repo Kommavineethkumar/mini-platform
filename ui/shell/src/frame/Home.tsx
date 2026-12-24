@@ -40,6 +40,7 @@ import { activeContext, agentApp, appById, launchable, layout, openCore, openVie
 import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
+import { HomeGoals } from "./HomeGoals";
 import { HomeAhead } from "./HomeAhead";
 import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
@@ -56,6 +57,7 @@ import { FinishedCard, ReadyCard } from "./FinishedCard";
 import { KickOffCard, KickReadyCard } from "./KickOffCard";
 import { HandedWorkCard } from "./HandedWorkCard";
 import { WorkLeftCard } from "./WorkLeftCard";
+import { TeamAppsCard } from "./TeamAppsCard";
 import { WeekInCard } from "./WeekInCard";
 import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
@@ -358,6 +360,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <ReadyCard quiet={quiet === true} />
             <ComingCard quiet={quiet === true} />
             <WeekInCard quiet={quiet === true} />
+            <TeamAppsCard quiet={quiet === true} />
             <KickReadyCard quiet={quiet === true} />
           </>
         )}
@@ -368,6 +371,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <HomeAhead key={`ahead:${p.id}`} p={p} page={page} open={(appId, params) => openHere(column, appId, undefined, params)} />
             <InProject key={`in:${p.id}`} p={p} onMenu={setMenu} />
             <WithTeam news={news} />
+            <HomeGoals quiet={!team} />
             <HomeShelf {...shelf} />
           </>
         ) : (
@@ -384,6 +388,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
                 <HomeKept />
                 {live && <RightNow rows={live.rows} onMenu={setMenu} />}
                 <WithTeam news={news} />
+                <HomeGoals quiet={!team} />
                 <YourProjects news={moved} />
                 <HomeShelf {...shelf} />
                 {desk && <DeskToday column={column} />}
