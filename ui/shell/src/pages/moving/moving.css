@@ -46,3 +46,4 @@
   :root:not([data-motion="reduced"]) .mv-box[data-state="moving"] { animation: mv-lift var(--dur-enter) var(--ease) both; }
 }
 @keyframes mv-lift { from { transform: none; } to { transform: translateY(-2px); } }
+@media (forced-colors: active) { .mv-box { border: 1px solid CanvasText; } }
