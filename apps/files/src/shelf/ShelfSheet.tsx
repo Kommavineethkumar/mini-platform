@@ -149,11 +149,11 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
                     {parts.map(({ group, files }) => <li key={group.id} class="shelf-group">
                       <GroupHead group={group} open={isOpen(group)} fixed={filtered} fresh={files.filter((f) => host.news.some((n) => n.id === f.id)).length} change={host.readOnly ? undefined : { online: groups.online && !busy }}
                         onFold={() => fold(group.id, isOpen(group))} onRename={() => setRenaming(group.id)}
-                        onApart={() => void change(async () => { setApart(undefined); setApart(await groups.takeApart(group)); })} />
+                        onApart={() => void change(async () => { setApart(await groups.takeApart(group)); setQuiet(`“${group.name}” is no group any more. Its files are still shared. You can undo it.`); })} />
                       {isOpen(group) && <ul class="shelf-group-rows" aria-label={group.name}>{files.map(line)}</ul>}
                     </li>)}
                   </ul>
-                  {apart && <p class="shelf-quiet" role="status">“{apart.name}” is no group any more. Its files are still shared. <button ref={undo} type="button" class="shelf-link" disabled={busy || !groups.online} onClick={() => void change(async () => { await groups.putBack(apart); setApart(undefined); })}>Undo</button></p>}
+                  {apart && <p class="shelf-quiet">“{apart.name}” is no group any more. Its files are still shared. <button ref={undo} type="button" class="shelf-link" disabled={busy || !groups.online} onClick={() => void change(async () => { await groups.putBack(apart); setApart(undefined); setQuiet(`“${apart.name}” is back`); })}>Undo</button></p>}
                   {trouble && <Banner tone="danger" role="alert" onDismiss={() => setTrouble("")}>{trouble}</Banner>}
                   {!rows.length && <p class="shelf-quiet">Nothing shared yet.</p>}
                   {!found.size && !!rows.length && query && <p class="shelf-quiet" role="status">No shared file matches “{query.trim()}”.</p>}

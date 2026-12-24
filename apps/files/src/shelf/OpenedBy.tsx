@@ -34,7 +34,7 @@ export function OpenedBy({ host, file, front, saved, told, now }: { host: ShelfH
   const words = openedWords(who, file, me?.id, live);
   const list = (all: Who[]) => <ul class="shelf-opened-list">{all.map((w) => <li key={w.id}>{w.id === me?.id ? "You" : w.name}, {clock(w.at, now)}</li>)}</ul>;
   return <>
-    <div class="sr-only" role="status">{said}</div>
+    <div class="sr-only" aria-live="polite">{said}</div>
     {words && <div class="shelf-opened">
       <button type="button" class="shelf-opened-by" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="eye" size={13} /><span>{words}</span><Icon name={open ? "up" : "down"} size={12} /></button>
       {open && <div class="shelf-opened-who">

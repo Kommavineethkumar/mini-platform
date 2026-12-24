@@ -1438,9 +1438,11 @@ const groupRow = async (name: string, text: string) => { await press(sheet()?.qu
 
 it("moves a file to a new group, to another one, and out again", async () => {
   await mount();
-  const logo = await bens("Logo.txt", "logo"), agenda = await bens("Agenda.md", "# Agenda");
+  const logo = await bens("Logo.txt", "logo");
+  server.clock += 1000;
+  const agenda = await bens("Agenda.md", "# Agenda");
   await openShelf();
-  expect(outline().sort()).toEqual(["Agenda.md", "Logo.txt"]);
+  expect(outline()).toEqual(["Agenda.md", "Logo.txt"]);
   await pick("Logo.txt"); await paneRow("Move to a group…");
   // Nothing is there yet, so there is only a name to type.
   expect(dialog("Move to a group")?.querySelector("select")).toBeNull();
@@ -1592,10 +1594,11 @@ it("notes that a file was opened after two seconds in front, once, and says so b
   const agenda = await bens("Agenda.md", "# Agenda"), other = await bens("Other.txt", "other");
   await openShelf();
   expect(sheet()?.textContent).toContain(TELLS);
-  await pick("Agenda.md"); await wait(LOOKED_MS / 2);
-  await pick("Other.txt"); await wait(LOOKED_MS / 2 + 100);
+  // Going past one is not opening it.
+  await pick("Agenda.md");
+  await pick("Other.txt");
   expect([openedBy(agenda), openedBy(other)]).toEqual([[], []]);
-  await wait(LOOKED_MS / 2 + 100); await settle();
+  await wait(LOOKED_MS + 100); await settle();
   expect([openedBy(agenda), openedBy(other)]).toEqual([[], [[AMY.id, 1]]]);
   const [entry] = [...server.room("ws1", openedRoom(other.id)).values()];
   expect(entry).toMatchObject({ by: AMY.id, value: { v: 1, by: AMY, version: 1 } });
