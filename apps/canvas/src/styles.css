@@ -23,7 +23,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Narrower still, with a frame selected, the bar has two comment buttons and no room for their words: the glyphs stay, and the bar keeps one row. */
 @media (max-width: 800px) { .canvas-app .bar .bar-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .canvas-app .bar .btn:has(> .bar-word) svg { color: var(--muted); } }
 /* While something is picked its actions join the bar, and the comment buttons lend them the room of their words: the bar keeps one row, so the board does not move. */
-@media (max-width: 1220px) { .canvas-app .bar:has(> .sel-group) .bar-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .canvas-app .bar:has(> .sel-group) .btn:has(> .bar-word) svg { color: var(--muted); } }
+/* Without its word, Comment shows the speech bubble: a plus alone would not say what it adds. */
+.canvas-app .bar .bar-bare { display: none; }
+@media (max-width: 1220px) { .canvas-app .bar:has(> .sel-group) .bar-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .canvas-app .bar:has(> .sel-group) .btn:has(> .bar-word) svg { color: var(--muted); } .canvas-app .bar .btn:has(> .bar-bare) > svg { display: none; } .canvas-app .bar .bar-bare { display: inline-flex; } }
 @media (max-width: 680px) { .canvas-app .bar { column-gap: var(--sp-1); } .canvas-app .bar .mini-seg > button { padding-inline: var(--sp-15); } .canvas-app .bar .sel-group { padding-left: var(--sp-1); } }
 @media (max-width: 620px) { .canvas-app .bar { column-gap: var(--sp-05); padding-inline: var(--sp-15); } .canvas-app .bar .mini-seg > button { padding-inline: var(--sp-1); } }
 /* The shape menu's glyph stands in the row's empty icon place. */

@@ -380,8 +380,6 @@ export interface BoardViewProps {
 export const NARROW_BAR = "(max-width: 560px), (pointer: coarse) and (max-width: 760px)";
 /** Below this the selection's actions float at the foot of the board: on the bar they would fold it in two and push the board down. */
 const FLOAT_ACTIONS = "(max-width: 820px), (pointer: coarse) and (max-width: 1100px)";
-/** Below this the bar has no room for the word on a frame's Comment button (styles.css .bar-word: keep the two in step). */
-const COMMENT_ICON = "(max-width: 1220px)";
 /** Below this a frame's own buttons and four faces do not fit on one row together: fewer faces, so picking a frame does not fold the bar. */
 const FEW_FACES_BAR = "(max-width: 1240px)";
 
@@ -552,8 +550,6 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const barRef = useRef<HTMLElement>(null);
   const narrow = useNarrow(barRef), faces = useNarrow(barRef, FEW_FACES_BAR) ? (narrow ? 1 : 2) : undefined;
   const floating = useNarrow(barRef, FLOAT_ACTIONS) || narrow;
-  // Without room for its word, Comment is one of the selection's own icons: a plus alone would not say what it adds.
-  const commentIcon = useNarrow(barRef, COMMENT_ICON) || floating;
   /** Who is here, opened by its own button and by the count after the faces. */
   const [hereOpen, setHereOpen] = useState(false);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
@@ -949,7 +945,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     <fieldset class={floating ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
       {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} />}
-      {commentIcon && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
+      {floating && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
       <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
     </fieldset>
   ) : null;
@@ -1025,7 +1021,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {/* While the mode is on, its button stays in the bar so it can be turned off in one step; at rest it lives in More. */}
         {canAnnotate && commenting && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed onClick={toggleCommenting} />}
         {!floating && selActions}
-        {canComment && focus && !commentIcon && <Button size="sm" kind="ghost" icon="plus" label={`Comment on ${commentFrameName(focus)}`} title={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span></Button>}
+        {canComment && focus && !floating && <Button size="sm" kind="ghost" icon="plus" label={`Comment on ${commentFrameName(focus)}`} title={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span><span class="bar-bare"><Icon name="chat" /></span></Button>}
         <span class="group">
           {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
