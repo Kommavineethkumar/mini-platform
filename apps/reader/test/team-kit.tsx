@@ -56,7 +56,7 @@ export function makeSpace() {
           // As the SDK does: a write that finds no connection is kept, and goes out when it is back.
           if (dropped) { waiting.push(send); return; }
           send();
-          ops.forEach((_, i) => o?.onApplied?.(i, seq));
+          ops.forEach((_, i) => { o?.onApplied?.(i, seq); });
         };
         const room = {
           name, scope: at, readOnly: !at.capabilities.canWrite,
