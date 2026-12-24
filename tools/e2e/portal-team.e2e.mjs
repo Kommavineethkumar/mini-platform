@@ -142,7 +142,7 @@ async function joinByInvite(tag, email) {
   await page.goto(`${host.base}/`);
   await btn(page, "Choose each step").click(); await btn(page, "Continue").click();
   await page.getByRole("radio", { name: /Join my organisation/ }).click(); await btn(page, "Continue").click();
-  await page.getByLabel("Invite link or token").first().fill(token);
+  await page.getByLabel("Invite link or code").first().fill(token);
   await page.getByLabel("Portal address").first().fill(portalB.url);
   await page.getByLabel("Your name").first().fill("Mem");
   await page.getByLabel("Email").first().fill(email);

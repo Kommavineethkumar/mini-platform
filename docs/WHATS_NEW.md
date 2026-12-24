@@ -56,7 +56,7 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Goals:** Give a workspace or project up to five goals linked to tasks and milestones, and see on Home how far each one is.
 - **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, it closes by itself, and what came out can go on the Board as a task.
 - **Look back at finished work:** Everyone says what went well, what did not and what to change, and the next steps go on the board. Names show.
-- **Team rules:** Set what Mini does by itself when a task is finished, due soon, late or given to somebody, when nothing happens to a task or nobody takes it for some days, when all tasks of a milestone or a label are finished, when a note or page is handed over, looks good or has a decision, or on a day that comes, such as every Monday. It can add a task or a label, tell a teammate, set a day, start a note or a look back, ask everybody a question, or find a time. See what each rule did, take it back, or switch it off. A rule can be for one label or one app only. Use the rules of one workspace or project in another.
+- **Team rules:** Set what Mini does by itself when a task is finished, due soon, late or given to somebody, when nothing happens to a task or nobody takes it for some days, when all tasks of a milestone or a label are finished, when a note or page is handed over, looks good or has a decision, or on a day that comes, such as every Monday. It can add a task or a label, tell a teammate, set a day, start a note or a look back, ask everybody a question, or find a time. A new rule names the tasks that are so already and can see to them once. See what each rule did, take it back, or switch it off. A rule can be for one label or one app only. Use the rules of one workspace or project in another.
 - **Find a time:** Pick a teammate and get the next times when you are both free, with their local time, then invite them in one press.
 - **Share a room:** Send your room to a teammate, or make it the layout for the whole team if you manage the workspace or project.
 - **See your company's logo:** The workspace button and menu show your company's logo or colour.
@@ -199,6 +199,7 @@ In Labs, off until you turn it on:
 - **See and correct what it remembers:** Each memory says where it came from, and you can edit it or have the Agent forget it.
 - **Do the next thing from an answer:** Turn a list into tasks, put a date on your Schedule, or send an answer to another app.
 - **Rules in your own words:** Write a rule such as "never book before 10" once under Your rules, and it holds in every chat, bot and scheduled job. A message that sounds like a rule has a button to keep it.
+- **One line under a reply:** Copy, ask again, the time, the apps it used and See steps share one line, and each fact is said once.
 - **Open what it made:** Under an answer, press a task, note, event or file the Agent made or changed to open it.
 - **Pick anything with @:** Type @ to point at a task, an event, a file or an app, and ask about what is open beside the chat.
 - **Ask in another project:** Send your own message to a new chat in another project or workspace from the message's menu.

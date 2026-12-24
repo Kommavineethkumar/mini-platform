@@ -7,7 +7,7 @@ import type { CollabRoomState } from "@mini/kit";
 import { Home, KIND_EXAMPLES, KIND_KEY } from "../src/Home";
 import { kindFromWords } from "../src/kindFromWords";
 import { KINDS, type Card, type Entry, type Item, type Kind, type SessionInfo } from "../src/model";
-import { resultOf } from "../src/result";
+import { resultOf, saidOf } from "../src/result";
 import type { Room } from "../src/rooms";
 
 vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: { ui: {} } }));
@@ -45,6 +45,15 @@ describe("resultOf", () => {
   it("counts the cards when it came to nothing yet, and says nothing of an empty board", () => {
     expect(resultOf([card("a", "ideas")], "brainstorm", "u1")).toBe("1 card");
     expect(resultOf([], "brainstorm", "u1")).toBeNull();
+  });
+  it("names what a brainstorm decided on the list, the most voted first, and says the other kinds as before", () => {
+    const vote = (of: string): Entry<Item> => ({ id: `v-${of}`, value: { t: "vote", card: of, by, at: 1 } });
+    const names = [card("Rise", "decided"), card("Warm\n Oven", "decided"), card("Ask Sam", "ideas", { label: "action" })];
+    expect(saidOf([names[0]!], "brainstorm", "u1")).toBe("Decided: Rise");
+    expect(saidOf([...names, vote("Warm\n Oven")], "brainstorm", "u1")).toBe("Decided: Warm Oven and 1 more · 1 action");
+    expect(saidOf([card("a", "ideas")], "brainstorm", "u1")).toBe("1 card");
+    expect(saidOf([card("a", "actions")], "meeting", "u1")).toBe("1 action");
+    expect(saidOf([], "brainstorm", "u1")).toBeNull();
   });
 });
 
