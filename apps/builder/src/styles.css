@@ -163,7 +163,7 @@
 .bd-turn-when { white-space: nowrap; }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.bd-turn-next > button { gap: var(--sp-15); }
+.bd-turn-next > .chip.mini-chip[data-size] { gap: var(--sp-15); }
 /* Plan first: the plan a turn was made from, closed until asked for. One quiet line; it opens in place. */
 /* What follows the question lines up with its words, not with the mark. */
 .bd-turn-hint, .bd-turn-skip { padding-left: calc(var(--sp-35) + var(--sp-2)); }
@@ -342,7 +342,7 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-build-plan ul { display: flex; flex-direction: column; gap: var(--sp-15); padding-left: var(--sp-4); list-style: disc; line-height: var(--lh); }
 .bd-failed { gap: var(--sp-2); }
 .bd-failed .bd-turn-foot { margin-top: var(--sp-2); }
-.bd-build-ghost { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: var(--sp-2); opacity: 0.6; }
+.bd-build-ghost { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: var(--sp-2); opacity: 0.6; }
 .bd-build-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-2); }
 .bd-steps { display: flex; flex-direction: column; gap: var(--sp-15); }
 .bd-step { display: grid; grid-template-columns: var(--sp-5) minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); color: var(--muted); }
@@ -350,7 +350,7 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-step[data-state="now"] { font-weight: var(--fw-semibold); }
 .bd-step-mark { display: inline-flex; align-items: center; justify-content: center; }
 .bd-step[data-state="done"] .bd-step-mark { color: var(--ok-ink); }
-.bd-step-dot { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--hair); }
+.bd-step-dot { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); opacity: 0.5; }
 .bd-step-detail { grid-column: 2; font-weight: var(--fw-regular); overflow-wrap: anywhere; }
 .bd-loading { display: flex; align-items: center; gap: var(--sp-2); }
 /* Keyboard shortcuts and What changed (WorkingSheets.tsx). */
