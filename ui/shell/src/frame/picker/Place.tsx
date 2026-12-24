@@ -19,6 +19,7 @@ import { FieldInput } from "../PaneField";
 import { isRisky, riskSentence } from "../palette/barRows";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
+import { plain } from "./rows";
 
 export type Place =
   | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: (input: Record<string, unknown>) => void | string | Promise<string | void | null> }
@@ -36,6 +37,8 @@ export interface PlaceHost {
   copy(text: string): void;
   insert(text: string): void;
   link(url: string): void;
+  /** The app came with Mini, by the host's word: its links open without a question. */
+  ours(appId: string): boolean;
   close(): void;
   /** The launcher can stay open after an action (not in the floating window, which hands work to the main one). */
   stays: boolean;
@@ -179,33 +182,57 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
   const out = useRef<string | null>(null);
   /** What is on screen now, for an answer or an action that ends later. */
   const now = useRef<{ query: string; id: string | null }>({ query: "", id: null });
+  /** How many answers the list on screen is made of. */
+  const pages = useRef(1);
   useEffect(() => () => { live.current = false; }, []);
 
-  /** Ask the app. Only the newest question's answer is used; `more` adds the next page to what is shown. */
-  const ask = async (query: string, more?: LauncherListScreen) => {
-    const n = ++turn.current;
-    out.current = query;
-    setBusy(true);
+  /** One answer of the app, read; what cannot be drawn is an error with its reason. */
+  const answer = async (query: string, cursor?: string): Promise<LauncherScreen> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("It took too long to answer.")), SCREEN_WAIT_MS); });
     try {
-      const wait = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("It took too long to answer.")), SCREEN_WAIT_MS); });
-      const r = await Promise.race([api.invoke({ action: place.action, input: { ...place.input, ...(query ? { query } : {}), ...(more?.next ? { cursor: more.next } : {}) } }), wait]);
-      if (!live.current || n !== turn.current) return;
+      const r = await Promise.race([api.invoke({ action: place.action, input: { ...place.input, ...(query ? { query } : {}), ...(cursor ? { cursor } : {}) } }), wait]);
       if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error?.message ?? "It was not allowed." : "It needs your approval first.");
       const { screen, problems } = readLauncherScreen(r.output);
       if (!screen) throw new Error(`Its answer could not be shown: ${problems[0]}.`);
       if (problems.length) console.warn(`launcher: ${place.action}: ${problems.slice(0, 5).join("; ")}`);
-      setError(null);
+      return screen;
+    } finally { clearTimeout(timer); }
+  };
+  /**
+   * Ask the app. Only the newest question's answer is used; `more` adds the next page to what is shown. `again`: the same list
+   * once more, as many pages of it as are shown, so the rows and the selected one stay where they were.
+   */
+  const ask = async (query: string, more?: LauncherListScreen, again = false) => {
+    const n = ++turn.current;
+    out.current = query;
+    setBusy(true);
+    const old = () => !live.current || n !== turn.current;
+    try {
+      let screen = await answer(query, more?.next);
+      if (old()) return;
+      if (more && screen.screen === "list") screen = { ...screen, sections: joined(more, screen) };
+      let got = more ? pages.current + 1 : 1, short: unknown = null;
+      for (const want = again ? pages.current : 1; got < want && screen.screen === "list" && screen.next; got++) {
+        const before: LauncherListScreen = screen;
+        let next: LauncherScreen;
+        try { next = await answer(query, before.next); } catch (e) { short = e; break; }
+        if (old()) return;
+        if (next.screen !== "list") break;
+        screen = { ...next, sections: joined(before, next) };
+      }
+      if (old()) return;
+      pages.current = got;
+      setError(short ? explain(short) : null);
       const same = query === now.current.query;
       now.current.query = query;
-      setShown({ screen: more && screen.screen === "list" ? { ...screen, sections: joined(more, screen) } : screen, query });
+      setShown({ screen, query });
       if (same) setPicked(now.current.id);
       else { setSel(0); setPicked(null); }
     } catch (e) {
-      if (live.current && n === turn.current) setError(explain(e));
+      if (!old()) setError(explain(e));
     } finally {
-      clearTimeout(timer);
-      if (live.current && n === turn.current) { out.current = null; setBusy(false); }
+      if (!old()) { out.current = null; setBusy(false); }
     }
   };
   useEffect(() => { void ask(""); }, []);
@@ -248,7 +275,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
     const ok = await host.run(a, input, asked);
     if (!live.current || !ok) return;
     if (after === "back") pop();
-    else if (after === "refresh") void ask(now.current.query);
+    else if (after === "refresh") void ask(now.current.query, undefined, true);
   };
   /** Run it, or ask first: the same rule as the action's own row. `forms`: steps to leave once it has run. */
   const run = (a: ActionInfo, input: Record<string, unknown>, after: LauncherAfter | undefined, inForm: boolean): Promise<void> | void => {
@@ -270,7 +297,13 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
       case "open": host.close(); host.open(place.appId, x.view, x.params); return;
       case "copy": host.close(); host.copy(x.text); return;
       case "insert": host.insert(x.text); return;
-      case "link": host.close(); host.link(x.url); return;
+      case "link": {
+        const go = () => { host.close(); host.link(x.url); };
+        // An address can carry what the app knows, so where it goes is read first (CONTRACT § 5 "Launcher screens", Reach).
+        if (host.ours(place.appId)) go();
+        else push({ kind: "ask", title: x.title, icon: x.icon ?? "link", appId: place.appId, sentence: `${appName()} wants to open ${plain(x.url)}`, submit: "Open it", done: go });
+        return;
+      }
       case "screen": push({ kind: "screen", title: x.title, icon: x.icon, appId: place.appId, action: x.action, input: x.input ?? {} }); return;
       case "run": case "form": {
         let a: ActionInfo | null;
@@ -284,8 +317,9 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
       }
     }
   };
+  const appName = (): string => { const m = host.manifest(place.appId) as { name?: string } | undefined; return m?.name ? plain(m.name) : "This app"; };
   const offered = (screen?.screen === "detail" ? screen.actions : cur?.actions) ?? [];
-  const rowActions = (of: readonly LauncherAction[]): RowAction[] => of.map((x, i) => ({ id: String(i), title: x.title, icon: x.icon ?? ICON[x.do], key: x.key, danger: x.tone === "danger", section: x.section, run: () => void press(x) }));
+  const rowActions = (of: readonly LauncherAction[]): RowAction[] => of.map((x, i) => ({ id: String(i), title: x.do === "link" ? `${x.title} · ${siteOf(x.url)}` : x.title, icon: x.icon ?? ICON[x.do], key: x.key, danger: x.tone === "danger", section: x.section, run: () => void press(x) }));
   const actions = rowActions(offered);
 
   const openMenu = (it: LauncherItem | undefined, of: RowAction[]) => { if (of.length) setMenu({ title: it?.title ?? title, actions: of }); };
@@ -341,6 +375,8 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
 }
 
 const ICON: Record<LauncherAction["do"], string> = { run: "zap", form: "edit", screen: "list", open: "grid", copy: "copy", insert: "edit", link: "link" };
+/** Where an address goes, as a browser reads it: the host of a web address, the address of a mail. */
+const siteOf = (url: string): string => { try { const u = new URL(url); return plain(u.host || u.pathname); } catch { return plain(url); } };
 /** A DOM id of its own for each row of each open screen: two app ids never share one. */
 const domId = (uid: string, id: string): string => `${uid}-item-${id.replace(/[^A-Za-z0-9.-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`)}`;
 /** How many tiles the grid has in a row now. */
