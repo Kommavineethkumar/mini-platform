@@ -1,12 +1,13 @@
 // A stand-in for the host: the actions of core/types.ts over a sample held in memory, and the parts of the SDK the view uses.
 import type { Actions, Block, Post, SavedPage, Site } from "../src/core/types";
 import type { Sample } from "./data";
+import { LINES } from "./short";
 
 type Handlers = { [K in keyof Actions]: (input: Actions[K]["input"]) => Actions[K]["output"] };
 export interface Fake { mini: Record<string, unknown> & { call: (action: string, input: unknown) => Promise<unknown> }; calls: [string, unknown][]; opened: string[]; titles: string[]; emit: (event: string, value: unknown) => void; go: (params: unknown) => void; fail: Map<string, Error>; data: Sample }
 
 const NEW_DAYS = 14 * 86_400_000;
-export function makeFake(data: Sample, o: { wait?: number; params?: unknown; picture?: (src: string) => Promise<string> } = {}): Fake {
+export function makeFake(data: Sample, o: { wait?: number; params?: unknown; picture?: (src: string) => Promise<string>; settings?: Record<string, unknown> } = {}): Fake {
   const gone = { sites: new Map<string, [Site, Post[]]>(), saved: new Map<string, SavedPage>() };
   const calls: [string, unknown][] = [], opened: string[] = [], titles: string[] = [], fail = new Map<string, Error>();
   const heard = new Map<string, Set<(v: unknown) => void>>(), kv = new Map<string, unknown>();
@@ -38,6 +39,8 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     "articles.posts.list.v1": ({ scope, siteId, keep = [] }) => ({ posts: data.posts.filter((p) => (scope === "site" ? p.siteId === siteId : keep.includes(p.id) || (!p.old && !p.readAt && Date.now() - p.seenAt < NEW_DAYS))) }),
     "articles.post.get.v1": ({ id }) => ({ post: need(data.posts.find((p) => p.id === id)), body: data.bodies[id] === undefined ? null : { html: data.bodies[id] } }),
     "articles.posts.mark.v1": ({ items, read }) => { const ids = new Set(items.map((i) => i.id)); data.posts = data.posts.map((p) => { if (!ids.has(p.id)) return p; const { readAt: _r, ...rest } = p; return read ? { ...rest, readAt: Date.now() } : rest; }); return { changed: ids.size }; },
+    "articles.lines.list.v1": ({ items }) => ({ lines: items.flatMap(({ siteId, id }) => { const text = kv.get(`line:${id}`); return typeof text === "string" ? [{ siteId, id, text }] : []; }) }),
+    "articles.line.write.v1": ({ siteId, id }) => { const text = LINES[id]; if (text) kv.set(`line:${id}`, text); return { line: { siteId, id, ...(text ? { text } : {}) } }; },
     "articles.page.fetch.v1": ({ url }) => ({ url, html: data.pages[url] ?? `<html><head><title>A page of its own</title></head><body><p>This text was fetched from the page itself.</p></body></html>` }),
     "articles.picture.fetch.v1": ({ url }) => ({ src: need(data.pictures[url]) }),
     "articles.saved.put.v1": ({ url, title, site: from, byline, blocks, picturesFound = 0, fromPost, auto }) => {
@@ -57,7 +60,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
   };
   const call = async (action: string, input: unknown): Promise<unknown> => {
     calls.push([action, input]);
-    if (o.wait) await new Promise((r) => setTimeout(r, (o.wait ?? 0) * (/find|fetch|picture/.test(action) ? 6 : 1)));
+    if (o.wait) await new Promise((r) => setTimeout(r, (o.wait ?? 0) * (/find|fetch|picture/.test(action) ? 6 : action === "articles.line.write.v1" ? 12 : 1)));
     const e = fail.get(action);
     if (e) throw e;
     const out = structuredClone(need((act as unknown as Record<string, (i: unknown) => unknown>)[action])(input));
@@ -65,7 +68,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     return out;
   };
   const mini = {
-    call, view: { id: "main", params: o.params }, ready: async () => {},
+    call, settings: o.settings ?? {}, view: { id: "main", params: o.params }, ready: async () => {},
     on: (event: string, f: (v: unknown) => void) => { const set = heard.get(event) ?? new Set(); heard.set(event, set.add(f)); return () => { set.delete(f); }; },
     onViewParams: (f: (p: unknown) => void) => { onParams = f; if (o.params) f(o.params); return () => { onParams = null; }; },
     onActive: (f: (on: boolean) => void) => { f(true); return () => {}; },

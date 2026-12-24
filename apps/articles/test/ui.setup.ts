@@ -27,11 +27,12 @@ export const type = async (label: string, value: string) => { const box = must((
 Reflect.deleteProperty(globalThis, "IntersectionObserver");
 let width = 0;
 Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return (this as HTMLElement).classList.contains("articles") ? width : 0; } });
-export async function start(o: { width?: number; params?: unknown; change?: (s: Sample) => void } = {}) {
+export async function start(o: { width?: number; params?: unknown; change?: (s: Sample) => void; settings?: Record<string, unknown>; host?: (f: Fake) => void } = {}) {
   width = o.width ?? 500;
   const data = sample();
   o.change?.(data);
-  host.now = makeFake(data, o.params === undefined ? {} : { params: o.params });
+  host.now = makeFake(data, { ...(o.params === undefined ? {} : { params: o.params }), ...(o.settings ? { settings: o.settings } : {}) });
+  o.host?.(host.now);
   const { App } = await import("../src/ui/App");
   const { h } = await import("preact");
   await act(async () => render(h(App, {}), root));

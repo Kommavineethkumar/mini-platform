@@ -138,8 +138,8 @@ export class Store {
     try { await call("articles.posts.mark.v1", { items: posts.map(({ siteId, id }) => ({ siteId, id })), read }); }
     catch (e) { turn(!read); this.failed(read ? "Could not mark it as read." : "Could not mark it as unread.", e); }
   }
-  async markAll(): Promise<void> {
-    const unread = this.state.news.filter((p) => !p.readAt);
+  async markAll(posts = this.state.news): Promise<void> {
+    const unread = posts.filter((p) => !p.readAt);
     if (!unread.length) return;
     await this.mark(unread, true);
     this.toast({ text: unread.length === 1 ? "Marked 1 post as read." : `Marked ${unread.length} posts as read.`, duration: 8000, actions: [{ label: "Undo", run: () => this.mark(unread, false) }] });

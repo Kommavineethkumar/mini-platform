@@ -8,12 +8,15 @@ import { AddDialog } from "./AddDialog";
 import { ArticlePane, type ArticleActs } from "./ArticlePane";
 import { Cover } from "./Cover";
 import { Sun } from "./marks";
+import { useLabSwitch } from "./labSwitch";
 import { MoreMenu } from "./Menu";
 import { placeOfTitle, type From } from "./motion";
 import { inOrder, NewTab } from "./NewTab";
 import { keyOf, placeOf, type Reading, type Tab } from "./params";
 import { SavedTab } from "./SavedTab";
 import { Shortcuts } from "./Shortcuts";
+import { FROM, ShortRun, useShortRun } from "./shortRun";
+import { latest, ShortVersion } from "./ShortVersion";
 import { SitePage, SitesTab } from "./SitesTab";
 import { RowSkeletons } from "./Skeletons";
 import { Store, useStore } from "./store";
@@ -32,21 +35,23 @@ export function App() {
   const wide = size === "l" || size === "xl";
   const [tab, setTab] = useState<Tab>("new");
   const [siteId, setSiteId] = useState<string | null>(null);
+  const short = useMemo(() => new ShortRun(), []), shortOn = useLabSwitch("labsShort");
+  const inShort = useShortRun(short).open && shortOn && tab === "new";
   const [reading, setReading] = useState<Reading | null>(null);
   const [add, setAdd] = useState<{ url: string; page: boolean } | null>(null);
   const [keys, setKeys] = useState(false);
   const [textStep, setTextStep] = useState(0);
   const from = useRef<From | null>(null);
   const acts = useRef<ArticleActs | null>(null);
-  const now = useRef({ reading, tab, siteId, wide, state });
-  now.current = { reading, tab, siteId, wide, state };
+  const now = useRef({ reading, tab, siteId, wide, state, inShort });
+  now.current = { reading, tab, siteId, wide, state, inShort };
   const site = tab === "sites" && siteId ? state.sites.find((s) => s.id === siteId) : undefined;
   const bare = state.ready && !state.error && !state.sites.length && !mine(state.saved).length;
   const next = useMemo(() => {
     if (reading?.kind !== "post") return null;
-    const all = inOrder(state), at = all.findIndex((p) => p.id === reading.id);
+    const all = inShort ? latest(short.posts(), state) : inOrder(state), at = all.findIndex((p) => p.id === reading.id);
     return at < 0 ? null : all.slice(at + 1).find((p) => !p.readAt) ?? all.find((p) => !p.readAt && p.id !== reading.id) ?? null;
-  }, [reading, state.news, state.sites]);
+  }, [reading, state.news, state.sites, inShort]);
 
   const rowOf = (key: string) => list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) ?? null;
   const read = useCallback((to: Reading) => {
@@ -79,6 +84,16 @@ export function App() {
   const closeSite = () => { toSite.current = siteId; setSiteId(null); };
   const toSite = useRef<string | null>(null);
   useLayoutEffect(() => { if (!siteId && toSite.current) { rowOf(`site:${toSite.current}`)?.focus(); toSite.current = null; } }, [siteId]);
+  // The keyboard goes where the person went: into the short version, and back to the control that opened it.
+  const wasShort = useRef({ inShort, tab });
+  useLayoutEffect(() => {
+    const was = wasShort.current;
+    wasShort.current = { inShort, tab };
+    if (was.inShort === inShort || was.tab !== tab) return;
+    list.current?.querySelector<HTMLElement>(inShort ? ".brief-title" : ".to-short, [data-row]")?.focus({ preventScroll: true });
+    if (list.current) list.current.scrollTop = 0;
+  }, [inShort, tab]);
+  const toShort = () => short.open(state.sites, state.news);
   const pick = (to: Tab) => { if (to === tab && siteId) { closeSite(); return; } setTab(to); setSiteId(null); if (list.current) list.current.scrollTop = 0; };
 
   const go = useCallback((params: unknown) => {
@@ -99,7 +114,7 @@ export function App() {
     ];
     const line = () => store.set({ offline: !navigator.onLine });
     window.addEventListener("online", line); window.addEventListener("offline", line);
-    return () => { store.stop(); for (const f of off) f(); window.removeEventListener("online", line); window.removeEventListener("offline", line); };
+    return () => { store.stop(); short.close(); for (const f of off) f(); window.removeEventListener("online", line); window.removeEventListener("offline", line); };
   }, []);
 
   const post = reading?.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
@@ -141,7 +156,7 @@ export function App() {
         // In the article the arrows scroll the text, as they do everywhere.
         case "ArrowDown": case "ArrowUp": if (!inPane) { done(); step(e.key === "ArrowDown" ? 1 : -1); } break;
         case "Escape":
-          if (reading) { done(); back(wide && inPane); } else if (siteId) { done(); closeSite(); }
+          if (reading) { done(); back(wide && inPane); } else if (siteId) { done(); closeSite(); } else if (now.current.inShort) { done(); short.close(); }
           break;
         case "s": case "S": {
           done();
@@ -186,7 +201,8 @@ export function App() {
             {!state.ready ? <RowSkeletons />
               : state.error ? <div class="trouble"><ErrorNote error={state.error} /><Button onClick={() => void store.load()}>Try again</Button></div>
               : bare ? <Welcome onAdd={() => setAdd({ url: "", page: false })} />
-              : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} /> : <NoSites />)
+              : inShort ? <ShortVersion store={store} state={state} run={short} reading={reading} onOpen={openPost} />
+              : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} onShort={shortOn && state.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <NoSites />)
               : tab === "saved" ? <SavedTab store={store} state={state} reading={reading} onOpen={openPage} />
               : site ? <SitePage store={store} state={state} site={site} reading={reading} onOpen={openPost} onBack={closeSite} />
               : state.sites.length ? <SitesTab store={store} state={state} onSite={(s: Site) => { setSiteId(s.id); if (list.current) list.current.scrollTop = 0; }} /> : <NoSites />}

@@ -23,7 +23,7 @@ export function lookWords(s: Pick<State, "sites" | "offline">): string {
   return at ? `Last looked ${longAgo(at)}.` : "New posts come by themselves.";
 }
 
-export function NewTab({ store, state, reading, onOpen }: { store: Store; state: State; reading: Reading | null; onOpen: (p: Post) => void }) {
+export function NewTab({ store, state, reading, onOpen, onShort }: { store: Store; state: State; reading: Reading | null; onOpen: (p: Post) => void; /** Opens the short version; absent when there is none to offer. */ onShort?: (() => void) | undefined }) {
   const groups = useMemo(() => orderQuietFirst(state.sites, state.news), [state.sites, state.news]);
   const edition = useMemo(() => editionOf(state.news), [state.news]);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -38,7 +38,7 @@ export function NewTab({ store, state, reading, onOpen }: { store: Store; state:
       {edition.total > 0 && (
         <div class="edition">
           <div class="head-side"><Sun done={1 - edition.left / edition.total} /></div>
-          <p>{editionWords(edition)}</p>
+          {onShort ? <div class="edition-more"><p>{editionWords(edition)}</p><Button kind="ghost" size="sm" class="to-short" onClick={onShort}>The short version</Button></div> : <p>{editionWords(edition)}</p>}
         </div>
       )}
       {waiting > 0 && <div class="arrived"><Button size="sm" onClick={() => store.showWaiting()}>{`Show ${plural(waiting, "more new post")}`}</Button></div>}
