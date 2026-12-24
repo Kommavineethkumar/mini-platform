@@ -13,7 +13,7 @@ import { loadUsage, usageInfo } from "../state/usage";
 import { activeChordHints, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, formatChord, platformKeys } from "../state/shortcutsModel";
 import { api } from "../api/client";
-import { framesOf } from "./bridge";
+import { frameById, framesOf } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { humanize, initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
@@ -89,7 +89,7 @@ import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, latestClipboard, readSnippets, saveSnippets, snippetFields, symbolMatches, type Snippet, type SymbolEntry } from "./palette/content";
 import { codePoint, symbolWords } from "./palette/symbols";
-import { caretSpot, deliverText, snippetSaid, symbolSaid, type CaretSpot, type Said } from "./palette/insert";
+import { caretSpot, deliverText, snippetSaid, spotForAppText, symbolSaid, type CaretSpot, type Said } from "./palette/insert";
 import { SnippetFill } from "./palette/SnippetFill";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
 import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallRowForget, recallThingItems, recallThingRowNotIt } from "./recallCommands";
@@ -498,17 +498,18 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const escape = useRef<() => void>(close);
   // Where a row was stepped into (frame/picker/Place.tsx), the Actions menu of the selected row, and what Escape closes first.
   const [places, setPlaces] = useState<Place[]>([]);
-  const [rowActions, setRowActions] = useState(false);
+  const [rowActions, setRowActions] = useState<{ title: string; actions: RowAction[] } | null>(null);
+  const launching = useRef(false);
   const layers = useRef<Layers>([]);
-  const push = (p: Place) => setPlaces((l) => [...l, p]);
+  const push = (p: Place) => { if (!locked) setPlaces((l) => [...l, p]); };
   const pop = () => setPlaces((l) => l.slice(0, -1));
-  const inFront = places.length > 0 || rowActions;
+  const inFront = places.length > 0 || !!rowActions;
   const wasInFront = useRef(false);
   useEffect(() => { if (wasInFront.current && !inFront) input.current?.focus(); wasInFront.current = inFront; }, [inFront]);
   const custom = launcherSettings.value;
   useEffect(() => { if (!standalone) wireLauncherSettings(); }, [standalone]);
   // The floating palette's window hears no settings change, so it reads the person's set-up each time it is shown.
-  useEffect(() => { if (standalone) { setPlaces([]); setRowActions(false); void loadLauncherSettings(); } }, [standalone, session.seq]);
+  useEffect(() => { if (standalone) { setPlaces([]); setRowActions(null); void loadLauncherSettings(true); } }, [standalone, session.seq, locked]);
   // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
   // by the time its effect runs, the field already has focus.
   useFocusScope(root, { onEscape: () => escape.current(), trap: true, autofocus: false, restore: false });
@@ -1383,8 +1384,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Snippets and symbols (SRC-11): where the text goes. Into the field the person was typing in when the palette opened (not
   // once Tab moved the bar to another pane, and never from the floating palette), else onto the clipboard as before.
   const whereTextGoes = (): CaretSpot | null => (standalone || tabbed.current ? null : typingSpot.current);
-  const deliver = (text: string, said: Said) => {
-    const spot = whereTextGoes();
+  const deliver = (text: string, said: Said, spot = whereTextGoes()) => {
     setFilling(null);
     close();
     // After the palette has gone and handed focus back, so the field takes the text as typing.
@@ -1431,12 +1431,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       openView({ appId, viewId, ...(params ? { params } : {}) }); onStage(); focusFrontView();
     },
     copy: (text) => { void navigator.clipboard.writeText(text).then(() => { if (!standalone) toast("Copied.", { icon: "copy" }); }, () => toast("Mini could not copy that.", { icon: "warn" })); },
-    insert: (text) => deliver(text, { inserted: "Typed it at the cursor.", copied: "Copied.", failed: "Mini could not copy that." }),
+    insert: (text) => deliver(text, { inserted: "Typed it at the cursor.", copied: "Copied.", failed: "Mini could not copy that." }, spotForAppText(whereTextGoes(), text, (id) => frameById(id)?.appId)),
     link: (url) => { if (standalone) dispatchPalettePayload({ kind: "openUrl", url }); else openUrl(url); },
     close,
   };
   const commands = launcher({
-    host, settings: custom, actions, push, pop, live: () => mounted.current, fail: failToast,
+    host, settings: custom, actions, push, pop, live: () => mounted.current, fail: failToast, busy: launching,
     replace: (p) => setPlaces((l) => [...l.filter((x) => x.kind !== "form"), p]),
     ask: (text) => {
       if (tooLong({ kind: "agent", text })) return;
@@ -1457,6 +1457,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       hidden: () => toast(`Hid “${it.title}” from the launcher.`, { icon: "check", action: "Undo", onAction: () => void changeLauncherSettings({ do: "show", row: it.id }) }),
     })];
   };
+  /** The menu keeps the row it was opened on: results that come in later never put another row under it. */
+  const openRowActions = () => { if (cur) setRowActions({ title: cur.title, actions: actionsFor(cur) }); };
   const askTyped = () => {
     const text = q.trim();
     if (!text || !agent || tooLong({ kind: "agent", text })) return;
@@ -1584,7 +1586,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       case "setting": {
         const { route, row } = item.data as { route: string; row?: string };
         close();
-        if (standalone) dispatchPalettePayload({ kind: "route", route });
+        if (standalone) dispatchPalettePayload({ kind: "route", route, ...(row ? { row } : {}) });
         else if (row) openCore("settings", route.slice("settings/".length), { row, rowAt: Date.now() });
         else navigate(route);
         return;
@@ -1779,7 +1781,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (cur && isRecallForgetKey(e) && recallRowForget(cur)) { e.preventDefault(); e.stopPropagation(); forgetRecallRow(cur); return; }
     // Delete at the end of the field (where it would edit nothing) on a "Layouts I had" row says Not it.
     if (cur && isRecallNotItKey(e, field) && (recallRowNotIt(cur) || recallThingRowNotIt(cur))) { e.preventDefault(); e.stopPropagation(); notItRecallRow(cur); return; }
-    if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); if (cur) setRowActions(true); return; }
+    if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.max(0, Math.min(flat.length - 1, s + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -2092,7 +2094,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         <LayersContext.Provider value={layers}><Places places={places} host={host} push={push} pop={pop} /></LayersContext.Provider>
         <div class="pal-root" hidden={places.length > 0} onKeyDown={(e) => {
           // From the detail's fields too: ⌘K is the row's actions here, not the key that closes the launcher.
-          if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); if (cur) setRowActions(true); }
+          if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); }
         }}>
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />
@@ -2161,7 +2163,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         {!clue && recallOn && !scopedOn && <RecallNotItOffer query={q} onOpen={() => setClue(true)} />}
         {!clue && recallOn && !scopedOn && <RecallThingNotItOffer query={q} onOpen={() => setClue(true)} />}
         <div class="pal-body">
-          {rowActions && cur && <LayersContext.Provider value={layers}><ActionsMenu title={cur.title} actions={actionsFor(cur)} onClose={() => setRowActions(false)} /></LayersContext.Provider>}
+          {rowActions && <LayersContext.Provider value={layers}><ActionsMenu title={rowActions.title} actions={rowActions.actions} onClose={() => setRowActions(null)} /></LayersContext.Provider>}
           {filling ? <SnippetFill key={filling.snippet.id} snippet={filling.snippet} fields={filling.fields} clipboard={latestClipboard(clipEntries) ?? ""}
             target={whereTextGoes() ? "insert" : "copy"} onBack={() => { setFilling(null); input.current?.focus(); }}
             onDone={(values) => finishSnippet(filling.snippet, values)} />
@@ -2278,7 +2280,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             </button>
           )}
           <span style={{ flex: 1 }} />
-          {cur && <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => setRowActions(true)}>Actions <Kbd>{formatShortcut("Mod+K")}</Kbd></button>}
+          {cur && <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={openRowActions}>Actions <Kbd>{formatShortcut("Mod+K")}</Kbd></button>}
           <span><Kbd>esc</Kbd> {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}</span>
         </div>
         </div>

@@ -10,6 +10,7 @@ import { Editor, type RecipeForm } from "./Editor";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
+import { useRecipeFiles } from "./RecipeFile";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
 import { hasDetail } from "../runDiff";
@@ -81,6 +82,11 @@ export function App() {
   // Labs, "Your week of routines": the Routines tab as a list or as a week.
   const week = useRoutineWeek(open, setOpen, tabPanel);
   const runDetail = useLab("labsRunDetail");
+  // Labs, "Share a recipe as a file": opening one, from More or by a drop on the gallery.
+  const files = useRecipeFiles({
+    ready: tab === "recipes" && panel.kind === "none", recipes: d.recipes ?? [],
+    onAdded: (r) => { void d.refresh(); setPanel((current) => (current.kind === "none" ? { kind: "detail", id: r.id } : current)); },
+  });
   const [compact, setCompact] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   // The routine deleted last from its row, for the toast's Undo (flow AGT-64). Only the latest delete can be undone, once.
@@ -138,7 +144,7 @@ export function App() {
   // "/" focuses the recipe search when nothing else is open and the person is not typing.
   const barRef = useRef<HTMLDivElement>(null);
   const slashReady = useRef(false);
-  slashReady.current = tab === "recipes" && panel.kind === "none" && headMenu === null;
+  slashReady.current = tab === "recipes" && panel.kind === "none" && headMenu === null && !files.open;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!slashReady.current || !isSlashToFocus(e)) return;
@@ -251,7 +257,7 @@ export function App() {
 
   return (
     <div ref={rootRef} class={`rc mini-root${embedded ? " embedded" : ""}${compact ? " compact" : ""}${dryRun ? " dry" : ""}`}>
-      <div class="rc-scroll">
+      <div class="rc-scroll" {...files.drop}>
         <div class="rc-page">
           {embedded ? (
             <div class="rc-head" data-mini-region="header" data-mini-region-label="Header">{tabs}<span class="grow" />{newButton}{moreButton}</div>
@@ -266,6 +272,7 @@ export function App() {
           {headMenu && (
             <Popover x={headMenu.x} y={headMenu.y} width={HEAD_MENU_WIDTH} label="More" onClose={() => setHeadMenu(null)}>
               <MenuItem icon="agent" onClick={() => { setHeadMenu(null); setPanel({ kind: "heartbeat" }); }}>Continue a chat on a schedule…</MenuItem>
+              {files.on && <MenuItem icon="upload" onClick={() => { setHeadMenu(null); files.choose(); }}>Open a recipe file…</MenuItem>}
             </Popover>
           )}
 
@@ -315,6 +322,7 @@ export function App() {
         </div>
       </div>
 
+      {files.view}
       {dryRun && <BarDryRunView run={dryRun.run} />}
       {pendingBot && <div class="rc-wait" role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (

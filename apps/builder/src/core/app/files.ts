@@ -8,7 +8,7 @@
 // `fileKeeper` is serialised into the page with `toString()`: it may not reference anything outside its own body.
 import type { AppRecord, TableSpec } from "./records";
 
-/** kv prefix of a file's content, a data address. */
+/** kv prefix of a file's content, a data address in pieces: `fl:<id>:<0, 1, 2>`. */
 export const FILE_PREFIX = "fl:";
 
 export const FILE_LIMITS = {
@@ -19,6 +19,8 @@ export const FILE_LIMITS = {
   /** A picture smaller than this stays as it is. */
   small: 400_000,
   name: 120,
+  /** Characters of one stored piece: Mini's storage takes values up to 1 MB (`crates/mini-caps/src/kv.rs`). */
+  piece: 900_000,
   /** A file no record names is kept this long, for Undo. */
   spare: 24 * 60 * 60_000,
 } as const;
@@ -76,7 +78,9 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
   const save = (id: string, tries: number) => {
     const address = going.get(id);
     if (address === undefined) return;
-    void call("set", { key: `${prefix}${id}`, value: address }).then(
+    const pieces: Record<string, string> = {};
+    for (let i = 0; i * limits.piece < address.length; i++) pieces[`${prefix}${id}:${i}`] = address.slice(i * limits.piece, (i + 1) * limits.piece);
+    void call("setMany", { entries: pieces }).then(
       () => void going.delete(id),
       (err: unknown) => {
         if (tries === 0) trouble(`Could not save a file: ${err instanceof Error ? err.message : String(err)}`);
@@ -114,8 +118,9 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
       if (typeof id !== "string" || !id) throw new Error("There is no file here.");
       const here = waiting.get(id) ?? going.get(id);
       if (here) return here;
-      const saved = ((await call("get", { key: `${prefix}${id}` })) as { value?: unknown } | null)?.value;
-      if (typeof saved !== "string" || !saved.startsWith("data:")) throw new Error("This file is not on this computer. It stays with the person who added it.");
+      const pieces = ((await call("getPrefix", { prefix: `${prefix}${id}:`, limit: 10 })) as { entries?: Array<{ key: string; value: unknown }> } | null)?.entries ?? [];
+      const saved = pieces.sort((a, b) => (a.key < b.key ? -1 : 1)).map((p) => String(p.value)).join("");
+      if (!saved.startsWith("data:")) throw new Error("This file is not on this computer. It stays with the person who added it.");
       return saved;
     },
     /** A record was saved: its files go to storage. */
@@ -138,7 +143,7 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
         for (const f of t.fields) if (f.type === "file") for (const r of rowsOf(t.name)) named.add(String((r[f.name] as { id?: unknown } | null)?.id));
       // An id starts with the moment it was made (records.ts `id`): eight letters and digits until the year 2059.
       const gone = keys.filter((k) => {
-        const id = k.slice(prefix.length);
+        const id = k.slice(prefix.length).split(":")[0] ?? "";
         const made = Number.parseInt(id.slice(0, 8), 36);
         return !named.has(id) && Number.isFinite(made) && now - made > limits.spare;
       });

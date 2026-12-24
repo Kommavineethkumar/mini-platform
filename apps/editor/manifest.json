@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -610,6 +610,13 @@
       "default": false
     },
     {
+      "key": "labsLines",
+      "type": "boolean",
+      "title": "Labs: Lines you can work with",
+      "description": "More gains Sort and tidy lines, for the lines you selected or the whole file: sort, number, join, change capitals, remove repeated or empty lines and trailing spaces. You see how the lines would read before you choose, and one Undo takes it back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsBeside",
       "type": "boolean",
       "title": "Labs: Write beside the preview",
@@ -621,6 +628,27 @@
       "type": "boolean",
       "title": "Labs: See what you changed",
       "description": "Thin marks in the editor's margin show the lines you added, changed or removed since you opened the file, and they stay after you save. Press a mark to see what the lines said before, put them back or copy them. More has Next change and Previous change (Alt+F5), and the status bar counts them. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTwoFiles",
+      "type": "boolean",
+      "title": "Labs: Keep a second file in view",
+      "description": "Keeps one file beside the one you are writing, to read while you work. Choose Keep this file beside in More, right-click a tab or a file, or hold ⌘ or Ctrl as you press a file. It has its own scroll and shows edits as they happen; Swap makes it the one you edit. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsProblems",
+      "type": "boolean",
+      "title": "Labs: Say what is wrong in this file",
+      "description": "When a JSON file, a table (.csv or .tsv) or the details at the top of a Markdown or YAML file can't be read by other programs, the status bar says 1 problem. Press it, or F8, to go to the place and read what is wrong in plain words. A repair is offered only when it is certain, as one Undo step. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReplaceFiles",
+      "type": "boolean",
+      "title": "Labs: Replace in every file",
+      "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
