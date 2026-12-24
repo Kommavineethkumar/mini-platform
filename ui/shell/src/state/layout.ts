@@ -87,6 +87,8 @@ function packSlots(l: ShellLayout, slots: readonly (ViewItem | null)[], mode: Mo
 export interface OpenSpec { appId: string; viewId: string; slot?: Slot; params?: unknown; id?: string; newInstance?: boolean }
 export interface OpenOpts {
   focusedId?: string | null;
+  /** Of several instances of the view, the one to use when none is focused. */
+  prefer?: string;
   index?: number;
   /** "replace": fill a free column or replace the focused one. "beside": add a column (growing the mode up to 3). */
   placement?: "replace" | "beside";
@@ -106,6 +108,7 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
 
   if (!spec.newInstance && slot !== "full-page") {
     const existing = l.items.find((i) => i.id === opts.focusedId && i.slot === target && same(i, spec))
+      ?? l.items.find((i) => i.id === opts.prefer && i.slot === target && same(i, spec))
       ?? l.items.find((i) => i.slot === target && same(i, spec));
     if (existing) {
       const items = spec.params === undefined ? l.items : l.items.map((i) => (i === existing ? { ...i, params: spec.params } : i));
@@ -117,7 +120,7 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
   if (slot === "full-page") {
     const panes = l.items.filter((i) => i.slot === "pane"), rest = l.items.filter((i) => i.slot !== "pane");
     // One that is on screen stays the frame it is, with what is being written in it, and takes the new params.
-    const here = spec.newInstance ? undefined : panes.find((i) => i.id === opts.focusedId && same(i, spec)) ?? panes.find((i) => same(i, spec));
+    const here = spec.newInstance ? undefined : panes.find((i) => i.id === opts.focusedId && same(i, spec)) ?? panes.find((i) => i.id === opts.prefer && same(i, spec)) ?? panes.find((i) => same(i, spec));
     const shown = here && (spec.params === undefined ? here : { ...here, params: spec.params });
     return { layout: { ...l, mode: 1, items: [shown ? stripCol(shown) : item, ...rest] }, id: (here ?? item).id, closed: panes.filter((i) => i !== here) };
   }

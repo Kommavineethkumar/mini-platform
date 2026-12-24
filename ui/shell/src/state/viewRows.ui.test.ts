@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import type { ShellLayout, ViewItem } from "./layout";
-import { appViews } from "./viewRows";
+import { appViews, fittingPane } from "./viewRows";
 
 const pane = (id: string, appId = "agent", slot: ViewItem["slot"] = "pane"): ViewItem => ({ id, appId, viewId: "main", slot });
 const two = (...items: ViewItem[]): ShellLayout => ({ mode: 2, items });
@@ -27,4 +27,21 @@ describe("what an app's views on screen show", () => {
     expect(v.get("agent")).toMatchObject({ count: 1, sure: true });
     expect(v.get("agent")?.by.has("c2")).toBe(false);
   });
+});
+
+describe("the pane an open goes to, of several of one view", () => {
+  const view = { appId: "agent", viewId: "main" }, rows = new Map([["l", "c1"], ["r", "c2"]]);
+  const at = (params: unknown, last?: string, items = [pane("l"), pane("r")]) => fittingPane(items, view, params, rows, last);
+  it("is the one that shows it already, else the one used last", () => {
+    expect(at({ boardId: "c1" }, "r")).toBe("l");
+    expect(at({ intent: "share.text", data: { text: "Hi", board: "c2" } }, "l")).toBe("r");
+    expect(at({ intent: "share.text", data: { text: "Hi" } }, "r")).toBe("r");
+    expect(at(undefined, "r")).toBe("r");
+    expect(at({ boardId: "c9" })).toBeUndefined();
+  });
+  it("is the one that was opened with the same file", () => {
+    const pdf = (id: string, path: string) => ({ ...pane(id), params: { path } });
+    expect(at({ intent: "open.file", data: { path: "a.pdf" } }, "r", [pdf("l", "a.pdf"), pdf("r", "b.pdf")])).toBe("l");
+  });
+  it("is not asked about while there is one", () => { expect(at({ boardId: "c2" }, "l", [pane("l")])).toBeUndefined(); });
 });

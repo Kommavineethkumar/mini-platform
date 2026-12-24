@@ -2156,6 +2156,8 @@ export function App() {
   // a restored layout brings the same params back. One that arrives while the board is open is always a fresh press. On a board
   // other people see, it is offered and waits for "Put on this board": whoever sent it could not know who would read it there.
   const sentLast = useRef({ id: "", at: 0 });
+  /** Several sent one right after another go down in that order. */
+  const sentLine = useRef<Promise<void>>(Promise.resolve());
   // One press can reach a pane that is just opening twice; nobody gets through the chooser again this quickly.
   const SENT_AGAIN_MS = 500;
   sentActs.current = (params, first) => {
@@ -2164,7 +2166,7 @@ export function App() {
     const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
     if (sentLast.current.id === id && Date.now() - sentLast.current.at < SENT_AGAIN_MS) return true;
     sentLast.current = { id, at: Date.now() };
-    void (async () => {
+    const put = async () => {
       const k = kvApi();
       let seen: string[] = [];
       try { seen = readSeen(await k?.get(HANDOFF_SEEN_KEY)); } catch { /* not kept: it lands */ }
@@ -2176,7 +2178,8 @@ export function App() {
       for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
       const keep = () => { void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, id)).catch(() => { /* a reload may offer it again */ }); };
       sentPut.current(read.value, readSentBoard(read.value, name ?? "another app", sentSource(params, read.value.title)), name, keep);
-    })();
+    };
+    sentLine.current = sentLine.current.then(put, put);
     return true;
   };
   /** The way back to what was sent, in the app that sent it. A page needs none here: its card has its own (useShapeSources.tsx). */

@@ -59,10 +59,19 @@ type CaptureOffer = { capture: Capture; key: number };
 type HeldCapture = { capture: Capture | null; n: number; offer?: CaptureOffer; ended?: Ended | null };
 type CaptureHandoff = {
   offer?: CaptureOffer;
+  /** How many more were sent right after this one and wait for it. */
+  more: number;
+  /** This one is dealt with: shows the next that waits. False when there is none. */
+  next(): boolean;
+  /** It was taken back, so it is open again. */
+  reopen(): void;
   typed(dirty: boolean): void;
   finish(): void;
   choose(offer: CaptureOffer, replace: boolean, keyboardFrom?: HTMLButtonElement): boolean;
 };
+
+/** Several sent one right after another are each shown in turn; one that comes later than this takes the place of a sheet nobody touched. */
+const BURST_MS = 5000;
 
 const readBack = (value: unknown) => (value === undefined ? null : parseIntentBack(value));
 
@@ -73,6 +82,12 @@ export function CaptureView() {
   const busy = useRef(false);
   const typed = useRef(false);
   const nextOffer = useRef(0);
+  const behind = useRef<Capture[]>([]);
+  const [more, setMore] = useState(0);
+  const cameAt = useRef(Date.now());
+  /** What is on the sheet was saved or cancelled. */
+  const done = useRef(false);
+  const wait = (list: Capture[]) => { behind.current = list; setMore(list.length); };
   const heading = useRef<HTMLElement>(null);
   const switchFocus = useRef<{ n: number; from: HTMLButtonElement; scope: string }>();
   const capture = held.capture;
@@ -83,7 +98,7 @@ export function CaptureView() {
     if (first.capture) void endedHere(digestOf(first.capture)).then((ended) => { if (mounted.current && latest.current === first) show({ ...first, ended }); });
   }, []);
   const replace = (next: Capture, keyboardFrom?: HTMLButtonElement) => {
-    typed.current = false;
+    typed.current = false; done.current = false;
     const n = latest.current.n + 1;
     switchFocus.current = keyboardFrom ? { n, from: keyboardFrom, scope: previewScope() } : undefined;
     show({ capture: next, n, ended: null });
@@ -109,22 +124,38 @@ export function CaptureView() {
   // Unedited captures still take the new hand-off immediately. Keep at most one preview waiting while local typing is unsaved.
   useEffect(() => {
     mounted.current = true;
-    const off = mini.on("command", ({ name, args }) => {
-      if (name !== "view.params" || !mounted.current || busy.current) return;
-      const next = parseCapture(args, readBack);
+    // `params`, not `command`: what came while this page was starting is kept for this listener (`mini.on("params")`).
+    const off = mini.on("params", (params) => {
+      if (!mounted.current) return;
+      const next = parseCapture(params, readBack);
       if (!next) return;
-      if (typed.current || latest.current.offer) show({ ...latest.current, offer: { capture: next, key: ++nextOffer.current } });
+      const now = Date.now(), burst = now - cameAt.current < BURST_MS;
+      cameAt.current = now;
+      // Sent again: it waits, or is on the sheet, already.
+      const same = (c: Capture | null) => !!c && digestOf(c) === digestOf(next);
+      if (behind.current.some(same)) return;
+      const open = !!latest.current.capture && !done.current;
+      if (busy.current || behind.current.length || (burst && open && !typed.current && !latest.current.offer && !same(latest.current.capture))) wait([...behind.current, next]);
+      else if (typed.current || latest.current.offer) show({ ...latest.current, offer: { capture: next, key: ++nextOffer.current } });
       else replace(next);
     });
     return () => { mounted.current = false; off(); };
   }, []);
 
   const handoff: CaptureHandoff = {
-    offer: held.offer,
+    offer: held.offer, more,
+    next() {
+      const [first, ...rest] = behind.current;
+      if (!first) return false;
+      wait(rest);
+      replace(first);
+      return true;
+    },
+    reopen() { done.current = false; },
     typed: dirty => { if (owned()) typed.current = dirty; },
     finish() {
       if (!owned()) return;
-      typed.current = false;
+      typed.current = false; done.current = true;
       if (latest.current.offer) show({ capture, n: held.n, ended: null });
     },
     choose(offer, switchPreview, keyboardFrom) {
@@ -139,6 +170,8 @@ export function CaptureView() {
   if (held.ended === undefined) return <div class="capture mini-root" aria-busy="true" />;
   return <Sheet key={held.n} capture={capture} ended={held.ended} busy={busy} handoff={handoff} setHeading={setHeading} />;
 }
+
+const moreWords = (n: number) => `${n} more ${n === 1 ? "is" : "are"} waiting after this one.`;
 
 function Sheet({ capture, ended, busy, handoff, setHeading }: {
   capture: Capture; ended: Ended | null; busy: { current: boolean }; handoff: CaptureHandoff; setHeading(element: HTMLElement | null): void;
@@ -266,6 +299,7 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
       await saved.result.undo();
       void way(saved.result.id, false);
       void setEnded(key, null);
+      handoff.reopen();
       handoff.typed(line !== "");
       setSaved(null); setPhase("form"); setTarget(null);
       setNotice(saved.result.appended ? "Taken back. The note is as it was." : "Taken back. The new note is in Trash.");
@@ -273,10 +307,12 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
     finally { setUndoing(false); }
   };
 
+  /** The next one that waits, else the sheet closes. */
+  const goOn = () => { if (!handoff.next()) closeSheet(); };
   /** Closing takes the page away, so what it says about itself is written first, for as long as that takes and no longer. */
   const leave = async () => {
     await Promise.race([setEnded(key, { was: "cancelled" }), new Promise((r) => setTimeout(r, 400))]);
-    closeSheet();
+    goOn();
   };
 
   saveRef.current = save;
@@ -290,12 +326,13 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
           <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{before ? "This is in your notes already" : r.appended ? `Added to “${r.title}”` : "Saved to Notes"}</span></div>
           {before ? capture.title && <div class="muted capture-sm">{capture.title}</div> : !r.appended && <div class="muted capture-sm">{r.title}</div>}
           {!canOpen && <div class="muted capture-sm">Kept in your own notes on this device. Notes shows the team's notes here, so it is not in that list.</div>}
+          {handoff.more > 0 && <div class="muted capture-sm">{moreWords(handoff.more)}</div>}
           {error && <Problem text={error} />}
           <div class="capture-actions">
-            {canOpen && <Button kind="primary" onClick={() => { mini.ui.openView({ view: "main", params: { noteId: r.id } }); closeSheet(); }}>Open note</Button>}
+            {canOpen && <Button kind="primary" onClick={() => { mini.ui.openView({ view: "main", params: { noteId: r.id } }); goOn(); }}>Open note</Button>}
             {r.undo && <Button onClick={() => void undo()} disabled={undoing}>Undo</Button>}
             {before && <Button onClick={() => { setSaved(null); setPhase("form"); }}>Save it again</Button>}
-            <Button kind={canOpen ? "ghost" : "primary"} onClick={closeSheet}>Done</Button>
+            <Button kind={canOpen ? "ghost" : "primary"} onClick={goOn}>{handoff.more ? "Next" : "Done"}</Button>
           </div>
         </div>
       </div>
@@ -308,7 +345,7 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
         <div class="capture-done" role="status">
           <div class="capture-done-head"><span>Nothing was saved</span></div>
           <div class="muted capture-sm">You can close this pane.</div>
-          <div class="capture-actions"><Button onClick={() => { void setEnded(key, null); handoff.typed(line !== ""); setPhase("form"); }}>Back to the capture</Button></div>
+          <div class="capture-actions"><Button onClick={() => { void setEnded(key, null); handoff.reopen(); handoff.typed(line !== ""); setPhase("form"); }}>Back to the capture</Button></div>
         </div>
       </div>
     );
@@ -388,6 +425,7 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
       </details>
 
       {sourceWords(capture) && <p class="muted capture-sm capture-fine">{sourceWords(capture)}</p>}
+      {handoff.more > 0 && <p class="muted capture-sm capture-fine" role="status">{moreWords(handoff.more)}</p>}
       {error && <Problem text={error} />}
 
       <footer class="capture-actions">

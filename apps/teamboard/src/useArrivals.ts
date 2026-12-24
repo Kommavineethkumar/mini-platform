@@ -16,8 +16,11 @@ const ORIGINS_MAX = 200;
 export interface Waiting { id: number; arrival: Arrival }
 let waiting: readonly Waiting[] = [];
 let count = 0;
-/** The first one holds something the person changed: the next waits behind it instead of taking its place. */
+/** The first one holds something the person changed: the next waits behind it instead of going before it. */
 let touched = false;
+/** When the last one came. Several sent one right after another stand in the order they were sent. */
+let cameAt = 0;
+const BURST_MS = 5000;
 const drawn = new Set<() => void>();
 const show = (next: readonly Waiting[]) => { waiting = next; for (const paint of drawn) paint(); };
 
@@ -32,8 +35,11 @@ async function markFinished(key: string): Promise<void> {
 }
 
 function take(arrival: Arrival): void {
-  const next = { id: ++count, arrival };
-  show(touched ? [...waiting, next] : [next]);
+  const next = { id: ++count, arrival }, now = Date.now(), burst = now - cameAt < BURST_MS;
+  cameAt = now;
+  // The same thing sent again is not asked about twice. Nothing else makes way: what was sent before waits its turn.
+  const others = waiting.filter((w, i) => w.arrival.key !== arrival.key || (i === 0 && touched));
+  show((touched || burst) && others.length ? [...others, next] : [next, ...others]);
 }
 
 export interface Arrivals { now: Waiting | undefined; more: number; touch: () => void; finish: (w: Waiting) => void }
@@ -44,6 +50,7 @@ export function useArrivals(): Arrivals {
     drawn.add(draw);
     // Only what this view was opened with can be a restored one; everything after it is a new press in another app.
     const opened = (mini.view?.params as { data?: unknown } | null | undefined)?.data;
+    let looking: Promise<void> | null = null;
     const off = mini.on("intent", (d) => {
       const arrival = readArrival(d, dayString(new Date()));
       if (!arrival) {
@@ -51,7 +58,9 @@ export function useArrivals(): Arrivals {
         else if (d.intent === "share.text") mini.ui.toast("There were no words in it, so there is nothing to add as a task.");
         return;
       }
-      if (d.data === opened) void finishedHere(arrival.key).then((was) => { if (!was) take(arrival); });
+      // What came right behind the first waits until that one was looked up, so they keep their order.
+      if (d.data === opened) looking = finishedHere(arrival.key).then((was) => { looking = null; if (!was) take(arrival); });
+      else if (looking) void looking.then(() => take(arrival));
       else take(arrival);
     });
     return () => { drawn.delete(draw); off(); };

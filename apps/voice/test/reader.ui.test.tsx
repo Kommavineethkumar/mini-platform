@@ -208,6 +208,17 @@ describe("up next", () => {
   afterEach(() => { vi.useRealTimers(); });
   const wait = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms); }); await flush(); };
 
+  it("keeps each of several texts sent one right after another, in that order, also where nothing can speak yet", async () => {
+    for (const sound of [true, false]) {
+      hasTts = sound; h.kv.clear(); h.on.clear();
+      await mount();
+      await act(async () => { for (const i of [NOTE, NEXT(1), NEXT(2)]) for (const f of [...(h.on.get("intent") ?? [])]) f(i); }); await flush();
+      expect(root.querySelector(".rd-from")?.textContent).toBe("From Notes: Launch plan");
+      await click("Show all 2");
+      expect(rows()).toEqual(["Text 1", "Text 2"]);
+      await act(() => render(null, root));
+    }
+  });
   it("adds what arrives while something is read, and goes on to it by itself, saying what it is", async () => {
     await mount(); await arrive(NOTE); await click("Play");
     await arrive(NEXT(1)); await arrive(NEXT(2)); await arrive(NEXT(1));

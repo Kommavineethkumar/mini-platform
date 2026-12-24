@@ -96,6 +96,8 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const turn = useRef({ id: "", heard: false });
   /** Stops the next text from starting by itself; null when none is about to. */
   const wait = useRef<(() => void) | null>(null);
+  /** Texts sent one right after another are taken in that order: each looks at what the one before it opened. */
+  const line = useRef<Promise<unknown>>(Promise.resolve());
   const busy = v.state.phase !== "off" && v.state.phase !== "error";
   const busyNow = useRef(busy);
   busyNow.current = busy;
@@ -244,16 +246,21 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     toggle() { if (wait.current) stay(); else now.current.text?.reading.toggle(); },
     text, state, rate, busy, voice, sentTo, hasVoice, lookForVoice, draft, setDraft, open,
     kept: text ? places.filter((p) => p.id !== text.id) : places,
-    async arrive(what, restored) {
-      const id = readId(what);
-      if (restored && (await kept.isOver(pane(), id) || (await loadNext()).some((x) => x.id === id))) return false;
-      if (!restored) void kept.notOver(pane(), id);
-      const t = now.current.text, s = t?.reading.state;
-      if (t && s && t.id !== id && hasVoice !== false && (isReading(s) || wait.current || s.phase === "ready")) { await add(what); return true; }
-      // Where it stopped last time is read now: this may be the first thing this view does.
-      const place = (await loadPlaces()).find((p) => p.id === id);
-      open(what, place ? { at: place.at } : {});
-      return true;
+    arrive(what, restored) {
+      const take = async () => {
+        const id = readId(what);
+        if (restored && (await kept.isOver(pane(), id) || (await loadNext()).some((x) => x.id === id))) return false;
+        if (!restored) void kept.notOver(pane(), id);
+        const t = now.current.text, s = t?.reading.state;
+        if (t && s && t.id !== id && (isReading(s) || wait.current || s.phase === "ready")) { await add(what); return true; }
+        // Where it stopped last time is read now: this may be the first thing this view does.
+        const place = (await loadPlaces()).find((p) => p.id === id);
+        open(what, place ? { at: place.at } : {});
+        return true;
+      };
+      const taken = line.current.then(take, take);
+      line.current = taken;
+      return taken;
     },
     async openKept(p) {
       const what = await kept.open(p);

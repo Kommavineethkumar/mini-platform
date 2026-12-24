@@ -58,6 +58,8 @@ export class Pins {
     const s = this.store, doc = s.doc.peek();
     if (!doc) return;
     if (!pin) { s.say("There was nothing in that the Dashboard can keep. It takes words and web pages.", "warn"); return; }
+    // Another one is being asked about: this one has its turn after the answer.
+    if (this.asking.peek()) { this.behind.push(pin); return; }
     if (s.fixed.peek()) { this.asking.value = { pin, why: "fixed" }; return; }
     const same = samePin(doc, pin);
     if (same) { this.reveal(same.id); s.say(`“${pinTitle(pin)}” is already on your Dashboard.`, "info"); return; }
@@ -66,11 +68,23 @@ export class Pins {
     this.add(pin);
   }
 
+  private behind: Pin[] = [];
+  /** The question is answered. What was sent meanwhile is next. */
+  answered(): void {
+    this.asking.value = null;
+    const next = this.behind;
+    this.behind = [];
+    for (const pin of next) this.take(pin);
+  }
+
   /** Put it on the Dashboard: in the first free space (the grid packs densely, so the end of the list is that), shown, with an Undo. */
   add(pin: Pin): void {
+    this.put(pin);
+    if (this.asking.peek()) this.answered();
+  }
+  private put(pin: Pin): void {
     const s = this.store, before = s.doc.peek();
     if (!before) return;
-    this.asking.value = null;
     const id = s.add(pinTile({ ...pin, at: Date.now() }));
     if (s.doc.peek() === before) return;
     s.focusId = id;

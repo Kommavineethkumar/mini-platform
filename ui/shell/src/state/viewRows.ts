@@ -4,8 +4,8 @@
 // marks active). state/sidebar.ts marks the rows from here, so the lists, the pane map and the row menus all agree, and a press on
 // a row (frame/sidebar/commands.ts) finds the pane that shows it, or the pane of the app that was used last.
 import { computed, effect, signal } from "@preact/signals";
-import { CORE, columnSlots, type ShellLayout } from "./layout";
-import { focused, layout } from "./store";
+import { CORE, columnSlots, type ShellLayout, type ViewItem } from "./layout";
+import { focused, hooks, layout } from "./store";
 import { toolbarStates } from "./toolbar";
 
 /** What each view said it shows (`sidebar.shows`), by the view's item id; null: none of its app's rows. Memory only. */
@@ -75,12 +75,33 @@ export const appViewsNow = computed<ReadonlyMap<string, AppViews>>(() => {
 });
 
 const used = new Map<string, string>();
+/** The same per view of an app, for an open that could go to several panes. */
+const usedView = new Map<string, string>();
+const viewKey = (i: { appId: string; viewId: string }) => `${i.appId}/${i.viewId}`;
 let watching = false;
-/** Remember the view of each app the person was in last. Called once by the Sidebar. */
+/** Remember the view of each app the person was in last, and answer which pane an open goes to. Called once by each window. */
 export function watchUsedViews(): void {
   if (watching) return;
   watching = true;
-  effect(() => { const f = focused.value; if (f && f.appId !== CORE) used.set(f.appId, f.id); });
+  hooks.fitPane = (appId, viewId, params) => fittingPane(layout.peek().items, { appId, viewId }, params, viewRows.peek(), usedView.get(viewKey({ appId, viewId })));
+  effect(() => { const f = focused.value; if (f && f.appId !== CORE) { used.set(f.appId, f.id); usedView.set(viewKey(f), f.id); } });
+}
+
+const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+/** A file named in view params, or in what was sent with them. */
+const pathIn = (params: unknown): unknown => { const p = rec(params); return p.path ?? rec(p.data).path; };
+/**
+ * Of several panes of one view, the one `params` are for: the pane that shows that very thing (the row it says it shows is named in
+ * them, or it was opened with the same file), else the one used last. Undefined when nothing speaks for one. Pure.
+ */
+export function fittingPane(items: readonly ViewItem[], view: { appId: string; viewId: string }, params: unknown, rows: ReadonlyMap<string, string | null>, last: string | undefined): string | undefined {
+  const mine = items.filter((i) => i.appId === view.appId && i.viewId === view.viewId);
+  if (mine.length < 2) return undefined;
+  const p = rec(params), named = new Set([...Object.values(p), ...Object.values(rec(p.data))].filter((v) => typeof v === "string"));
+  const path = pathIn(params);
+  const shows = mine.find((i) => { const row = rows.get(i.id); return typeof row === "string" && named.has(row); })
+    ?? (typeof path === "string" && path ? mine.find((i) => pathIn(i.params) === path) : undefined);
+  return (shows ?? mine.find((i) => i.id === last))?.id;
 }
 
 /**

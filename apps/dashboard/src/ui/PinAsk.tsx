@@ -13,7 +13,7 @@ export function PinAsk() {
   const store = useStore();
   const a = store.pins.asking.value;
   if (!a) return null;
-  const close = () => { if (store.pins.asking.value === a) store.pins.asking.value = null; };
+  const close = () => { if (store.pins.asking.value === a) store.pins.answered(); };
   const { pin } = a, app = store.pins.appName(pin.from), title = pinTitle(pin);
   const what = (
     <div class="pin-what">

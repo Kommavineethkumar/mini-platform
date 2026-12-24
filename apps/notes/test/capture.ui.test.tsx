@@ -254,7 +254,7 @@ describe("the sheet", () => {
     });
     it("takes the same thing sent anew while it is open", async () => {
       await mount(); await click(button("Save")); await again();
-      await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: PAGE }); }); await tick();
+      await act(async () => { sdk.listeners.get("params")?.(PAGE); }); await tick();
       expect(button("Save")).toBeTruthy();
     });
   });
@@ -324,8 +324,11 @@ describe("the sheet", () => {
 
   const later = (title: string, tail: string) => ({ capture: { url: `https://collect.example/${tail}`, title, selection: `Synthetic excerpt: ${title}.`, app: "Browser", prefer: "clip" } });
   const deliver = async (args: unknown) => {
-    await act(() => { sdk.listeners.get("command")?.({ name: "view.params", args }); }); await tick();
+    await act(() => { sdk.listeners.get("params")?.(args); }); await tick();
   };
+  /** A minute goes by: what comes now is not one of several sent together. */
+  const minuteLater = () => { const at = Date.now() + 60_000; vi.spyOn(Date, "now").mockImplementation(() => at); };
+  afterEach(() => { vi.mocked(Date.now).mockRestore?.(); });
   const dirtyCapture = async () => {
     const input = lineField();
     await click(host.querySelector("details.capture-more summary"));
@@ -413,7 +416,7 @@ describe("the sheet", () => {
   it("still opens a later clean capture without asking, even when a previously typed line was cleared", async () => {
     await mount();
     const input = await dirtyCapture();
-    await type(input, "");
+    await type(input, ""); minuteLater();
     await deliver(later("Next fixture excerpt", "next"));
     expect(host.querySelector(".capture-title")?.textContent).toBe("Next fixture excerpt");
     expect(lineField().value).toBe("");
@@ -433,9 +436,9 @@ describe("the sheet", () => {
     expect(host.querySelector(".capture-title")?.textContent).toBe("Ring buffers");
     expect(lineField().value).toBe("Remember this exact unsaved fixture line.");
     expect(button("Switch preview")).toBeUndefined();
-    const oldListener = must(sdk.listeners.get("command"));
+    const oldListener = must(sdk.listeners.get("params"));
     await act(() => render(null, host));
-    await act(() => { retired.click(); oldListener({ name: "view.params", args: later("Old view", "retired") }); }); await tick();
+    await act(() => { retired.click(); oldListener(later("Old view", "retired")); }); await tick();
     sdk.params = later("Fresh fixture excerpt", "fresh");
     await mount();
     expect(host.querySelector(".capture-title")?.textContent).toBe("Fresh fixture excerpt");
@@ -451,7 +454,7 @@ describe("the sheet", () => {
     input.focus();
     await act(() => {
       input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
-      sdk.listeners.get("command")?.({ name: "view.params", args: later("Second fixture excerpt", "second") });
+      sdk.listeners.get("params")?.(later("Second fixture excerpt", "second"));
     }); await tick();
     expect(document.activeElement).toBe(input);
     expect(lineField()).toBe(input);
@@ -487,9 +490,27 @@ describe("the sheet", () => {
     expect(writes().map(([action]) => action)).toEqual(["notes.create.v1", "notes.delete.v1"]);
   });
 
-  it("takes a later hand-off to the open sheet", async () => {
+  it("shows each of several sent right after another in its turn, after Save and after Cancel", async () => {
     await mount();
-    await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: { intent: "share.url", data: { url: "https://example.org/a", title: "Another" }, from: "dev.mini.reader" } }); });
+    await deliver(later("Second", "second")); await deliver(later("Third", "third")); await deliver(later("Third", "third"));
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Ring buffers");
+    expect(host.textContent).toContain("2 more are waiting after this one.");
+    await click(button("Save"));
+    expect(host.textContent).toContain("Saved to Notes");
+    await click(button("Next"));
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Second");
+    expect(host.textContent).toContain("1 more is waiting after this one.");
+    await click(button("Cancel")); await tick();
+    expect(host.querySelector(".capture-title")?.textContent).toBe("Third");
+    expect(host.textContent).not.toContain("waiting after");
+    await click(button("Save"));
+    expect(button("Done")).toBeDefined();
+    expect(writes().map(([action]) => action)).toEqual(["notes.create.v1", "notes.create.v1"]);
+  });
+
+  it("takes a later hand-off to the open sheet", async () => {
+    await mount(); minuteLater();
+    await act(async () => { sdk.listeners.get("params")?.({ intent: "share.url", data: { url: "https://example.org/a", title: "Another" }, from: "dev.mini.reader" }); });
     await tick();
     expect(host.querySelector(".capture-from")?.textContent).toBe("From the Reader · example.org");
     expect(onlyWay()).toBe("Bookmark");

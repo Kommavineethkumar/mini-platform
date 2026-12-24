@@ -103,6 +103,39 @@ describe("mini.intents", () => {
     expect(shell.fromApp.filter((m) => m.type === "commandResult").map((m) => m.re)).toEqual(["i1"]);
   });
 
+  it("something sent while the app starts does not take the place of what it was opened with", async () => {
+    const first = { intent: "share.text", data: { text: "one" } }, second = { intent: "share.text", data: { text: "two" } };
+    const shell = makeShell({ init: { view: { ...INIT.view, params: first } } });
+    const mini = createMini({ bridge: shell.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root: fakeRoot() });
+    await mini.ready();
+    shell.send({ type: "command", name: "view.params", id: "s2", args: { params: second } });
+    await tick(10);
+    expect(mini.view.params).toEqual(first);
+    const got: unknown[] = [];
+    mini.on("intent", (i) => got.push(i.data.text));
+    await tick(10);
+    expect(got).toEqual(["one", "two"]);
+    expect(mini.view.params).toEqual(second);
+    expect(mini.intents.initial()?.data).toEqual({ text: "one" }); // what the view was opened with, whatever came since
+  });
+
+  it("an app that hears view.params as a command gets each one that came before it listened, once and in order, and answers", async () => {
+    const { mini, shell } = await readyMini();
+    const send = (n: number) => shell.send({ type: "command", name: "view.params", id: `m${n}`, args: { params: { intent: "share.text", data: { n } } } });
+    send(1); send(2);
+    await tick(10);
+    const got: number[] = [];
+    mini.on("command", (c) => { if (c.name === "view.params") got.push((c.args as { params: { data: { n: number } } }).params.data.n); });
+    send(3);
+    await tick(10);
+    send(4);
+    await tick(10);
+    mini.on("command", () => {});
+    await tick(10);
+    expect(got).toEqual([1, 2, 3, 4]);
+    expect(shell.fromApp.filter((m) => m.type === "commandResult").map((m) => m.re)).toEqual(["m1", "m2", "m3", "m4"]);
+  });
+
   it("keeps at most 64 held hand-offs, dropping the oldest unanswered", async () => {
     const { mini, shell } = await readyMini();
     for (let n = 0; n < 66; n++) shell.send({ type: "command", name: "view.params", id: `o${n}`, args: { params: { n } } });

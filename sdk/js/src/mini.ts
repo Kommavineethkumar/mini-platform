@@ -739,8 +739,27 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   // it was received. So a `view.params` that no one consumes yet (no `params` listener, no `intent` listener for an
   // intent, no `mini.handle("view.params")`) is held, unanswered and not applied to `mini.view.params`, and dispatched in
   // order when a consumer subscribes. A view that never subscribes never answers: the shell calls that unconfirmed.
+  // An app may hear them as a plain `command` instead (`mini.on("command")`). One that came before any such listener is `untold`: the
+  // first one gets it, so of several things sent while an app starts none is lost. A receipt says that one heard it, except for a
+  // pop-out's hand-off, which has an id of its own and waits for a consumer.
   const MAX_HELD_PARAMS = 64;
-  const heldParams: { b: Bridge; m: Envelope; seq: number }[] = [];
+  const heldParams: { b: Bridge; m: Envelope; seq: number; untold?: boolean }[] = [];
+  const hearsCommands = () => (local.get("command")?.size ?? 0) > 0;
+  function receipt(b: Bridge, m: Envelope) {
+    if (m.id && !(isRecord(m.args) && m.args.handoffId !== undefined)) b.reply(m.id, "commandResult", { output: { received: true } });
+  }
+  function tellHeldCommands() {
+    queueMicrotask(() => {
+      for (const h of [...heldParams]) {
+        if (!h.untold || !hearsCommands()) continue;
+        h.untold = false;
+        const params = paramsOf(h.m);
+        if (isRecord(params) && state) showParams(params, h.seq);
+        emit("command", { name: "view.params", args: h.m.args });
+        receipt(h.b, h.m);
+      }
+    });
+  }
   // `mini.view.params` follows arrival order: each `view.params` gets a number when it arrives, and the property only
   // ever moves forward. A held one (already on the property) dispatched later must not set it back to older params.
   let paramsArrived = 0;
@@ -831,7 +850,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     queueMicrotask(() => {
       heldFlush = false;
       while (heldParams.length && consumesParams(heldParams[0].m)) {
-        const { b, m, seq } = heldParams.shift()!;
+        const { b, m, seq, untold } = heldParams.shift()!;
+        if (untold) emit("command", { name: "view.params", args: m.args });
         void dispatchCommand(b, m, "view.params", seq);
       }
     });
@@ -846,19 +866,21 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (m.id) b.reply(m.id, "commandResult", { output: { received: true, applied: true } });
       return;
     }
-    emit("command", { name, args: m.args });
     const seq = name === "view.params" ? ++paramsArrived : 0;
     if (name === "view.params" && (heldParams.length || !consumesParams(m))) {
+      const params = paramsOf(m), untold = !hearsCommands() || heldParams.some((h) => h.untold);
       // `mini.view.params` is the latest params at once, as before this hold existed (apps that read the property after
-      // a `command` event); only the events and the answer wait for a consumer.
-      const params = paramsOf(m);
-      if (isRecord(params) && state) showParams(params, seq);
+      // a `command` event); only the events and the answer wait for a consumer. Something another app sent is not on it before
+      // anybody could hear of it: an app that starts reads there what it was opened with, and hears of this in its turn.
+      if (isRecord(params) && state && !(untold && intentOf(params))) showParams(params, seq);
       // Behind earlier held ones too, so hand-offs keep their order.
-      heldParams.push({ b, m, seq });
+      heldParams.push({ b, m, seq, ...(untold ? { untold } : {}) });
+      if (!untold) { emit("command", { name, args: m.args }); if (!consumesParams(m)) receipt(b, m); }
       if (heldParams.length > MAX_HELD_PARAMS) heldParams.shift(); // the oldest goes unanswered (the shell times it out)
       flushHeldParams();
       return;
     }
+    emit("command", { name, args: m.args });
     await dispatchCommand(b, m, name, seq);
   }
 
@@ -1125,6 +1147,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         if (it) { initialIntentSeen = true; queueMicrotask(() => { try { cb(it); } catch (e) { console.error("[mini] listener failed", e); } }); }
       }
       if (event === "params" || event === "intent") flushHeldParams();
+      if (event === "command" && heldParams.some((h) => h.untold)) tellHeldCommands();
       return () => { set!.delete(cb); };
     }
     if (!events) throw notReady();
@@ -1171,7 +1194,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const b = bridge ?? (() => { throw notReady(); })();
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
   };
-  const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
+  const intents = makeIntents(requestShell, () => initParams, () => seam.placeNow());
   const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
   const places = makePlaces(requestShell);

@@ -49,6 +49,7 @@ import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { withoutHandoff } from "./agentHandoff";
+import { isSent, notTaken, tooMany, ViewQueue } from "./viewQueue";
 import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
@@ -1074,15 +1075,19 @@ export function openView(req: OpenRequest): string | null {
   const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!, req.back) : undefined;
   // One view of several asked for by name comes back as itself, also while another view of the app is on screen.
   const named = !!reuse && reuse === req.back;
+  // Several panes of this view: the one that shows this already, else the one used last (state/viewRows.ts).
+  const prefer = req.appId !== CORE && !req.newInstance ? hooks.fitPane(req.appId, viewId!, req.params) : undefined;
   const r = lOpen(
     layout.value,
     { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
-    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index },
+    { focusedId: focusedId.value, prefer, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index },
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
   if (req.appId !== CORE) noteFrameAsk(r.id);
+  // Its page starts with these, also when something else is sent to it first.
+  if (req.appId !== CORE && req.params !== undefined && !reopened) viewQueue.opened(r.id, req.params, isSent(req.appId, req.params));
   if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
   commit(r.layout, r.closed, r.id);
   // Asked for in the side panel, where it already is, behind a closed column (frame/Frame.tsx opens it for a view that is new there).
@@ -1102,15 +1107,43 @@ export function finishTabDrag(end?: { x: number; y: number; unhandled: boolean }
   }
 }
 
+const viewQueue = new ViewQueue({
+  ready: (id) => frameById(id)?.ready === true,
+  tell: (id, params) => { const ctx = frameById(id); if (ctx) post(ctx, viewParamsCommand(params)); },
+  give: async (id, params, ms) => {
+    const ctx = frameById(id);
+    if (!ctx) return "closed";
+    const r = await callFrame(ctx, "view.params", viewParamsCommand(params).args, ms);
+    return r.error?.code === "internal" ? "closed" : r.error?.code === "timeout" ? "silent" : "taken";
+  },
+  given: (id, params) => handoffTaken(id, params),
+});
+
 /**
- * Post `view.params` to the running iframe of `itemId` (AF1). A frame that has not answered `hello` yet needs nothing:
- * its `init` carries the item's latest params.
+ * Hand `params` to the view of `itemId` as `view.params` (AF1): at once, or when it took what was sent to it before
+ * (state/viewQueue.ts). A page that is still starting begins with the first and hears the rest in order.
  */
 export function deliverParams(itemId: string, params: unknown) {
-  const ctx = frameById(itemId);
-  if (!ctx?.ready) return;
-  post(ctx, viewParamsCommand(params));
-  handoffTaken(itemId, params);
+  const appId = findItem(layout.peek(), itemId)?.appId ?? frameById(itemId)?.appId;
+  if (!appId) return;
+  if (!viewQueue.hand(itemId, params, isSent(appId, params))) toast(tooMany(appName(appId)), { icon: "warn" });
+}
+const appName = (appId: string) => appById.peek().get(appId)?.manifest.name ?? "The app";
+
+/** What a new page of the view of `itemId` starts with (frame/AppFrame.tsx). */
+export const startParams = (itemId: string, latest: unknown): unknown => viewQueue.start(itemId, latest);
+/** That page has them: what was sent since follows. */
+export function startTaken(itemId: string, params: unknown) { handoffTaken(itemId, params); viewQueue.next(itemId); }
+
+/** How long a view that lost its page has to get another one before what waited for it counts as not taken. */
+const PAGE_BACK_MS = 1500;
+/** The page of `itemId` went away. When the view did too, the person hears of what was sent to it and never taken. */
+export function pageGone(itemId: string, appId: string) {
+  setTimeout(() => {
+    if (windowClosing || frameById(itemId) || findItem(layout.peek(), itemId)) return;
+    const n = viewQueue.gone(itemId);
+    if (n) toast(notTaken(appName(appId), n), { icon: "warn" });
+  }, PAGE_BACK_MS);
 }
 
 /** The frame of `itemId` has `params`: a question handed to the Agent in them, or something sent to the phone, leaves the pane (state/agentHandoff.ts). */
@@ -2227,9 +2260,11 @@ export function closeIncomingReview(id: string, forget = false) {
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
   framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string, want?: string) => string | undefined;
+  /** Of several panes of a view, the one an open goes to (state/viewRows.ts). */
+  fitPane: (appId: string, viewId: string, params?: unknown) => string | undefined;
   /** A pane from another workspace (state/otherWorkspace.ts): an open asked by the app it shows, and what the pane is called. */
   openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
-  openFromOther: () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+  openFromOther: () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined, fitPane: () => undefined };
 /** Told the views the person closed or moved to another window (never one that another app only replaced), and the app when it was stopped. */
 export const closedTaps = new Set<(items: readonly ViewItem[], appId?: string) => void>();
 function viewsClosed(items: ViewItem[], appId?: string): void {

@@ -261,16 +261,40 @@ it("says nothing of an app when the words are the person's own, sent from the la
   expect(h.kv.get("teamboard.from")).toBeUndefined();
 });
 
-it("puts the newest first until something is typed, then lets it wait its turn", async () => {
-  await mount(); await arrive({ text: "First" }); await arrive({ text: "Second" });
+it("keeps every one of several sent right after another, in the order they were sent", async () => {
+  await mount(); await arrive({ text: "First" }); await arrive({ text: "Second" }); await arrive({ text: "Third" }); await arrive({ text: "Third" });
+  expect(form()?.textContent).toContain("2 more are waiting after this one.");
+  for (const title of ["First", "Second", "Third"]) { expect(field("Title").value).toBe(title); await press(byText("Add task", form() ?? document)); }
+  expect(form()).toBeNull();
+  expect(mine().map((t) => t.title).sort()).toEqual(["First", "Second", "Third"]);
+});
+
+it("puts something sent later first until something is typed, then lets it wait its turn, and never drops what was there", async () => {
+  const at = vi.spyOn(Date, "now");
+  let clock = Date.parse("2026-12-24T10:00:00Z");
+  at.mockImplementation(() => clock);
+  await mount(); await arrive({ text: "First" }); clock += 60_000; await arrive({ text: "Second" });
   expect(field("Title").value).toBe("Second");
-  await type(field("Title"), "Second, changed");
-  await arrive({ text: "Third" });
-  expect(field("Title").value).toBe("Second, changed");
   expect(form()?.textContent).toContain("1 more is waiting after this one.");
+  await type(field("Title"), "Second, changed");
+  clock += 60_000; await arrive({ text: "Third" });
+  expect(field("Title").value).toBe("Second, changed");
+  expect(form()?.textContent).toContain("2 more are waiting after this one.");
   await act(async () => { field<HTMLTextAreaElement>("Notes").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })); }); await settle(); // adds it from any field
   expect(mine().map((t) => t.title)).toEqual(["Second, changed"]);
+  expect(field("Title").value).toBe("First");
+  await press(byText("Cancel", form() ?? document));
   expect(field("Title").value).toBe("Third");
+  await press(byText("Cancel", form() ?? document));
+  at.mockRestore();
+});
+
+it("keeps the order when more came while the view was opening with the first", async () => {
+  const one = { intent: "share.text", data: { text: "First" }, from: "dev.mini.notes" };
+  h.view.params = one; await mount();
+  await act(async () => { for (const d of [one, { ...one, data: { text: "Second" } }]) for (const fn of h.on.get("intent") ?? []) fn(d); }); await settle();
+  expect(field("Title").value).toBe("First");
+  expect(form()?.textContent).toContain("1 more is waiting after this one.");
 });
 
 it("does not offer a finished hand-off again when the view is restored with it, but takes the same text sent anew", async () => {

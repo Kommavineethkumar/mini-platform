@@ -204,6 +204,20 @@ describe("a dashboard that is not only theirs", () => {
     store.dispose();
   });
 
+  it("keeps what is sent while it asks: Pin it takes that too, Not now asks about the next", async () => {
+    const two = { ...NOTE, data: { ...(NOTE.data as object), title: "Second list", back: { view: "main", params: { noteId: "n_two" } }, text: "- [ ] bread" } }, three = { ...NOTE, data: { ...(NOTE.data as object), title: "Third list", back: { view: "main", params: { noteId: "n_three" } }, text: "- [ ] tea" } };
+    const { store } = await mountLab(root, { host: host(TEAM("suggested")), mem: new Map<string, unknown>([[DOC_KEY, null]]) });
+    const before = items(store).length;
+    await receive(store, NOTE); await receive(store, two); await receive(store, three);
+    expect(dialogText()).toContain("Shopping");
+    await press("Not now");
+    expect(dialogText()).toContain("Second list");
+    await press("Pin it");
+    expect(dialogText()).toBeUndefined();
+    expect(items(store)).toHaveLength(before + 2);
+    store.dispose();
+  });
+
   it("refuses in words on a dashboard the organization fixed, and offers to send it somewhere else", async () => {
     const h = host(TEAM("fixed"));
     const { store } = await mountLab(root, { host: h });
