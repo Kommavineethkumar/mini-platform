@@ -28,6 +28,19 @@ type Fn = (i: unknown, c: WorkerCtx) => Promise<Record<string, unknown>>;
 const run = worker["terminal.task.run.v1"] as unknown as Fn, follow = worker["terminal.task.follow.v1"] as unknown as Fn, show = worker["terminal.session.open.v1"] as unknown as Fn;
 
 describe("terminal.task.run.v1", () => {
+  it("takes the session of another command only when that one is named, and renames it", async () => {
+    const h = host([{ ...free }]);
+    expect(await run({ command: "npm run lint", sessionId: "pty_1", earlier: "npm test" }, h.ctx)).toMatchObject({ started: true, sessionId: "pty_1", reused: true });
+    expect(h.of("rename")).toEqual([{ id: "pty_1", name: "npm run lint" }]);
+    expect(h.of("spawn")).toEqual([]);
+    // A tab the person gave a name of their own, or one that is busy, is left alone.
+    for (const s of [{ ...free, customName: "mine" }, { ...free, commandRunning: true }]) {
+      const o = host([s]);
+      expect(await run({ command: "npm run lint", sessionId: "pty_1", earlier: "npm test", onlyThere: true }, o.ctx)).toMatchObject({ started: false, why: "busy" });
+      expect(o.of("rename")).toEqual([]);
+    }
+    expect(parseTask({ command: "a", earlier: "b" }).ok).toBe(false);
+  });
   it("starts a session named after the command, waits for its prompt and types the line once", async () => {
     vi.useFakeTimers();
     const h = host([]);

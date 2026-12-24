@@ -17,6 +17,7 @@ import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { rewindGhostExtension } from "./rewindGhostField";
 import { type TextMark, toggleMark } from "./textMarks";
+import { runMarksSlot } from "./run/marksSlot";
 import { runSlot } from "./run/runField";
 
 export const langCompartment = new Compartment();
@@ -203,6 +204,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     codeSlot.of([]),
     guidesSlot.of([]),
     runSlot.of([]),
+    runMarksSlot.of([]),
     namesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),

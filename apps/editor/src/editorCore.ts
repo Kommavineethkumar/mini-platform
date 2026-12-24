@@ -9,6 +9,7 @@ export { changesNow, linesBefore, markChangesFrom, putChangeBack } from "./chang
 export { fillCodeSlot } from "./code/codeSlot";
 export { colored, nameSpan, namesCardUp, namesIn, showNamesCard, treeOf } from "./names/namesField";
 export { goToProblem, problemsShown, showProblems } from "./problems/problemsField";
+export { clearRunMarks } from "./run/marksSlot";
 export { openRunError, putCardsAway, runNow, showRun, stopsNow } from "./run/runField";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";
