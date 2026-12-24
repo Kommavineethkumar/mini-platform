@@ -192,7 +192,13 @@ export const sdkMock = (real: object) => ({
       show: (item: { key: string; title: string } | null) => { lab.sharedItems.push(item); },
       onOpen: (fn: (key: string) => void) => { lab.onShared = fn; return () => { lab.onShared = undefined; }; },
     },
-    activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
+    // As the SDK does it: one that says so runs again when the view is back.
+    activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean; resume?: string }) => {
+      const back = (v: boolean) => { if (v) fn(); };
+      if (o?.resume === "always") { seen.add(back); lab.onVisibility = (v) => { for (const l of [...seen]) l(v); }; }
+      if (o?.immediate) fn();
+      return () => { seen.delete(back); };
+    },
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
     invoke: async (action: string, input: unknown) => { try { return { status: "ok", output: await lab.call(action, input) }; } catch (error) { return { status: "error", error }; } },

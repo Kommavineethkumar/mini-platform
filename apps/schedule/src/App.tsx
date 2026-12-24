@@ -748,8 +748,9 @@ export function App() {
         });
       });
     };
-    // Asks at once, then every OVERLAY_REFRESH_MS while shown; showing it again asks at once only if a refresh is due.
-    const stop = mini.activeInterval(ask, OVERLAY_REFRESH_MS, { immediate: true });
+    // Asks at once, then every OVERLAY_REFRESH_MS while shown, and each time it is shown again: what was finished, moved or planned
+    // in another app a moment ago should show here now and not at the next refresh.
+    const stop = mini.activeInterval(ask, OVERLAY_REFRESH_MS, { immediate: true, resume: "always" });
     return () => { alive = false; stop(); };
   }, [shownLoaded, room]);
 
@@ -808,13 +809,11 @@ export function App() {
     readSource(s, started);
   };
 
-  // To-dos from your notes: asked for when the switch goes on, and again each time the schedule is back in view, since a tick or a
-  // new line in Notes a moment ago should show here now and not at the next refresh.
+  // To-dos from your notes: asked for as soon as the switch goes on.
   const readNotes = useRef(() => {});
   readNotes.current = () => { if (shownLoaded && gathered && gathered.state.notes !== "missing" && gathered.state.notes !== "access-denied" && asked("notes")) readSource("notes", ++overlayReads.current.notes); };
   const notesWaiting = labs.noteTodos && gathered?.state.notes === "off";
   useEffect(() => { if (notesWaiting) readNotes.current(); }, [notesWaiting]);
-  useEffect(() => (labs.noteTodos ? mini.on("visibility", (v) => { if (v) readNotes.current(); }) : undefined), [labs.noteTodos]);
 
   // Another version of the app may have written something this one cannot read: it is left alone, not shown.
   const shared = !!room && room.scope.kind !== "personal";

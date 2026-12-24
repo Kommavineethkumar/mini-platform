@@ -7,13 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { button, click, lab, moment, need, press, root, row, setUp, tearDown } from "./labsHarness";
 import type { ScheduleEvent } from "../src/model";
 
-/** What runs when the view is shown again: timers that say so, as in the SDK. */
-const again = vi.hoisted(() => new Set<() => void>());
-vi.mock("@mini/sdk", async (load) => {
-  const sdk = (await import("./labsHarness")).sdkMock(await load<object>());
-  sdk.mini.activeInterval = (fn: () => void, _ms: number, o?: { immediate?: boolean; resume?: string }) => { if (o?.resume === "always") again.add(fn); if (o?.immediate) fn(); return () => { again.delete(fn); }; };
-  return sdk;
-});
+vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
 
@@ -24,13 +18,13 @@ const plan = (id: string, task: string, start: number, o: Partial<ScheduleEvent>
 let done: string[] = [];
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const start = async () => { await act(async () => render(<App />, root)); await vi.waitFor(() => expect(button("Week")).toBeTruthy()); await settle(); };
-const back = async () => { await act(async () => { lab.onVisibility?.(false); }); moment(); await act(async () => { lab.onVisibility?.(true); for (const fn of [...again]) fn(); }); await settle(); };
+const back = async () => { await act(async () => { lab.onVisibility?.(false); }); moment(); await act(async () => { lab.onVisibility?.(true); }); await settle(); };
 /** How often the Board was asked for all its tasks and for the person's own, and Mini for what the apps can do. */
 const counted = () => { const all = lab.call.mock.calls.filter(([a]) => a === TASKS).map(([, i]) => (i as { assignee?: string }).assignee ?? "all"); return { all: all.filter((x) => x === "all").length, mine: all.filter((x) => x === "me").length, lists: lab.cap.mock.calls.filter(([c, op]) => c === "actions.invoke" && op === "list").length }; };
 const reset = () => { lab.call.mockClear(); lab.cap.mockClear(); };
 
 beforeEach(() => {
-  setUp(on(7, 9, 5)); again.clear(); done = [];
+  setUp(on(7, 9, 5)); done = [];
   lab.apps = [{ id: "dev.mini.teamboard" }];
   lab.actions = [TASKS, "teamboard.work.tasks.v1", "notes.meeting.find.v1", "notes.meeting.start.v1", "notes.todos.about.v1", "teamboard.project.people.v1", "canvas.meeting.ready.v1", "recipes.run.v1"].map((id) => ({ id }));
   lab.call.mockImplementation(async (action) => (action !== TASKS ? {} : { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] },
@@ -89,4 +83,14 @@ it("a part that starts later has the last answer at once, and the Board is asked
   done = ["t1", "t2"];
   await act(async () => { answer(await was(TASKS, {})); await new Promise((r) => setTimeout(r, 5)); });
   expect(root.querySelector(".hold-line")?.textContent).toContain("2 blocks are for tasks that are done");
+});
+
+it("a task finished on the Board leaves the All day row as soon as the person is back", async () => {
+  await start();
+  const chips = () => [...root.querySelectorAll(".ov-chip")].map((x) => x.textContent?.trim());
+  expect(chips()).toEqual(["Task t1", "Task t2"]);
+  done = ["t1"]; reset();
+  await back();
+  expect(chips()).toEqual(["Task t2"]);
+  expect(counted()).toMatchObject({ all: 1, lists: 1 });
 });
