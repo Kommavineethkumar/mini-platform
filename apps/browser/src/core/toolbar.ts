@@ -100,7 +100,6 @@ const MENU_NEW_TAB_ITEM: ToolbarItem = { id: "menu:newTab", name: "New tab", tit
 const MENU_NEW_PRIVATE: ToolbarMenuEntry = { id: "menu:newPrivate", label: "New private tab", icon: "eyeoff", shortcut: "Mod+Shift+N" };
 const MENU_REOPEN_ENABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T" };
 const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T", disabled: true };
-const MENU_SEP_1: ToolbarMenuEntry = { id: "s1", kind: "sep" };
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
@@ -124,10 +123,10 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askSelection", label: "Ask the agent about the selection", icon: "agent" },
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "file" },
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
-  { id: "page:speak", label: "Read selection aloud", icon: "play" },
+  { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
-const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "code", shortcut: "Mod+Shift+C" };
+const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
 const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "agent" };
 const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "s3", kind: "sep" },
@@ -152,7 +151,8 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
       name: "Profile",
       title: `Profile: ${i.identity.label}`.slice(0, 120),
       icon: IDENTITY_ICON[i.identity.kind] ?? "user",
-      default: i.identity.kind === "personal" ? "menu" : "band",
+      // A private tab already says so in the address field, so its chip waits in the menu rather than saying it twice.
+      default: i.identity.kind === "personal" || i.identity.kind === "private" ? "menu" : "band",
       text: i.identity.label.slice(0, 16),
       shortcut: "Mod+Alt+P",
     });
@@ -200,18 +200,20 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // The daily rows come first, in the same order as the Browser's own More menu; the rest follow after a separator.
   const m: ToolbarMenuEntry[] = [
     MENU_NEW_PRIVATE,
-    MENU_SEP_1,
     MENU_HISTORY,
     MENU_BOOKMARKS,
     MENU_SEP_2,
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
-  m.push(MENU_FIND, MENU_COPY_LINK, MENU_SEP_7);
+  m.push(MENU_FIND);
+  // A blank tab or a built-in page has no address to copy, and nothing another browser could open.
+  if (i.web) m.push(MENU_COPY_LINK);
+  m.push(MENU_SEP_7);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
-  m.push(MENU_OPEN_SYSTEM);
+  if (i.web) m.push(MENU_OPEN_SYSTEM);
   if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "download", shortcut: "Mod+P" });
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
