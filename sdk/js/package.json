@@ -108,6 +108,10 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./makeCards": {
+      "types": "./src/makeCards.ts",
+      "default": "./src/makeCards.ts"
+    },
     "./quoteCheck": {
       "types": "./src/quoteCheck.ts",
       "default": "./src/quoteCheck.ts"
@@ -258,6 +262,10 @@
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
     },
+    "./readingTable": {
+      "types": "./src/readingTable.ts",
+      "default": "./src/readingTable.ts"
+    },
     "./readingNote": {
       "types": "./src/readingNote.ts",
       "default": "./src/readingNote.ts"
@@ -285,6 +293,18 @@
     "./showItem": {
       "types": "./src/showItem.ts",
       "default": "./src/showItem.ts"
+    },
+    "./money": {
+      "types": "./src/money.ts",
+      "default": "./src/money.ts"
+    },
+    "./view-money": {
+      "types": "./src/viewMoney.ts",
+      "default": "./src/viewMoney.ts"
+    },
+    "./days": {
+      "types": "./src/days.ts",
+      "default": "./src/days.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

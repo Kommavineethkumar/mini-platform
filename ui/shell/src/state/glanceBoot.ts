@@ -41,6 +41,7 @@ import { activeWorkspaceId, appById, islandEntries, islands, navigate, openCore,
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
+import { isCovered } from "./widgetsCovered";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "./widgets";
 import { pressWidgetButton } from "./widgetButton";
 import { buttonAllowed, instanceKey, oldWords, topbarChip } from "./widgetsModel";
@@ -165,7 +166,7 @@ function pressable(appId: string, widget: string): Pick<UnfoldInput, "data" | "p
   const st = widgetStates.value[keyAs(appId, widget)];
   if (!st?.data || st.status === "off" || widgetTakenBy({ app: appId, widget })) return undefined;
   const privacy = manifestOf(appId)?.widgets?.find((x) => x.id === widget)?.privacy;
-  const seen = audienceFilter(st.data, privacy, "sidebar");
+  const seen = audienceFilter(st.data, privacy, "sidebar", keyAs(appId, widget));
   if (!seen.interactive || !seen.data) return undefined;
   const app = appById.value.get(appId);
   return { data: seen.data as unknown as WidgetData, privacy, allowed: (id) => buttonAllowed(app, id) };
@@ -205,9 +206,11 @@ function under(appId: string, widget: string) {
 export const glanceWidgets = computed(() => placed.value.widgets.flatMap(({ input, ...w }) => {
   const chosen = hasMenubarWidget(menubarPrefs.value, { app: w.appId, widget: w.widget });
   if (!chosen && audienceContext.value.presenting) return [];
-  const st = widgetStates.value[instanceKey(w.appId, w.widget, input)];
+  const key = instanceKey(w.appId, w.widget, input), st = widgetStates.value[key];
+  // Covered (state/widgetsCovered.ts): the rows the person chose stay, with their names alone.
+  if (isCovered(key)) return chosen ? [{ ...w, text: "" }] : [];
   const def = manifestOf(w.appId)?.widgets?.find((x) => x.id === w.widget);
-  const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(countedDown(st.data, Date.now()), def?.privacy, "topbar"), w.title) : null;
+  const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(countedDown(st.data, Date.now()), def?.privacy, "topbar", key), w.title) : null;
   const taken = st?.status === "off" ? undefined : widgetTakenBy({ app: w.appId, widget: w.widget });
   if (taken && (chip || !st?.data)) return { ...w, text: takenGlanceText(taken, nameOf(w.appId), GLANCE_TEXT_MAX), library: true as const, areas: takenAreas(taken) };
   const button = glanceButton(rowButton(w.appId, w.widget));
@@ -337,11 +340,12 @@ export const glanceEnv: GlanceEnv = {
     if (on) glanceUnfold.value = { appId, widget };
     else if (glanceUnfold.peek()?.appId === appId && glanceUnfold.peek()?.widget === widget) glanceUnfold.value = null;
   },
-  async addToWidget(appId, widget, id, text, day) {
+  async addToWidget(appId, widget, id, text, read = {}) {
     const add = pressable(appId, widget)?.data.add;
     if (!add || under(appId, widget)?.add?.id !== id) throw new Error("No longer available");
-    if (day && !add.day) throw new Error("No longer available");
-    const run = runHere(appId, widget, { id, label: add.label, input: { ...add.input, [add.field]: text, ...(day && add.day ? { [add.day]: day } : {}) }, done: add.done });
+    const parts = (["day", "when", "minutes"] as const).filter((k) => read[k] !== undefined);
+    if (parts.some((k) => !add[k])) throw new Error("No longer available");
+    const run = runHere(appId, widget, { id, label: add.label, input: { ...add.input, [add.field]: text, ...Object.fromEntries(parts.map((k) => [add[k], read[k]])) }, done: add.done });
     await Promise.race([run, new Promise((done) => setTimeout(done, WIDGET_ADD_MS))]);
   },
   open,
