@@ -43,7 +43,7 @@ export function App() {
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
-  const page = useRef<HTMLElement>(null), quiet = useRef(false), toastId = useRef(0), came = useRef<string | null>(null);
+  const page = useRef<HTMLElement>(null), quiet = useRef(false), toastId = useRef(0), /** The message of the last import, while it offers Undo. */ imported = useRef(0), came = useRef<string | null>(null);
 
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const say = (t: Omit<StackToast, "id" | "duration">) => { const id = ++toastId.current; setToasts((all) => [...all, { ...t, id, duration: TOAST_MS }]); return id; };
@@ -96,6 +96,7 @@ export function App() {
           if (undo.action === "trips.import.undo.v1" && typeof r?.message === "string") say({ text: r.message });
         } catch (e) { fail(e); }
       } }] } : {}) });
+      if (typeof undo === "object" && undo.action === "trips.import.undo.v1") imported.current = id;
     },
   };
 
@@ -173,7 +174,7 @@ export function App() {
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
-      {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
+      {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onTakenBack={() => drop(imported.current)} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {

@@ -377,6 +377,7 @@ describe("bringing in a file", () => {
     await press("More"); await press("Import chores");
     expect(words()).toContain("Last import: 1 chore from list.csv");
     await press("Take them back");
+    expect([...document.querySelectorAll(".mini-toast button")].map((b) => b.textContent)).not.toContain("Undo");
     expect(words()).toContain("Took back 1 chore from list.csv.");
     expect(words()).toContain("When did I last do that?");
   });

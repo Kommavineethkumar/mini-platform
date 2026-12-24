@@ -944,6 +944,10 @@ describe("bringing in a file", () => {
     await press("Add 1 entry");
     expect(rows()).toHaveLength(1);
     expect(told()).toContain("Added 1 cost to Lake.");
+    await press("More"); await press("Import costs", "[role=menuitem],button");
+    await press("Take them back");
+    expect(told()).toContain("Took back 1 cost from Lake.");
+    expect([...document.querySelectorAll(".mini-toast button")].map((b) => b.textContent)).not.toContain("Undo");
   });
 });
 

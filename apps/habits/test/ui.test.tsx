@@ -396,6 +396,17 @@ describe("files", () => {
     expect(words()).toContain("Took back 1 habit from Loop Habits CSV 2026-12-24.zip.");
     expect(heading()).toBe("What do you want to do regularly?");
   });
+  it("taken back from the window, the message that offered Undo goes with it", async () => {
+    await open();
+    await press("Import them");
+    await choose(new File(["Date,Run,Read\n2026-12-24,2,\n2026-12-23,2,2\n"], "Checkmarks.csv"));
+    await press("Add 2 habits");
+    expect(names()).toContain("Undo");
+    await press("More"); await press("Import");
+    await press("Take them back");
+    expect(words()).toContain("Took back 2 habits");
+    expect(names()).not.toContain("Undo");
+  });
   it("says why a file cannot be read", async () => {
     await open();
     await press("Import them");

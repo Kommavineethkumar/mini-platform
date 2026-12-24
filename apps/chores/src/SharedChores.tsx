@@ -76,7 +76,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   const pause = async (c: SharedChore, yes: boolean) => say(yes ? `Paused for everyone: ${c.chore.name}` : `On again: ${c.chore.name}`, yes ? "Not due until someone turns it on again." : undefined, await shared.pause(c, yes));
   function resume(row: ChoreRow) {
     const c = find(row.id);
-    if (c) void attempt(() => pause(c, false));
+    if (c) void attempt(async () => { await pause(c, false); });
   }
   function ask(what: MenuAsk, row: ChoreRow) {
     hold(row.id);

@@ -519,6 +519,7 @@ describe("calendar files", () => {
     await press("Add 2 things");
     expect(text()).toContain("Market");
     await press("More"); await press("Import a calendar file"); await press("Take them back");
+    expect([...document.querySelectorAll(".mini-toast button")].map((b) => b.textContent)).not.toContain("Undo");
     expect(text()).not.toContain("Market");
   });
   it("exports with the codes left out until they are asked for", async () => {
