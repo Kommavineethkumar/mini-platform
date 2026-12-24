@@ -16,17 +16,20 @@ import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { askingOf } from "../../state/askPulse";
 import { labProjects } from "../../state/labSignals";
-import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project } from "../../state/projects";
+import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project, type ProjectItem } from "../../state/projects";
 import {
   addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, openKept, passOver, projectPick, projects, projectsLocked,
   removeFromProject, renamingProject,
 } from "../../state/projectsStore";
-import { activeLabel, appById, focused, focusView, layout, openView, sidebarSheet } from "../../state/store";
+import { activeLabel, appById, focused, focusView, layout, openView, sidebarSheet, toast } from "../../state/store";
 import { appName, entries, folded, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, prettySite, type SbEntry } from "../../state/sidebarModel";
+import { canCloseRow } from "./closeUndo";
 import { sidebarCommand, sidebarCreate } from "./commands";
 import { endDrag, leave, sbDragAll, sbDrop } from "./dnd";
 import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
+import { closeRows } from "./pickedActs";
+import { askAboutProject, canAskAboutProject } from "./projectAsk";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 
 /** Projects in sight before "More". */
@@ -245,6 +248,17 @@ function showApp(appId: string) {
   if (here) focusView(here.id); else openView({ appId });
 }
 
+/** Pages opened by one press at most, so a big project does not fill the window. */
+const OPEN_AT_ONCE = 12;
+async function openPagesOf(p: Project, pages: readonly ProjectItem[]) {
+  for (const i of pages.slice(0, OPEN_AT_ONCE)) {
+    await openKept(p.id, i, (e) => sidebarCommand(e, "activate"));
+    await new Promise((r) => setTimeout(r, OPEN_GAP_MS)); // each is its own tab: the Browser takes one address at a time
+  }
+  if (pages.length > OPEN_AT_ONCE) toast(`Opened the first ${OPEN_AT_ONCE}. The rest are a press away in the project.`, { icon: "folder" });
+}
+const OPEN_GAP_MS = 250;
+
 /** The apps of the project as one band: each as wide as its share, and a press opens it. */
 function Band({ p }: { p: Project }) {
   const share = new Map(stripesOf(p).map((s) => [s.appId, s.n] as const));
@@ -301,6 +315,10 @@ export function ProjectHead({ p }: { p: Project }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`.pj-row[data-project="${CSS.escape(p.id)}"] .sb-r`)?.focus({ preventScroll: true }));
   };
   const under = (el: Element, dx = 0): PanelAt => { const r = el.getBoundingClientRect(); return { id: p.id, x: Math.max(8, r.left + dx), y: r.bottom + 4 }; };
+  const held = heldBy(p, entries.value).filter((h) => h.item.kind === "tab");
+  const openPages = held.flatMap((h) => (h.live && !h.live.pinned && canCloseRow(h.live) ? [h.live] : []));
+  const closedPages = held.filter((h) => !h.live).map((h) => h.item);
+  const pages = { open: openPages.length, closed: closedPages.length, putAway: () => { void closeRows(openPages); }, bringBack: () => { void openPagesOf(p, closedPages); } };
   return (
     <div ref={box} class="pj-head" style={{ "--pj": projectColor(p) }} data-mini-region="shell.sidebar.project" data-mini-region-label="Project">
       <button type="button" class="pj-back" onClick={back}><Icon name="left" size={11} stroke={1.8} /><span class="t">Everything</span></button>
@@ -314,7 +332,7 @@ export function ProjectHead({ p }: { p: Project }) {
       </div>
       <About p={p} editing={about} onDone={() => setAbout(false)} />
       <Band p={p} />
-      {menu && <ProjectMenu at={menu} onClose={() => setMenu(null)} onAbout={() => setAbout(true)} />}
+      {menu && <ProjectMenu at={menu} onClose={() => setMenu(null)} onAbout={() => setAbout(true)} pages={pages} onAsk={canAskAboutProject() ? () => askAboutProject(p) : undefined} />}
       {adding && <AddThings at={adding} onClose={() => setAdding(null)} />}
     </div>
   );

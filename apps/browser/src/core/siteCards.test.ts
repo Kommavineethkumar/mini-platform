@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_ROWS, MAX_TEXT, NO_CARDS, SAY, SITE_CARD_SCHEMA, answerFor, cardHost, cardOf, countsUnread, exactPath, guessKind, isPull, line, matchScore, ownCardFor, ownData,
-  parseRead, parseSiteCards, percentOf, priceText, readyData, readyKindFor, similarPath, titleCount, withCard, withReady, withoutCard, type PageRead, type SiteCard,
+  parseRead, parseSiteCards, percentOf, priceText, readyData, readyKindFor, similarPath, titleCount, withAwake, withCard, withReady, withoutCard, type PageRead, type SiteCard,
 } from "./siteCards";
 
 const card = (over: Partial<SiteCard> = {}): SiteCard => ({ schema: SITE_CARD_SCHEMA, id: "c1", name: "Order", match: { host: "shop.example" }, at: 1, parts: [{ id: "p1", label: "Status", as: "text", find: { path: "#status" } }], ...over });
@@ -155,5 +155,14 @@ describe("the person's own card", () => {
     expect(answerFor(url, NO_CARDS, page({ parts: [gone], signIn: true }), own, 9)).toEqual({ state: "say", name: "Order", note: SAY.signIn });
     expect(answerFor(url, NO_CARDS, page({ parts: [found("")] }), own, 9)).toEqual({ state: "say", name: "Order", note: SAY.empty });
     expect(answerFor(url, NO_CARDS, page(), null, 9)).toBeNull();
+  });
+});
+
+describe("sites cards may open in the background", () => {
+  it("are read strictly, and come only from the kept list", () => {
+    expect(parseSiteCards({ cards: [], off: [], awake: ["shop.example", "shop.example", "HTTP://x", "*", 3, "a.example/x"] }).awake).toEqual(["shop.example"]);
+    expect(parseSiteCards({ cards: [{ ...card(), awake: true }], off: [] })).toEqual({ v: 1, cards: [card()], off: [] });
+    expect(withAwake(withAwake(NO_CARDS, "a.example", true), "b.example", true).awake).toEqual(["b.example", "a.example"]);
+    expect(withAwake({ ...NO_CARDS, awake: ["a.example"] }, "a.example", false)).toEqual(NO_CARDS);
   });
 });
