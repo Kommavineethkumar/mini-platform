@@ -229,7 +229,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.17.0",
+    "version": "1.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -386,7 +386,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.2.0",
+    "version": "0.3.0",
     "permissions": {
       "host.fs": {
         "mode": "rw",

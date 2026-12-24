@@ -34,6 +34,7 @@ import { RelatedNotes } from "../related/RelatedNotes";
 import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
 import type { Todos } from "../todos/useTodos";
+import { useTableCard } from "../tablecard/useTableCard";
 import { TableBar } from "../tables/TableBar";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
@@ -158,6 +159,7 @@ export function NoteEditor({
   const quickInsert = useLabSwitch("labsQuickInsert");
   const related = useLabSwitch("labsRelated");
   const noteTables = useLabSwitch("labsNoteTables");
+  const tableCard = useTableCard({ on: useLabSwitch("labsTableAsk") && writable, visit, text: previewDraft, draft, taRef, composition, fixed: locked || readOnly || !!conflict || !!room || (team && !personalCopy), onInput });
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   const boardSend = useBoardSend({ sel, draft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
@@ -262,7 +264,7 @@ export function NoteEditor({
               {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
+                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} table={tableCard} />
                 </div>
               )}
               <OutlineColumn outline={outline} />

@@ -124,7 +124,7 @@ export function readPage(preview: HTMLElement): PageText {
   let text = "", block: Element | null = null;
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const t = n as Text, on = t.parentElement;
-    if (!on || !t.data || on.closest(".sr-only,[aria-hidden=true]")) continue;
+    if (!on || !t.data || on.closest(".sr-only,[aria-hidden=true],[data-not-note]")) continue;
     const now = on.closest(BLOCK);
     if (block && now !== block) text += "\n";
     block = now;

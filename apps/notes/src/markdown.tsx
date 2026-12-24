@@ -27,8 +27,22 @@ export interface MarkdownProps {
    * where it came from; the text itself is never changed. Without it nothing is marked.
    */
   stain?: readonly StainMark[];
+  /** Draws a table of the note in place of `plain`, the way it is drawn without this (tablecard/). Tables inside a quote stay plain. */
+  table?: (t: MarkdownTable) => ComponentChildren;
   /** The text is a whole note: its first line is the note's title and is drawn as one, also when written without a "#". */
   note?: boolean;
+}
+
+/** A table of the note: its cells as written and as drawn, and where it stands. */
+export interface MarkdownTable {
+  /** The same table while the note changes around it: its headings, and which one it is of those with the same headings. */
+  key: string;
+  /** The 0-based lines of the text it starts and ends on. */
+  line: number; last: number;
+  head: { raw: string; shown: ComponentChildren }[];
+  rows: { raw: string; shown: ComponentChildren }[][];
+  align: ("left" | "center" | "right" | undefined)[];
+  plain: ComponentChildren;
 }
 
 type Line = { text: string; n: number };
@@ -162,7 +176,7 @@ const isTableStart = (lines: Line[], i: number) => lines[i]!.text.includes("|") 
 const startsBlock = (lines: Line[], i: number) => { const t = lines[i]!.text; return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i); };
 
 function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
-  const out: ComponentChildren[] = [];
+  const out: ComponentChildren[] = [], tables = new Map<string, number>();
   let i = 0;
   if (c.note) {
     i = Math.max(0, lines.findIndex((l) => l.text.trim()));
@@ -205,25 +219,31 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const at = lines[i]?.n;
       while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
-      out.push(<blockquote data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false })}</blockquote>);
+      out.push(<blockquote data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined })}</blockquote>);
       continue;
     }
 
     if (isTableStart(lines, i)) {
-      const head = cells(text);
-      const at = lines[i]?.n;
+      const names = cells(text), from = lines[i]!.n;
       const align = cells(lines[i + 1]!.text).map(alignOf);
       i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i]!.text.trim() && lines[i]!.text.includes("|")) { rows.push(cells(lines[i]!.text)); i++; }
-      out.push(
-        <div class="md-table" role="region" aria-label="Table" tabIndex={0} data-block-line={at}>
+      const body: string[][] = [];
+      while (i < lines.length && lines[i]!.text.trim() && lines[i]!.text.includes("|")) { body.push(cells(lines[i]!.text)); i++; }
+      const draw = (raw: string) => ({ raw, shown: inline(raw, c) });
+      const head = names.map(draw), rows = body.map((r) => names.map((_, k) => draw(r[k] ?? "")));
+      const plain = (
+        <div class="md-table" role="region" aria-label="Table" tabIndex={0} data-block-line={from}>
           <table>
-            <thead><tr>{head.map((h2, k) => <th scope="col" style={align[k] ? { textAlign: align[k] } : undefined}>{inline(h2, c)}</th>)}</tr></thead>
-            <tbody>{rows.map((r) => <tr>{head.map((_, k) => <td style={align[k] ? { textAlign: align[k] } : undefined}>{inline(r[k] ?? "", c)}</td>)}</tr>)}</tbody>
+            <thead><tr>{head.map((h2, k) => <th scope="col" style={align[k] ? { textAlign: align[k] } : undefined}>{h2.shown}</th>)}</tr></thead>
+            <tbody>{rows.map((r) => <tr>{r.map((d, k) => <td style={align[k] ? { textAlign: align[k] } : undefined}>{d.shown}</td>)}</tr>)}</tbody>
           </table>
-        </div>,
+        </div>
       );
+      if (c.table) {
+        const same = names.join("|"), nth = tables.get(same) ?? 0;
+        tables.set(same, nth + 1);
+        out.push(c.table({ key: `${same}#${nth}`, line: from, last: lines[i - 1]!.n, head, rows, align, plain }));
+      } else out.push(plain);
       continue;
     }
 
@@ -281,6 +301,7 @@ export class Markdown extends Component<MarkdownProps> {
       next.readOnly !== p.readOnly ||
       next.onLink !== p.onLink ||
       next.stain !== p.stain ||
+      next.table !== p.table ||
       next.note !== p.note
     );
   }
