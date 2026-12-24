@@ -36,6 +36,7 @@
   align-self: stretch; max-width: none; background: transparent;
   border-radius: 0; border-left: 2px solid var(--agent-line); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3);
 }
+:root[data-ag-messages="flat"] .msg-user-acts { position: static; background: transparent; box-shadow: none; }
 
 /* ---- side columns: a width each, dragged at the edge (ColumnResizer) and remembered as a setting. The drawer and
    the inspector sheet keep their own widths; neither column may crowd the chat out of its workspace. */

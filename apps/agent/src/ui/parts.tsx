@@ -279,7 +279,7 @@ function ReadView({ step, masked }: { step: Step; masked?: boolean }) {
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)", minWidth: 0 }}>
           <Icon name="search" size={12} />
           {target && <span style={{ fontFamily: "var(--mono)", color: "var(--ink)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={target}>{target}</span>}
-          {count && <span style={{ flex: "none" }}>{count}</span>}
+          {count && <span style={{ flex: "none", fontFamily: "var(--sans)" }}>{count}</span>}
         </div>
       )}
       {img ? <ResultView value={step.output} /> : step.output !== undefined && step.output !== null && <div class="result" style={{ display: "flex", flexDirection: "column" }}><Clip text={masked ? linesMasked(asText(valueMasked(step.output))) : asText(step.output)} lines={READ_LINES} /></div>}

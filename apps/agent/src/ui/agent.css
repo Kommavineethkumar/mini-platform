@@ -289,6 +289,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 }
 @container ag-composer (max-width: 500px) {
   .composer:not(.hero) .bar { flex-wrap: wrap; }
+  /* The figure stays; the little bar goes, or Review context would fall to a row of its own. */
+  .composer:not(.hero) .bar .meter-bar { display: none; }
   .composer:not(.hero) .bar > .pick-model { flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content; }
 }
 @container ag-composer (max-width: 360px) {
@@ -525,6 +527,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .steer-note > svg { flex: none; margin-top: 3px; }
 .steer-note > .muted { flex: none; }
 .steer-note .t { min-width: 0; overflow-wrap: anywhere; }
+@container ag-workspace (max-width: 560px) { .steer-note { max-width: 88%; display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 0; } .steer-note .t { grid-column: 2; } }
 
 /* sub-agent steps grouped under their step (H19) */
 .sub-steps { margin: 0 0 var(--sp-1) var(--sp-3); padding-left: var(--sp-25); border-left: 2px solid var(--hair2); display: flex; flex-direction: column; gap: 1px; }
@@ -803,11 +806,21 @@ button.bot-working-open:hover { background: var(--wash); }
 .img-chip .mini-chip-body { padding-inline-start: 0; gap: var(--sp-15); }
 .img-chip img { width: 34px; height: 34px; flex: none; object-fit: cover; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); background: var(--fill2); }
 .msg-user-row { align-self: flex-end; max-width: 80%; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); position: relative; }
-.msg-user-row .msg-user { max-width: 100%; }
+.msg-user-row .msg-user { max-width: 100%; min-width: 0; }
+/* A long file name shortens inside its chip instead of pushing the bubble past the column. */
+.msg-user .att > .chip { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.msg-user .att > .chip > .mini-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Out of flow, so a bubble is as wide before its actions exist (while the run goes) as after. */
 .msg-user-acts { position: absolute; inset-inline-end: calc(100% + var(--sp-1)); opacity: 0; transition: opacity var(--dur-fast) var(--ease); flex: none; }
-.msg-user-row:hover .msg-user-acts, .msg-user-row:focus-within .msg-user-acts { opacity: 1; }
-@media (hover: none), (pointer: coarse) { .msg-user-acts { opacity: 1; } }
+.msg-user-row:hover .msg-user-acts, .msg-user-row:focus-within .msg-user-acts, .msg-user-row:is(:hover, :focus-within) .ag-turn-actions { opacity: 1; }
+/* A column with no room beside the bubble shows them as a small bar on its top edge: beside it they wrapped into a column
+   that lay over the lines above and below. For a finger, which has no hover, they are a row under the bubble. */
+.msg-user-acts { white-space: nowrap; }
+@container ag-workspace (max-width: 560px) { .msg-user-acts { inset-inline-end: 0; bottom: calc(100% - var(--sp-25)); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); } }
+@media (hover: none), (pointer: coarse) {
+  .msg-user-row { flex-wrap: wrap; justify-content: flex-end; }
+  .msg-user-acts { position: static; order: 1; flex: 0 0 100%; display: flex; justify-content: flex-end; background: transparent; box-shadow: none; opacity: 1; }
+}
 .att-imgs { display: flex; gap: var(--sp-15); flex-wrap: wrap; margin-bottom: var(--sp-15); }
 .att-img { display: block; max-width: 180px; max-height: 140px; border-radius: var(--r-md); object-fit: cover; box-shadow: var(--canvas-shadow); background: var(--raised); }
 .msg-user-edit { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-2xl); background: var(--raised); box-shadow: 0 0 0 2px var(--progress); }
@@ -816,7 +829,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .msg-user-edit .att-imgs { margin-bottom: 0; }
 .msg-user-edit .att-img { max-width: 96px; max-height: 64px; }
 .msg-user-edit textarea { resize: none; max-height: 45vh; background: transparent; font: inherit; font-size: var(--fs-title); color: var(--ink); line-height: 1.45; min-height: 60px; padding: var(--sp-05); }
-.msg-edit-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: calc(11.5px * var(--text-scale)); }
+.msg-edit-acts { padding-inline: var(--sp-05); display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: calc(11.5px * var(--text-scale)); }
 
 /* ---------------------------------------------------------------- questions answered inline, step limit, retry */
 .ask-card { align-items: flex-start; }
@@ -893,6 +906,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .halted-toggle:hover { color: var(--ink); }
 .halted-more-body { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); }
 .halted-more-body > .halted-acts { margin-top: 0; }
+/* No fill at rest: its word, not its padding, stands on the lines' edge. */
+.halted-more-body > .halted-acts > .btn.ghost:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
 /* AGT-09 · The run row menu on the Tasks page: each control with its help sentence on a line under it. */
 .mi.run-menu-item { align-items: flex-start; white-space: normal; padding-block: var(--sp-15); }
 .mi.run-menu-item .mi-ic { margin-top: var(--sp-05); }
@@ -947,6 +962,8 @@ button.bot-working-open:hover { background: var(--wash); }
   .ask-choice { min-height: 40px; }
   .ask-text .inp, .ag-switch-btn { height: 40px; }
   .msg-user-edit textarea { font-size: var(--fs-lg); }
+  .think summary, .halted-toggle, .plan-risks-toggle, .ag-find-chip, .queue-more summary { min-height: var(--hit-sm); }
+  .plan-risks-toggle { min-width: var(--hit-sm); }
 }
 @media (forced-colors: active) {
   .bot-recovery, .bot-duties, .quiet-pill, .ensemble-badge, .bot-preview, .ask-choice, .run-limit, .bs-state-json, .ag-steer-ask { border: 1px solid CanvasText; }
@@ -1125,7 +1142,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .md-table-box:hover .md-table-copy.mk-swap-ib, .md-table-box:focus-within .md-table-copy.mk-swap-ib, .md-table-copy[data-state="active"] { opacity: 1; }
 .md-cell-list { margin: 0; padding-left: var(--sp-4); }
 .md-cell-list li { margin: 0; }
-@media (hover: none), (pointer: coarse) { .md-table-copy.mk-swap-ib { opacity: 1; } }
+/* Always there for a finger, so it stands under the table: over it, it hid the last heading and the first row. */
+@media (hover: none), (pointer: coarse) { .md-table-copy.mk-swap-ib { position: static; display: flex; margin-inline-start: auto; background: transparent; box-shadow: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .md-table-copy.mk-swap-ib { transition: none; } }
 /* Separate borders: joined ones are painted once for each cell they touch, which doubled the see-through hairline. */
 .md-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
@@ -1134,6 +1152,11 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); }
 .md-table th.short { white-space: nowrap; } /* a column off to the side does not make the head three lines tall */
 .md-table tr:last-child td { border-bottom: 0; }
+/* In a narrow column a table keeps readable cells and scrolls sideways, instead of squeezing names to a word a line. */
+@container ag-workspace (max-width: 560px) {
+  .md-table { width: max-content; min-width: 100%; }
+  .md-table :is(th, td) { max-width: 26ch; }
+}
 /* Footnotes: a small raised number in the text (the note is its tooltip), and the notes in a quiet numbered list. */
 .md-note-ref { padding-inline: 1px; font-size: 75%; line-height: 0; color: var(--ink2); font-variant-numeric: tabular-nums; cursor: help; }
 .md-notes { margin: var(--sp-3) 0 var(--sp-2); padding: var(--sp-2) 0 0 var(--sp-5); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }
@@ -1230,7 +1253,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* Open trace is part of the muted line: its size and weight, the muted ink (the link's own hover brings ink and the
    underline), standing on the summary's baseline; the keyboard's focus underlines it too. */
 .run-foot > :is(.run-facts, .run-tries, .run-escalated, .run-trace) { align-self: baseline; }
-.run-foot > .run-trace.btn { line-height: inherit; font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
+.run-foot > .run-trace.btn { height: auto; min-height: 0; padding-block: var(--sp-1); line-height: inherit; /* the same line box as the words beside it, so neither stands half a pixel lower */ font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
 .run-foot > .run-trace.btn:focus-visible { text-decoration-color: currentColor; }
 .run-step-detail { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
 .run-attempts { list-style: none; margin: var(--sp-15) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
@@ -1238,7 +1261,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .run-attempts li { display: flex; align-items: stretch; gap: var(--sp-2); }
 .ask-parts { display: flex; flex-direction: column; gap: var(--sp-25); }
 .ask-part { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
-.ask-option { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.ask-option { display: flex; gap: var(--sp-2); }
 .ask-rec { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-micro); }
 .req-preview { max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: min(var(--c-card-r, var(--r-md)), 10px); background: var(--wash); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
 /* The steps box of a skill being saved or changed: the same text as the SKILL.md, in the same reading size as the preview it replaces. */
@@ -1805,7 +1828,7 @@ button.todo-strip:hover { background: var(--hover); }
 .hero-orb canvas { display: block; width: 100%; height: 100%; border-radius: var(--r-round); image-rendering: pixelated; }
 .composer.hero textarea { font-size: calc(24px * var(--text-scale)); line-height: 1.25; letter-spacing: -.012em; padding: var(--sp-2) 0 var(--sp-3); min-height: 30px; }
 /* One line in a thread: a long name or hint took two, and the second was cut by the row of buttons. */
-.composer:not(.hero) textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer:not(.hero) textarea::placeholder { color: var(--faint); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer.hero textarea::placeholder { color: var(--ink2); opacity: .92; }
 .composer.hero .bar { gap: var(--ag-hero-gap); padding-top: var(--sp-25); border-top: 1px solid var(--hero-rim); }
 .composer.hero .bar .pick { height: 32px; padding: 0 var(--sp-2); gap: var(--sp-15); border-radius: 9px; background: transparent; font-size: calc(14.5px * var(--text-scale)); }
@@ -2363,8 +2386,9 @@ button.todo-strip:hover { background: var(--hover); }
 .research-report { border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-25); margin: var(--sp-2) 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .research-report-head { display: flex; align-items: center; gap: var(--sp-15); }
 .research-report-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.research-report-sources { margin: 0; padding-inline-start: var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.research-report-sources { margin: 0; padding-inline-start: var(--sp-5); /* the titles stand under the heading's words */ display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .research-report-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.research-report-acts > .btn.ghost:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
 .research-report-note { margin: 0; font-size: var(--fs-micro); }
 
 /* Labs: Compare sources (labsCompare; CompareCard.tsx, CompareOffer.tsx): a column for each source, a row for each question. The
