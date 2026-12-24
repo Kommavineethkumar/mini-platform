@@ -9,7 +9,11 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
 - In a team workspace or project, a chat's More menu and its menu in the chat list have **Share with \<workspace\>…**. The dialog shows the
   name, an optional note, and every message exactly as it would go, each with its own tick. **Share chat** puts the copy there.
 - **Shared chats** in the More menu lists what the team shared, newest first, with who shared it and why. "New" and "Updated" mark what
-  arrived since the last visit, and go once the chat is read. Nine chats or more bring a filter.
+  arrived since the last visit, and go once the chat is read.
+- With four or more on the list there is a **search**. Names, people and notes answer as you type. Chats that hold the words only in their
+  messages follow under **In messages**, with the line they are in, and open at that message, marked "Found here". Nothing is read before
+  something is typed, a chat found this way keeps its "New", and nobody is told what was looked for. It reads the 60 newest chats, and says
+  so when there are more, or when some could not be read.
 - One shared chat reads like a chat: headings, lists, tables and code are there, and nothing in it can run, open a file or fill a
   terminal. **Discuss** opens Mini's own discussion of it, and Mini shows who else is reading.
 - **Continue in my own chat** starts a new chat of the reader's own with the shared one attached. Their agent reads it with their own model,
