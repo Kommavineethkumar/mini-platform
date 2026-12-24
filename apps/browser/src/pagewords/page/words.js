@@ -1,4 +1,4 @@
-// The page side of "Change the words on your page" (Labs, `labsPageWords`): one classic script, run in a page on this computer through
+// The page side of "Change the words on your page" (Labs, `labsEditWords`): one classic script, run in a page on this computer through
 // `host.webview` eval. While it is on, a press on words lets the person type into them, where they stand. What was typed waits here for
 // ../live to take it, which has the code changed; when that did not work the page shows its old words again.
 //

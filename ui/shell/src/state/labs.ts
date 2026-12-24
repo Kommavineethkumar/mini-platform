@@ -176,7 +176,7 @@ export type LabId =
   | "exthole"
   | "designpick"
   | "partcode"
-  | "pagewords"
+  | "editwords"
   | "pagelook"
   | "yourpage"
   | "pageafter"
@@ -3791,11 +3791,11 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: BROWSER_APP, key: "labsPartCode" },
   },
   {
-    id: "pagewords",
+    id: "editwords",
     name: "Change the words on your page",
     sentence: "On a page you are building on this computer, right-click words and type others where they stand. The file that has them is changed, with Undo. When it is not clear which file that is, nothing is written and Mini shows you the code.",
     where: "Browser, right-click on your page or its menu",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" },
+    switch: { kind: "app", app: BROWSER_APP, key: "labsEditWords" },
   },
   {
     id: "pagelook",

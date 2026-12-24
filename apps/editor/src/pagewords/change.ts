@@ -1,4 +1,4 @@
-// `editor.words.change.v1`: a person typed other words into a page they are building (the Browser, Labs `labsPageWords`), and the file that
+// `editor.words.change.v1`: a person typed other words into a page they are building (the Browser, Labs `labsEditWords`), and the file that
 // has them gets them. Looks in the files of the workspace folder for the one place that has the words as a whole piece, near the line the
 // page's build named when it did. More than one, or none: nothing is written, and the answer says which. ./words is the pure half.
 import { changeWords, findWords, flat, MAX_WORDS_CHARS, type Spot } from "./words";

@@ -1,4 +1,4 @@
-// Change the words on your page (Labs, `labsPageWords`), the part every view needs: whether it is on, whether a tab's page is one it is for,
+// Change the words on your page (Labs, `labsEditWords`), the part every view needs: whether it is on, whether a tab's page is one it is for,
 // and the way in. The rest (./live) loads on the first press.
 import { computed } from "@preact/signals";
 import { quietToast } from "../live";
@@ -6,7 +6,7 @@ import { mayOpenPartCode } from "../partcode/door";
 import { settings } from "../state";
 
 type Of = Parameters<typeof mayOpenPartCode>[0];
-export const pageWordsOn = computed(() => settings.value.labsPageWords === true);
+export const pageWordsOn = computed(() => settings.value.labsEditWords === true);
 /** The menus offer it: on a page from this computer, the person's own, and not private. */
 export const offersPageWords = (tab: Of): boolean => pageWordsOn.value && mayOpenPartCode(tab);
 

@@ -1,4 +1,4 @@
-// Change the words on your page (Labs, `labsPageWords`): the person presses words and types others (page/words.js), and the Editor's worker
+// Change the words on your page (Labs, `labsEditWords`): the person presses words and types others (page/words.js), and the Editor's worker
 // (`editor.words.change.v1`) finds the one place in the workspace's files that has them and writes there. When it is not sure, or no file
 // has them, nothing is written. ../onpage/session is the half it shares with ../pagelook.
 import { type Change, changeOnPage, type Kind, num, type OnPageDeps, pageScript } from "../onpage/session";

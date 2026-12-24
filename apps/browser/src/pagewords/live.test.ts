@@ -2,7 +2,7 @@ import { signal } from "@preact/signals";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const tabs = signal({ tabs: [{ id: "t1", url: "http://localhost:5173/" }, { id: "p", url: "http://localhost:5173/", private: true }, { id: "w", url: "https://example.com/" }] as { id: string; url: string; private?: boolean }[] });
-vi.mock("../state", () => ({ get tabs() { return tabs; }, settings: { value: { labsPageWords: true } } }));
+vi.mock("../state", () => ({ get tabs() { return tabs; }, settings: { value: { labsEditWords: true } } }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../mini", () => ({ mini: {} }));
 vi.mock("../pages", () => ({ evalIn: vi.fn() }));
