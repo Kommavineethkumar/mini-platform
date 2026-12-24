@@ -528,8 +528,9 @@ hand-off ids); one that arrives in an open view is always a fresh press.
 
 ## Capital reads the day
 
-Capital's Today reads what Schedule, Board and Focus already know (`apps/capital/src/day/`). It is one way: nothing of an hour,
-the backlog or a note goes out, and nothing in the other apps changes. Each read goes through that app's own read action, only
+Capital's Today reads what Schedule, Board and Focus already know (`apps/capital/src/day/`). Nothing of an hour, the backlog or a
+note goes out with a read, and nothing in the other apps changes; the one thing that leaves is an hour the person puts on their own
+schedule (the second table). Each read goes through that app's own read action, only
 when the action is here (`actions.invoke` `list`, asked first), when Today or a close-out opens, the form's day changes, or the
 person comes back to the pane or uses it again after a minute, never on a timer. An app that is not here, refuses or takes more
 than 4 seconds is simply absent; an answer that comes after the workspace changed is dropped. What is read is kept in memory
@@ -537,10 +538,25 @@ only, until the person puts it in a field and saves the hour.
 
 | Read (file) | When | What Capital sends (exact) | What it uses of the answer | Private state left out | Tests |
 |---|---|---|---|---|---|
-| `day/sources.ts` `askEvents`: `schedule.events.list.v1` | Today, for today and tomorrow, and for the form's day when it is another one; Close out, for the hour's day | `{ from, to, limit: 100 }`, days only | title, start, end and whether it is the person's: the next open hour in the form and in "Move to …", "Design review is 10:00 to 10:45.", "Meeting: Design review." | Only me events come as a time with no words from Schedule: "Something on your schedule is 10:00 to 10:45.", and never in a close-out suggestion; events Schedule says are not the person's (`yours: false`) and events of 20 hours or more are ignored | `apps/capital/test/day.test.ts`, `day.ui.test.tsx` |
+| `day/sources.ts` `askEvents`: `schedule.day.v1`, else `schedule.events.list.v1` | Today, for today and tomorrow (the whole week while the week is shown), and for the form's day when it is another one; Close out, for the hour's day | `{ from, to, limit: 100 }`, days only | title, start, end and whether it is the person's: the next open hour in the form and in "Move to …", "Design review is 10:00 to 10:45.", "Meeting: Design review."; the muted rows of the timeline and the free time cut around them (`day/around.ts`), "3 meetings, 2 h 30 min" on a day of the week, and "Keeps 3 meetings clear." in Plan the day | Only me events come as a time with no words from Schedule: "Something on your schedule is 10:00 to 10:45.", and never in a close-out suggestion; events Schedule says are not the person's (`yours: false`) and events of 20 hours or more are ignored | `apps/capital/test/day.test.ts`, `day.ui.test.tsx`, `around.test.ts`, `onSchedule.ui.test.tsx` |
+| `PlanDayPanel.tsx` `readBoard`: `teamboard.today.list.v1` (Labs, Plan the day) | the panel opens; when nothing is picked, or Board has no such list, `askTasks`' action is asked instead | `{}` | the tasks picked for today that are not done, first in the panel: title, minutes, due date | column and id are not shown or kept; Board is not told what was planned. The action answers any app that may call actions, as it does Focus and Check-ins | `apps/capital/test/planDay.test.ts`, `onSchedule.ui.test.tsx` |
 | `day/sources.ts` `askTasks`: `teamboard.tasks.list.v1` | Today, and Close out | `{ limit: 500 }`, and `assignee: "me"` in a team workspace (a personal board has nobody to assign to) | title, due date, column, when it last changed, and whether a bot holds it (then left out): open tasks offered under the intention, "In Done, changed in this hour: …" | notes, labels, fields and people are not read; picking a task only fills the intention, Board is not told | as above |
 | `day/sources.ts` `askFocus`: `focus.digest.list.v1` | Close out, for an hour of the last 90 days | `{ sinceDays, limit: 100 }` | title, minutes, when it was completed, and the hour it was started for: "Focus: Launch plan, 45 min." | category, note and task links are not read | as above |
 | `apps/focus/src/App.tsx` `closeOutHour` | "Close out hour in Capital" when a block started from an hour ends | view params `{ closeHourId }` | Capital opens Close out for that hour, with the suggestion offered and filled in only by "Use this" | the block's title and minutes are not in the params; Capital reads them itself | `apps/focus/test/ui.test.tsx`, `apps/capital/test/day.ui.test.tsx` |
+
+"Put on my schedule" in an open hour's menu makes one Only me event of that hour, on the person's press. Schedule marks it with the
+app and the task it is for (`about`), as it does for Board, so a second press adds nothing and only Capital can take it back.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back | Tests |
+|---|---|---|---|---|---|
+| `day/onSchedule.ts` `createInput`: `schedule.event.create.v1` | "Put on my schedule", "Update on my schedule" and the Undo of an update | `{ title, date, time, minutes: 60, about: { app: "dev.mini.capital", task: <the hour's id>, title } }`, the title being the intention cut to 120 | Schedule, the Only me events only | category, work mode, expected output, notes, and everything a closed hour says. Not offered for an hour that is closed or whose start is over | `apps/capital/test/onSchedule.test.ts`, `onSchedule.ui.test.tsx` |
+| `day/useOnSchedule.ts` `remove`: `schedule.event.undo.v1` | Undo, and an update once the new event is there | `{ id, version }` of the event Capital made; one changed in Schedule since stays, and the update is taken back | Schedule | nothing else is named | as above |
+| the same file: `schedule.about.list.v1` | Today opens or the person comes back to it, never on a timer | `{ app: "dev.mini.capital", tasks: [ids of the open hours to come, at most 100] }`; the answer is ids and times | Capital only | titles, notes and links of the events | as above |
+| `openDay` | a press on an event in the timeline; "Open in Schedule" | view params `{ day, at }` | Schedule | the event's id and title | as above |
+
+What was put there is kept on this device under `capital.onSchedule.v1` (the event's id, version, title and time, by hour, for 40
+days), beside the hours and never in them, so it is not in a backup or the CSV file. Schedule draws such an hour once: its own list of
+"Capital hours" leaves out one that has its event at the same time (`apps/schedule/src/overlays.ts` `withoutPutHere`, `overlays.test.ts`).
 
 ## The Dashboard: pinned here, written down here, sent on
 
@@ -682,7 +698,7 @@ the note, last time's note and the record are one conditional write, and last ti
 | `apps/schedule/src/TakeNotes.tsx` `StripNotes` (Up next at the top of the schedule) | an event on now or about to start, and Schedule back in view with it there; the press on "Take notes" or "Open notes" beside Join | the two actions and the `openView` above, with the same keys; the card says "2 to-dos from last time come along" before the press (`carry`) | Notes | as above; time set aside for a task of another app is not asked about | `up-next-notes.ui.test.tsx` |
 | `apps/schedule/src/worker.ts` `tell`, `tellAfter` (`aroundMeeting.ts`), only while reminders are on | once as an event's reminder is shown, and once after an event of the person's has ended (within two hours; not while another starts within ten minutes); never when Notes is not here | `notes.meeting.find.v1` `{ key, series?, before }`; the answer's `note` also has `decisions`, a count. Schedule keeps which ended events it asked about for a day (`asked` in `schedule.reminders.sent.v1`: occurrence ids and when) | Notes | titles, people, times but the start; what the note says | `around-meeting.test.ts`; `apps/notes/test/meeting.test.ts` |
 | the card itself, `notify` `activity` | the same | "2 to-dos still open from last time", "Design review has ended", "3 to-dos in its notes" (or "1 decision in its notes" with no to-do open); buttons `notes.<event id>.<day>` (`me.` before an Only me event's id) and `review.<note id>` | Mini's own card at the top | an Only me or personal event is "A private event", without people; no word of a note | `around-meeting.test.ts` (PRIVACY) |
-| `apps/schedule/src/aroundPress.ts` | "Notes" on the card before; "Review" on the card after | Notes: `notes.meeting.start.v1` with the keys above, then `openView` `{ noteId }`. Review: `openView` `{ noteId, board: true, at }`; Notes opens the note with "Add to-dos to Board" up when Board is here and to-dos are open (`apps/notes/src/board/ask.ts`), and drops an ask older than two minutes, since params come back with a restored window | Notes | nothing goes to Board until the press in that sheet | `around-press.test.ts`; `apps/notes/test/boardSend.ui.test.tsx` |
+| `apps/schedule/src/aroundPress.ts` | "Notes" on the card before; "Review" on the card after | Notes: `notes.meeting.start.v1` with the keys above, then `openView` `{ noteId }`. Review: `openView` `{ noteId, board: true, at }`; Notes opens the note with "Add to Board" up when Board is here and to-dos are open or something was decided (`apps/notes/src/board/ask.ts`), and drops an ask older than two minutes, since params come back with a restored window | Notes | nothing goes to Board until the press in that sheet | `around-press.test.ts`; `apps/notes/test/boardSend.ui.test.tsx` |
 
 ## Board, Check-ins, Schedule and Notes: bring it up in a meeting
 
@@ -708,6 +724,26 @@ links only, so the way back to the task is in the record and not in the text.
 A note that is open in Notes while the line is added follows the change as soon as the person is back (`meeting/openNote.ts`), so their
 next keystroke does not save the older words over it. Words typed and not saved yet are never replaced.
 
+## Schedule, Notes and Board: what is still open with the people you meet
+
+An open event with other people on it says, under "Take notes", what is still open between the person and them: one folded line, "Open
+with Asha and Ben: 3", only when there is something. Six rows, then "Show more". A press on a row opens the note at its line or the task;
+"Bring up" beside it puts it on this event's "To bring up" list in the person's own notes, with Undo beside it. On for everyone, no Labs
+switch. Nothing is stored in Schedule: the rows are in the dialog's memory. Time set aside for a task and events without other people ask
+nothing. An app that is not here is not asked, and one that fails has no rows.
+
+Whose a to-do or a task in a personal space is: the words start with the full name, or with the first name while only one of the people
+on the event (the person included) has it: "Asha: …", "Asha and Ben: …", "@Asha …". Never a part of a word, and never a name further on.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/openWith.ts` `askOpenWith`, `OpenWithLine.tsx` | an event with other people opened in Schedule, and Schedule back in view with it open; never on a timer | `notes.todos.about.v1` `{ people, limit }` - the names of at most twelve others on the event, and the person's own only when it has the same first name as one of them | Notes | the event's title, time, id, notes and link; people's ids | `apps/schedule/test/open-with.test.ts`, `open-with.ui.test.tsx` |
+| the answer: `apps/notes/src/todos/about.ts` | the same | `{ todos: [{ noteId, note, text, open, person, date? }] }`, at most 50: `note` the note's title, `text` the to-do's words, `open` its line for Notes' view param `todo`, `date` the day of the meeting the note is for, else the day it was made. Answered to `dev.mini.schedule` (as the host names it) and the person, refused to every other app and to an agent or a run | Schedule, in memory while the dialog is open | to-dos that name nobody on the event, ticked ones, every other word of the note, notes in Trash | `apps/notes/test/todosAbout.test.ts` |
+| `askOpenWith`, the Board | the same | `teamboard.tasks.list.v1` `{ limit: 500 }`; in a team also `teamboard.project.people.v1` `{}`, to tell two people of one name apart. Kept from the answer: open tasks the person made for someone on the event, the person's own that wait on a task one of them has, and in a personal space those that start with a name | Board | the people on the event: their names are not sent | `open-with.test.ts` |
+| `OpenWithLine.tsx`, a row | the press on it | `openView` `{ app: "dev.mini.notes", view: "main", params: { noteId, todo } }` or `{ app: "dev.mini.teamboard", view: "main", params: { task } }` | Notes or Board | anything but the ids and the to-do's own line | `open-with.ui.test.tsx` |
+| `OpenWithLine.tsx`, "Bring up" and Undo | one press; the line under the rows says before it that it goes in the person's own notes | `notes.meeting.add.v1` and `notes.meeting.undo.v1` with the keys above ("bring it up in a meeting"). From Notes `text` is "Asha: Send the slides" and `params` `{ noteId }`; a task is sent word for word as Board sends it, so one brought up from both is on the list once | Notes (this device; nothing is shared or sent) | as above | `open-with.ui.test.tsx`, `apps/notes/test/meeting-bring.test.ts` |
+
+
 ## Schedule and Canvas: a board for a meeting
 
 "Open its board" on an event, beside "Take notes", opens the board of the same workspace or project at a frame for that meeting.
@@ -732,19 +768,25 @@ End to end: `tools/e2e/canvas-meeting-board.e2e.mjs`.
 ## Notes and Board
 
 "Add to-dos to Board…" in a note's More menu, offered while Board is installed and the note has open to-dos (`apps/notes/src/board/`).
+It is "Add to Board…" when the note also says something was decided, and "Add decisions to Board…" when that is all it has. Decisions are
+a second group in the same sheet, never ticked beforehand. What counts as one is what "Write a follow-up" reads (`followup/model.ts`),
+without the points under it.
 Nothing is sent before the press on "Add N tasks", and the sheet lists every word that will be.
 
 | Exit (file) | Entry point | What is sent (exact) | To | What stays in Notes | Tests |
 |---|---|---|---|---|---|
 | `apps/notes/src/board/model.ts` `taskInput`, `send.ts` `addOne` | "Add N tasks", once per ticked line | `teamboard.task.create.v1` `{ title, assignee?, due?, notes?, fields? }`: the line's words as the person left them (at most 200 characters, no Markdown marks or link addresses), `user:<id>` of a person that board listed, the day, `notes` as `From <the note's title>` and nothing more, and the values chosen in the sheet for fields the board requires | Board, in the place the note is in: the board on this device for a personal workspace, the project's or the workspace's board (everyone there) for a team | every other word of the note, lines that were unticked in the sheet or done already, the note's id | `apps/notes/test/boardSend.test.ts` ("what leaves the note"), `boardSend.ui.test.tsx` |
+| the same, for a ticked decision (`decided.ts`) | the same press | `teamboard.task.create.v1` `{ title, labels: ["Decision"], notes?, fields? }`: the decision's words, Board's own mark for one, and `notes` as `Decided on Dec 24 in <the note's title>` on the person's own board, `Decided on Dec 24` on a team's. The day is the meeting's (`meeting.notes`), else the one the note gives itself, else the day the note was made if it was not kept up for over a week; with none it is left out. No column: it rests in the board's first one, as any new task. No person and no due date | the same | the note's title on a team's board; points under the decision; when and with whom the meeting was | `boardDecisions.test.ts` ("what leaves the note"), `boardSend.ui.test.tsx` |
 | `send.ts` `readBoard`, `look` | opening the sheet, coming back to it, and after an answer that never came | `teamboard.tasks.list.v1` `{ limit }`, `teamboard.project.people.v1` `{}`, `teamboard.fields.list.v1` `{}`; on a board of more than 500 tasks, also `query`: one title that was already sent there | Board, reads only | everything | `boardSend.test.ts` ("adding") |
+| `apps/teamboard/src/FromNotes.tsx`, answered by `origin.ts` `decisionOrigin` | a task marked as a decision opened on Board, once; only when the host lists the action | `notes.board.source.v1` `{ task, expectedWorkspace }`; the answer is `{ note?: { noteId, title } }` for a decision that was added from a note here, else `{}`. Answered to `dev.mini.teamboard` (as the host names it) and the person, and refused to every other app, an agent and a task run. Shown to this person alone as "From your notes: Design review", never written on the task; a press opens Notes with `{ noteId }` | Board, in memory while the task is open | every word of the note but its title; a note in Trash, one only the team's portal holds, and tasks that were added as to-dos | `apps/teamboard/test/fromNotes.ui.test.tsx`, `boardDecisions.test.ts` ("where a decision on Board came from") |
 | `useBoardSend.tsx` `openBoard` | "Open", "Open it", "Open Board" | view params `{ task }`: a task id Board gave, or none | Board's `main` view | everything | `boardSend.ui.test.tsx` |
 | `apps/notes/src/sessionAbout.ts` `aboutNote`, `startSession` | "Start a session about this…" in an open note's More menu, beside "Put on a board", and in the More menu of one picked note; while Creative is installed and on | view params `handoff`, exactly `{ v: 1, id, at, from: "notes", title, cards[], back }` (`sendToSession`), each card `{ text, from: { kind: "note", id, title } }`: the open to-dos, else the list, else the headings, else the paragraphs, as plain words; the first 40, and Notes says when there were more | Creative's `main` view, which asks which cards and which session before it adds any | whatever was not of the kind sent (done to-dos, a list beside to-dos), code, link addresses, pictures | `apps/notes/test/sessionAbout.ui.test.tsx` |
 | the same file `aboutNotes` | "Talk about these in a session" in the More menu of picked notes (Labs); not for notes of a shared space, which picking only saves as files | the same, one card a note, its title; no `back` | Creative's `main` view | the text of the notes | the same test |
 
 **What Notes keeps.** `board:<note id>` in Notes' own storage on this device: for each line sent, its words, the title, the board's
-place, the task's id and when. It is written before the task is asked for, so a lost answer or a second window never makes a second
-task, and it goes when the note is deleted for good. In a team, a line a teammate added is known by its title on the board instead.
+place, the task's id, when, and whether it was a decision. It is written before the task is asked for, so a lost answer or a second
+window never makes a second task, and it goes when the note is deleted for good. In a team, a line a teammate added is known by its
+title on the board instead.
 **The way back.** A line whose task is in the board's column for finished work is ticked in the note only on "Tick N finished in this
 note", by the same save the To-dos page uses (`useTodos` `tick`), with Undo.
 
@@ -768,6 +810,16 @@ without Schedule, or with one from before this, there is no control and no reque
 | the same file `openDay` and `openForm` | "Open" beside the planned time; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start? }, at }`; Schedule drops either after two minutes, since params come back with a restored window; the form is filled in and saves nothing until Create event | Schedule | as above | `apps/schedule/test/about.test.ts`, `about.ui.test.tsx` |
 | `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task }` | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
 
+**A meeting that lands on it.** When an event the person hosts or is asked to (not one they declined) is put over time that was set
+aside, Schedule says so in one line above Week and Day and in that time's own dialog, and offers the next open time of the same length
+before the task is due (`apps/schedule/src/landedOn.ts`, `useLanded.ts`, `LandedLine.tsx`). Nothing moves without the press, the move
+changes only the times and has an Undo, and nobody is told. Board is sent nothing: its line "Planned today 3:30 – 4:30 PM" is read from
+Schedule as above, so it is right when the person comes back to it. What crosses is one read:
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/useLanded.ts` through `useBoardTasks`, `teamboard.tasks.list.v1` | only while a meeting lies over time set aside for a Board task; never without one, and not a second time while "Fit my tasks" reads the same | `{ limit: 500 }`, and in a team space also `{ assignee: "me", limit: 500 }`, as "Fit my tasks" asks; only `due`, and whether the task is done, are used | Board | which task it is, the meeting, the times. "Leave it", and whether a meeting was there first, stay on this device (`schedule.landed.v1`: event ids and times, no titles) | `apps/schedule/test/landed-on.test.ts`, `landed-on.ui.test.tsx` |
+
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
 
@@ -787,6 +839,24 @@ file or the Agent. The event's own notes name no to-do, because they would go al
 | `apps/schedule/src/NoteTodos.tsx` | "Open note" | view params `{ noteId, todo? }`, `todo` left out for one that is ticked or not known any more | Notes | as above | `fit-notes.ui.test.tsx` |
 | `apps/schedule/src/blocksList.ts` (`schedule.blocks.list.v1`) | Focus asks for today's blocks | a block for to-dos has `todos: [{ noteId, text }]` | Focus alone, and the person | the Board and Check-ins are not told of such a block at all; every other app and every agent is refused, as before | `apps/schedule/test/blocks-list.test.ts` |
 | `apps/focus/src/BlockTodosView.tsx` (`notes.todos.dated.v1`, `notes.todo.set.v1`) | a block for several to-dos runs, or a block for any has ended ("Start what you planned", Labs) | the same as Schedule's | Notes | the block. Focus keeps the to-dos of the current block under `focus.noteTodos` on this device until the next one starts | `apps/focus/test/noteTodos.test.ts`, `planned.ui.test.tsx` |
+
+### To-dos from notes in Board's "Plan today"
+
+Open checkboxes in notes whose line names today or an earlier date can be picked in Board's "Plan today" (Labs, `labsPlanToday`), on a
+personal board only. A to-do stays a line in its note and never becomes a task by itself. Board asks which actions are here first, so
+without Notes there is no request and nothing is said.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/useNoteTodos.ts`, `notes.todos.dated.v1` | "Plan today" opens or closes, and the board is shown again or takes focus, while it is open or a to-do is picked; never on a timer | asked with exactly `{ today, from, to }`, a year back to today; `readDated` (`noteTodos.ts`) keeps the words, the date, the note's id and title, and the line | Board's own view, in memory. Of one that is picked, `{ noteId, at, title, due, done? }` is kept on this device with the other picks, for a week | the rest of the note, later dates, to-dos without a date. Not asked for on a team's board | `apps/teamboard/test/noteTodos.test.ts`, `noteTodos.ui.test.tsx` |
+| the same file, `notes.todos.ticked.v1` | as above, only when a picked to-do is not open any more and was not ticked from Board | asked with `{ since }`, the start of today; only whether a picked one is in the answer is kept | Board's own view | every other line in the answer | as above |
+| the same file `tick`, `notes.todo.set.v1` | a press on a picked to-do's tick, and its Undo | `{ id, line, text, done, expectedWorkspace }`: the note's id, and the line and words as they were read. Notes looks for the words, changes that line alone, and refuses when no line has them any more: Board then says so | Notes | everything else about the plan | as above |
+| `apps/teamboard/src/noteTodos.ts` `openTodo` | a to-do's title, "Open note" | view params `{ noteId, todo }` | Notes | the plan | as above |
+| `apps/teamboard/src/PlanToday.tsx` `startFocus` | "Start focus" on a picked to-do | the intent `focus.start` with `{ title, minutes }` and no `linkedTaskId` | Focus | the note's id and line | as above |
+
+**What other apps are not told.** Picked to-dos are left out of `teamboard.today.list.v1`: Focus, Check-ins and Capital take each id
+there for a task of the board, to link to it or mark it done. Board does not put them in the schedule either, since
+`schedule.event.create.v1` lets an app speak only for its own tasks; "Fit my tasks" in Schedule gives them a time.
 
 ## The person's day on Mini's own screens
 
@@ -829,6 +899,7 @@ The script that drives both ends together on the real host is `tools/e2e/canvas-
 ## Focus, Schedule and Board
 
 Focus reads today's schedule so that a block ends before the next event, and can mark the Board task a block came from as done.
+A task on Board, and a time set aside for one on Schedule, open Focus with that task ready.
 Every read asks `actions.invoke/list` first, so an app that is not here is never asked; one that fails or answers oddly shows
 nothing, or one plain sentence after the person's own press.
 
@@ -837,7 +908,10 @@ nothing, or one plain sentence after the person's own press.
 | `apps/focus/src/NextEventView.tsx` `useDayEvents` (`schedule.day.v1`, else `schedule.events.list.v1`) | Focus on open, when it is shown again, when a block starts or ends, and once as the next event starts; never on a timer | asked with exactly `{ from, to, limit: 100 }`, both days today; `eventsOf` (`apps/focus/src/nextEvent.ts`) keeps `{ title, start, team }` of each event in memory, `title` one line of at most 60 characters; nothing is stored, logged or sent on | Focus's own line under Start or under the timer | with the titles turned off in Schedule, or from the list, an Only me event is a busy block and is called "Something on your schedule"; people, notes and links are never read; on a team schedule an event Schedule says is not the person's (`mine: false`, in the list `yours: false`) is left out, and one it cannot tell is said to be on the team schedule | `apps/focus/test/nextEvent.test.ts`, `betweenMeetings.ui.test.tsx`; `apps/schedule/test/agent-events.test.ts`, `worker-list.test.ts` |
 | `apps/schedule/src/agentEvents.ts` `detail`: `yours` | every answer of `schedule.events.list.v1` | `yours`, true or false: whether the person hosts the event or was asked to it, from the ids reminders keep (`schedule.reminders.me.v1`) and, when the person themselves asks, from who they are on that schedule (`schedule.person.v1/<scope>`) | any caller of the action | the ids themselves; the field is left out while Schedule has not been told who the person is, and on a busy block | as above |
 | `apps/focus/src/TaskAfterBlock.tsx` `TaskAfterBlock` (`teamboard.task.update.v1`) | "Mark done on Board" and its Undo, under a finished block that came from a task | exactly `{ id, column }`, `column` the board's done column, or with Undo the one the task stood in; the board is read at each press (`teamboard.tasks.list.v1`, `{ limit: 500 }`) | Board, which others on a team board see: the words say so before and after | nothing about the block (length, times, that it was a focus block); not sent when the task is already done or gone, or stands on another project's board; Undo only while the task still stands in the done column. The host lets an app's external action run unless a rule of the person's or their organization's asks or refuses: it then says "Waiting for your answer in Requests", or why it was not moved | `apps/focus/test/taskDone.test.ts`, `taskAfterBlock.ui.test.tsx` |
-| `apps/focus/src/focusTasks.ts` `handedTask` (view params, read with `mini.onViewParams`) | another app's `mini.ui.openView({ app: "dev.mini.focus", view: "main", params })` from a task | `{ task: { id, title, place? }, at? }`: `id` a Board task id, `title` one line cut to 200, `place` `{ account?, org?, workspace, project? }` (the one in front when left out), `at` when it was sent in ms | Focus: the title fills the intention and the block is linked to the task; nothing starts | any other field is dropped; a bad id, title or place, or an `at` more than 10 minutes ago (params come back with a restored window) is ignored; a place in another workspace fills the title without a link | `apps/focus/test/taskDone.test.ts`, `taskAfterBlock.ui.test.tsx` |
+| `apps/focus/src/focusTasks.ts` `handedTask` (view params, read with `mini.onViewParams`) | another app's `mini.ui.openView({ app: "dev.mini.focus", view: "main", params })` from a task: Board and Schedule, the two rows below | `{ task: { id, title, place? }, minutes?, at? }`: `id` a Board task id, `title` one line cut to 200, `place` `{ account?, org?, workspace, project? }` (the one in front when left out), `minutes` a whole number from 10 to 180 counted from `at`, `at` when it was sent in ms | Focus: the title fills the intention, the block is linked to the task and, with `minutes`, set to end at that time ("Focus until 3:00 PM"); nothing starts | any other field is dropped; a bad id, title or place, or an `at` more than 10 minutes ago (params come back with a restored window) is ignored; `minutes` out of range or without `at` leaves the usual lengths; a place in another workspace fills the title without a link | `apps/focus/test/taskDone.test.ts`, `taskAfterBlock.ui.test.tsx`, `untilPlanned.test.ts`, `untilPlanned.ui.test.tsx` |
+| `apps/teamboard/src/focusTask.ts` `focusOpen` | "Focus on this" on an open task's sheet, while a Focus that has `focus.task.time.v1` is here | `{ task: { id, title, place }, at }`, `place` the board the task is on | Focus | the task's notes, people, labels, due date and comments | `apps/teamboard/test/focusTask.test.ts`, `focusOnTask.ui.test.tsx` |
+| `apps/schedule/src/focusTime.ts` `focusOpen` | "Start focus" in the dialog and on the Up next strip of a time set aside for a Board task, from 15 minutes before it starts until 10 minutes are left | `{ task: { id, title, place }, minutes, at }`: the task as the event has it (`about`), `minutes` to the end of the event, 180 at the most | Focus | the event's own title, notes, links, people and times; a shared event never offers it | `apps/schedule/test/focusTime.test.ts`, `about.ui.test.tsx` |
+| `apps/focus/src/taskTime.ts` `taskTime`, `focus.task.time.v1` (read by `apps/teamboard/src/FocusOnTask.tsx`) | the task's sheet opens, the view comes back; never on a timer | asked with `{ task }`; the answer is `{ minutes, last?, since? }`: the minutes of finished blocks for that task, counted as "Where your time went" counts them (`countedAs` in `apps/focus/src/spentTime.ts`), when the last one ended and, once Focus no longer keeps older blocks, from when it counts | Board, one muted line on the sheet ("1 h 40 min focused, last on Tuesday"), above zero only and never stored; on a shared board it adds "Only you see this." | the blocks themselves, their times and titles; answered to Board and to the person, refused to every other app and to an agent; this device and workspace only | `apps/focus/test/untilPlanned.test.ts`, `apps/teamboard/test/focusTask.test.ts`, `focusOnTask.ui.test.tsx` |
 
 ## Schedule, and your other workspaces
 

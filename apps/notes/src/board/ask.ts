@@ -1,6 +1,7 @@
 // Opening a note with the "Add to-dos to Board" sheet up: another app asks for it with the view params `{ noteId, board: true, at }`
-// (Schedule, after a meeting). The view opens the note and leaves the ask here; the editor's sheet (useBoardSend.tsx) takes it
-// once the note is up and Board is known to be here. Without Board, or with nothing open in the note, the note is all there is.
+// (Schedule, after a meeting, also when its note holds only decisions). The view opens the note and leaves the ask here; the
+// editor's sheet (useBoardSend.tsx) takes it once the note is up and Board is known to be here. Without Board, or with nothing
+// in the note to add, the note is all there is.
 
 /** View params come back with a restored window: an ask this old opens the note and no sheet. */
 const ASK_LASTS = 2 * 60_000;
