@@ -27,6 +27,8 @@ export interface Shared {
   /** Each answers with the way to take it back. */
   /** `past`: what comes along of a chore that was a person's own. */
   add(fields: ChoreFields & { lastDone?: unknown }, past?: { days: readonly string[]; putOff?: string }): Promise<{ id: string; name: string; back: Back }>;
+  /** Several in one go: all of them or none. */
+  addMany(all: readonly ChoreFields[]): Promise<{ ids: string[]; back: Back }>;
   /** Changes the fields given, and leaves the others as they are now. */
   edit(c: SharedChore, fields: ChoreFields): Promise<Back>;
   putOff(c: SharedChore, by: PutOffBy | { to: string } | null): Promise<Back>;
@@ -121,6 +123,14 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       const back = await put(factsId(chore.id), factsOf(chore));
       told(chore.id, "", "added a chore");
       return { id: chore.id, name: chore.name, back };
+    },
+    async addMany(all) {
+      const made = all.map((f) => newChore(newId(), f, today));
+      for (const c of made) taken(c.name);
+      checkRoom((list?.length ?? 0) + gone.length, made.length);
+      await run(made.map((c) => ({ op: "set", id: factsId(c.id), value: factsOf(c) })));
+      told("", "", made.length === 1 ? "added a chore" : `added ${made.length} chores`);
+      return { ids: made.map((c) => c.id), back: () => run(made.map((c) => ({ op: "del", id: factsId(c.id) }))) };
     },
     edit: async (c, fields) => {
       const next = withFields(c.chore, fields);

@@ -190,22 +190,16 @@ describe("composer model + effort selector", () => {
     expect(trigger().getAttribute("aria-label")).toMatch(/effort High$/);
   });
 
-  it("still steps effort with no models, and keeps the zero-model guidance", async () => {
+  it("with no model, the model button and the empty chat both offer to connect one", async () => {
     const c = composerCtl();
     await show(c, composerState({ models: [], model: "" }));
-    expect(trigger().getAttribute("aria-label")).toBe("Model: No model, effort Medium");
-    expect(trigger().textContent).toContain("No model");
+    const add = present([...root.querySelectorAll("button")].find((b) => b.textContent === "Connect a model"));
     expect(present(root.querySelector("textarea")).disabled).toBe(false);
     expect(present(root.querySelector("textarea")).placeholder).toContain("waits for a model");
-    await act(() => { trigger().click(); });
-    const dlg = present(root.querySelector('[role="dialog"]'));
-    expect(dlg.querySelectorAll('[role="radio"]').length).toBe(0);
-    expect(dlg.textContent).toContain("No models yet");
-    await act(() => { present(dlg.querySelector<HTMLElement>('[role="slider"]')).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
-    expect(c.setEffort).toHaveBeenLastCalledWith("low");
-    const settings = present([...dlg.querySelectorAll("button")].find((b) => b.textContent?.includes("Model settings")));
-    await act(() => { settings.click(); });
-    expect(c.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings" }));
+    // Nothing to pick and no effort to set: one press opens the sheet that connects one, over this chat.
+    await act(() => { add.click(); });
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(c.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings", params: expect.objectContaining({ section: "models", connect: "found" }) }));
     // the empty state for a new chat offers the ways to one
     await act(async () => { render(<NoModels c={c as never} />, root); });
     expect(root.textContent).toContain("Connect a model to start");
