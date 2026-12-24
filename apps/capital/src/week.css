@@ -11,6 +11,8 @@
 .week-day > h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); margin: 0 0 var(--sp-1); padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
 .week-day.is-today > h3 { color: var(--ink); font-weight: var(--fw-semibold); }
 .week-today { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--accent-text); }
+.week-busy { margin: 0 0 var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.week-busy > span { white-space: nowrap; }
 /* While an hour is dragged, the days that can take it show it, and the one under the pointer most. */
 .week-day.can-land { background: var(--a-drop-rest); }
 .week-day.is-over { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }

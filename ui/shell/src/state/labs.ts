@@ -308,6 +308,7 @@ export type LabId =
   | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "elsewhere"
+  | "take"
   | "findtime"
   | "holdfocus"
   | "secondclock"
@@ -441,7 +442,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards";
+  | "collectpage" | "earliertimes" | "afterwards" | "during";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2503,6 +2504,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
   },
   {
+    id: "during",
+    name: "While a meeting is on",
+    sentence: "While one of your meetings is on, its card in Up next says which point you are at, about how long each open one has, and what comes next. Tick it off, write down what came of it or add a next step right there. Near the end it says what is still open.",
+    where: "Schedule, on the card of the meeting that is on, in Up next",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsDuring" },
+  },
+  {
     id: "todos",
     name: "To-dos in one place",
     sentence: "Every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line.",
@@ -4141,6 +4149,15 @@ export const LABS: readonly Lab[] = [
     sentence: "One press under Creative's list of sessions looks at the sessions in your other projects and workspaces, and shows what is on now, what comes next and when the last one was. Opening one takes you to its project. They are read only when you press, and nothing is kept or changed.",
     where: "Creative, under the list of sessions",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsElsewhere" },
+  },
+  // Creative: Take to another project (state/takeStore.ts, frame/TakeDialog.tsx). The chooser's mark, which slides under the
+  // pointer, comes from vibrant.design's "Playful Language Switcher Menu" (ozkan).
+  {
+    id: "take",
+    name: "Take a session to another project",
+    sentence: "Take the cards you choose, or only a session's shape, to another of your projects. You see everything there before it is added.",
+    where: "Creative, in a session's More menu and on the bar over chosen cards",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsCarry" },
   },
   {
     id: "togetherbuilder",

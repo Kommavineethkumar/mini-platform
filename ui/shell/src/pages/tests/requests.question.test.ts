@@ -56,7 +56,7 @@ describe("allow_task_site", () => {
     expect(taskSite(action({ whereKind: "site", where: "shop.example" }, { task: undefined }))).toBeUndefined();
     const r = action({ whereKind: "site", where: "shop.example" });
     expect(decisionsFor("action", r).map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task_site", "allow_task", "allow_always"]);
-    expect(decisionsFor("action", r)[2]!.label).toBe("Allow on shop.example for this task");
+    expect(decisionsFor("action", r)[2]!.label).toBe("Allow shop.example for this task");
     expect(decisionsFor("action").map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task", "allow_always"]);
   });
   it("labels the decision", () => { expect(decisionLabel("allow_task_site", "allowed")).toMatch(/site/); });
