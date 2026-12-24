@@ -43,6 +43,19 @@ it("keeps search above each layout and opens the palette from the sheet", () => 
   }
 });
 
+it("keeps a pinned tab in sight in every layout that leaves it out of its list, once", () => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  sidebarEntries.value = [entry("Kept", { pinned: true, order: 0 }), entry("Other", { order: 1 })];
+  act(() => render(h(Sidebar, { sheet: true }), root));
+  for (const variant of ["thread", "browser", "day", "stacks", "sites"] as const) {
+    act(() => { sidebarLayout.value = variant; });
+    expect([...root.querySelectorAll('.sb-pin[aria-label="Kept"], .sb-r[aria-label="Kept"]')], variant).toHaveLength(1);
+  }
+  act(() => { sidebarLayout.value = "day"; sidebarEntries.value = [entry("Other", { order: 1 })]; });
+  expect(root.querySelector(".sb-pins")).toBeNull();
+  sidebarLayout.value = "browser"; vi.unstubAllGlobals();
+});
+
 it("only marks the focused view's row current across every layout, Rooms included", () => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   apps.value = ["browser", "terminal"].map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name: id, capabilities: [] } })) as never;
