@@ -220,7 +220,7 @@ describe("toolbarMenu", () => {
   it("carries Kept About This Page beside the page's actions, as the Browser's own menu does, on a web page only", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === KEPT_ABOUT_ITEM);
-    expect(m[at]?.label).toBe("Notes about this page");
+    expect(m[at]?.label).toBe("Where you used this page");
     expect(m[at - 1]?.id).toBe("page:recipe");
     expect(m[at + 1]?.id).toBe("page:askSelection");
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);

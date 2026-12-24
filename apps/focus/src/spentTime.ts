@@ -61,19 +61,25 @@ export function weekBefore(now: number): number {
 }
 
 /**
- * The minutes from `from` up to `to`, by task and by title. A block from a board task counts by the task's id, under its
- * newest title. Titles that differ only in case or spaces are one. A block with no task joins the task of the same title
- * when only one task has it.
+ * What each of these blocks counts under. One from a board task counts by the task's id. Titles that differ only in case or
+ * spaces are one. A block with no task joins the task of the same title when only one task has it.
  */
-export function weekOf(spent: readonly Spent[], from: number, to: number): Week {
-  const mine = spent.filter((s) => s.at >= from && s.at < to);
+export function countedAs(spent: readonly Spent[]): (s: Spent) => string {
   const tasks = new Map<string, Set<string>>();
-  for (const s of mine) if (s.taskId) { const n = sameName(s.title); tasks.set(n, (tasks.get(n) ?? new Set()).add(s.taskId)); }
-  const rows = new Map<string, Row>();
-  for (const s of mine) {
+  for (const s of spent) if (s.taskId) { const n = sameName(s.title); tasks.set(n, (tasks.get(n) ?? new Set()).add(s.taskId)); }
+  return (s) => {
     const name = sameName(s.title), of = tasks.get(name);
     const id = s.taskId ?? (name && of?.size === 1 ? [...of][0] : undefined);
-    const key = id ? `task:${id}` : `title:${name}`;
+    return id ? `task:${id}` : `title:${name}`;
+  };
+}
+
+/** The minutes from `from` up to `to`, by task and by title (`countedAs`), a task under its newest title. */
+export function weekOf(spent: readonly Spent[], from: number, to: number): Week {
+  const mine = spent.filter((s) => s.at >= from && s.at < to), counted = countedAs(mine);
+  const rows = new Map<string, Row>();
+  for (const s of mine) {
+    const key = counted(s);
     const row = rows.get(key) ?? { key, title: s.title || NO_TITLE, minutes: 0, blocks: 0 };
     row.minutes += s.minutes; row.blocks++;
     rows.set(key, row);
