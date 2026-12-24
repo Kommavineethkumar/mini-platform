@@ -99,6 +99,15 @@ describe("the pointer inside the preview", () => {
     expect(posted[0]).toMatchObject({ type: "pointed", kind: "button", text: "Go now", path: "#go", add: false });
     document.querySelector("li")?.click();
     expect(posted[1]).toMatchObject({ type: "pointed", kind: "row" });
+    // The words of a part with one piece of text; in a row with several, those that were pressed.
+    expect(posted[0]).toMatchObject({ words: "Go now" });
+    document.body.insertAdjacentHTML("beforeend", '<ul><li id="many"><b>Water  the\n plants</b> <button>Done</button></li></ul>');
+    (document.querySelector("#many > b") as HTMLElement).click();
+    expect(posted[2]).toMatchObject({ kind: "row", path: "#many", words: "Water the plants" });
+    (document.getElementById("many") as HTMLElement).click();
+    expect(posted[3]).not.toHaveProperty("words");
+    expect(readPointed(posted[2] as Record<string, unknown>)?.words).toBe("Water the plants");
+    for (const words of [7, "", "x".repeat(301)]) expect(readPointed({ ...(posted[2] as object), words })).not.toHaveProperty("words");
   });
 
   it("ignores commands from anywhere but the parent on its own channel", () => {
