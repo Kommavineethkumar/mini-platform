@@ -384,7 +384,8 @@ handoff: {
   groups: {          // 1 to 8; a group with no items draws nothing
     title: string,   // 80 characters
     items: (string | { text: string, from?: SourceRef })[]   // at most 40 a group and 150 in all, 600 characters each
-  }[]
+  }[],
+  thing?: { kind: "note" | "task", id, title } | { kind: "event", id, day, title } | { kind: "file", path, title }
 }
 ```
 
@@ -394,6 +395,11 @@ these limits, lets a long group go on in the next, puts what is past eight group
 (`boardMarkdown.ts`) takes Markdown apart for Notes and the Agent, and `putOnBoard` asks for the installed apps first, as Creative
 does, and says in words when Canvas is missing or turned off. In these apps the action has the `grid` icon: `note` already names
 Notes there.
+
+`thing` (added 2026-12-24, additive) says that what is sent is one whole thing. With Canvas's `labsThings` on, and on the person's own
+board, it lands as one live card in place of the groups ([canvas-things](canvas-things.md)), and the notice's "Use sticky notes" puts
+the groups there instead. The groups are always sent, so anywhere else, and in an older Canvas, nothing changes; without any,
+`boardHandoff` makes one of the title. Both sides read it with `boardThing`: one that does not read is no thing, never a refusal.
 
 `from` is read with `parseSource`: one that does not read is no source, never a refusal. An item that is neither a string nor
 `{ text }` refuses the whole hand-off, as before. It lands as Creative's does: a heading, a frame per group and a sticky per item, one
@@ -408,7 +414,7 @@ private tabs out before it builds anything.
 | `apps/browser/src/boardSend.ts` `highlightsBoard`, `ui/Highlights.tsx` `toBoard` | the Highlights rail's head: "Put on a board" (this page), "Put these on a board" (what All reading found) | the hand-off above, `from: "browser"`: a group for each page, titled by it; an item for each highlight, its words in quotation marks and the person's thought under them, `from { kind: "page", url, title, quote }` | Canvas | a private page is refused before anything is read; colours, times and where a page was opened from stay | `apps/browser/src/boardSend.test.ts`, `ui/Highlights.test.tsx` |
 | `apps/browser/src/boardSend.ts` `tabGroupBoard`, `sidebar.ts` (`board:group`), `ui/shell/src/state/groupMenu.ts` | a tab group's menu in the sidebar, "Put on a board"; a tab's menu in the Browser's own strip, More, "Put this group on a board"; both from two pages on | one group named as the tab group; an item for each page, its title and site, `from { kind: "page", url, title }` | Canvas | private, agent, snoozed and peeked tabs are never in it (`shareableTabs`) | `boardSend.test.ts`, `sidebar.ungroup.test.ts`, `ui/shell/src/state/groupMenu.test.ts` |
 | `apps/reader/src/study/share.ts` `boardInput`, `useShare.ts` `toBoard` | Study's More (This PDF; the excerpts selected in All PDFs), "Put on a board" | `from: "reader"`: a group for each chapter, or for each PDF when there are several; an item for each excerpt, the person's own words first, `from { kind: "document", path, page, title, quote }` | Canvas; on a shared board the path stays on this device | colours, positions, how cards hang under one another, excerpts not chosen | `study-share.test.ts`, `passages.ui.test.tsx` |
-| `apps/notes/src/sources/board.ts` `noteBoard`, `ui/EditorMenus.tsx` | More, "Put on a board" ("Its points as stickies in Canvas"); not for a note with only a title. "Also on…" (Labs) is another thing: it keeps the whole note the same in two places | `from: "notes"`: a group for each heading; an item for each quote, list item, table row and paragraph; a quote's `from` is its page or PDF, the rest name the note `{ kind: "note", id, title }` (not a note a team shares) | Canvas | source lines, colour marks and a line of tags alone | `apps/notes/test/board.test.ts`, `editorMore.ui.test.tsx` |
+| `apps/notes/src/sources/board.ts` `noteBoard`, `ui/EditorMenus.tsx` | More, "Put on a board" ("Its points as stickies in Canvas"); not for a note with only a title. "Also on…" (Labs) is another thing: it keeps the whole note the same in two places | `from: "notes"`: a group for each heading; an item for each quote, list item, table row and paragraph; a quote's `from` is its page or PDF, the rest name the note `{ kind: "note", id, title }` (not a note a team shares); `thing`, the note itself, under the same rule | Canvas | source lines, colour marks and a line of tags alone | `apps/notes/test/board.test.ts`, `editorMore.ui.test.tsx` |
 | `apps/agent/src/ui/boardFromAnswer.ts` `answerBoard`, `MessageMenu.tsx` | an answer's ⋯ menu, "Put on a board", from three points on | `from: "agent"`: a group for each heading, an item for each point, `from` the page it links to when the run read it, else `{ kind: "chat", id, title }`; then "Sources", an item for each page, PDF or note read (`keptSources`) | Canvas | not offered for a run that used a private tab, ran Incognito or is walled in a Room (`runMayShare`); the question, steps and what was only found or linked stay | `apps/agent/test/answer-sources.test.tsx` |
 | `apps/canvas/src/useShapeSources.tsx`, `App.tsx` (`sourceView`) | the button under a selected shape; command menu, "Open where this came from" | the SDK's `sourceView`: `{ url, quote? }`, `{ path, page?, quote? }`, `{ noteId }` or `{ conversationId }` | the Browser, Reader, Notes or Agent | a shared board's non-page source is never offered (`sourceOf`) | `apps/canvas/test/shapeSource.test.ts`, `shapeSource.ui.test.tsx` |
 | `apps/canvas/src/WriteUpDialog.tsx` `createParams`, `writeUp.ts` | Export, "Write up as a note…" (selection, frame or whole board); command menu. The person sees the note, leaves parts out or moves them, and presses "Make the note" | `notes.create.v1` with exactly `{ text, app: "Canvas", sourceTitle, back, expectedWorkspace? }`: `text` Markdown of at most 90,000 characters with a source line under what has one, `sourceTitle` the board's name, `back` `{ view: "main", params: { go?, board? } }` | Notes, which keeps `back` beside the note on this device (`apps/notes/src/capture/keptWay.ts`, only for the app the host names as the caller) and opens at the note | who wrote what, comments, votes a session hides, shapes hidden in Layers, a note's or chat's id | `apps/canvas/test/writeUp.test.ts`, `writeUp.ui.test.tsx`, `apps/notes/test/keptWay.test.ts` |
@@ -471,18 +477,23 @@ source it holds (`quote`, `quotes`, or `bare` when no words were kept).
 ### Cards from your other apps, on a board
 
 Labs, Canvas's `labsThings`, off by default ([canvas-things](canvas-things.md)). Canvas asks these apps only to list what can be added
-and to show the cards on the open board, only while the board is in sight, and it writes nothing to them.
+and to show the cards on the open board, only while the board is in sight. What is inside a thing is asked for only while a card large enough
+to show it is in sight, kept in that view's memory and let go with the card. It writes to one of them, on the person's press: a task's column.
 
 | Comes in (action) | When | What is kept | What is left out | Tests |
 |---|---|---|---|---|
 | Board, `teamboard.tasks.list.v1` | the picker; a task's card | the task's id and title, on the shape | the notes and everything else of the task; its column, holder and due day are shown and not kept | `apps/canvas/test/thingReads.test.ts`, `things.ui.test.tsx` |
-| Notes, `notes.list.v1`, `notes.search.v1`, `notes.get.v1` | the picker; a note's card | its id and title, on your own boards only | the note's text; its first words are shown and not kept | the same |
-| Schedule, `schedule.events.list.v1` | the picker; an event's card | its id, day and title, on your own boards only | events marked private and busy times; who is invited, notes and links | the same |
-| Files, `files.widget.recent.v1`, `files.search.v1`, `files.list.v1` | the picker; a file's card | its path and name, on your own boards only | the file's contents, which are never read; blocked files | the same |
+| Board, `teamboard.task.get.v1`; Notes, `notes.get.v1`; Schedule, `schedule.event.get.v1`; Files, `files.read.v1` (256 KB, `trackRecent: false`), `files.picture.read.v1` (5 MB) | a card of 180 by 156 or more is in sight, and "Show more" on a small one; again only when the thing changed | nothing: at most 80 lines, 60 rows or a picture of 1024 pixels, shown and held in memory (24 pictures at most), on the person's own screen and in the picture they export | the Agent's picture and words of the board; an event marked private; a larger file, a PDF, an Excel file | `apps/canvas/test/thingInside.test.ts`, `things.ui.test.tsx` |
+| Notes, `notes.list.v1`, `notes.search.v1`, `notes.get.v1` | the picker; a note's card | its id and title, on your own boards only | the note's text; its first words are shown and not kept (more of it in a large card, above) | the same |
+| Schedule, `schedule.events.list.v1` | the picker; an event's card | its id, day and title, on your own boards only | events marked private and busy times; links; who is invited and notes, but for a large card (above) | the same |
+| Files, `files.widget.recent.v1`, `files.search.v1`, `files.list.v1` | the picker; a file's card | its path and name, on your own boards only | the file's contents, but for a large card (above); blocked files | the same |
+| shell `state/pageTakers.ts` `handOver` (`pages.take` with `rows`) | a row of the sidebar let go on "Add to this board", or "Add to the open board" in its menu; only while the switch is on | its app, id and title (`thingOfRow`), on your own boards only, but for a task of the shared board's own Board | private and hidden rows, runs, and rows that repeat a link are never offered; a subtitle, an address, a state and a time are never sent | `ui/shell/src/frame/pageDrop.ui.test.ts`, `sdk/js/test/pages.test.ts`, `apps/canvas/test/thingRows.test.ts` |
+| a link to an item (`mini://open?…&item=…`), pasted | the person's paste, of links alone | the item's app and key, or the task | a link of another workspace, which stays text; on a shared board every link but one to its own Board's task | `apps/canvas/test/thingRows.test.ts`, `things.ui.test.tsx` |
 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
 |---|---|---|---|---|---|
-| `apps/canvas/src/things.ts` `openThing`, `useThings.tsx` | the button under a selected card, a double-click, Enter, the right-click menu and the command menu | `{ task }`, `{ noteId }`, `{ eventId, day }` or `{ path }`; nothing for a thing that is gone | Board, Notes, Schedule, and Files, Tables or Reader | the title, and anything read | `apps/canvas/test/things.test.ts`, `things.ui.test.tsx` |
+| `apps/canvas/src/things.ts` `openThing`, `useThings.tsx` | the button under a selected card, a double-click, Enter, the right-click menu and the command menu | `{ task }`, `{ noteId }`, `{ eventId, day }` or `{ path }`; for an item what its app reads for its own row (`APP_ROWS`), a shared item's key, or nothing; nothing for a thing that is gone | Board, Notes, Schedule, Files, Tables or Reader, and an item's own app | the title, and anything read | `apps/canvas/test/things.test.ts`, `things.ui.test.tsx` |
+| `apps/canvas/src/taskMove.ts` `moveTask`, `useTaskMoves.tsx` | a column chosen on a task's card, in its right-click menu or in the command menu, and Undo in the notice after it | `teamboard.task.update.v1` `{ id, column }`, in the place of the Board the card is read from | Board, which decides whether this person may; Mini asks first where their rules say so | the board's own content; nothing is offered where Board is read only, and a column a team's Board keeps for the person opens Board | `apps/canvas/test/thingInside.test.ts`, `things.ui.test.tsx` |
 
 ### Run a recipe on this
 
@@ -1075,6 +1086,25 @@ the note, last time's note and the record are one conditional write, and last ti
 | the card itself, `notify` `activity` | the same | "2 to-dos still open from last time", "Design review has ended", "3 to-dos in its notes" (or "1 decision in its notes" with no to-do open); buttons `notes.<event id>.<day>` (`me.` before an Only me event's id) and `review.<note id>` | Mini's own card at the top | an Only me or personal event is "A private event", without people; no word of a note | `around-meeting.test.ts` (PRIVACY) |
 | `apps/schedule/src/aroundPress.ts` | "Notes" on the card before; "Review" on the card after | Notes: `notes.meeting.start.v1` with the keys above, then `openView` `{ noteId }`. Review: `openView` `{ noteId, board: true, at }`; Notes opens the note with "Add to Board" up when Board is here and to-dos are open or something was decided (`apps/notes/src/board/ask.ts`), and drops an ask older than two minutes, since params come back with a restored window | Notes | nothing goes to Board until the press in that sheet | `around-press.test.ts`; `apps/notes/test/boardSend.ui.test.tsx` |
 
+## Schedule and Notes: the notes a team shares for a meeting
+
+An event that everyone in a team's workspace or project can see also has "Start shared notes", or "Open shared notes" once somebody has:
+one note in the team's Notes, with the same headings as a note of one's own, that everyone here can open and members write in together.
+It stands beside "Take notes", and the line under them says which is which before either press. On for everyone, no Labs switch.
+There is no such button for an Only me event, in a personal space, or for a Notes that does not know it.
+
+There is one such note for a meeting (one time of a series), however many people press at once. Its id is made from the event's id and
+day (`apps/notes/src/meeting/team.ts` `teamMeetingId`) and it is written only if there is no such note yet, as a team's note for today
+is. Schedule keeps nothing and nothing comes back to it. To-dos left open last time are not moved: that would write two shared notes with
+no way to do both or neither, and the steps a meeting left open are listed in the event already. Someone who can only read opens the note
+once it is there. Offline a note that is not on this device is not made. After somebody deletes it, the next press starts a new one; a
+window that comes back after a restart opens the note and never makes it (an ask older than two minutes, `at`).
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/sharedNotes.ts` `findShared` | an event that others here see opened in Schedule, and Schedule back in view with it open; only when the host lists the action | `notes.meeting.team.v1` `{ key }`, as in `notes.meeting.find.v1`. The answer is `{ team, noteId? }`, from the copy of the team's notes on this device; Schedule keeps only whether there is one | Notes | the title, times, people, notes and link of the event; every word of a note | `apps/schedule/test/shared-notes.ui.test.tsx`; `apps/notes/test/teamMeeting.two-people.integration.test.tsx` |
+| `sharedNotesView`, the press | "Start shared notes" or "Open shared notes" on the event | `openView` `{ app: "dev.mini.notes", view: "main", params: { teamMeeting: { v, at, workspace, project?, key, series?, title, start, end, dayText, timeText, people?, agenda? } } }`, the event as it is saved; `people` the names of everyone on it, `agenda` the open points under What to talk about, or the event's notes | Notes, which writes them in the team's room: everyone who can open the team's schedule could read each of them there | the join link, people's ids, whether it is live, what is typed in the form, the person's own notes. Notes drops an ask for another workspace or project than the one in front, and one whose key is an Only me event's | the same, and `apps/notes/test/teamMeeting.test.ts`, `teamMeeting.ui.test.tsx` |
+
 ## Board, Check-ins, Schedule and Notes: bring it up in a meeting
 
 "Bring up in a meeting…" is in the More menu of an open task on Board, and beside each blocker of the person's own latest check-in. It
@@ -1305,6 +1335,32 @@ without Notes there is no request and nothing is said.
 **What other apps are not told.** Picked to-dos are left out of `teamboard.today.list.v1`: Focus, Check-ins and Capital take each id
 there for a task of the board, to link to it or mark it done. Board does not put them in the schedule either, since
 `schedule.event.create.v1` lets an app speak only for its own tasks; "Fit my tasks" in Schedule gives them a time.
+
+## Schedule, Board, Capital, Focus and the Agent: a day plan
+
+"Plan my day" in Chat. The Agent asks Schedule for a plan, shows it, and saves it once the person agrees. Schedule owns the plan because
+it already knows the free time and has the fitting of "Fit my tasks" (`fitTasks.ts`); the plan is made by the code and not by the
+model, so breathing room, a break and "never over a meeting" hold whatever the model says. Capital's hours are taken time, and its
+backlog is offered beside the Board's tasks. Nothing is written to the Board or to Capital.
+
+- **The plan** (`schedule.day.plan.v1`, `dayPlan.ts` `planDay`) changes nothing. Tasks picked for the day or due by then are in it, the
+  other open ones are in `more`. Ten minutes stay free around everything, there is a break around noon, and at most four hours of tasks
+  go into a day, less on a full one. What does not fit is in `didNotFit`, with why and the next open time.
+- **Saving it** (`schedule.day.save.v1`, `daySave.ts` `saveDay`) writes Only me events with `about` naming the task and `plan` on them,
+  as one change with one Undo. All or nothing: when something is at one of the times by now, nothing is saved.
+- **Planning again** is the same call. A block that still works stays. One that a meeting landed on, or that passed unfinished, or that
+  the person asked to change gets another time, and one whose task is done comes off.
+- **What it never moves**: only a block with `plan`, without people, that does not repeat can be moved or taken off (`isPlanBlock`).
+  Meetings, other events and time the person set aside in Schedule or Board themselves are refused by the save too, not only left out
+  of the plan. A copy, or an event moved to a shared schedule, has no `plan`.
+- **Focus**: the plan names what `focus.session.start.v1` takes for the block that is on. The reminder of a plan's block has "Start
+  focus" (`focusCard.ts`), and "Start what you planned" in Focus sees these blocks as any other.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/daySources.ts` `readPlanSources` | each `schedule.day.plan.v1` | `teamboard.today.list.v1`, `teamboard.tasks.list.v1` (`{ limit }`, in a team also `assignee: "me"`), `capital.backlog.list.v1`, `capital.hour.list.v1` for the day | Schedule's worker, in memory | an app that does not answer is named in `trouble` and the plan is made without it | `apps/schedule/test/day-plan.test.ts` |
+| the same action, its answer | the person's Agent, or another app the person let call actions | the day's blocks, the tasks' titles, lengths and due dates, and what is there already by its title and times | the asker | the title of an Only me event is "A private event" unless the asker may read those; notes, links and people never. Titles are marked as other people's words | the same |
+| `schedule.day.save.v1` | the Agent, after the person's yes; Mini's own approval card stands before it | `{ date, blocks: [{ id?, task?, title, date?, start, minutes }], remove: [id] }` | Schedule, the Only me events only | which event is in the way is not said, only that something is. Refused for any id that is not a plan's block | `apps/schedule/test/day-save.test.ts` |
 
 ## The person's day on Mini's own screens
 

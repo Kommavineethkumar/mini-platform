@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.80.0",
+    "version": "1.81.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.5.1",
+    "version": "0.6.0",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.74.0",
+    "version": "1.75.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -185,7 +185,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.26.0",
+    "version": "0.26.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -315,7 +315,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.29.0",
+    "version": "0.30.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -373,7 +373,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.61.0",
+    "version": "1.62.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -581,7 +581,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.70.1",
+    "version": "0.72.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -648,7 +648,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.41.1",
+    "version": "1.41.2",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
