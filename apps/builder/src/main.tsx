@@ -75,12 +75,16 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 
-/** Mini's installed apps, id and version: Publish looks here to see when the person added the app. */
-async function installedApps(): Promise<{ id: string; version: string }[]> {
+/** The name an installed app goes by. */
+const nameIn = (manifest: unknown): { name?: string } =>
+  manifest && typeof manifest === "object" && "name" in manifest && typeof manifest.name === "string" ? { name: manifest.name } : {};
+
+/** Mini's installed apps, id, version and name: Publish looks here to see when the person added the app. */
+async function installedApps(): Promise<{ id: string; version: string; name?: string }[]> {
   const result: unknown = await mini.request("GET", "/api/v1/apps");
   const rows: unknown[] = Array.isArray(result) ? result : [];
   return rows.flatMap((r) => r && typeof r === "object" && "id" in r && typeof r.id === "string"
-    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "" }] : []);
+    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "", ...nameIn("manifest" in r ? r.manifest : null) }] : []);
 }
 
 /** The pane a deep link names: `open` in the view's params, or `?open=` on the page's own address. */
@@ -186,7 +190,7 @@ async function boot() {
         credits: { get: () => mini.kv.get(TOGETHER_CREDITS_KEY), set: (v: unknown) => mini.kv.set(TOGETHER_CREDITS_KEY, v) },
       },
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
-      install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },
+      install: (name: string, base64: string, how?: { naming: true }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
       installed: installedApps,
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },

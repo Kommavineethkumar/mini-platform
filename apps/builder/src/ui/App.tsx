@@ -39,7 +39,7 @@ import { type Asked, askAbout, askOn } from "../core/askabout";
 import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
 import { afterTurn } from "../core/afterTurn";
-import { type AppMark, markOf } from "../core/appIcon";
+import { type AppMark, faceOf, markOf } from "../core/appIcon";
 import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
@@ -47,6 +47,7 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
+import { useNaming } from "./useNaming";
 import { useSideRows, type SideHost } from "./useSideRows";
 import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
@@ -56,6 +57,7 @@ import { AroundThisApp } from "./AroundThisApp";
 import { useAskSession } from "./AskSession";
 import { outlineNow } from "../core/inStep";
 import { changeRequest, type HomeNote } from "../core/feedback";
+import { movedTo } from "../core/naming";
 import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
 import { failedWords } from "../core/app/failedWords";
 import { withAnswer } from "../core/app/planread";
@@ -70,7 +72,7 @@ import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from 
 import { partsOf } from "../core/app/changes";
 import { askedArrival } from "../core/draftCreate";
 import {
-  APP_NAME, addSeen, handoffId, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
+  APP_NAME, addSeen, handoffId, nameAppParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
@@ -235,7 +237,7 @@ export interface Host {
   /** Open another view of Builder in Mini, so a build here goes on. Absent outside Mini. */
   another?: (params: Record<string, unknown>) => void;
   /** Send an app package (base64) to Mini's own install review, the shell's, never one Builder draws. Absent outside Mini. */
-  install?: (name: string, base64: string) => void;
+  install?: (name: string, base64: string, how?: { naming: true }) => void;
   /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
   installed?: () => Promise<InstalledApp[]>;
   /** Publish › share with the organisation project. Absent outside one, and for viewers. */
@@ -1116,7 +1118,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const moveTurn = (dir: "undo" | "redo") => {
     const d = currentDraft.current;
     if (!d?.app) return;
-    update(withApp(d, (dir === "undo" ? undo : redo)(d.app)));
+    update(movedTo(d, (dir === "undo" ? undo : redo)(d.app)));
     setProblem(undefined);
   };
   const undoTurn = () => moveTurn("undo");
@@ -1124,7 +1126,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const goToTurn = (i: number) => {
     const d = currentDraft.current;
     if (!d?.app || running || !canGoTo(d.app, i)) return;
-    update(withApp(d, goTo(d.app, i)));
+    update(movedTo(d, goTo(d.app, i)));
     setProblem(undefined);
     setChangesAt(null);
   };
@@ -1166,7 +1168,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const versionTo = (i: number) => {
     const d = currentDraft.current;
     if (!d?.app || running) return;
-    if (canGoForwardTo(d.app, i)) { update(withApp(d, goForwardTo(d.app, i))); setProblem(undefined); setChangesAt(null); return; }
+    if (canGoForwardTo(d.app, i)) { update(movedTo(d, goForwardTo(d.app, i))); setProblem(undefined); setChangesAt(null); return; }
     goToTurn(i);
   };
   /**
@@ -1311,7 +1313,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const named = Boolean(draft.name.trim() || draft.app?.header.name || running?.steps?.plan?.name);
   const toStart = () => { setWorking(false); setAtStart(true); };
   seen.current = useSideRows(host.side, host.store, {
-    ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: named ? activeTitle : (running?.ask.trim().split("\n")[0] || activeTitle), building: Boolean(running), asks: Boolean(running?.approval || running?.uses),
+    ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: named ? activeTitle : (running?.ask.trim().split("\n")[0] || activeTitle), ...(draft.app ? { mark: markOf(draft) } : {}), building: Boolean(running), asks: Boolean(running?.approval || running?.uses),
     apps, open: (id) => { void openApp(id); }, start: () => { if (host.model) toStart(); },
   });
   // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
@@ -1322,6 +1324,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   onParams.current = async (params: unknown) => {
     // The view another Builder that is building asked for (ui/useSideRows.ts): Start, with nothing made until the person asks.
     if (startParam(params)) { if (host.model && !runCtl.current) toStart(); return; }
+    // Mini's own menu for an installed app: Name and icon. An app that is not kept here has nothing to change it with.
+    const asked = nameAppParam(params);
+    if (asked) {
+      if (runCtl.current && host.another) { host.another({ nameApp: asked }); return; }
+      // The dialog is drawn over Start and over an open app; from anywhere else in the studio, Start comes first.
+      if (host.model && !atStart && !working) setAtStart(true);
+      if (await naming.openInstalled(asked)) return;
+      if (host.model) { setWorking(false); setAtStart(true); }
+      setAppsNotice("That app isn't kept in this Builder, so its name and icon can't be changed here.");
+      return;
+    }
     const project = projectParam(params);
     if (project) {
       const back = backArrived(params, trailLabNow.current);
@@ -1496,13 +1509,20 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!sent.ok) leaving?.cancel();
     if (sent.ok) boardInStep.sent(d.projectId, outlineNow(summary), to, trailLab ? screenOf(summary) : null);
   };
-  const renameApp = async (id: string, name: string) => {
-    setAppsNotice(undefined);
-    const open = currentDraft.current;
-    if (open?.projectId === id) update({ ...open, name });
-    try { await host.store.rename(id, name); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be renamed."); }
-    refreshApps();
-  };
+  // Name and icon (ui/useNaming.tsx): one dialog for the open app, an app on Start and an app the person pointed at in Mini.
+  const naming = useNaming({
+    current: () => currentDraft.current,
+    load: (id) => host.store.project(id),
+    projects: () => host.store.projects(),
+    keep: async (d) => {
+      if (currentDraft.current && currentDraft.current.projectId === d.projectId) { update(d); save(); setProblem(undefined); }
+      else await keepElsewhere(d);
+      refreshApps();
+    },
+    keepSent: async (d) => { await keepPublished(d); refreshApps(); },
+    ...(host.installed ? { installed: host.installed } : {}),
+    ...(host.install ? { install: host.install } : {}),
+  }, Boolean(running));
   // Start › an app's More › Duplicate: a new app with the same app, history and look, under "<name> copy". The original stays as it is.
   const duplicateApp = async (id: string) => {
     setAppsNotice(undefined);
@@ -1696,10 +1716,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
-          onRenameApp={(id, name) => { void renameApp(id, name); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
+          onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
         <TrailArrive arrival={!arrival || arrival.from === "agent" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
+        {naming.view}
         {deleted && (
           <ToastStack label="Deleted app" center items={[{
             id: `deleted-${deleted.projectId ?? ""}`, icon: "trash", text: `Deleted ${deleted.name.trim() || "Untitled app"}`, duration: 8000,
@@ -1723,13 +1744,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const style = { "--bd-thread-w": `${threadWidth}px` };
     return (
       <div class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={style} {...(narrow ? { "data-side": side } : {})}>
-        <Header name={activeTitle} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
+        <Header name={activeTitle} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop, send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
-            install={host.install} installed={host.installed} share={host.share} onFix={send}
+            install={host.install} installed={host.installed} share={host.share} onFix={send} onName={() => { void naming.open(); }}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
         {togetherLab && madeBy && madeBy.project === draft.projectId && <MadeTogether names={madeBy.names} />}
@@ -1853,7 +1874,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
-          <AppDetails name={activeTitle} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce}
+          <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce}
             onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
             onDownload={async () => {
               const d = currentDraft.current;
@@ -1863,6 +1884,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             }}
             onClose={() => setAboutOpen(false)} />
         )}
+        {naming.view}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />
       </div>
