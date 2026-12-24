@@ -26,6 +26,19 @@ it("only its own read asks for the day; a widget's read, a pinned button and the
   expect(calls).toEqual([{ action: DAY, input: { from: "2026-01-15" } }]);
 });
 
+it("keeps the person's working hours to its own card in the same way", async () => {
+  const HOURS = "schedule.hours.read.v1", h = host();
+  here = [{ id: HOURS, sideEffect: "none" }];
+  await expect(h.invokeRead(HOURS, {})).rejects.toMatchObject({ code: "forbidden" });
+  await expect(h.invokePerson(HOURS, {})).rejects.toMatchObject({ code: "forbidden" });
+  expect(await h.actions()).toEqual([]);
+  expect(calls).toEqual([]);
+  await h.readHours?.({ from: "2026-01-15" });
+  expect(calls).toEqual([{ action: HOURS, input: { from: "2026-01-15" } }]);
+  here = [];
+  expect(await h.readHours?.({})).toBeNull();
+});
+
 it("does not ask a Schedule that has no such action", async () => {
   here = [{ id: "schedule.events.list.v1", sideEffect: "none" }];
   expect(await host().readDay?.({})).toBeNull();
