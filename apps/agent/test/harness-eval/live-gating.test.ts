@@ -57,6 +57,13 @@ describe("live eval opt-in", () => {
     expect(r.report).toBeUndefined();
   }, 90_000);
 
+  it("keeps the task score with a real model off in the same way", async () => {
+    const r = await runLive({ ANTHROPIC_API_KEY: "fake-key", HARNESS_EVAL_BACKEND: "anthropic", HARNESS_EVAL_BUDGET_TOKENS: "10000" }, false, "test/harness-eval/tasks/live.test.ts");
+    expect(r.stdout).toMatchObject({ numPassedTests: 0, numFailedTests: 0 });
+    expect(r.stdout.numPendingTests).toBeGreaterThan(0);
+    expect(r.marker).toBeUndefined();
+  }, 90_000);
+
   it("skips when no backend is approved, even with an API key present", async () => {
     const r = await runLive({ HARNESS_EVAL_LIVE: "1", ANTHROPIC_API_KEY: "fake-key", HARNESS_EVAL_BUDGET_TOKENS: "10000" });
     expect(r.stdout).toMatchObject({ numPassedTests: 0, numFailedTests: 0 });
