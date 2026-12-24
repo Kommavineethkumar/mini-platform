@@ -158,7 +158,9 @@ export function bootFit(win: Window, cfg: { channel: string; phone: boolean; min
       const taps = doc.querySelectorAll("button, a[href], [role=button], input[type=button], input[type=submit], select");
       taps.forEach((t) => {
         const r = t.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0 && r.height < cfg.minTap) small++;
+        if (!(r.width > 0 && r.height > 0 && r.height < cfg.minTap)) return;
+        const visibility = win.getComputedStyle(t).visibility;
+        if (visibility !== "hidden" && visibility !== "collapse") small++;
       });
     }
     mark(over > 1 ? worst : null);
