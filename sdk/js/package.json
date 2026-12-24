@@ -101,6 +101,10 @@
       "types": "./src/shortcut.ts",
       "default": "./src/shortcut.ts"
     },
+    "./write-down": {
+      "types": "./src/writeDown.ts",
+      "default": "./src/writeDown.ts"
+    },
     "./voice-session": {
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
@@ -155,9 +159,21 @@
       "types": "./src/accessTaken.ts",
       "default": "./src/accessTaken.ts"
     },
+    "./recipe-offer": {
+      "types": "./src/recipeOffer.ts",
+      "default": "./src/recipeOffer.ts"
+    },
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
+    },
+    "./source": {
+      "types": "./src/source.ts",
+      "default": "./src/source.ts"
+    },
+    "./taskLink": {
+      "types": "./src/taskLink.ts",
+      "default": "./src/taskLink.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

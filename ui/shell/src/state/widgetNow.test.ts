@@ -45,6 +45,19 @@ describe("what matters now", () => {
     expect(now(quiet, w("hour", { kind: "list", value: 43, subtitle: "min left", items: [{ title: "Write" }] }))).toEqual({ id: "hour", why: "43 min left" });
   });
 
+  it("goes by the end a widget gave, to the second in the last minute, and reads its words only without one", () => {
+    const at = (min: number, o: Partial<WidgetData> = {}) => focus("12 min left", { endsAt: NOW + min * MIN, ...o });
+    expect(now(quiet, at(7))).toEqual({ id: "focus", why: "7 min left" });
+    expect(now(quiet, at(0.5))).toEqual({ id: "focus", why: "30 sec left" });
+    expect(now(quiet, at(-1))).toEqual({ id: "quiet" });
+    expect(now(quiet, at(6 * 60))).toEqual({ id: "quiet" });
+    const next = (min: number) => w("next", { kind: "list", value: 40, subtitle: "min to go", endsAt: NOW + min * MIN, items: [{ title: "Write" }] });
+    expect(now(quiet, late, next(9))).toEqual({ id: "next", why: "Starts in 9 min" });
+    expect(now(quiet, next(40))).toEqual({ id: "quiet" });
+    // On now, with what is next in its glance: the figure says which of the two the end is.
+    expect(now(quiet, w("on", { kind: "timeline", value: 20, subtitle: "min left", items: [], endsAt: NOW + 18 * MIN, glance: { text: "Next in 40 min" } }))?.why).toBe("18 min left");
+  });
+
   it("takes an event within 15 minutes, before or after it starts, and never a log of what is over", () => {
     expect(now(quiet, agenda(15))?.why).toBe("Starts in 15 min");
     expect(now(quiet, agenda(16))).toEqual({ id: "quiet" });

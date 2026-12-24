@@ -391,13 +391,10 @@ export default defineWorker<Actions>({
       const words = !decks.length ? "No cards yet. Make your first deck in Flashcards." : next ? `Nothing to review now. ${capital(next)}.` : "Nothing to review now.";
       return { kind: "empty", title: "Flashcards", empty: { text: words }, glance: { text: "Nothing to review", icon: "check" } };
     }
-    const ready = counted(rows.reduce((n, d) => n + d.ready, 0), "card");
-    // A card draws how many rows there are, large, with `subtitle` after it: "3" and "decks, 12 cards".
+    const count = rows.reduce((n, d) => n + d.ready, 0), ready = counted(count, "card");
     return {
-      kind: "list", title: "Flashcards", subtitle: `${rows.length === 1 ? "deck" : "decks"}, ${ready}`, glance: { text: ready, icon: "layers" },
+      kind: "list", title: "Flashcards", value: count, unit: count === 1 ? "card" : "cards", glance: { text: ready, icon: "layers" },
       items: rows.slice(0, 20).map((d) => ({ id: d.id, title: d.name, badge: String(d.ready), icon: "layers", open: { app: APP, view: "main", params: { review: true, deck: d.id } } })),
-      // The whole count, so a card says "+3 more" for the decks it has no room for.
-      value: rows.length,
       footer: { text: `Review ${ready}`, open: { app: APP, view: "main", params: { review: true } } },
     };
   },

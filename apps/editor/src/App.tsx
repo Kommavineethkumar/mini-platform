@@ -433,7 +433,8 @@ export function App() {
       if (problem) next.set(path, problem); else next.delete(path);
       return next;
     });
-  }), []);
+  }, (cb) => mini.onResync?.(cb)), []);
+  useEffect(() => () => store.stop(), [store]);
   const saver = useMemo(() => new DraftSaver(store), [store]);
   const flights = useMemo(() => new Flights(), []);
   const openTabs = useMemo(() => new SessionStore(mini.kv, browserStorage()), []);
@@ -518,6 +519,7 @@ export function App() {
       setSel((old) => (s ? (old && old.from === s.startLine && old.to === s.endLine ? old : { from: s.startLine, to: s.endLine }) : (old === null ? old : null)));
       gridLink.changed();
     },
+    label: () => { const p = activeRef.current; return p ? `Contents of ${tabsRef.current.find((t) => t.path === p)?.name ?? p}` : ""; },
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
     onFormat: () => { formatDocument(); },
@@ -2741,7 +2743,7 @@ export function App() {
             <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={setSelectedDir} marks={commits.marks} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
+          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={setSelectedDir} marks={commits.marks} keep={rowAfter.current} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
         </aside>
       )}
 

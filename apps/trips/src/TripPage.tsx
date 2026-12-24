@@ -93,7 +93,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       desk.tell(`Duplicated: ${r.trip.name}`, r.undo, r.trip.dates ?? "Without dates");
     }} />}
     {open === "share" && sharing && <ShareTrip trip={trip} bookings={data.bookings} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Shared with ${sharing.place}: ${trip.name}`); }} />}
-    {open === "stop" && sharing && <StopSharing trip={trip} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Yours alone again: ${trip.name}`); }} />}
+    {open === "stop" && sharing && <StopSharing trip={trip} suggested={!!data.dates?.length} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Yours alone again: ${trip.name}`); }} />}
     {open === "save" && <SaveList trip={trip} count={packing.total} onClose={() => setOpen(null)} onSave={async (name) => {
       const r = await trips.call("trips.packing.save.v1", { trip: trip.id, name });
       setOpen(null);

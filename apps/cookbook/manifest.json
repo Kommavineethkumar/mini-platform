@@ -44,7 +44,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open that note in Notes when you press it"
+      "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
     }
   ],
   "provides": [
