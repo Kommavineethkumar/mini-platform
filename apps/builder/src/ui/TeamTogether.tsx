@@ -59,7 +59,7 @@ export function TogetherButtons({ name, together, keeps }: { name: string; toget
   };
   return (
     <>
-      {keeps && live && live.canWrite() && live.count() > 0 && <Button kind="ghost" size="sm" onClick={() => setAsking(true)}>Clear…</Button>}
+      {keeps && live?.canWrite() && live.count() > 0 && <Button kind="ghost" size="sm" onClick={() => setAsking(true)}>Clear…</Button>}
       {!over && <Button size="sm" icon="users" pressed={Boolean(live)} disabled={opening} title={keeps ? "Everyone who tries it this way sees what the others add and which part they select. Starts the app again." : "Everyone who tries it this way sees which part the others select."} onClick={live ? stop : start}>Try it together</Button>}
       {asking && live && (
         <Dialog title="Clear what was added?" alert width={420} onClose={() => setAsking(false)} sub={`Everything that you and your team added to ${name} while trying it goes, for everyone. The app itself stays as it is.`}
