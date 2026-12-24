@@ -10,12 +10,13 @@ import { nextRow, summaryText, type ChoreRow } from "./core";
 import { DeletedDialog } from "./DeletedDialog";
 import { EntryDialog } from "./EntryDialog";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
+import { PutOffDialog } from "./PutOffDialog";
 import { doneWhen, lastText, thanksForMe, turnText, type SharedChore, type SharedDone } from "./shared";
 import { SharedPage } from "./SharedPage";
 import { useWide } from "./useChores";
 import type { Shared } from "./useShared";
 
-type Open = { kind: "add" } | { kind: "edit"; id: string } | { kind: "done-on"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" };
+type Open = { kind: "add" } | { kind: "edit"; id: string } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" };
 
 /** What the row says of a shared chore: who did it last, whose turn it is, and what the others said. */
 export function listed(c: SharedChore, me: string, today: string): ListedChore {
@@ -26,6 +27,7 @@ export function listed(c: SharedChore, me: string, today: string): ListedChore {
 export function SharedChores({ shared, today, switcher, wanted, onWanted }: { shared: Shared; today: string; switcher: ComponentChildren; wanted: string | null; onWanted: () => void }) {
   const wide = useWide();
   const [openId, setOpenId] = useState<string | null>(null);
+  const [added, setAdded] = useState("");
   const [dialog, setDialog] = useState<Open | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
@@ -64,7 +66,7 @@ export function SharedChores({ shared, today, switcher, wanted, onWanted }: { sh
     hold(row.id);
     const c = find(row.id);
     if (!c || what === "pause" || what === "share") return;
-    if (what === "done-on" || what === "edit") { setDialog({ kind: what, id: row.id }); return; }
+    if (what === "done-on" || what === "put-off" || what === "edit") { setDialog({ kind: what, id: row.id }); return; }
     void attempt(async () => {
       if (what === "delete") {
         const back = await shared.takeOff(c);
@@ -72,13 +74,14 @@ export function SharedChores({ shared, today, switcher, wanted, onWanted }: { sh
         say(`Taken off the shared list: ${row.name}`, undefined, back);
         return;
       }
+      if (what === "not-today") { say(`Not done today: ${row.name}`, undefined, await shared.changeDone(c, today, null)); return; }
       const back = await shared.putOff(c, what === "put-back" ? null : what);
       say(what === "put-back" ? `Back on its usual day: ${row.name}` : `Put off for everyone: ${row.name}`, undefined, back);
     });
   }
   /** Runs a dialog's change, then closes it; a problem stays in the dialog. */
   const save = async (text: string, work: Promise<() => Promise<void>>) => { const back = await work; setDialog(null); say(text, undefined, back); };
-  async function add(v: FormValues) { const r = await shared.add(v); setDialog(null); say(`Added: ${r.name}`, `Everyone in ${shared.place} sees it.`, r.back); }
+  async function add(v: FormValues) { const r = await shared.add(v); setDialog(null); setAdded(r.id); say(`Added: ${r.name}`, `Everyone in ${shared.place} sees it.`, r.back); }
   const tell = (text: string, work: () => Promise<() => Promise<void>>) => void attempt(async () => { const back = await work(); say(text, undefined, back); });
 
   const at = dialog && "id" in dialog ? find(dialog.id) : undefined;
@@ -89,6 +92,7 @@ export function SharedChores({ shared, today, switcher, wanted, onWanted }: { sh
     : !at ? null
     : dialog.kind === "edit" ? <ChoreForm row={at.row} sub={`Changes it for everyone in ${shared.place}.`} places={places} today={today} onSave={(v) => save(`Saved: ${v.name.trim()}`, shared.edit(at, v))} onClose={shut} />
     : dialog.kind === "done-on" ? <EntryDialog name={at.chore.name} today={today} onSave={(day, note) => save(`Marked done: ${at.chore.name}`, shared.done(at, day, note))} onClose={shut} />
+    : dialog.kind === "put-off" ? <PutOffDialog row={at.row} today={today} onSave={(to) => save(`Put off for everyone: ${at.chore.name}`, shared.putOff(at, { to }))} onClose={shut} />
     : dialog.kind !== "entry" ? null
     : <EntryDialog name={at.chore.name} entry={{ date: dialog.entry.day, ...(dialog.entry.note ? { note: dialog.entry.note } : {}) }} today={today}
         onSave={(day, note) => save(`Entry changed: ${at.chore.name}`, shared.changeDone(at, dialog.entry.day, { day, note }))}
@@ -100,7 +104,7 @@ export function SharedChores({ shared, today, switcher, wanted, onWanted }: { sh
   const page = open && <SharedPage key={open.chore.id} c={open} shared={shared} today={today} onDone={() => done(listed(open, me.id, today))} onDoneOn={() => setDialog({ kind: "done-on", id: open.chore.id })} onMenu={openMenu} onEntry={(entry) => setDialog({ kind: "entry", id: open.chore.id, entry })} onTell={tell} />;
   return (
     <Frame wide={wide} view={list ? (rows.length ? "list" : "empty") : undefined} open={open?.chore} page={page} onClose={() => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); }} rest={<>
-      {menu && <ChoreMenu at={menu} today={today} shared onAsk={ask} onClose={() => setMenu(null)} />}
+      {menu && <ChoreMenu at={menu} today={today} doneToday={!!find(menu.row.id)?.history.some((h) => h.mine && h.day === today)} shared onAsk={ask} onClose={() => setMenu(null)} />}
       {more && <Popover x={more.x} y={more.y} width={230} label="More" onClose={() => setMore(null)}><MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "gone" }); }}>Taken off the list</MenuItem></Popover>}
       {dialogs}
       {stack}
@@ -121,7 +125,7 @@ export function SharedChores({ shared, today, switcher, wanted, onWanted }: { sh
               {mayWrite && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add chore</Button>}
               {mayWrite && shared.gone.length > 0 && <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 230, y: r.bottom + 4 }); }} />}
             </Summary>
-            <FilteredList rows={rows} places={places} above={due ? "" : after} held={held} openId={wide ? openId : null} look={!mayWrite} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={() => {}} onMenu={openMenu} />
+            <FilteredList rows={rows} added={added} places={places} above={due ? "" : after} held={held} openId={wide ? openId : null} look={!mayWrite} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={() => {}} onMenu={openMenu} />
           </>}
         </>}
     </Frame>

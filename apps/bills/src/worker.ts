@@ -7,6 +7,7 @@ import {
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
+import { paymentsText } from "./forNote";
 import { upcomingScreen, upcomingWidget } from "./glances";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
@@ -14,7 +15,7 @@ import { add, averageText, type BillOut, billOut, type BillPage, billPage, type 
 import { remind } from "./remind";
 import { readCopies } from "./teamCopy";
 import { entryProblem, ROOM, type Value, waiting } from "./teamSubs";
-import { follow, putThere, readSpent, SPENT, type SpendingState, stateOf, takeOut, writeDue } from "./spending";
+import { follow, putThere, readSpent, SPENT, type SpendingState, stateOf, takeAway, takeOut, writeDue, written } from "./spending";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -24,7 +25,7 @@ interface Which { id?: string; name?: string }
 interface UpcomingPayment { id: string; name: string; date: string; when: string; amount: number; estimated: boolean; waiting: boolean }
 
 export type Actions = {
-  "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[] } };
+  "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[]; count: number; text: string } };
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
   "bills.year.v1": { input: Record<string, never>; output: { currency: string; months: MonthOut[] } };
@@ -34,7 +35,7 @@ export type Actions = {
   "bills.keep.v1": { input: Which; output: Changed };
   "bills.cancel.v1": { input: Which; output: Changed };
   "bills.resume.v1": { input: Which; output: Changed };
-  "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; undo: Undo } };
+  "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
   "bills.restore.v1": { input: { id: string; change?: number }; output: { id: string; name: string; message: string; spending?: string } };
   "bills.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut } };
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
@@ -121,7 +122,8 @@ export default defineWorker<Actions>({
       return [...waiting, ...paymentsIn(b, day, until).filter((p) => !dates.has(p.date) && !b.log[p.date]?.paid)]
         .map((p) => ({ id: b.id, name: b.name, date: p.date, when: p.date < day ? `was due ${dateText(p.date, day)}` : whenText(p.date, day), amount: toDecimal(p.amount, cash), estimated: p.estimated, waiting: dates.has(p.date) }));
     }).sort((a, b) => compareDays(a.date, b.date) || a.name.localeCompare(b.name));
-    return { today: day, until, summary: `${toComeText(all, sayIn(cash))}.`, currency: cash.code, total: add(payments.map((p) => p.amount), cash), estimated: payments.some((p) => p.estimated), payments, decisions: all.decisions };
+    const total = add(payments.map((p) => p.amount), cash), { decisions } = all;
+    return { today: day, until, summary: `${toComeText(all, sayIn(cash))}.`, currency: cash.code, total, estimated: payments.some((p) => p.estimated), payments, decisions, count: payments.length + decisions.length, text: paymentsText(payments, total, decisions, sayIn(cash)) };
   },
 
   async "bills.list.v1"(_input, ctx) {
@@ -191,6 +193,8 @@ export default defineWorker<Actions>({
 
   async "bills.delete.v1"(input, ctx) {
     const day = today(), id = await idOf(ctx, input), key = KEY + id;
+    // They are what was spent, with or without the bill.
+    const left = (await written(ctx, id)).length ? { spending: "What is in Spending stays there." } : {};
     for (let i = 0; i < TRIES; i++) {
       const [seen, old, kept] = await Promise.all([
         values(ctx, [BOOK, key]), ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: WAS, limit: 2000 }), ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: KEY }),
@@ -200,7 +204,7 @@ export default defineWorker<Actions>({
       const was: Was = { v: 1, after: b.rev + 1, on: day, bill: b };
       // What was deleted long ago can go for good now.
       const stale = old.entries.filter((e) => e.key !== WAS + id && !kept.keys.includes(KEY + e.key.slice(WAS.length)) && !(isObj(e.value) && isDay(e.value.on) && daysBetween(e.value.on, day) <= GONE_DAYS)).map((e) => e.key);
-      if (await swap(ctx, seen, [key], { [WAS + id]: was }, [key, ...stale.slice(0, 100).flatMap((k) => [k, SPENT + k.slice(WAS.length)])])) return { id, name: b.name, message: `Deleted ${b.name}.`, undo: undoOf(id, was.after)(`Bring back “${b.name}”`) };
+      if (await swap(ctx, seen, [key], { [WAS + id]: was }, [key, ...stale.slice(0, 100).flatMap((k) => [k, SPENT + k.slice(WAS.length)])])) return { id, name: b.name, ...left, message: said(`Deleted ${b.name}.`, left), undo: undoOf(id, was.after)(`Bring back “${b.name}”`) };
     }
     throw elsewhere();
   },
@@ -212,9 +216,9 @@ export default defineWorker<Actions>({
     if (!isObj(was) || typeof was.after !== "number") throw problem("There is no change left to take back for this bill.", "not_found");
     if ((input.change !== undefined && input.change !== was.after) || (now && now.rev !== was.after)) throw problem("This bill was changed again since. Open it to put it right.", "conflict");
     const before = readBill(was.bill, cash);
-    const done = before ? await swap(ctx, seen, [key, WAS + id], { [key]: { ...before, rev: was.after + 1 } }, [WAS + id]) : await swap(ctx, seen, [key, WAS + id], {}, [key, WAS + id, SPENT + id]);
+    const there = before ? [] : await written(ctx, id), done = before ? await swap(ctx, seen, [key, WAS + id], { [key]: { ...before, rev: was.after + 1 } }, [WAS + id]) : await swap(ctx, seen, [key, WAS + id], {}, [key, WAS + id, SPENT + id]);
     if (!done) throw elsewhere();
-    const name = before?.name ?? now?.name ?? "The bill", more = before ? await followed(ctx, before, cash) : {};
+    const name = before?.name ?? now?.name ?? "The bill", gone = await takeAway(ctx, id, there), more = before ? await followed(ctx, before, cash) : gone ? { spending: gone } : {};
     return { id, name, ...more, message: said(before ? `${name} is as it was before.` : `${name} is removed again.`, more) };
   },
 

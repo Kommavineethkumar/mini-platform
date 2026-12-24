@@ -108,6 +108,11 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .more-fields { gap: var(--sp-3); }
 .pair { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .pair > * { flex: 1 1 8em; min-width: 0; }
+.amount { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+.amount > .muted { line-height: var(--field-h); }
+.deleted { margin-inline: calc(-1 * var(--sp-3)); }
+.deleted p { margin: 0; padding-inline: var(--sp-3); }
+.deleted .mini-lr-actions { opacity: 1; }
 
 /* ------------------------------------------------------------ kept together */
 .with { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }

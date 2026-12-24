@@ -165,7 +165,7 @@ describe("watching a page", () => {
     const now = await fire({ url: "https://a.example" }, []);
     expect(now.sent[1]?.input).toEqual({ url: "https://a.example", tabId: "t1" });
     expect(now.sent[2]).toEqual({ action: "platform.notify.v1", input: { text: "a.example changed since the last check." } });
-    expect(now.rec.summary).toBe("Page changed.");
+    expect(now.rec.summary).toBe("a.example changed since the last check.");
     expect(now.toasts).toHaveLength(0);
     const same = await fire({ url: "https://a.example" }, [], NONE);
     expect([same.rec.summary, same.sent.length, same.toasts.length]).toEqual(["Page unchanged.", 2, 0]);
@@ -174,7 +174,7 @@ describe("watching a page", () => {
     const old = await fire({ url: "https://a.example", watchId: "news" }, ["browser.navigate.v1", "browser.page.compare.v1"]);
     expect(old.sent[1]?.input).toEqual({ url: "https://a.example", tabId: "t1", watchId: "news" });
     expect(old.sent).toHaveLength(2);
-    expect(old.rec).toMatchObject({ status: "ok", summary: "Page changed." });
+    expect(old.rec).toMatchObject({ status: "ok", summary: "a.example changed since the last check." });
     expect(old.toasts).toHaveLength(1);
   });
 });
