@@ -45,6 +45,7 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
+import { useSideRows, type SideHost } from "./useSideRows";
 import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
 import { useBoardInStep } from "./BoardInStep";
@@ -64,7 +65,7 @@ import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 import { partsOf } from "../core/app/changes";
 import {
-  APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
+  APP_NAME, addSeen, handoffId, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
@@ -216,6 +217,10 @@ export interface Host {
   model?: HostModel | null;
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
+  /** Your apps in Mini's sidebar (ui/useSideRows.ts). Absent outside Mini. */
+  side?: SideHost;
+  /** Open another view of Builder in Mini, so a build here goes on. Absent outside Mini. */
+  another?: (params: Record<string, unknown>) => void;
   /** Send an app package (base64) to Mini's own install review, the shell's, never one Builder draws. Absent outside Mini. */
   install?: (name: string, base64: string) => void;
   /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
@@ -509,6 +514,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     fsSeq.current += 1;
     setFsState((s) => (s === "standalone" ? s : "taken"));
   }, []);
+  /** This view is on screen again (ui/useSideRows.ts). */
+  const seen = useRef<() => void>(() => {});
   const recheckFolder = useCallback((onlyIfReady: boolean) => {
     const seq = ++fsSeq.current;
     const probe = host.probeFs?.() ?? Promise.resolve<FsState>(host.fs ? "ready" : "denied");
@@ -532,7 +539,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (cameBack(prev, c, FOLDER_CAP)) recheckFolder(false);
     });
     // Allowed again some way that sends no word (the lab off): looked at again only when Builder is shown and it is taken.
-    const offShown = host.onShown?.(() => { if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
+    const offShown = host.onShown?.(() => { seen.current(); if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
     return () => { offAccess?.(); offShown?.(); };
   }, [host, takeFolder, recheckFolder]);
   const openLibrary = useMemo(() => (host.openView ? () => host.openView?.(libraryTarget()) : undefined), [host]);
@@ -1133,6 +1140,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
     if (to === "send") return;
+    // A build goes on where it is: a new app starts in another view of Builder.
+    if (to === "start" && runCtl.current && host.another) { host.another({ start: true }); return; }
     setWorking(false);
     if (to === "start") setAtStart(true);
     else setPane(to);
@@ -1195,16 +1204,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
     }
   };
+  // Two first builds at once would both be "New app": until one has its name, its row says what was asked for.
+  const named = Boolean(draft.name.trim() || draft.app?.header.name || running?.steps?.plan?.name);
+  const toStart = () => { setWorking(false); setAtStart(true); };
+  seen.current = useSideRows(host.side, host.store, {
+    ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: named ? activeTitle : (running?.ask.trim().split("\n")[0] || activeTitle), building: Boolean(running), asks: Boolean(running?.approval || running?.uses),
+    apps, open: (id) => { void openApp(id); }, start: () => { if (host.model) toStart(); },
+  });
   // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
   // and a note of where they came from; nothing is made until the person presses Make it. `{ project }` opens one of the
   // person's apps (the way back from a board or a session it was sent to). A hand-off is offered once: its id is kept.
   const onParams = useRef<(params: unknown) => Promise<void>>(async () => {});
   const handedIn = useRef(new Set<string>());
   onParams.current = async (params: unknown) => {
+    // The view another Builder that is building asked for (ui/useSideRows.ts): Start, with nothing made until the person asks.
+    if (startParam(params)) { if (host.model && !runCtl.current) toStart(); return; }
     const project = projectParam(params);
     if (project) {
       const back = backArrived(params, trailLabNow.current);
       if (currentDraft.current?.projectId === project && !atStart) { setBackArrival(back); return; }
+      if (runCtl.current && host.another) { host.another({ project }); return; }
       await openApp(project);
       // Not opened (deleted since, or not on this device): Start says so under Your apps.
       if (currentDraft.current?.projectId !== project && host.model) { setWorking(false); setAtStart(true); return; }

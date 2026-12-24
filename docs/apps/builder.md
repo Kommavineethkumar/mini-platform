@@ -39,6 +39,10 @@ change runs.
 Under 720 px the screen shows the app or the chat, with the box under either. It turns to the chat by itself when only the person
 can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
 
+## Several apps at once
+
+Every kept app has a row under Builder in Mini's sidebar (`src/core/sideRows.ts`, `src/ui/useSideRows.ts`). A press opens it, and the plus on Builder's row starts a new one. While an app is being built, another app or a new one opens in a second Builder view and the build goes on behind it; its row says "Building", then shows a dot when it was finished out of sight or needs an answer. Closing Builder from the sidebar ends its builds. See `docs/design/open-apps.md`.
+
 ## Hand-offs with Canvas and Creative
 
 The same words and icons name each destination in Canvas, Creative and Builder
