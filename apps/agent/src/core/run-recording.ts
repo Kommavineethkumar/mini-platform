@@ -247,7 +247,7 @@ async function recordOne(run: Run, src: RecordingSource, history: readonly Model
     turns.push({ text: t.text, uses, ...(sent?.type === "notice" && sent.sentBack ? { sentOn: { by: sent.sentBack.by, said: sent.sentBack.said } } : {}), ...(call?.tokens ? { usage: call.tokens } : {}), ...(call?.endedAt ? { ms: call.endedAt - call.startedAt } : {}) });
   }
   if (turns.some((t) => t.uses.some((u) => !u.result && u.name === FIND_TOOLS))) gaps.add("Of the tools it could look for, only the ones it used are there.");
-  // Since the settings are kept, what sends it on is either in the file (`then`) or the loop's own doing, which it does again.
+  // Since the settings are kept, what sends it on is either in the file (`sentOn`) or the loop's own doing, which it does again.
   if (!run.ranWith && turns.some((t, i) => i < turns.length - 1 && !t.uses.length && t.text.trim())) gaps.add(SENT_BACK);
   if (turns.filter((t) => t.sentOn?.by === "goal").length > 3) gaps.add("Its goal kept it going more often than a replay does.");
   const at = new Map(said.map((t, i) => [t.step ?? (inChat ? calls[i]?.id : undefined), i + 1]));
