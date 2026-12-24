@@ -6,7 +6,7 @@ import { Button, Chip, ChipGroup, LinkButton, Pill, Segmented, SegBar, Stat } fr
 import * as api from "../portal";
 import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
-import { EmptyState, LoadingRows, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useChoice } from "../choice";
 import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
@@ -16,6 +16,8 @@ import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotic
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
 import { NewMark, useProjectNews } from "./SinceLooked";
+import { WriteUpProjects } from "./WriteUp";
+import { toWrite } from "../portfolioDigest";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
 import { Panel, Rows } from "../moves";
 
@@ -49,6 +51,8 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const org = bare(s.org.id);
   const today = isoDay();
   const [importing, setImporting] = useState(false);
+  const headEnd = useRef<HTMLDivElement>(null);
+  const [writeFrom, setWriteFrom] = useState<Element | null>(null);
   const wsKey = JSON.stringify(s.org.workspaces.map(w => [w.id, w.projects.map(p => p.id).sort()]));
   const detailsRoster = useRef(wsKey);
   const summariesRoster = useRef(wsKey);
@@ -62,16 +66,17 @@ function ScopedProjects({ session: s }: { session: Session }) {
     const read = () => Promise.all(s.org.workspaces.map(w => api.projects(bare(w.id)).catch(() => null)));
     const lists = await (changed ? api.withFreshPortalReads(read) : read());
     const available = lists.filter((list): list is Project[] => list !== null);
-    return { rows: new Map(available.flat().map(p => [bare(p.id), p])), partial: available.length !== lists.length };
+    return { rows: new Map(available.flat().map(p => [bare(p.id), p])), unread: s.org.workspaces.filter((_, i) => lists[i] === null).map(w => bare(w.id)) };
   }, [org, wsKey]);
   // Server rollups (migration 9). `undefined` from a portal without the route: the tasks are rolled up here instead.
   const summaries = useResource(async () => {
     const changed = summariesRoster.current !== wsKey;
     summariesRoster.current = wsKey;
-    const read = () => Promise.all(s.org.workspaces.map((w) => api.projectSummaries(bare(w.id)).catch(() => null)));
+    // A failed read is told apart from a portal without the route, which has nothing to be missing.
+    const read = () => Promise.all(s.org.workspaces.map((w) => api.projectSummaries(bare(w.id)).catch(() => undefined)));
     const lists = await (changed ? api.withFreshPortalReads(read) : read());
-    const got = lists.filter((l): l is ProjectSummary[] => l !== null);
-    return got.length ? summaryMap(got.flat()) : undefined;
+    const got = lists.filter((l): l is ProjectSummary[] => !!l);
+    return { rows: got.length ? summaryMap(got.flat()) : undefined, unread: s.org.workspaces.filter((_, i) => lists[i] === undefined).map((w) => bare(w.id)) };
   }, [org, wsKey], false, ["tasks", "tree"]);
 
   const [q, setQ] = useState("");
@@ -83,7 +88,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const [view, setView] = useChoice<View>("projects-view", VIEWS, "cards", s.nav.params.view === "roadmap" ? "roadmap" : undefined);
   const [openKey, setOpenKey] = useState<{ key: string; tab?: string; milestone?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
 
-  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data }),
+  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data?.rows }),
     [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
   const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
   const counts = useMemo(() => scopeCounts(all, { q: typed, workspace: ws }), [all, typed, ws]);
@@ -96,12 +101,20 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const news = useProjectNews(all, tasks.data);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
   const missingTaskList = tasks.data === undefined;
-  const loadingCounts = missingTaskList && !tasks.error && summaries.data === undefined;
+  const loadingCounts = missingTaskList && !tasks.error && summaries.data?.rows === undefined;
   const unknownTotals = missingTaskList && (!all.length || all.some(r => r.countsFrom !== "server"));
   const reloadAll = () => Promise.all([tasks.reload(), extra.reload(), summaries.reload(), s.reloadMe()]).then(() => undefined);
   // Projects (and workspaces) this person lost sit in the list as "Removed" rows until they dismiss them (PTL-23).
   const notices = useAccessNotices();
   const lost = scope === "all" && !ws ? lostMatching(notices.list, typed) : [];
+  // Offered once every read has answered or failed: a note made before that would miss projects' dates without saying so.
+  const settled = [tasks, extra, summaries].every((r) => r.data !== undefined || !!r.error);
+  const writable = settled ? toWrite(rows, typed).length : 0;
+  const more = [
+    // The "More" menu has gone, and has given focus back to its button, before the next one opens in its place.
+    ...(writable ? [{ label: writable === 1 ? "Write up this project…" : "Write up these projects…", icon: "edit", onClick: () => { setTimeout(() => setWriteFrom(headEnd.current)); } }] : []),
+    ...(s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : []),
+  ];
   const inCards = view === "cards" && rows.length > 0;
   const live = rows.filter((r) => r.status !== "archived");
   const archived = rows.filter((r) => r.status === "archived");
@@ -112,8 +125,14 @@ function ScopedProjects({ session: s }: { session: Session }) {
   return (
     <Page>
       <PageHead title="Projects" sub={projectsLine(all.filter((r) => r.kind === "project").length)}
-        right={s.isAdmin ? <Button kind={all.length > 0 ? "primary" : undefined} icon="plus" onClick={() => s.go("adminws")}>New project</Button> : undefined}
-        more={s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : undefined} />
+        right={more.length > 0 && <div ref={headEnd} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          {s.isAdmin && <Button kind={all.length > 0 ? "primary" : undefined} icon="plus" onClick={() => s.go("adminws")}>New project</Button>}
+          <MoreMenu items={more} />
+        </div>} />
+      <WriteUpProjects from={writable ? writeFrom : null} onClose={() => setWriteFrom(null)} input={{
+        rows, filter: { scope, q: typed, workspace: s.org.workspaces.find((w) => ws && bare(w.id) === bare(ws))?.name }, manyWorkspaces,
+        tasks: tasks.data ?? null, stale: !!tasks.error, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
+      }} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
 
       <div class="portal-stats" aria-live="polite">
@@ -124,7 +143,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       </div>
 
       {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
-      {extra.data?.partial && <Note icon="warn">Some project details couldn’t be loaded. Project names and available details are still shown.{" "}
+      {!!extra.data?.unread.length && <Note icon="warn">Some project details couldn’t be loaded. Project names and available details are still shown.{" "}
         <Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>
       </Note>}
 

@@ -5,11 +5,13 @@ const id = (v: unknown): string | undefined => (typeof v === "string" && ID.test
 
 export interface Place { section: "messages" | "projects"; params: Record<string, string> }
 
-/** `{ section: "messages", conversation, message? }` or `{ section: "projects", project, milestone? }`; the section may be left out, as a link does. */
+/** `{ section: "messages", conversation, message? }` or `{ section: "projects", project?, milestone? }`; the section may be left out, as a link does. */
 export function placeOf(params: unknown): Place | undefined {
   const p = params && typeof params === "object" ? (params as { section?: unknown; conversation?: unknown; message?: unknown; project?: unknown; milestone?: unknown }) : {};
   const conversation = id(p.conversation), message = id(p.message), project = id(p.project), milestone = id(p.milestone);
   if (conversation && (p.section === undefined || p.section === "messages")) return { section: "messages", params: { conversation, ...(message ? { message } : {}) } };
   if (project && (p.section === undefined || p.section === "projects")) return { section: "projects", params: { project, ...(milestone ? { milestone } : {}) } };
+  // The way back of a note over several projects: the page itself.
+  if (p.section === "projects" && p.project === undefined && p.conversation === undefined) return { section: "projects", params: {} };
   return undefined;
 }
