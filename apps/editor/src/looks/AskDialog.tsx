@@ -10,7 +10,7 @@ import { basename } from "../paths";
 import { useLooksSnap } from "./ChangePane";
 import type { Looks } from "./desk";
 import "./looks.css";
-import { aboutPart, BASE_WORDS, type Base, type Choice, choiceFor, hashOf, LIMITS, partsOf, sharedWords, standsOn, tooMuch } from "./model";
+import { aboutPart, BASE_WORDS, type Base, type Choice, choiceFor, hashOf, LIMITS, nextChoice, partsOf, sharedWords, standsOn, tooMuch } from "./model";
 
 const MANY = 8, FEW_PARTS = 8, NONE: ReadonlySet<number> = new Set();
 
@@ -28,7 +28,7 @@ export function AskDialog({ looks, people: desk, path, rows, ready, none, from, 
   // The file may be read again while this is open. What was left out stays out, and what nobody has seen here is never shared by
   // itself. Worked out as it is drawn, not after, so that Share never has the lines of now with the choice of before.
   const choice = useRef<Choice | null>(null), [, draw] = useState(0);
-  if (parts.length && choice.current?.parts !== parts) choice.current = choiceFor(parts, choice.current);
+  if (parts.length && choice.current?.parts !== parts) choice.current = choice.current ? choiceFor(parts, choice.current) : nextChoice(parts, was, was && looks.leftOutOf(was)) ?? choiceFor(parts, null);
   const out: ReadonlySet<number> = (parts.length && choice.current?.out) || NONE, other = parts.length > 0 && !!choice.current?.other;
   const setOut = (next: ReadonlySet<number>) => { if (choice.current) choice.current = { ...choice.current, out: next }; draw((n) => n + 1); };
   // Edits that were saved since the last version are on neither side of "the saved file and your edits".
@@ -42,7 +42,7 @@ export function AskDialog({ looks, people: desk, path, rows, ready, none, from, 
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
   }, [members, snap.me]);
   const q = find.trim().toLowerCase(), shown = q ? people.filter((p) => p.name.toLowerCase().includes(q)) : people, twice = (n: string) => people.filter((p) => p.name === n).length > 1;
-  const ask = { path, parts: chosen, left: parts.length - chosen.length, words, to: [...picked].map(([id, n]) => ({ id, name: n })), from };
+  const ask = { path, parts: chosen, left: parts.length - chosen.length, out: parts.flatMap((p, i) => (out.has(i) ? [p.text] : [])), words, to: [...picked].map(([id, n]) => ({ id, name: n })), from };
   const too = useMemo(() => (chosen.length ? tooMuch(looks.valueOf(ask, was), many) : null), [parts, out, words, picked]);
   const same = useMemo(() => !!was && !was.closed && hashOf(chosen) === was.of, [parts, out]), secret = about.filter((x, i) => x.secret && !out.has(i));
   const stop = busy || !chosen.length || !!too || !snap.canWrite;
@@ -85,7 +85,7 @@ export function AskDialog({ looks, people: desk, path, rows, ready, none, from, 
           {shown.map((p) => <Checkbox key={p.id} checked={picked.has(p.id)} disabled={busy || (!picked.has(p.id) && picked.size >= LIMITS.people)} label={p.name} sub={twice(p.name) ? p.email : undefined} onChange={(on) => setPicked((s) => { const n = new Map(s); if (on) n.set(p.id, p.name); else n.delete(p.id); return n; })} />)}
           {q && !shown.length && <p class="ed-cm-formnote" role="status">Nobody here has that name.</p>}
           {members === "asking" && <p class="ed-cm-formnote" role="status">Finding the people here…</p>}
-          {members === "failed" && <p class="ed-cm-formnote" role="status">The people here could not be read. You can still ask everyone. <LinkButton size="inline" onClick={load}>Try again</LinkButton></p>}
+          {members === "failed" && <p class="ed-cm-formnote" role="status">The list of people comes from the Board, which can't be read right now. You can still ask everyone. <LinkButton size="inline" onClick={load}>Try again</LinkButton></p>}
           {members !== "asking" && (people.length > 0 || picked.size === 0) && <p class="ed-cm-formnote">{people.length ? "Choose nobody to ask everyone." : "Everyone is asked."}</p>}
         </fieldset>
         <p class="ed-cm-formnote">Nobody gets a message. It shows under Comments in the Editor, for teammates with Comments on a line turned on in Settings › Labs.</p>
