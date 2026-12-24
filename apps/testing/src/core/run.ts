@@ -22,7 +22,8 @@ export type Trouble = "refused" | "timeout" | "certificate" | "unknownSite" | "n
 
 /** How many bytes a base64 text stands for. */
 const b64Size = (s: string): number => Math.max(0, Math.floor((s.length * 3) / 4) - (s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0));
-const utf8Size = (s: string): number => { let n = 0; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c < 0xdc00 ? (i++, 4) : 3; } return n; };
+/** A pair of surrogates is four bytes: two for each half. */
+const utf8Size = (s: string): number => { let n = 0; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 2 : 3; } return n; };
 
 export function answerOf(a: WireAnswer, tookMs: number): Answer {
   return {
@@ -111,7 +112,7 @@ type Named = { id: string; name: string };
 export function summary(names: readonly Named[], outcomes: readonly Outcome[]): string {
   const passed = outcomes.filter((o) => o.state === "passed").length, bad = outcomes.filter((o) => o.state !== "passed"), n = outcomes.length;
   if (!n) return "Nothing was run.";
-  const head = bad.length ? `${passed} of ${n} passed.` : n === 1 ? "The one request passed." : `All ${n} passed.`;
+  const head = bad.length ? `${passed} of ${n} passed.` : n === 1 ? "The one request passed." : n === 2 ? "Both passed." : `All ${n} passed.`;
   const left = names.length - n, first = bad[0];
   const skipped = left > 0 ? ` ${left} not run.` : "";
   if (!first) return head + skipped;

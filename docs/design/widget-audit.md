@@ -32,12 +32,13 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `sysmon` | 2 | 2 | `summary`, `groups` | m l; s m | sidebar, topbar (summary), dashboard | private (default) | chart, list | Covered; the only app with `needs` before this change. |
 | `teamboard` | 2 | 2 | `due-soon`, `my-open` | s m l (m) | sidebar, dashboard; `my-open` menubar, dashboard | private (default) | list x2 | Covered. |
 | `terminal` | 1 | 1 | `sessions` | s m (s) | sidebar, dashboard | private (default) | list | Covered. Nothing else glanceable (history is opt-in and private). |
+| `testing` | new | **1** | `tests` | s m l (m) | sidebar, dashboard | private | list | Added with the app (2026-12-24). Each collection with how its last run went, the failing ones first; filled from the app's own kv `index`, `set:<id>` and `runs:<id>`. Names and pass or fail only: no address, answer or expected value is in it. An agent that calls the data action gets the empty state. |
 | `vault` | 0 | **1** | `status` | s m (s) | sidebar, dashboard, topbar | **secret** | metric | Filled, **glance only**: locked or unlocked and the number of items, as a `metric` with no `items` array, never a name, site or kind. Read from the vault's own `status` op, which is never asked per use, so a refresh raises no Credential request (CR `WG-VAULT1`, 2026-12-16). |
 | `voice` | 0 | **1** | `status` | s m (s) | sidebar, dashboard | public | list | Filled from Voice's own settings and kv `voice.target` (whether a bot answers, never which). |
 | `voice` (2) | | | `recent` | s m (m) | sidebar, dashboard | private | list | Filled from kv `voice.recent`: the last 5 transcripts that went to a bot (200 characters each, time, which bot), kept only while the setting "Keep my last 5 transcripts" is on, deleted when it is turned off and after the transcripts retention period (CR `WG-VOICE1`, 2026-12-16). |
 | `voice-island` | 0 | 0 | none | | | | | **Retired, none by design.** Replaced by Voice and Island (`RETIRED` in `tools/pack-apps.mjs`); it is not packed or listed. |
 
-Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
+Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16. The Tests app (2026-12-24) adds one more, `testing/tests`. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
 
 ## What the new widgets read, and what they cannot
 
@@ -54,6 +55,7 @@ Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: b
 | `vault/status` | `vault` | `vault/status`: only `locked` and the item count | `secret`: glance only; no list |
 | `editor/recent` | `storage.kv` | `editor.recent.v1:<workspace>` | paths `private: true` |
 | `voice/recent` | `storage.kv`, `actions.invoke` | `voice.recent`, and bot names from `agent.bots.list.v1` | rows `private: true`; the glance is a count |
+| `testing/tests` | `storage.kv` | `index`, `set:<id>`, `runs:<id>` (the last 20 runs as small facts) | rows `private: true`; the glance is a count of failing collections |
 | `voice/status` | `storage.kv` | `ctx.settings` and `voice.target` | public |
 
 Every `needs` is a subset of the app's own capabilities; no capability was added to any app. The Editor and Voice `recent` widgets (2026-12-16) also use capabilities those apps already declared.

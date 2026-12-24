@@ -27,7 +27,7 @@ export function Checks({ m, req, outcome, fresh, onFresh }: { m: Tests; req: Req
     <section class="ts-checks" aria-label="Checks">
       <header>
         <h2>Checks</h2>
-        {judged && req.checks.length > 0 && <span class="num ts-tally" data-tone={good === req.checks.length ? "ok" : "bad"}>{good === req.checks.length ? (good === 1 ? "It holds" : `All ${good} hold`) : req.checks.length === 1 ? "It does not hold" : `${req.checks.length - good} of ${req.checks.length} failed`}</span>}
+        {judged && req.checks.length > 0 && <span class="num ts-tally" data-tone={good === req.checks.length ? "ok" : "bad"}>{good === req.checks.length ? (good === 1 ? "It holds" : good === 2 ? "Both hold" : `All ${good} hold`) : req.checks.length === 1 ? "It does not hold" : `${req.checks.length - good} of ${req.checks.length} failed`}</span>}
         <Button class="ts-add-check" size="sm" kind="ghost" icon="plus" haspopup="menu" expanded={!!adding} onClick={(e) => setAdding(adding ? null : spotOf(e.currentTarget as HTMLElement, 240))}>Add</Button>
       </header>
       {req.checks.length === 0 ? <p class="ts-hint">{judged ? "Press a value in the answer to check that it stays that way. Until then, any answer that is a success passes." : "Send the request, then press what you see in the answer to make a check of it."}</p> : (
@@ -65,14 +65,14 @@ function CheckRow({ c, r, judged, open, onOpen, onChange, onRemove }: { c: Check
     <li ref={row} class="ts-check" data-tone={tone} data-open={open ? "" : undefined} onKeyDown={(e) => { if (open && (e.key === "Escape" || (e.key === "Enter" && e.target instanceof HTMLInputElement))) { e.preventDefault(); e.stopPropagation(); onOpen(false); } }}>
       <Mark tone={tone} size={18} />
       {open ? (
-        <div class="ts-check-edit" role="group" aria-label={`Change: ${says}`}>
+        <fieldset class="ts-check-edit" aria-label={`Change: ${says}`}>
           <span class="ts-check-who">{subjectOf(c)}</span>
           {ops.length > 1 && <Select<CheckOp> ariaLabel="What to check" value={c.op} options={ops.map((o) => ({ value: o.op, label: o.label }))} onChange={(op) => onChange(withOp(c, op))} />}
           {c.op === "type" && <Select ariaLabel="Kind of value" value={c.value} options={TYPES as { value: string; label: string }[]} onChange={(v) => onChange({ ...c, value: v })} />}
           {needsValue(c) && <Field ariaLabel={c.on === "time" ? "Milliseconds" : "Expected value"} value={c.value} type={c.on === "time" || c.op === "atLeast" || c.on === "status" ? "number" : "text"} width={c.on === "time" || c.on === "status" || c.op === "atLeast" ? 96 : 200} onInput={(v) => onChange(withValue(c, v))} />}
           {ops.length === 1 && c.on === "time" && <span class="muted">ms</span>}
           <span class="ts-check-end"><Button size="sm" onClick={() => onOpen(false)}>Done</Button><IconButton icon="trash" label="Remove this check" size={14} onClick={onRemove} /></span>
-        </div>
+        </fieldset>
       ) : (
         <button type="button" class="ts-check-say" aria-label={`${says}. ${tone === "ok" ? "Holds." : tone === "bad" && r ? `Failed, ${gotLine(r)}.` : ""} Change`} onClick={() => onOpen(true)}><Sentence c={c} /></button>
       )}

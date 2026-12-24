@@ -217,4 +217,5 @@ await check("narrow: the list and the request take turns", async () => {
 await t.close();
 api.close();
 // A server that is not there is a failed call to the host, which the browser notes by itself.
-done(t.errors.filter((e) => !/status of 502/.test(e)));
+// A real host writes the app's `::1` into its content policy without brackets, which the browser notes and leaves out.
+done(t.errors.filter((e) => !/status of 502|invalid source: '(?:https|wss):\/\/::1'/.test(e)));

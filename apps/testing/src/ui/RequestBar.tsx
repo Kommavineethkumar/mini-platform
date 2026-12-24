@@ -45,13 +45,13 @@ export function RequestBar({ m, req, set, outcome, panel, setPanel }: { m: Tests
       </form>
       {sending !== undefined && <p class="ts-wait" role="status"><Waiting from={sending} /></p>}
 
-      <div class="ts-parts" role="group" aria-label="What goes along">
+      <fieldset class="ts-parts" aria-label="What goes along">
         {parts.map((p) => (
           <button key={p.id} type="button" class="ts-part" aria-expanded={panel === p.id} aria-controls={panel === p.id ? "ts-panel" : undefined} data-holds={p.holds ? "" : undefined} onClick={() => setPanel(panel === p.id ? null : p.id)}>
             {p.label}{p.holds && <span class="num">{p.holds}</span>}
           </button>
         ))}
-      </div>
+      </fieldset>
 
       {panel && (
         <div class="ts-panel mini-settle-sm" id="ts-panel" key={panel}>
@@ -70,7 +70,7 @@ export function RequestBar({ m, req, set, outcome, panel, setPanel }: { m: Tests
       )}
 
       {notes.length > 0 && <Banner tone="info" title="Filled in from the command." onDismiss={() => m.hushNotes(req.id)}>{notes.length === 1 ? notes[0] : <ul class="ts-notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}</Banner>}
-      {outcome?.state === "blocked" && !sending && <Missing m={m} req={req} set={set} outcome={outcome} open={setPanel} />}
+      {outcome?.state === "blocked" && !sending && <Missing m={m} req={req} set={set} outcome={outcome} panel={panel} open={setPanel} />}
     </section>
   );
 }
@@ -89,14 +89,14 @@ function BodyPanel({ body, onChange }: { body: Body; onChange: (b: Body) => void
 }
 
 /** What has to be known before anything is sent, named, with the place to say it. */
-function Missing({ m, req, set, outcome, open }: { m: Tests; req: Req; set: Collection; outcome: Outcome; open: (p: Panel) => void }) {
-  const names = outcome.missing ?? [], [typed, setTyped] = useState<Record<string, string>>({}), box = useRef<HTMLDivElement>(null);
+function Missing({ m, req, set, outcome, panel, open }: { m: Tests; req: Req; set: Collection; outcome: Outcome; panel: Panel | null; open: (p: Panel) => void }) {
+  const names = outcome.missing ?? [], [typed, setTyped] = useState<Record<string, string>>({}), box = useRef<HTMLFieldSetElement>(null);
   useEffect(() => { box.current?.querySelector<HTMLElement>("input,button")?.focus(); }, [outcome]);
   const from = (name: string) => set.requests.find((r) => r.id !== req.id && r.keeps.some((k) => k.name === name));
   if (outcome.error) return <Banner tone="warn" title="Not sent.">{outcome.error.text}</Banner>;
   if (!names.length) {
-    const lost = outcome.lost ?? [], sign = req.signIn.lost || (req.signIn.as !== "none" && !req.signIn.secret && !req.signIn.item);
-    return <Banner tone="warn" title="Not sent." action={<Button size="sm" onClick={() => open(sign ? "sign" : req.body.lost ? "body" : "headers")}>{sign ? "Open Sign-in" : req.body.lost ? "Open Body" : "Open Headers"}</Button>}>This request needs {lost.join(" and ")} again. Passwords and keys are not saved.</Banner>;
+    const lost = outcome.lost ?? [], sign = req.signIn.lost || (req.signIn.as !== "none" && !req.signIn.secret && !req.signIn.item), where: Panel = sign ? "sign" : req.body.lost ? "body" : "headers";
+    return <Banner tone="warn" title="Not sent." action={panel === where ? undefined : <Button size="sm" onClick={() => open(where)}>{where === "sign" ? "Open Sign-in" : where === "body" ? "Open Body" : "Open Headers"}</Button>}>This request needs {lost.join(" and ")} again. Passwords and keys are not saved.</Banner>;
   }
   const typable = names.filter((n) => !from(n)), source = names.map(from).find(Boolean);
   const go = async () => {
@@ -105,11 +105,11 @@ function Missing({ m, req, set, outcome, open }: { m: Tests; req: Req; set: Coll
     await m.send(req.id);
   };
   return (
-    <div class="ts-missing" ref={box} role="group" aria-label="Values this request needs">
+    <fieldset class="ts-missing" ref={box} aria-label="Values this request needs">
       <p><Icon name="info" size={14} /><span>Not sent. {names.length === 1 ? <><code>{names[0]}</code> has no value yet.</> : "These have no value yet."}</span></p>
       {typable.map((n) => <Field key={n} label={n} value={typed[n] ?? ""} width={280} onInput={(v) => setTyped({ ...typed, [n]: v })} onEnter={() => void go()} />)}
       {source && <p class="muted">{names.filter((n) => from(n)).map((n) => <code key={n}>{n}</code>)} is kept from the answer to “{source.name || source.url}”.</p>}
       <div><Button onClick={() => void go()} disabled={typable.some((n) => !typed[n])}>{source ? "Send that first, then this" : names.length === 1 ? "Save the value and send" : "Save the values and send"}</Button></div>
-    </div>
+    </fieldset>
   );
 }

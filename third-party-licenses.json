@@ -9178,8 +9178,10 @@
         "apps/sysmon",
         "apps/teamboard",
         "apps/terminal",
+        "apps/testing",
         "apps/vault",
         "apps/voice",
+        "ui/briefs",
         "ui/genui",
         "ui/kit",
         "ui/shell"
@@ -9231,8 +9233,10 @@
         "apps/sysmon",
         "apps/teamboard",
         "apps/terminal",
+        "apps/testing",
         "apps/vault",
         "apps/voice",
+        "ui/briefs",
         "ui/genui",
         "ui/kit",
         "ui/shell"
@@ -9515,8 +9519,10 @@
         "apps/sysmon",
         "apps/teamboard",
         "apps/terminal",
+        "apps/testing",
         "apps/vault",
         "apps/voice",
+        "ui/briefs",
         "ui/genui",
         "ui/kit",
         "ui/shell"

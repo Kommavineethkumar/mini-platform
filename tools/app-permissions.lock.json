@@ -377,6 +377,22 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.testing": {
+    "version": "1.0.0",
+    "permissions": {
+      "net.fetch": {
+        "askLocal": true,
+        "hosts": [
+          "*",
+          "localhost",
+          "127.0.0.1",
+          "::1"
+        ]
+      },
+      "storage.kv": {},
+      "vault": {}
+    }
+  },
   "dev.mini.theme-dusk": {
     "version": "0.2.0",
     "permissions": {}

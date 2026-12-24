@@ -39,7 +39,7 @@ export function App({ m }: { m: Tests }) {
   const open = useCallback(() => setInside(true), []);
   // On a narrow pane the list and the request take turns, and the keyboard goes along.
   const turned = useRef(inside);
-  useEffect(() => { if (narrow && turned.current !== inside) root.current?.querySelector<HTMLElement>(inside ? ".ts-back button" : '.ts-side [aria-current="page"], .ts-side button')?.focus(); turned.current = inside; }, [inside, narrow]);
+  useEffect(() => { if (narrow && turned.current !== inside) { const to = (sel: string) => root.current?.querySelector<HTMLElement>(sel); (inside ? to(".ts-back button") : to('.ts-side [aria-current="page"]') ?? to(".ts-side button"))?.focus(); } turned.current = inside; }, [inside, narrow]);
 
   if (state.error) return <div class="ts ts-alone" ref={root}><EmptyPanel icon="warn" title="Your tests could not be opened" action={{ label: "Try again", onClick: () => void m.load() }}>{state.error}</EmptyPanel></div>;
   if (!state.ready) return <div class="ts ts-alone ts-loading" ref={root} role="status" aria-label="Opening your tests"><Skeleton width="100%" height={40} radius={12} /><Skeleton width="60%" height={14} /><Skeleton width="80%" height={14} /></div>;

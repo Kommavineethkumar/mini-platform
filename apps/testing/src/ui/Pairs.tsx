@@ -15,7 +15,7 @@ const EMPTY: Pair = { id: "", name: "", value: "" };
 
 export function Pairs({ items, onChange, what, namePlaceholder = "Name", valuePlaceholder = "Value", switches = true, onVault, vaultBusy }: Props) {
   // The waiting row already has the id it will be saved under, so its field keeps the keyboard when it becomes a real one.
-  const next = useRef(newId("p")), box = useRef<HTMLDivElement>(null);
+  const next = useRef(newId("p")), box = useRef<HTMLFieldSetElement>(null);
   if (items.some((p) => p.id === next.current)) next.current = newId("p");
   const rows = [...items, { ...EMPTY, id: next.current }];
   const set = (p: Pair, patch: Partial<Pair>) => {
@@ -24,7 +24,7 @@ export function Pairs({ items, onChange, what, namePlaceholder = "Name", valuePl
   };
   const remove = (i: number) => { onChange(items.filter((_, j) => j !== i)); requestAnimationFrame(() => box.current?.querySelectorAll<HTMLInputElement>("input.ts-pair-name")[Math.min(i, items.length - 1)]?.focus()); };
   return (
-    <div class="ts-pairs" ref={box} role="group" aria-label={what}>
+    <fieldset class="ts-pairs" ref={box} aria-label={what}>
       {rows.map((p, i) => {
         const real = i < items.length, secret = real && !p.off && carriesSecret(p.name, p.value), name = p.name || `${what} ${i + 1}`;
         return (
@@ -38,6 +38,6 @@ export function Pairs({ items, onChange, what, namePlaceholder = "Name", valuePl
           </div>
         );
       })}
-    </div>
+    </fieldset>
   );
 }

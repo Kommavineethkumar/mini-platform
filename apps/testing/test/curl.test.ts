@@ -12,7 +12,7 @@ describe("words of a command", () => {
     expect(shellWords("a \\\n  b \\\r\n c").words).toEqual(["a", "b", "c"]);
     expect(shellWords(`'it'\\''s'`).words).toEqual(["it's"]);
     expect(shellWords(String.raw`$'a\nb\x41\u00e9\'c\\'`).words).toEqual(["a\nbAé'c\\"]);
-    expect(shellWords('"$TOKEN" ${HOST}/x \'$NO\'').words).toEqual(["{{TOKEN}}", "{{HOST}}/x", "$NO"]);
+    expect(shellWords(`"$TOKEN" $\{HOST}/x '$NO'`).words).toEqual(["{{TOKEN}}", "{{HOST}}/x", "$NO"]);
     expect(shellWords("a b | jq .").words).toEqual(["a", "b"]);
     expect(shellWords("a 'b").open).toBe(true);
   });

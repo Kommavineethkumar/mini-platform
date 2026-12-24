@@ -29,7 +29,7 @@ export function ValuesSheet({ m, onClose }: { m: Tests; onClose: () => void }) {
             <IconButton icon="trash" label={`Delete the set ${set.name}`} onClick={() => { const before = m.state.values; dropSet(); m.say(`Deleted “${set.name}”`, () => m.changeValues(() => before)); }} />
           </div>
         )}
-        <div class="ts-pairs" role="group" aria-label="Values">
+        <fieldset class="ts-pairs" aria-label="Values">
           {rows.map((v, i) => {
             const real = v.id !== next, secret = real && secretValue(v.name, v.value);
             return (
@@ -41,7 +41,7 @@ export function ValuesSheet({ m, onClose }: { m: Tests; onClose: () => void }) {
               </div>
             );
           })}
-        </div>
+        </fieldset>
         {values.sets.length < 2 && <p class="muted">Testing more than one server? <LinkButton size="inline" onClick={addSet}>Add a second set</LinkButton> with the same names, and switch between them in one press.</p>}
         {values.sets.length > 1 && <Button size="sm" icon="plus" onClick={addSet}>Add a set</Button>}
         {carried.length > 0 && <section class="ts-carried"><h3>Kept from answers</h3><p class="muted">These win over a value of the same name, and are gone when Tests closes.</p><ul>{carried.map(([name, k]) => <li key={name}><code>{name}</code><span class="ell" title={secretValue(name, k.value) ? undefined : k.value}>{secretValue(name, k.value) ? "hidden" : k.value}</span></li>)}</ul></section>}
@@ -81,7 +81,7 @@ export function OpenDialog({ m, onClose }: { m: Tests; onClose: () => void }) {
           <p class="ts-open-sum"><strong>{o.collection.name}</strong><span class="muted">{reqs.length} {reqs.length === 1 ? "request" : "requests"}, {checks} {checks === 1 ? "check" : "checks"}{o.from === "postman" ? ", from Postman" : ""}</span></p>
           {holdsSecrets(o) && <Banner tone="warn" title="This file holds a password or key." role="note">It works until Tests closes and is not saved. Ask whoever sent it to change it if the file went to others.</Banner>}
           {o.notes.length > 0 && <ul class="ts-notes">{o.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-          <ol class="ts-look" tabIndex={0} aria-label="Requests in the file">{reqs.map((r) => <li key={r.id}><span class="ts-verb">{r.method}</span><span><strong class="ell">{r.name || nameFor(r.url)}</strong><span class="ell mono" title={r.url}>{r.url}</span></span></li>)}</ol>
+          <ol class="ts-look" aria-label="Requests in the file">{reqs.map((r) => <li key={r.id}><span class="ts-verb">{r.method}</span><span><strong class="ell">{r.name || nameFor(r.url)}</strong><span class="ell mono" title={r.url}>{r.url}</span></span></li>)}</ol>
           {o.values.length > 0 && <Checkbox checked={withValues} onChange={setWith} label={`Add its ${o.values.length === 1 ? "value" : `${o.values.length} values`} too`} sub={`${o.values.slice(0, 6).map((v) => v.name).join(", ")}${o.values.length > 6 ? " and more" : ""}. A value you already have stays as it is.`} />}
         </>}
       </div>

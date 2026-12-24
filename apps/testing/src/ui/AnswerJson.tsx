@@ -17,7 +17,7 @@ function rowsOf(value: Json, shut: ReadonlySet<string>): Row[] {
     const size = v && typeof v === "object" ? (Array.isArray(v) ? v.length : Object.keys(v).length) : undefined;
     out.push({ path, depth, name, value: v, ...(size !== undefined ? { size } : {}) });
     if (size === undefined || shut.has(placeOf(path)) || out.length > 20_000) return;
-    if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i], String(i), depth + 1));
+    if (Array.isArray(v)) for (const [i, x] of v.entries()) walk(x, [...path, i], String(i), depth + 1);
     else for (const [k, x] of Object.entries(v as { [k: string]: Json })) walk(x, [...path, k], k, depth + 1);
   };
   walk(value, [], "", 0);
@@ -31,7 +31,7 @@ export function AnswerJson({ text, label, onPick, pickLabel = "Pick", marks }: A
   const rows = useMemo(() => (parsed ? rowsOf(parsed.value, shut) : []), [parsed, shut]);
   if (!parsed) return <pre class="ts-text">{text}</pre>;
   return (
-    <div class="ts-json" role="group" aria-label={label}>
+    <fieldset class="ts-json" aria-label={label}>
       {rows.slice(0, shown).map((r) => {
         const at = placeOf(r.path), mark = marks?.[at], group = r.size !== undefined, open = !shut.has(at), words = group ? `${Array.isArray(r.value) ? "List" : "Group"} of ${r.size}` : JSON.stringify(r.value);
         return (
@@ -46,6 +46,6 @@ export function AnswerJson({ text, label, onPick, pickLabel = "Pick", marks }: A
         );
       })}
       {rows.length > shown && <Button size="sm" kind="ghost" onClick={() => setShown(shown + STEP * 3)}>Show more, {rows.length - shown} left</Button>}
-    </div>
+    </fieldset>
   );
 }

@@ -44,6 +44,7 @@ export function dayWord(at: number, now: number, locale?: string): string {
   return new Intl.DateTimeFormat(locale, days < 7 ? { weekday: "long" } : { day: "numeric", month: "short" }).format(at);
 }
 
+const every = (n: number): string => (n === 2 ? "Both runs" : `All ${n} runs`);
 export interface Truth { ok: boolean; text: string; detail: string }
 /** What the kept runs say about how long this has been so: "Passed since Tuesday", "Started failing 10:42". Null when it never ran. */
 export function truth(runs: readonly Run[], now: number, request?: string, locale?: string): Truth | null {
@@ -58,6 +59,6 @@ export function truth(runs: readonly Run[], now: number, request?: string, local
   while (i > 0 && seen[i - 1]?.ok === newest.ok) i--;
   const first = seen[i] ?? newest, n = seen.length - i, turned = i > 0, when = dayWord(first.at, now, locale);
   if (n === 1 && !turned) return { ok: newest.ok, text: `${newest.ok ? "Passed" : "Failed"} ${when}`, detail: "Run once so far." };
-  if (newest.ok) return { ok: true, text: n === 1 ? `Passing again since ${when}` : `Passed since ${when}`, detail: n === 1 ? "The run before it failed." : `All ${n} runs since then passed.` };
-  return { ok: false, text: turned ? `Started failing ${when}` : `Failing since ${when}`, detail: n === 1 ? "The run before it passed." : `All ${n} runs since then failed.` };
+  if (newest.ok) return { ok: true, text: n === 1 ? `Passing again since ${when}` : `Passed since ${when}`, detail: n === 1 ? "The run before it failed." : `${every(n)} since then passed.` };
+  return { ok: false, text: turned ? `Started failing ${when}` : `Failing since ${when}`, detail: n === 1 ? "The run before it passed." : `${every(n)} since then failed.` };
 }

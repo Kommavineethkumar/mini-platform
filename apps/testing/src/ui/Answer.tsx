@@ -58,8 +58,6 @@ export function AnswerView({ m, req, outcome, onMade }: { m: Tests; req: Req; ou
         {a.text ? <IconButton icon="copy" label="Copy the answer" size={15} onClick={() => void copy()} /> : null}
       </header>
       {(badStatus || badTime) && <p class="ts-check-got ts-verdict-got">{[badStatus, badTime].filter((x): x is CheckResult => !!x).map((x) => `E${gotLine(x).slice(1)}`).join(". ")}.</p>}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: nothing is pressed here; it only notes where the press inside was, for the menu that opens there */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on the button inside is a click too, and passes through here */}
       <div class="ts-came" onClickCapture={(e) => { const b = (e.target as Element).closest?.("button"); if (b) spot.current = spotOf(b, 250); }}>
         {now === "headers" ? (
           <ul class="ts-heads">{headers.map(([k, v]) => {
