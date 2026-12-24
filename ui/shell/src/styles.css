@@ -52,7 +52,8 @@ button { -webkit-tap-highlight-color: transparent; }
   padding-left: var(--live-pad);
 }
 .shell.traffic.sb-sliding > .topband { --closed-pad: 80px; }
-.tb-title { min-width: 0; max-width: 300px; margin-left: var(--sp-1); }
+/* All the band has free left of the centred pill and never more (--tb-title-w, measured in frame/TopBand.tsx; the fallback is for the first paint). */
+.tb-title { min-width: 0; max-width: var(--tb-title-w, max(120px, calc(50% - 260px))); margin-left: var(--sp-1); }
 .tb-title .a { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.2; white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; }
 .tb-title .b { font-size: var(--fs-body); font-weight: var(--fw-regular); color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 6; transition: opacity var(--dur-base) var(--ease); }
@@ -60,9 +61,7 @@ button { -webkit-tap-highlight-color: transparent; }
 /* An island with nothing to say rests as a quiet pill (never gone: it is the way into Voice) and wakes when the pointer or the keyboard reaches it (frame/TopBand.tsx islandIdle). */
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
-.tb-title.solo { max-width: min(460px, 40vw); display: flex; align-items: center; }
-/* While the centred island is showing something it can be as wide as 520px: the lone view's name yields the room it would run under. */
-.topband:has(.tb-center:not(.idle)) .tb-title.solo { max-width: min(460px, 40vw, max(120px, calc(50% - 350px))); }
+.tb-title.solo { display: flex; align-items: center; }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
 .band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; }
 .phead.tb-crumb { display: flex; flex: 0 1 auto; align-items: center; gap: var(--sp-15); min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
@@ -73,9 +72,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead.tb-crumb .sub { font-size: var(--fs-body); font-weight: var(--fw-regular); }
 /* A long title must give way inside its band slot (.tb-title.solo is capped above), not run past it under the island: the crumb shrinks, so the title (.ttl) and subtitle end in an ellipsis. */
 .tb-title.solo > .phead.tb-crumb { flex: 0 1 auto; max-width: 100%; }
-/* In a narrow pane the detail gives way first, then the app and the title: so much sooner that they do not lose the part of a
-   pixel that already draws an ellipsis. */
-.phead .sub { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 99999 auto; }
+/* Where there is little room the detail gives way first, then the title, and the app's name last: each so much sooner than the next
+   that the next does not lose the part of a pixel that already draws an ellipsis. */
+.phead .sub { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 99999999 auto; }
 /* The pane's state word ("Working", "Needs you"): the same meta step as the subtitle, agent ink when it asks for you. */
 .phead .ph-state { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .phead .ph-state[data-kind="needs"] { color: var(--agent-ink); }
@@ -216,11 +215,11 @@ button { -webkit-tap-highlight-color: transparent; }
 .pane { position: relative; background: var(--ground); border-radius: 11px; box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; contain: layout style; transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair3), 0 1px 3px color-mix(in srgb, var(--ink) 6%, transparent); }
 .phead { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; }
-/* A long app name gives way like the title does: it ends in an ellipsis and the header's buttons stay in view. */
+/* A long app name gives way when the title already has: it ends in an ellipsis and the header's buttons stay in view. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .phead .app { color: var(--ink2); font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .phead .sep { color: var(--muted); }
-.phead .ttl { font-weight: var(--fw-semibold); white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.phead .ttl { font-weight: var(--fw-semibold); white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 9999 auto; }
 .phead .ico { color: var(--ink2); display: flex; }
 .pane .pbody { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pane .pbody > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
