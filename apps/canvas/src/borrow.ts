@@ -1,8 +1,8 @@
 // Borrow a look (Labs, `labsBorrow`, off by default): with shapes selected, hold Alt (Option on a Mac) and point at any
 // other shape, and the selection is shown wearing that shape's look; click to keep it, let go of Alt to leave it as it
 // was. A box lends its fill and outline, a connector its colour, route, heads and line style; between a box and a
-// connector only the colour carries. How large the words are goes with it, to shapes of a kind that have words. The look can also be copied and pasted from the command menu or with Mod+Alt+C and
-// Mod+Alt+V, so it travels to shapes far apart on the board. It only ever writes fields Inspect already writes.
+// connector only the colour carries. How large the words are goes with it, to shapes of a kind that have words. The switch is for this alone: Copy look and Paste look (Mod+Alt+C, Mod+Alt+V, the right-click
+// menu, the command menu) are there for everyone and carry a look to shapes far apart on the board. It only ever writes fields Inspect already writes.
 import { isLocked } from "./layerFlags";
 import { patchOps, type ShapePatch } from "./review";
 import { isBox, isConnector, type Doc, type DocOp, type Fill, type Head, type Line, type Route, type Shape, type ShapeId } from "./model";

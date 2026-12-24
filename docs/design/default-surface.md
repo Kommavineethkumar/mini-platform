@@ -52,6 +52,8 @@ by default, so a person who had turned it off stays off.
   It was on from the start and never one of the ten, so Settings › Labs listed it as if the person had turned it on.
 * Find on the board (`labsFind`) is **Mod+F** in Canvas, and **Find on the board** in the board's right-click menu. Nothing shows until
   it is asked for.
+* Copy look and Paste look, which came with Borrow a look (`labsBorrow`), are **Mod+Alt+C** and **Mod+Alt+V** in Canvas, and rows behind
+  "More…" in the right-click menu. Holding Alt over another shape stays a lab: Alt and a drag already make a copy.
 
 ## Adding to the list
 
