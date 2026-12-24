@@ -94,14 +94,14 @@ describe("what a version means", () => {
   it("a change, or a new name, is a new version; the same app is not", async () => {
     const d = await appDraft();
     const one = await sendingOf(d, next(d));
-    expect(one.draft.version).toBe("1.0.1");
+    expect(one.draft.version).toBe("1.5.0");
     const kept = revive(JSON.parse(JSON.stringify(one.draft)), "focus");
     expect((await sendingOf(kept, next(kept))).base64).toBe(one.base64);
-    expect((await sendingOf(kept, next(kept), false)).draft.version).toBe("1.0.2");
+    expect((await sendingOf(kept, next(kept), false)).draft.version).toBe("1.5.0");
     const renamed = { ...kept, name: "Count" };
-    expect((await sendingOf(renamed, next(renamed))).draft.version).toBe("1.0.2");
+    expect((await sendingOf(renamed, next(renamed))).draft.version).toBe("1.5.0");
     const changed = withApp(kept, await commit(kept.app, { html: pageOf("Tally two"), header, ask: "Two", status: "done", reply: "@@SAY done", at: 2 }));
-    expect((await sendingOf(changed, next(changed))).draft.version).toBe("1.0.2");
+    expect((await sendingOf(changed, next(changed))).draft.version).toBe("1.5.0");
   });
   it("going back to an older version sends it as the newest one, so people who have the app get it", async () => {
     const d = await appDraft();
@@ -109,6 +109,6 @@ describe("what a version means", () => {
     const edited = withApp(one, await commit(one.app, { html: pageOf("Tally two"), header, ask: "Two", status: "done", reply: "@@SAY done", at: 2 }));
     const two = (await sendingOf(edited, next(edited))).draft;
     const back = { ...two, app: one.app };
-    expect((await sendingOf(back, next(back))).draft.version).toBe("1.0.3");
+    expect((await sendingOf(back, next(back))).draft.version).toBe("1.5.0");
   });
 });
