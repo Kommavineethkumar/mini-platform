@@ -32,7 +32,7 @@ describe("the manifest", () => {
     expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
     for (const a of manifest.actions) if (a.sideEffect !== "none") expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
     expect(launcherCommandsOf(manifest).map((c) => c.id)).toEqual(["find", "talked"]);
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "schedule", "notify", "actions.invoke"]);
   });
 });
 

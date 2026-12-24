@@ -1,6 +1,6 @@
 // Has a step anything to do (stepEach.ts)? The one answer a run (worker.ts) and a practice (practice.ts) both go by, from what the
 // steps before it gave. Pure.
-import { type RecipeInput, type RecipeStep, lookup, render } from "./core";
+import { type RecipeInput, type RecipeStep, lookup, render, takesGaps } from "./core";
 import { notNeeded, needOf, whenFits, whenFound, wholePath } from "./stepEach";
 
 export interface StepsSoFar {
@@ -28,10 +28,10 @@ function namedValue(template: string, vars: Record<string, unknown>): unknown {
   return path === undefined ? render(template, vars) : lookup(vars, path);
 }
 
-export function gateStep(step: Pick<RecipeStep, "each" | "when" | "input">, vars: Record<string, unknown>, s: StepsSoFar, inputs: readonly RecipeInput[]): Gate {
+export function gateStep(step: Pick<RecipeStep, "action" | "each" | "when" | "input">, vars: Record<string, unknown>, s: StepsSoFar, inputs: readonly RecipeInput[]): Gate {
   const { each, when } = step;
   const looks = [each, when?.value];
-  const gone = needOf([...looks, step.input], s.quiet);
+  const gone = needOf([...looks, takesGaps(step.action) ? undefined : step.input], s.quiet);
   if (gone !== undefined) return { does: "nothing", why: notNeeded(gone), empty: false, after: gone };
   if (!each && !when) return { does: "run" };
   const unrun = needOf(looks, s.unrun);
