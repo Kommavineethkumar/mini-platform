@@ -3,12 +3,14 @@ import { Button, Checkbox, Field, IconButton, LinkButton, Select, Sheet } from "
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
+import { QUESTION, isQuestion } from "../question";
 import { UNDO } from "../recentlyDeleted";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { InputsForm, initialValues } from "./Detail";
 import { useHeld } from "./drafts";
 import { AppTiles, type CatalogueStatus, RunResult } from "./parts";
+import { RunQuestion } from "./RunQuestion";
 import { ScheduleFields, ScheduleMoreControls, tzName, useActiveSheet, useScheduleFields } from "./scheduleFields";
 
 export { tzName };
@@ -71,7 +73,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     const own = recipe.actions.filter((a) => a.startsWith("recipes."));
     const list = actions.filter((a) => allowed(recipe.actions, a.id)).map((a) => ({ id: a.id, title: a.title, side: a.sideEffect }));
     for (const o of own) if (!list.some((l) => l.id === o)) list.push({ id: o, title: "Summarise activity", side: "none" });
-    for (const p of [...recipe.actions, ...recipe.steps.map((s) => s.action)]) if (!list.some((l) => l.id === p) && !p.endsWith(".*")) list.push({ id: p, title: p, side: "external" as const });
+    for (const p of [...recipe.actions, ...recipe.steps.map((s) => s.action)].filter((p) => p !== QUESTION)) if (!list.some((l) => l.id === p) && !p.endsWith(".*")) list.push({ id: p, title: p, side: "external" as const });
     return list;
   }, [actions, recipe]);
 
@@ -180,6 +182,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now(), form.timeZone)).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now(), form.timeZone)}` : "Mini works out the next run when you save."}</div>
       )}
 
+      {recipe.steps.some(isQuestion) && <div class="rc-sub">This recipe asks you a question. A run stops there and waits up to a day for your answer; other runs are skipped until then.</div>}
+
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>
         <div class="rc-more-body">
@@ -214,7 +218,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       </details>
       {error && <div class="rc-err" role="alert">{error}</div>}
       {runNote && <p role="status">{runNote}</p>}
-      {ran && <RunResult run={ran} actions={actions} />}
+      {ran && (ran.status === "waiting" ? <RunQuestion key={`${ran.id} ${ran.waiting?.step}`} run={ran} onRun={setRan} /> : <RunResult run={ran} actions={actions} />)}
     </Sheet>
   );
 }

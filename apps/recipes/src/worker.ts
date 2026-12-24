@@ -53,8 +53,10 @@ import {
   type Routine,
   type RunOutput,
   type RunRecord,
+  type RecipeStep,
   type SideEffect,
   type StepResult,
+  stepName,
   allowed,
   composePrompt,
   dayRange,
@@ -97,9 +99,12 @@ import { nextRunOf } from "./skip";
 import { EACH_ASKS, NOTHING_TO_DO, eachAsks, needOf, needsRun } from "./stepEach";
 import { gateStep } from "./stepGate";
 import { type EachOutput, runEach } from "./runEach";
+import { type Asked, askNow, keptAnswer } from "./asking";
+import { QUESTION } from "./question";
+import { type RunState, ONLY_YOU_ANSWER, RUN_ANSWER, WAITING_NOTE, answerRun, keepWaiting, replaceRun, resultsOf, routineWaits, runDigest, skippedWaiting, sweepWaiting, tellWaiting, waitingOutput } from "./waitingRuns";
 import { textList } from "./textList";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
-import { ONLY_YOU, checkUndoCaller, undoRun, undoTarget } from "./runUndo";
+import { ONLY_YOU, checkUndoCaller, claim, undoRun, undoTarget } from "./runUndo";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
@@ -149,6 +154,8 @@ const kv = {
     return out;
   },
 };
+/** The same storage, for the parts that are handed it. */
+const store = (ctx: WorkerCtx) => ({ get: <T>(key: string) => kv.get<T>(ctx, key), set: (key: string, value: unknown) => kv.set(ctx, key, value), del: (key: string) => kv.del(ctx, key) });
 /** The most rows the host's `getPrefix` returns (crates/mini-caps/src/kv.rs). */
 const PREFIX_LIMIT = 2000;
 
@@ -481,6 +488,17 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     return skip("The routine is paused.");
   }
   const started = Date.now();
+  // One that waits for the person's answer goes first (waitingRuns.ts): this one does not start, and says why. Several in a row
+  // keep one line. A wait that is over, or whose recipe has changed since, ends here and this run goes ahead.
+  const waits = await routineWaits(store(ctx), id, started, () => findRecipe(ctx, routine.recipeId));
+  if (waits) {
+    if (deferredRetry) await clearDeferral(ctx, id);
+    const rec: RunRecord = { ...skip(skippedWaiting(waits)), via: manual ? "manual" : "schedule", note: WAITING_NOTE };
+    const past = (await kv.get<RunRecord[]>(ctx, KEY.history + id)) ?? [];
+    await kv.set(ctx, KEY.history + id, [rec, ...(past[0]?.note === WAITING_NOTE ? past.slice(1) : past)].slice(0, MAX_HISTORY));
+    if (!manual) await afterScheduledFire(ctx, id, rec, { reregister: !deferredRetry, held: true, slot: window ?? slotFor(routine, started) });
+    return rec;
+  }
   let rec: RunRecord | undefined;
   let selfPaused = false;
   let held = false;
@@ -540,7 +558,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
       try {
         const values = resolveInputs(recipe, routine.inputs);
         const eventRecipe = event ? { ...recipe, prompt: `${recipe.prompt}\n\n${eventContextBlock(event)}` } : recipe;
-        const { handoff: _h, ...r } = await execute(ctx, eventRecipe, values, { headless: true, tz, allow: routine.allow ?? [], via: manual ? "manual" : "schedule", routineId: id, ...(manual ? {} : { slot }), ...(by !== "you" ? { untrusted: true } : {}) });
+        const { handoff: _h, ...r } = await execute(ctx, eventRecipe, values, { headless: true, tz, allow: routine.allow ?? [], via: manual ? "manual" : "schedule", routineId: id, ...(manual ? {} : { slot }), ...(by !== "you" ? { untrusted: true } : {}), ...(event ? { digest: runDigest(recipe) } : {}) });
         rec = r;
       } catch (e) {
         rec = { ...skip(errText(e)), status: "error", error: errText(e) };
@@ -548,7 +566,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     }
   }
   let out = rec!;
-  if (!held && routine.botTrigger && out.status !== "error") {
+  if (!held && routine.botTrigger && out.status !== "error" && out.status !== "waiting") {
     const values = routine.inputs ?? {};
     out = await routineBot(ctx, routine, { ...out, via: manual ? "manual" : "schedule" }, mode, { ...templateVars(values, started, tz), routine: routine.label }, manual ? undefined : slot);
   }
@@ -608,6 +626,7 @@ async function afterScheduledFire(ctx: WorkerCtx, id: string, rec: RunRecord, o:
 
 /** The routines with the host's view merged in: a routine the host switched off (repeated failures) shows as paused with why. */
 async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[]; host?: HostEntry })[]> {
+  await sweepWaiting(store(ctx), Date.now()); // the runs nobody answered in a day end
   const [routines, host] = await Promise.all([listRoutines(ctx), hostEntries(ctx)]);
   const out: (Routine & { history: RunRecord[]; host?: HostEntry })[] = [];
   for (const r of routines) {
@@ -759,6 +778,7 @@ async function tzFor(ctx: WorkerCtx, given: unknown) {
 const OWN: Record<string, { side: SideEffect; run: (input: any, ctx: WorkerCtx, tz: number) => Promise<unknown> }> = {
   "recipes.activity.v1": { side: "none", run: activityDigest },
   [TEXT_LIST]: { side: "none", run: async (input, _ctx, tz) => textList(input, { tz, now: Date.now() }) },
+  [QUESTION]: { side: "none", run: async () => { throw new Error("A question waits for the person."); } }, // asked in runSteps
 };
 
 interface ExecOpts {
@@ -771,6 +791,10 @@ interface ExecOpts {
   confirmed?: ReadonlySet<number>;
   /** A recipe note's run: the person's Stop (`recipes.note.stop.v1`) is read before each step. */
   stopKey?: string;
+  /** What the recipe was when the run began (`runDigest`), where `recipe` had something added for this run. */
+  digest?: string;
+  /** Going on after a question was answered (waitingRuns.ts): the steps up to it are done and never run again. */
+  from?: RunState;
 }
 
 /** The person's Stop, written by `recipes.note.stop.v1`: read before each step of the run it names. A read that fails goes on. */
@@ -854,28 +878,32 @@ async function publishSidebar(ctx: WorkerCtx) {
 }
 
 async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
-  const started = Date.now();
-  const runId = newId("run");
-  const vars: Record<string, unknown> = { ...templateVars(values, started, o.tz), steps: [] as unknown[] };
-  const done = vars.steps as { output?: unknown; error?: string }[];
-  const steps: StepResult[] = [];
+  const { from } = o;
+  const began = Date.now();
+  const started = from?.started ?? began;
+  const runId = from?.runId ?? newId("run");
+  const done: { output?: unknown; error?: string }[] = from ? resultsOf(from) : [];
+  const vars: Record<string, unknown> = { ...templateVars(values, started, o.tz), steps: done };
+  const steps: StepResult[] = [...(from?.steps ?? [])];
   let host: Awaited<ReturnType<typeof hostActions>> = [];
   let sides: Map<string, SideEffect> | null = null;
   let stopped = false;
   // Labs, "When a step fails" (stepFail.ts): with it off, `rule` is always "stop" and `passed` stays empty.
   const failLab = labOn(ctx.settings, "labsStepRetry");
-  const deadline = ctx.deadlineAt ?? started + RUN_LIMIT_MS;
-  const passed = new Set<number>(); // the steps with no result to use, because they were passed over or needed one that was
-  const quiet = new Set<number>(); // left out because there was nothing to do (stepEach.ts)
+  const deadline = ctx.deadlineAt ?? began + RUN_LIMIT_MS;
+  const passed = new Set<number>(from?.passed); // the steps with no result to use, because they were passed over or needed one that was
+  const quiet = new Set<number>(from?.quiet); // left out because there was nothing to do (stepEach.ts)
+  let waiting: Asked | undefined; // it stops here for the person's answer (waitingRuns.ts)
   /** What a step would have changed something with, had there been anything to do; and whether any step did change something. */
-  let idle: string | undefined, changed = false;
-  const reasons = new Map<number, string>();
+  let idle = from?.idle, changed = from?.changed ?? false;
+  const reasons = new Map<number, string>(from?.reasons);
   const passOver = (index: number, r: StepResult) => {
     steps.push({ ...r, status: "error", passedOver: true, note: failNote({ tries: 1, carried: true }) });
     passed.add(index);
     done.push({ error: "failed" });
   };
   for (const [index, step] of recipe.steps.entries()) {
+    if (index < steps.length) continue; // done before it stopped to ask
     const t0 = Date.now();
     const base = { action: step.action, ...(step.label ? { label: step.label } : {}) };
     if (stopped || await stopAsked(ctx, o.stopKey)) {
@@ -889,8 +917,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       done.push({ error: "skipped" });
       continue;
     }
-    if (step.action === RUN_UNDO) {
-      steps.push({ ...base, status: "skipped", error: ONLY_YOU, ms: 0 }); // the person's own press, never a step (runUndo.ts)
+    if (step.action === RUN_UNDO || step.action === RUN_ANSWER) {
+      steps.push({ ...base, status: "skipped", error: step.action === RUN_UNDO ? ONLY_YOU : ONLY_YOU_ANSWER, ms: 0 }); // the person's own press, never a step (runUndo.ts, waitingRuns.ts)
       done.push({ error: "skipped" });
       continue;
     }
@@ -943,6 +971,15 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     if (needs !== undefined) {
       steps.push({ ...base, status: "skipped", error: needsFailed(needs), ms: 0 });
       passed.add(index);
+      done.push({ error: "skipped" });
+      continue;
+    }
+    if (step.action === QUESTION) {
+      const a = askNow(step, index, vars, steps, Date.now());
+      if (a.does === "ask") { waiting = a.asked; break; }
+      steps.push({ ...base, status: a.does === "fail" ? "error" : "skipped", error: a.why, ms: 0, ...(a.does === "nothing" ? { quiet: true } : {}) });
+      if (a.does === "fail") break;
+      if (a.does === "nothing") { quiet.add(index); reasons.set(index, a.why); }
       done.push({ error: "skipped" });
       continue;
     }
@@ -1011,6 +1048,19 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     break; // later steps may depend on this one
   }
 
+  if (waiting) {
+    const { from: _from, stopKey: _stop, digest, confirmed, ...opts } = o;
+    const w = {
+      v: 1 as const, runId, recipe, digest: digest ?? runDigest(recipe), values, asked: waiting, started, worked: (from?.worked ?? 0) + Date.now() - began, steps,
+      passed: [...passed], quiet: [...quiet], reasons: [...reasons], changed, ...(idle !== undefined ? { idle } : {}),
+      gave: Object.fromEntries(done.flatMap((r, i) => (r.output !== undefined && steps[i]?.status !== "ok" ? [[i, { output: r.output }]] : []))),
+      opts: { ...opts, ...(confirmed ? { confirmed: [...confirmed] } : {}) },
+    };
+    const why = await keepWaiting(store(ctx), w);
+    if (why === undefined) return waitingOutput(w, recipe.id);
+    steps.push({ action: QUESTION, label: stepName(recipe.steps[waiting.step] as RecipeStep), status: "error", error: why, ms: 0 });
+  }
+
   const failed = steps.some((s) => (s.status === "error" || s.status === "denied") && !s.passedOver)
     // Every step was passed over or needed one that was, and there is no agent part: nothing was done.
     || (steps.some((s) => s.passedOver) && !steps.some((s) => s.status === "ok") && !recipe.prompt.trim());
@@ -1042,7 +1092,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     }
   }
   status = out.status;
-  out.durationMs = Date.now() - started;
+  out.durationMs = (from?.worked ?? 0) + Date.now() - began;
   out.summary = out.error && status !== "ok" ? out.error : summarizeRun(status, steps, recipe);
   // Every step that would have changed something had nothing to do, and that is all there is to say.
   if (status === "ok" && idle !== undefined && !changed && !recipe.prompt.trim()) out.summary = `${NOTHING_TO_DO}: ${idle}`;
@@ -1053,13 +1103,13 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
 /** Keep a run record: last MAX_HISTORY per key. Step outputs are trimmed so kv stays small. */
 async function remember(ctx: WorkerCtx, key: string, rec: RunRecord) {
   const { handoff: _h, ...plain } = rec as RunOutput;
-  const slim: RunRecord = { ...plain, steps: rec.steps.map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(withoutHint(s.output)) })) };
-  const list = (await kv.get<RunRecord[]>(ctx, key)) ?? [];
-  const runs = [slim, ...list];
+  const slim: RunRecord = { ...plain, steps: rec.steps.map(keptAnswer).map((s) => (s.output === undefined ? s : { ...s, output: slimOutput(withoutHint(s.output)) })) };
+  const runs = replaceRun(await kv.get<RunRecord[]>(ctx, key), slim); // one that waited for an answer takes its own place
   await kv.set(ctx, key, lettingGo(key === KEY.recent ? keepRuns(runs) : runs.slice(0, MAX_HISTORY), Date.now()));
 }
 
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string) {
+  if (rec.status === "waiting") return tellWaiting(ctx, how, rec, label);
   if (how === "none") return;
   const ok = rec.status === "ok" || rec.status === "handoff";
   // A run that went on without a step, as it was told to, did finish.
@@ -1195,11 +1245,41 @@ export default defineWorker<RecipesActions>({
     try {
       const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}) });
       await remember(ctx, KEY.recent, out);
+      // Asked in Recipes itself, the question is on screen. From anywhere else the person is told, and only they can answer.
+      if (out.status === "waiting" && !(ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID)) await tellWaiting(ctx, "toast", out, recipe.title);
+      if (out.status === "waiting" && agentic) return { ...out, note: "Only the person can answer this, in Recipes. The run goes on from there once they do. Don’t answer for them or run it again." };
       return out;
     } finally {
       // The run's row stops saying Running, and shows how it went once it is remembered.
       await publishSidebar(ctx);
     }
+  },
+
+  /**
+   * The person's answer to a run that stopped to ask, or their Stop (waitingRuns.ts): the run goes on from the next step, with
+   * the recipe and the inputs it began with. Only for the person, from Mini or Recipes' own view.
+   */
+  async "recipes.run.answer.v1"(input, ctx) {
+    const { out, went } = await answerRun(ctx, input, {
+      ...store(ctx), claim: (key, now, forMs) => claim(ctx, store(ctx), key, now, forMs), recipe: (id) => findRecipe(ctx, id),
+      goOn: async (w) => {
+        const { confirmed, ...o } = w.opts;
+        return execute(ctx, w.recipe, w.values, { ...o, digest: w.digest, from: w, ...(confirmed ? { confirmed: new Set(confirmed) } : {}) });
+      },
+    });
+    if (!went) { await publishSidebar(ctx); return out; }
+    const { routineId } = out;
+    let run: RunOutput = out;
+    try {
+      const routine = routineId ? await kv.get<Routine>(ctx, KEY.routine + routineId) : null;
+      if (routine?.botTrigger && run.status !== "error" && run.status !== "waiting" && !run.stopped) {
+        const vars = { ...templateVars(routine.inputs ?? {}, run.at, offsetFor(routine.schedule, routine.tzOffsetMinutes, run.at)), routine: routine.label };
+        run = { ...run, ...(await routineBot(ctx, routine, run, (await findRecipe(ctx, routine.recipeId))?.mode ?? "ask", vars, undefined)) };
+      }
+      // A routine deleted while its run waited has no history to go to.
+      if (!routineId || routine) await remember(ctx, routineId ? KEY.history + routineId : KEY.recent, run);
+      return run;
+    } finally { await publishSidebar(ctx); }
   },
 
   /** Take back what a run changed, step by step, newest first (runUndo.ts): only for the person, only what the run's own steps said how to undo. */

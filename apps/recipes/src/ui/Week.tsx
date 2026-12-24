@@ -76,6 +76,7 @@ function useMinute(): number {
 }
 
 const RAN: Record<RunRecord["status"], { word: string; icon: string }> = {
+  waiting: { word: "Waiting for your answer", icon: "hand" },
   ok: { word: "Done", icon: "check" },
   handoff: { word: "With the agent", icon: "agent" },
   partial: { word: "Partly done", icon: "warn" },

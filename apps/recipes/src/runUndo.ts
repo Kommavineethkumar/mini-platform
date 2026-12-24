@@ -86,9 +86,9 @@ function whyLeft(e: unknown): Omit<LeftStep, "step"> {
 }
 
 /** One undo of a run at a time. False when another is going. */
-async function claim(ctx: WorkerCtx, d: RunUndoDeps, key: string, now: number): Promise<boolean> {
+export async function claim(ctx: Pick<WorkerCtx, "cap">, d: Pick<RunUndoDeps, "get" | "set">, key: string, now: number, forMs = CLAIM_MS): Promise<boolean> {
   const held = await d.get<number>(key);
-  if (held !== null && now - held < CLAIM_MS) return false;
+  if (held !== null && now - held < forMs) return false;
   try {
     const cas = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: held === null ? { present: false } : { present: true, value: held }, replacement: { present: true, value: now } });
     if (typeof cas?.swapped === "boolean") return cas.swapped;
@@ -114,6 +114,7 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     // Read once more, now that no other undo of it can be going.
     let run = find(await d.get<RunRecord[]>(home), target);
     if (!run) throw fail("not_found", "This run is no longer kept, so it can't be undone.");
+    if (run.status === "waiting") throw fail("conflict", "This run still waits for your answer. Answer it or stop it first.");
     if (tooOldToUndo(run, started)) throw fail("conflict", "This run is more than 30 days old, so it can't be undone any more.");
     /** Mark it wherever it is kept, on the list as it is now: a run that ended meanwhile stays. */
     const change = async (to: (r: RunRecord) => RunRecord) => {

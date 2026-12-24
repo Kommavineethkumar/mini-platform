@@ -16,6 +16,7 @@ import {
   type Mode, type Recipe, type Routine, type SideEffect,
   BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, allowed, describeSchedule, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
+import { isQuestion } from "./question";
 import { nextRunOf } from "./skip";
 import { EACH_ASKS, eachAsks, eachLong, whenWords } from "./stepEach";
 
@@ -136,6 +137,7 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
     if (!mayRun(recipe.mode, side)) { out.push({ name, fate: "mode", why: `skipped: ${gateReason(side)}` }); continue; }
     if (eachAsks(step, side)) { out.push({ name, fate: "asks", why: `skipped: ${EACH_ASKS}` }); continue; }
     if (step.ask) { out.push({ name, fate: "asks", why: "skipped: it asks you first, and the bar can't say yes to it" }); continue; }
+    if (isQuestion(step)) { out.push({ name, fate: "runs", why: `would stop here and wait for your answer${step.when ? `, ${whenWords(step.when, recipe.inputs)}` : ""}` }); continue; }
     const extras = [...(step.each ? [eachLong(step.each)] : []), ...(step.when ? [whenWords(step.when, recipe.inputs)] : [])].map((x) => `, ${x}`).join("");
     out.push({ name, fate: "runs", why: `${side === "none" ? "would run, reading only" : side === "local" ? "would run, changing things on this device" : side === "external" ? "would run, and it reaches outside Mini" : "would run, and it deletes"}${extras}` });
   }

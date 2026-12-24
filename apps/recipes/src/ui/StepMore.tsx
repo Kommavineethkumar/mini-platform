@@ -5,6 +5,8 @@ import { Field, Select } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { RecipeInput, RecipeStep } from "../core";
 import { type StepWhen, type WhenIs, MAX_EACH, eachAsks, eachThing, extrasLine, findsBefore, listsBefore } from "../stepEach";
+import { isQuestion } from "../question";
+import { readInput } from "../stepFields";
 import type { ActionInfo } from "./api";
 
 type Extras = Pick<RecipeStep, "each" | "when">;
@@ -14,8 +16,8 @@ const IS: { value: WhenIs; label: string }[] = [
 ];
 
 export function StepMore({ n, steps, inputs, actions, bot, onChange }: {
-  /** The step's place, from 1. */ n: number; steps: readonly ({ action: string; ask?: boolean } & Extras)[]; inputs: readonly RecipeInput[]; actions: readonly ActionInfo[];
-  /** It starts a Bot, which happens once a run. */ bot?: boolean; onChange: (patch: Extras) => void;
+  /** The step's place, from 1. */ n: number; steps: readonly ({ action: string; ask?: boolean; input?: string } & Extras)[]; inputs: readonly RecipeInput[]; actions: readonly ActionInfo[];
+  /** It starts a Bot or asks a question, which happens once a run. */ bot?: boolean; onChange: (patch: Extras) => void;
 }) {
   const step = steps[n - 1];
   const { each, when } = step ?? {};
@@ -30,7 +32,8 @@ export function StepMore({ n, steps, inputs, actions, bot, onChange }: {
 
   const otherList = ownList || (each !== undefined && !lists.some((l) => l.value === each));
   const eachNow = otherList ? OTHER : each ?? ONCE;
-  const looks = finds.flatMap(({ value, step: s }) => [{ value: `some ${value}`, label: `Step ${s + 1} found something` }, { value: `none ${value}`, label: `Step ${s + 1} found nothing` }]);
+  const looks = finds.flatMap(({ value, step: s }) => [{ value: `some ${value}`, label: `Step ${s + 1} found something` }, { value: `none ${value}`, label: `Step ${s + 1} found nothing` }]).concat(
+    steps.slice(0, n - 1).flatMap((s, i) => (isQuestion(s) && readInput(s.input ?? "")?.kind === "yesno" ? [{ value: `some {{steps.${i}.output.yes}}`, label: `You answered yes to step ${i + 1}` }, { value: `none {{steps.${i}.output.yes}}`, label: `You answered no to step ${i + 1}` }] : [])));
   const whenKey = when && (when.is === "some" || when.is === "none") ? `${when.is} ${when.value}` : undefined;
   const otherLook = ownLook || (when !== undefined && !looks.some((l) => l.value === whenKey));
   const whenNow = otherLook ? OTHER : whenKey ?? ALWAYS;

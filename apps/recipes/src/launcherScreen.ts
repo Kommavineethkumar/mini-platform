@@ -1,6 +1,7 @@
 // "Search recipes" and "Show my routines" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher
 // screens"): each with what can be done with it. Data only: Mini draws it. Pure.
 import type { LauncherAnswer, LauncherItem } from "@mini/types";
+import { answerParams, isQuestion, waitingIn } from "./question";
 import { CATEGORIES, describeSchedule, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
@@ -13,9 +14,9 @@ const iconOf = (icon: string): string => (/^[a-z0-9-]{1,40}$/.test(icon) ? icon 
 
 /**
  * Can it run from a row: all of it is steps, and nothing has to be asked? A recipe with a part for the agent, a box to fill or a
- * step that asks first is opened instead.
+ * step that asks (first, or a question) is opened instead.
  */
-export const runsAsIs = (r: Recipe): boolean => r.steps.length > 0 && !r.prompt.trim() && !r.steps.some((s) => s.ask) && r.inputs.every((i) => !i.required || !!i.default);
+export const runsAsIs = (r: Recipe): boolean => r.steps.length > 0 && !r.prompt.trim() && !r.steps.some((s) => s.ask || isQuestion(s)) && r.inputs.every((i) => !i.required || !!i.default);
 
 function recipeItem(r: Recipe): LauncherItem {
   const about = oneLine(r.description, 300), category = CATEGORIES.find((c) => c.value === r.category)?.label;
@@ -38,14 +39,17 @@ export function recipesScreen(recipes: readonly Recipe[]): LauncherAnswer {
 
 function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId: string) => string | undefined, now: number): LauncherItem {
   const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined;
+  const waits = waitingIn(r.history, now);
   const last = r.history?.[0], failed = last?.status === "error" || last?.status === "partial";
   return {
     id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
     tags: [
+      ...(waits ? [{ text: "Waiting for your answer", tone: "warn" as const }] : []),
       ...(failed ? [{ text: "Last run failed", tone: "danger" as const }] : []),
       ...(!r.enabled ? [{ text: "Paused" }] : next !== undefined ? [{ text: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone) }] : []),
     ],
     actions: [
+      ...(waits ? [{ do: "open" as const, title: "Answer its question", icon: "hand", view: "main", params: answerParams(waits) }] : []),
       { do: "open", title: "Open routine", icon: "clock", view: "main", params: { tab: "routines", routineId: r.id } },
       { do: "run", title: "Run now", icon: "play", key: "Mod+Shift+R", action: "recipes.routine.run.v1", input: { id: r.id }, after: "stay" },
       r.enabled
