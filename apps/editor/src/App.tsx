@@ -698,7 +698,7 @@ export function App() {
     try { text = await fsx.read(path); } catch (e) { if (!isNotText(e)) return unavailable(null, e); text = null; }
     checkContext();
     if (tabsRef.current.some((t) => t.path === path)) return null; // opened twice at once
-    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: "This looks like a binary file, so it is not shown." });
+    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
     const core = loadedEditorCore() ?? await coreLoad;
     // The wait may have outlasted the workspace, the Editor, or another open of this same file: nothing below may run for a stale one.
     checkContext();
@@ -2561,7 +2561,7 @@ export function App() {
         <div class="phead" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           {compact && <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={() => setShowTree((s) => !s)} />}
           {!shell && <><Icon name="code" size={14} /><span class="crumb">Editor</span></>}
-          {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}><bdi>{crumbs.slice(0, -1).map((c, i) => <Fragment key={i}><span class="dir">{c}</span><span class="sep"> › </span></Fragment>)}<b>{crumbs[crumbs.length - 1]}</b></bdi></span></>}
+          {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}>{crumbs.length > 1 && <span class="dirs"><bdi>{crumbs.slice(0, -1).map((c, i) => <Fragment key={i}><span class="dir">{c}</span><span class="sep"> ›{i < crumbs.length - 2 ? " " : ""}</span></Fragment>)}</bdi></span>}<b><FileName name={crumbs[crumbs.length - 1] ?? ""} /></b></span></>}
           {comments && tab && !compact && <LazyCommentPeople desk={comments} />}
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable ? "Save a copy" : "Save"}</Button>}
@@ -2725,6 +2725,7 @@ export function App() {
       {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={openRename} onCloseTab={closeTab} onClose={fileMenu.close} />}
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={248} label="More" onClose={() => setMoreMenu(null)}>
+          {showEditor && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) loadedEditorCore()?.openSearchPanel(v); }}>Find in this file</MenuItem>}
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
@@ -2774,7 +2775,7 @@ export function App() {
       {newFile !== null && (
         <Dialog title="New file" sub={newFile.dir ? `in ${newFile.dir}/` : "in the workspace folder"} width={400} onClose={closeNewFile}
           footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>
-          <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => setNewFile({ ...newFile, name })} placeholder="notes.md or src/lib.rs" onEnter={() => void createFile()} />
+          <Field label="File name" disabled={creatingFile} value={newFile.name} onInput={(name) => setNewFile({ ...newFile, name })} placeholder="notes.md or plans/launch.md" onEnter={() => void createFile()} />
           {newFileError && <ErrorNote error={newFileError} />}
         </Dialog>
       )}

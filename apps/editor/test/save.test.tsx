@@ -61,7 +61,7 @@ it("creates one reviewed new file and keeps its name when the Host refuses", asy
   void pending.catch(() => {});
   mocks.cap.mockImplementationOnce(() => pending).mockResolvedValue({});
   const dialog = () => document.querySelector('[role="dialog"]');
-  const file = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/lib.rs"]');
+  const file = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="notes.md or plans/launch.md"]');
   const button = (name: string) => [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent === name);
   await click('[aria-label="New file"]');
   await act(() => {
@@ -91,7 +91,7 @@ it("keeps a new workspace's file name when an earlier creation is refused late",
   void pending.catch(() => {});
   mocks.cap.mockReturnValueOnce(pending);
   const dialog = () => document.querySelector('[role="dialog"]');
-  const name = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/lib.rs"]');
+  const name = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="notes.md or plans/launch.md"]');
   const type = (value: string) => act(() => {
     name()!.value = value;
     name()!.dispatchEvent(new Event("input", { bubbles: true }));
@@ -173,6 +173,13 @@ it("opens a file the host refuses as non-UTF-8 text as a binary note, not an err
   expect(root.textContent).not.toContain("not valid UTF-8");
   expect(root.querySelector(".cm-host")?.classList.contains("off")).toBe(true); // the editor stays mounted, hidden
   expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("shows a PDF as one, not as its code to edit", async () => {
+  mocks.read.mockResolvedValueOnce("%PDF-1.4\n1 0 obj\n");
+  await click('.trow[title="a.txt"]');
+  expect(root.textContent).toContain("This is a PDF, and the Editor shows only text.");
+  expect(root.querySelector(".cm-host")?.classList.contains("off")).toBe(true);
 });
 
 it("opens saved UTF-8 that contains literal replacement characters as editable text", async () => {
