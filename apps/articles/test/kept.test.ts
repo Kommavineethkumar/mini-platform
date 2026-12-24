@@ -11,7 +11,7 @@ const LONG = `${"The harbour sleeps in winter and nobody walks there. ".repeat(1
 const same = <T,>(parse: (v: unknown) => unknown, raw: T): T => { expect(parse(JSON.parse(JSON.stringify(raw)))).toEqual(raw); return raw; };
 async function start(actor: WorkerCtx["actor"] = NOTES, task?: string) {
   const f = fake(), w = f.worker, ctx = { ...f.as(actor), ...(task ? { task } : {}) } as WorkerCtx;
-  const save = (url: string, title: string, text: string, auto = false) => w["articles.saved.put.v1"]({ url, title, site: "River Notes", blocks: [{ t: "p", spans: [{ text }] }], ...(auto ? { auto } : {}) }, f.ctx).then((r) => r.page);
+  const save = async (url: string, title: string, text: string, auto = false) => (await w["articles.saved.put.v1"]({ url, title, site: "River Notes", blocks: [{ t: "p", spans: [{ text }] }], ...(auto ? { auto } : {}) }, f.ctx)).page;
   const mark = (text: string, place: number, note?: string) => w["articles.highlight.add.v1"]({ url: URL, title: "The quay", site: "River Notes", highlight: { text, before: "", after: "", place, ...(note ? { note } : {}) } }, f.ctx);
   const page = await save(URL, "The quay", `${LONG} A basalt column stood in the bay.`);
   await save("https://auto.example/", "Kept by itself", "basalt too", true);
