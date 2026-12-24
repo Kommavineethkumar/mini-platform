@@ -4,7 +4,8 @@ import { act } from "preact/test-utils";
 import { beforeAll } from "vitest";
 import { sample, type Sample } from "../lab/data";
 import { makeFake, type Fake } from "../lab/fake";
-import { MAKE_APP_LABEL, MAKE_CARDS_LABEL, askForCards, makeAppRequest, makeCardsRequest } from "../../../sdk/js/src/makeApp";
+import { MAKE_APP_LABEL, makeAppRequest } from "../../../sdk/js/src/makeApp";
+import { askForCards, MAKE_CARDS_LABEL, makeCardsRequest } from "../../../sdk/js/src/makeCards";
 import { sourceUrl } from "../../../sdk/js/src/source";
 
 export const host: { now: Fake } = { now: makeFake(sample()) };
