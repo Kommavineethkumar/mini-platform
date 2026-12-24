@@ -130,7 +130,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
           {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
           {t?.status === "ready" && <TellMe item={item} />}
-          {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" kind="ghost" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
+          {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
         </div>
       </Head>
       {failed && <div class="idisc-note"><ErrorNote error={failed} /></div>}

@@ -6,5 +6,5 @@ import type { DiscussedItem } from "../state/itemDiscussionsLogic";
 
 export function TellMe({ item }: { item: Pick<DiscussedItem, "scope" | "appId" | "key"> }) {
   const on = itemIsYours(item);
-  return <Button size="sm" kind="ghost" icon="bell" pressed={on} title="What is new here comes first on your home page and in Discussions. Only you see this choice." onClick={() => tellMe(item, !on)}>Tell me what is new</Button>;
+  return <Button size="sm" icon="bell" pressed={on} title="What is new here comes first on your home page and in Discussions. Only you see this choice." onClick={() => tellMe(item, !on)}>Tell me what is new</Button>;
 }

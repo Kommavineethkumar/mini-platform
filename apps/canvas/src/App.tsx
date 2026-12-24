@@ -164,6 +164,8 @@ import { readSent, sentAppIcon, sentAppName, sentId, type SentBack, type SentIn 
 import { readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
+import { useMeetingBoard } from "./MeetingBoard";
+import { meetingView } from "./meetingFrames";
 import { usePlanTime, type PlanTime } from "./PlanTime";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
 import { treeToBoard } from "./graphBoard";
@@ -348,8 +350,11 @@ export function App() {
     linkOpen.current(args);
     startAsked.current(args);
     inStepHint.current(args);
+    meetingAsked.current(args);
     if (!sentActs.current(args, false)) void arrivalActs.current(args);
   }), []);
+  /** A board for a meeting (MeetingBoard.tsx): "Open its board" pressed in Schedule while Canvas is open. */
+  const meetingAsked = useRef<(params: unknown) => void>(() => {});
   /** Put on a board, for words and pages from any app (sentBoard.ts): set each render below. False for params that carry none. */
   const sentActs = useRef<(params: unknown, first: boolean) => boolean>(() => false);
   /** Hand-offs (handoff.ts): put what another app sent on the board (set each render below, once the board helpers exist). */
@@ -533,6 +538,8 @@ export function App() {
   const studyPinsRef = useRef<HTMLDivElement>(null);
   /** Tasks made from the board (MakeTask.tsx): the layer of marks that say where they stand. */
   const taskPinsRef = useRef<HTMLDivElement>(null);
+  /** Meetings that have their frame here (MeetingBoard.tsx): the layer of the marks above them. */
+  const meetingPinsRef = useRef<HTMLDivElement>(null);
   /** Time set aside for shapes (Labs, PlanTime.tsx): the layer of its marks, and what is known of them (set each render below). */
   const planPinsRef = useRef<HTMLDivElement>(null), planTime = useRef<PlanTime | null>(null);
   /** Where a shape came from (useShapeSources.tsx): the layer of the button under the one selected shape. */
@@ -704,7 +711,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, meetingPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
@@ -2880,6 +2887,25 @@ export function App() {
     placeMarks: () => placePins(moved()), say: sayDone, focus: () => canvasRef.current?.focus({ preventScroll: true }),
   });
   planTime.current = plan;
+  // A meeting from Schedule has a frame here, made on the first "Open its board" (MeetingBoard.tsx): on the place's own board only.
+  const meetings = useMeetingBoard({
+    collab, kv, room: !copyBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, asked: meetingAsked, elsewhere: !!copyBoard, home: () => { past.close(); setCopyBoard(null); },
+    layout: () => store.current, doc: store.current.doc, selection, readOnly, hidden: nav.presenting || past.open, layer: meetingPinsRef, stage: stageRef, vp, place: () => placePins(moved()), say: sayDone, announce: say,
+    blocked: () => {
+      if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
+      return past.isOpen() ? "Canvas is showing an earlier version of this board. Close Board history" : nav.presenting ? "Canvas is presenting this board. Stop presenting"
+        : mode.current.kind !== "idle" ? "Finish what you are doing on the board" : null;
+    },
+    fits, middle: viewMiddle, nextId,
+    commit: async (ops) => { travelled.current = null; const saving = edits.current?.commitConfirmed(ops); arriveLanding.current = !!saving; return (await saving) ?? "not-started"; },
+    show: (frame, start) => {
+      const s = stageRef.current, see = meetingView(store.current, frame, { w: s?.clientWidth ?? 0, h: s?.clientHeight ?? 0, zoomMin: ZOOM_MIN }, start);
+      setTool("select"); setSelection([see.type ?? frame]);
+      if (see.vp) easeTo(see.vp);
+      if (see.type) dispatch({ type: "edit", id: see.type });
+    },
+    landed: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "cal", at: Date.now() }); },
+  });
   return (<>
     <BoardView tasks={tasks} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
@@ -2954,7 +2980,7 @@ export function App() {
           openReview={(frame) => void sendSelection("creative", undefined, frame as ShapeId)}
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} under={(id) => planTime.current?.under(id) ?? 0} open={openInReader} />
-        {tasks.marks}{plan.marks}
+        {tasks.marks}{plan.marks}{meetings}
         {sources.current.node}{dropping}
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
