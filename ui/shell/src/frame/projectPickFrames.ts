@@ -22,7 +22,7 @@ import { frameHasKeyboard } from "./runKeys";
  * give the ids its own sidebar rows have, which must open again from `sidebar.activate` when the thing is closed. One that has private
  * things must leave them out itself: the shell knows a row is private only while it is listed.
  */
-export const MAY_PICK: ReadonlySet<string> = new Set(["dev.mini.files", "dev.mini.reader"]);
+export const MAY_PICK: ReadonlySet<string> = new Set(["dev.mini.files", "dev.mini.reader", "dev.mini.teamboard"]);
 
 const on = () => labProjects.value && !projectsLocked.value && onlyYou.value;
 const told = new WeakMap<FrameCtx, boolean>();

@@ -54,7 +54,7 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   keywords: ["hand", "over", "handover", "leave", "leaving", "holiday", "away", "give", "reassign", "pass", "tasks", "cover", "offboard"], icon: "users", available: () => canHand.value && !alone.value,
 }, {
   name: "goAway", title: "Going away…", sub: "Say until when, who covers for you, and what they should know",
-  keywords: ["away", "holiday", "vacation", "leave", "out", "cover", "covers", "absence", "off", "back", "status", "time off"], icon: "calendar", available: () => canGoAway.value && !alone.value,
+  keywords: ["away", "holiday", "vacation", "leave", "out", "cover", "covers", "absence", "off", "back", "status", "time off"], icon: "cal", available: () => canGoAway.value && !alone.value,
 }, {
   name: "wrapUp", title: "Wrap up this project…", sub: "Say how it went, move what is still open, and mark it completed",
   keywords: ["finish", "finished", "complete", "completed", "close", "end", "done", "wrap", "project", "archive", "retro", "reopen", "open again"], icon: "flag", available: () => canWrap.value,

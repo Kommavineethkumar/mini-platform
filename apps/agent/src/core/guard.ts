@@ -448,6 +448,12 @@ export class RunGuard {
     return { first: first || !!up?.first, downgraded: downgraded || !!up?.downgraded };
   }
 
+  /** Only look for the rest of the task, its running sub-agents included: a big job waits for its plan (./plan-first.ts). */
+  lookOnly(): void {
+    if (this.s.mode === "read") return;
+    this.s.mode = "read";
+    this.changed();
+  }
   /** Text with orders in it is still in the chat from an earlier message: the run is wary, and one in Full goes to Ask. Says whether it did. */
   hold(): boolean {
     const s = this.s;
