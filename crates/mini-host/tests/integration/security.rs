@@ -2391,7 +2391,7 @@ async fn the_person_allows_a_declined_access_later_and_it_counts_at_once() {
     let ask = || t.post("/api/v1/cap/shell.launcher/get", &app, json!({}));
     let (st, e) = ask().await;
     assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
-    assert_eq!(e["error"]["message"], "dev.test.later is not allowed to change the launcher. You can allow it on dev.test.later's page in the Library.");
+    assert_eq!(e["error"]["message"], "dev.test.later is not allowed to change the command bar. You can allow it on dev.test.later's page in the Library.");
     assert_eq!(e["error"]["detail"]["capability"], "shell.launcher", "the id is for programs");
 
     let (st, r) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": "shell.launcher" })).await;

@@ -159,7 +159,7 @@ export function RecoveryBody({ toast, onReady }: { toast: (m: string) => void; o
   if (view === "loading") return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> <span class="muted">Opening your key file…</span></div>;
   if (view === "setup") return <PassphraseSetup why={st?.why} onDone={() => void load()} />;
   if (view === "unlock" && st) return <LockedPanel st={st} onUnlocked={() => void load()} />;
-  if (view === "saved") return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="check" size={15} /><span>Your recovery key is saved. You can make a new one in Settings, Privacy and data.</span></div>;
+  if (view === "saved") return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="check" size={15} /><span>Your recovery key is saved. You can make a new one in Settings › Privacy and security › Privacy and data.</span></div>;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       {doc && <RecoveryKeyBox doc={doc} onCopied={toast} />}

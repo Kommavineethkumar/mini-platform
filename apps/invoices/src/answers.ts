@@ -23,7 +23,7 @@ export interface InvoiceOut extends RowOut {
   payments: Payment[];
   from: FromOut;
   corrects?: Link;
-  /** The whole invoice as text, for an e-mail. */
+  /** The whole invoice as text, for an email. */
   text: string;
 }
 export interface WaitingOut { currency: string; total: number; count: number; overdue: number; overdueCount: number }

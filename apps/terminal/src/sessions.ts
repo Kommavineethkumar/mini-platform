@@ -11,6 +11,8 @@ export interface SessionView {
   id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
   /** Shell integration (host-tracked): the last command's exit code, whether one runs now, and the name a person gave. */
   lastExit?: number | null; running?: boolean; customName?: string;
+  /** When the host saw that command start, and end once it has. */
+  cmdFrom?: number; cmdTo?: number;
   /** The program the session runs, as the host reports it (`/bin/zsh`); used to quote dropped paths for that shell. */
   shell?: string;
   /** A coding agent running in the session; `title` is then the agent's, and `shellTitle` is what the session is called without it. */
@@ -101,6 +103,8 @@ function plainView(s: PtySession): SessionView {
     id: s.id, title: titleFor(s), cwd: tidyPath(String(s.cwd ?? "")), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}),
     ...(typeof s.lastExitCode === "number" ? { lastExit: s.lastExitCode } : {}),
     ...(s.commandRunning === true ? { running: true } : {}),
+    ...(typeof s.commandStartedAt === "number" ? { cmdFrom: s.commandStartedAt } : {}),
+    ...(typeof s.commandEndedAt === "number" ? { cmdTo: s.commandEndedAt } : {}),
     ...(fg ? { fg } : {}),
     ...(typeof s.customName === "string" && s.customName ? { customName: s.customName } : {}),
     ...(typeof s.shell === "string" && s.shell ? { shell: s.shell } : {}),

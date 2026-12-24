@@ -262,7 +262,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pagechecks: "Have Mini repeat what you did on a page, and find the call that failed.",
   pageguide: "Do it once on a website and get the steps with pictures.",
   pagelinks: "See which of your notes, tasks and events link to the page you are on.",
-  pagelook: "Press a part of your page and change its colors, sizes and corners.",
+  pagelook: "Press a part of your page and change its colours, sizes and corners.",
   pageoffers: "Take an event, recipe, contact or address from a page into the app that keeps it.",
   pagesacross: "Move tabs to another workspace, and find a page in your other ones.",
   pagewatch: "Checks a web page at times you choose and tells you what changed.",

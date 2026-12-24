@@ -121,7 +121,7 @@ describe("the row", () => {
     const { c, openView } = ctl();
     const fixture = "4242-4242-4242-4242";
     const raw = `MCP server ${fixture}: the server stopped.`;
-    const words = `The ${fixture} tool stopped, so this step may not have finished. Start it again in Settings › Tools for the agent before you ask again.`;
+    const words = `The ${fixture} tool stopped, so this step may not have finished. Start it again in Settings › Agent › Tools for the agent before you ask again.`;
     const s = step(raw, { action: "mcp.fixture.read", title: "Read fixture" });
     const show = (masked: boolean) => act(() => { render(<NumbersMasked.Provider value={masked}><StepRow step={s} c={c} /></NumbersMasked.Provider>, root); });
     const caption = (expanded: boolean) => root.querySelector(expanded ? ".step-error" : ".step-err")?.textContent;

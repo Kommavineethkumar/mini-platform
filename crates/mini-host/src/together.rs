@@ -195,7 +195,7 @@ fn name_of(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => label(s, 40),
         Value::Number(n) => Some(n.to_string()),
-        Value::Object(m) => ["name", "title", "text", "item", "path"].iter().find_map(|k| m.get(*k)?.as_str()).and_then(|s| label(s, 40)),
+        Value::Object(m) => ["name", "title", "text", "item", "front", "label", "path"].iter().find_map(|k| m.get(*k)?.as_str()).and_then(|s| label(s, 40)),
         _ => None,
     }
     .map(|s| safe_text(&s))

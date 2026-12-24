@@ -479,7 +479,7 @@ pub fn inspect_gate(actor: &mini_contract::Actor, developer_mode: bool) -> MiniR
         return Err(MiniError::forbidden("Only the person can open a page inspector; agents cannot.").with_detail(serde_json::json!({ "reason": "agent", "code": "forbidden" })));
     }
     if !developer_mode {
-        return Err(MiniError::forbidden("Inspect Element needs developer mode. Turn it on in Settings > Developer, then try again.")
+        return Err(MiniError::forbidden("Inspect Element needs developer mode. Turn it on in Settings › Advanced › Developer, then try again.")
             .with_detail(serde_json::json!({ "reason": "developer_mode_off", "code": "forbidden" })));
     }
     Ok(())

@@ -7,23 +7,26 @@ import { useHourSuggestion } from "./day/useDay";
 import { MoreOptions } from "./MoreOptions";
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown, or: number) => (typeof v === "number" ? v : or);
 
 /** The close-out of one hour. Shown with the hour's id as its key, so each hour starts from its own plan and never from what was
  *  written for the last one. What the day recorded about the hour is offered under "What happened" and put there, after the
- *  person's own words, only by "Use this". */
-export function CloseOut({ hour, lookedAt, energy, setEnergy, onSave, onCancel }: {
+ *  person's own words, only by "Use this". An hour that is closed already starts from what was written then, to put it right. */
+export function CloseOut({ hour, lookedAt, energy: last, setEnergy: setLast, onSave, onCancel }: {
   hour: Row;
   /** When Today last looked at the other apps (day/useDay.ts). */
   lookedAt: number;
-  energy: string; setEnergy: (value: string) => void;
+  /** What was picked for the last hour. A closed one shows its own. */ energy: string; setEnergy: (value: string) => void;
   /** `next` is the follow-up, when it goes on the backlog too. */
   onSave: (answers: object, next?: string) => void;
   onCancel: () => void;
 }) {
-  const [activity, setActivity] = useState(text(hour.intention));
-  const [output, setOutput] = useState(text(hour.expectedOutput));
-  const [score, setScore] = useState(3), [focus, setFocus] = useState(3), [interruptions, setInterruptions] = useState(0);
-  const [notes, setNotes] = useState(""), [followUp, setFollowUp] = useState(""), [keep, setKeep] = useState(false);
+  const again = hour.status === "completed", [own, setOwn] = useState(text(hour.energy) || "Medium");
+  const energy = again ? own : last, setEnergy = again ? setOwn : setLast;
+  const [activity, setActivity] = useState(again && text(hour.actualActivity) || text(hour.intention));
+  const [output, setOutput] = useState(text(again ? hour.output : hour.expectedOutput));
+  const [score, setScore] = useState(num(hour.score, 3)), [focus, setFocus] = useState(num(hour.focus, 3)), [interruptions, setInterruptions] = useState(num(hour.interruptions, 0));
+  const [notes, setNotes] = useState(text(hour.notes)), [followUp, setFollowUp] = useState(text(hour.followUp)), [keep, setKeep] = useState(false);
   // What was planned is most often what was done: it is filled in, with the cursor after it. It is not selected: the shell shows
   // its card for selected text, which would cover the form.
   useEffect(() => { const el = document.getElementById("close-activity"); if (el instanceof HTMLInputElement) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
@@ -33,8 +36,8 @@ export function CloseOut({ hour, lookedAt, energy, setEnergy, onSave, onCancel }
   const form = useRef<HTMLElement>(null), offered = known !== "";
   useEffect(() => { if (form.current?.contains(document.activeElement)) form.current.scrollIntoView?.({ block: "nearest" }); }, [offered]);
   const name = text(hour.intention) || "this hour";
-  return <section ref={form} data-flip-key={`close/${text(hour.id)}`}><h2>Close out</h2>
-    <form class="close-form" aria-label={`Close out ${name}`} onSubmit={e => { e.preventDefault(); onSave({ actualActivity: activity, output, score, focus, energy, interruptions, notes, followUp }, keep && followUp.trim() ? followUp.trim() : undefined); }}
+  return <section ref={form} data-flip-key={`close/${text(hour.id)}`}><h2>{again ? "Change this hour" : "Close out"}</h2>
+    <form class="close-form" aria-label={`${again ? "Change" : "Close out"} ${name}`} onSubmit={e => { e.preventDefault(); onSave({ actualActivity: activity, output, score, focus, energy, interruptions, notes, followUp }, keep && followUp.trim() ? followUp.trim() : undefined); }}
       onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
       <label class="close-activity">What happened<input id="close-activity" required value={activity} onInput={e => setActivity(e.currentTarget.value)}/></label>
       <HourKnown words={known} onUse={useKnown}/>
@@ -48,6 +51,6 @@ export function CloseOut({ hour, lookedAt, energy, setEnergy, onSave, onCancel }
         {followUp.trim() !== "" && <Checkbox checked={keep} onChange={setKeep} label="Put the follow-up on the backlog"/>}
         <label class="wide">Notes<textarea value={notes} onInput={e => setNotes(e.currentTarget.value)}/></label>
       </MoreOptions>
-      <div class="form-acts"><button type="submit" class="primary">Save close-out</button><button type="button" onClick={onCancel}>Cancel</button></div>
+      <div class="form-acts"><button type="submit" class="primary">{again ? "Save changes" : "Save close-out"}</button><button type="button" onClick={onCancel}>Cancel</button></div>
     </form></section>;
 }

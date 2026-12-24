@@ -47,10 +47,13 @@ function onMoment(item: DoneItem, moment: Moment | null): void {
   if (item.scope.kind === "personal" || RULES_LEAVE.has(item.appId)) return;
   void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.happened(item, moment); }, () => undefined);
 }
-/** A task becomes late by itself, and a day comes, so the main window looks: soon after it opens, then each hour. */
+/** A task becomes late by itself, a day comes, and nobody takes a task, so the main window looks: soon after it opens, then each hour. */
 const LATE_FIRST_MS = 20_000, LATE_EVERY_MS = 3600_000;
+/** What waits for somebody waits for days, and it takes a look at every place: once in so many looks. */
+const FREE_EVERY = 4;
+let looks = 0;
 function lookAtDays(): void {
-  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), import("./teamRulesTime"), store()]).then(async ([late, time, s]) => { loaded = s; await late.lookForLate(); await time.lookForDays(); }).catch(() => undefined);
+  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), import("./teamRulesTime"), store()]).then(async ([late, time, s]) => { loaded = s; await late.lookForLate(); await time.lookForDays(); if (looks++ % FREE_EVERY === 0) await late.lookForFree(); }).catch(() => undefined);
 }
 /** What was done just before Mini was closed, or while the Portal was away. Most often there is nothing, and nothing is loaded. */
 function resume(): void {

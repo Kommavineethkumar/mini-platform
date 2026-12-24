@@ -9,6 +9,8 @@ import { act } from "preact/test-utils";
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 
 vi.mock("../mini", async (orig) => ({ ...(await orig<typeof import("../mini")>()), standalone: false }));
+const addFromPage = vi.hoisted(() => vi.fn(async (_tab: string) => {}));
+vi.mock("../offersOpen", async (orig) => ({ ...(await orig<typeof import("../offersOpen")>()), addFromPage }));
 
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
@@ -18,7 +20,7 @@ import { visible } from "../pages";
 import { siteMutes } from "../siteMute";
 import { readLater } from "../readLater";
 import { AGENT_ACTION_NAMES } from "../agent";
-import { offersTab } from "../offersOpen";
+import { lookForSchedule } from "../pageDates";
 import { PALETTE_ACTION_IDS } from "../paletteActions";
 import { closedTabsOn } from "../closedTabsLab";
 import { isApplePlatform } from "@mini/kit";
@@ -660,7 +662,7 @@ describe("Compare pages (Labs)", () => {
 
   it("is refused while the switch is off, for anyone but the person, and with fewer than two pages to compare", async () => {
     await fresh(() => open("a"), () => open("b"));
-    expect((await refusal(IDS.compare, ctxOf(user))).message).toBe("Turn on Compare pages in Settings > Labs first.");
+    expect((await refusal(IDS.compare, ctxOf(user))).message).toBe("Turn on Compare pages in Settings › Advanced › Labs first.");
     await lab(true);
     await refusal(IDS.compare, ctxOf({ kind: "agent", id: "x" }));
     await fresh(() => open("a"), () => open("p", { private: true }), () => open("g", { agent: true }));
@@ -683,7 +685,7 @@ describe("Back to where this group came from (Labs)", () => {
 
   it("is refused while the switch is off, for anyone but the person, and outside such a group", async () => {
     await grouped();
-    expect((await refusal(IDS.groupBack, ctxOf(user))).message).toBe("Turn on Open links together in Settings > Labs first.");
+    expect((await refusal(IDS.groupBack, ctxOf(user))).message).toBe("Turn on Open links together in Settings › Advanced › Labs first.");
     await act(async () => { openLinksLab.set(true); });
     await refusal(IDS.groupBack, ctxOf({ kind: "agent", id: "x" }));
     await refusal(IDS.groupBack, ctxOf({ kind: "app", app: "dev.mini.notes" }));
@@ -700,23 +702,32 @@ describe("Back to where this group came from (Labs)", () => {
   });
 });
 
-describe("Add from this page (Labs)", () => {
+describe("Add from this page", () => {
   const lab = (on: boolean) => act(async () => { settings.value = { ...settings.value, labsPageOffers: on }; });
-  afterEach(async () => { offersTab.value = null; await lab(false); });
+  const installed = (...apps: string[]) => act(async () => {
+    vi.spyOn(mini.actions, "list").mockResolvedValue(apps.map((a) => ({ id: `${a}.list.v1`, appId: `dev.mini.${a}` })) as never);
+    await lookForSchedule(-1);
+  });
+  beforeEach(() => { addFromPage.mockClear(); });
+  afterEach(async () => { await lab(false); await installed(); });
 
-  it("is refused while the switch is off, for anyone but the person, in an agent's tab and on Mini's own pages", async () => {
+  it("is refused with nothing here to take anything, for anyone but the person, in an agent's or a private tab and on Mini's own pages", async () => {
+    await installed();
     await fresh(() => open("a"));
-    expect((await refusal(IDS.offers, ctxOf(user))).message).toBe("Turn on Add from a page in Labs first.");
-    await lab(true);
+    expect((await refusal(IDS.offers, ctxOf(user))).message).toBe("Add Schedule or Trips from the Library first, or turn on Add from a page in Labs.");
+    await installed("schedule");
     await refusal(IDS.offers, ctxOf({ kind: "agent", id: "x" }));
+    await fresh(() => open("p", { private: true }));
+    expect((await refusal(IDS.offers, ctxOf(user))).message).toBe("Private pages are not shared with other apps.");
+    await lab(true);
     await fresh(() => open("g", { agent: true }));
     expect((await refusal(IDS.offers, ctxOf(user))).message).toContain("This tab is the assistant's.");
-    expect(offersTab.value).toBeNull();
+    expect(addFromPage).not.toHaveBeenCalled();
   });
-  it("opens the panel for the tab in front, and answers with nothing about the page", async () => {
-    await lab(true);
+  it.each([["Schedule and no Labs switch", ["schedule"], false], ["the Labs switch alone", [], true]] as const)("reads the tab in front with %s, and answers with nothing about the page", async (_what, apps, on) => {
+    await installed(...apps); await lab(on);
     await fresh(() => open("a"));
     expect(await run(IDS.offers, ctxOf(user))).toEqual({ ok: true, message: "" });
-    expect(offersTab.value).toBe(tabs.peek().activeId);
+    expect(addFromPage).toHaveBeenCalledExactlyOnceWith(tabs.peek().activeId);
   });
 });

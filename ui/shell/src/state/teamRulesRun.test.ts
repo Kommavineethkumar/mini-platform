@@ -59,7 +59,7 @@ import { activeTeamScope } from "./itemDiscussions";
 import { apps, contexts, status, toasts } from "./store";
 import { rulesSheet } from "./teamRulesOpen";
 import { happened, heard, resetRulesForTests, resumeRules, runRule, undoRun } from "./teamRulesRun";
-import { lookForLate } from "./teamRulesLate";
+import { lookForFree, lookForLate } from "./teamRulesLate";
 import { lookForDays } from "./teamRulesTime";
 import { looksOf } from "@mini/types/lookBacks";
 import { pollPickId, pollPickValue, pollsOf } from "@mini/types/teamPolls";
@@ -418,6 +418,35 @@ describe("a task nothing happens to", () => {
   });
   it("does nothing for somebody who may only look", async () => {
     rule("r", ASK, true, old); mine("t1", "2027-02-26"); contexts.value = tree("viewer"); await look();
+    expect(portal.calls).toEqual([]);
+  });
+});
+
+describe("a task nobody takes", () => {
+  const FREE = (does: RuleWords["does"]): RuleWords => ({ when: { on: "free", column: { id: "todo", name: "To do" }, days: 3 }, does }), ms = (day: string) => new Date(`${day}T08:00:00`).getTime(), old = ms("2027-02-20");
+  const look = async () => { await lookForFree(); await wait(1200); };
+  it("is seen to once, in the first Mini that is open, whatever is said about it", async () => {
+    rule("r", FREE([{ do: "say", text: "Who can take this?" }]), true, old); task("t1", { updatedAt: ms("2027-02-26"), commentCount: 1 }); portal.words.t1 = [{ createdAt: ms("2027-02-28") }];
+    task("bens", { updatedAt: ms("2027-02-26"), assignee: "user:u_ben" }); task("fresh", { updatedAt: ms("2027-02-27") }); task("review", { updatedAt: ms("2027-02-26"), column: "review" });
+    await look(); await look();
+    expect(portal.calls).toEqual(["COMMENT tasks/t1/comments"]);
+    expect(runs()[0]).toMatchObject({ day: "free", since: ms("2027-02-26"), who: { id: "u_ben" } });
+  });
+  it("is given to somebody by one rule only, and can be taken back", async () => {
+    rule("r", FREE([{ do: "give", to: PRIYA }]), true, old); rule("s", FREE([{ do: "give", to: BEN }]), true, old); task("t1", { updatedAt: ms("2027-02-26") });
+    await look(); await look();
+    expect(portal.calls).toEqual(["PATCH tasks/t1"]);
+    expect(portal.tasks.t1?.assignee).toMatch(/^user:/);
+    await undoRun(activeTeamScope.value as never, runs()[0] as never);
+    expect(portal.tasks.t1?.assignee).toBeNull();
+    // Somebody wanted it so: the days start again.
+    await look();
+    expect(portal.calls).toHaveLength(2);
+  });
+  it("is left alone by a Mini whose person may only look, or wants no rules", async () => {
+    rule("r", FREE([{ do: "say", text: "Who?" }]), true, old); task("t1", { updatedAt: ms("2027-02-26") });
+    contexts.value = tree("viewer"); await look();
+    contexts.value = tree(); if (portal.rooms.rules) portal.rooms.rules["off-u_ben"] = { value: { v: 1, off: true }, seq: ++portal.seq, by: "u_ben", at: 1 }; forgetRules(); await look();
     expect(portal.calls).toEqual([]);
   });
 });
