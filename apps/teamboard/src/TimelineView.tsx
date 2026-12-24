@@ -209,7 +209,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
         {tl.rows.map((r) => {
           const prog = r.milestone ? milestoneProgress(r.milestone, tasks, doneColumn) : { done: r.done, total: r.total };
           return (
-            <div class="tl-row" key={r.key}>
+            <div class="tl-row" key={r.key} role="group" aria-label={r.label}>
               <div class="tl-label">
                 {r.milestone
                   ? <button type="button" class="tl-name tl-name-btn" onClick={() => onOpenMilestone(r.milestone!)}>{r.label}</button>
@@ -226,7 +226,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                   const ownedDrag = drag?.id === it.task.id ? drag : null;
                   const dragged = ownedDrag?.due === it.task.due ? ownedDrag : null;
                   const also = alsoOn(it.task.id);
-                  const said = `${it.task.title}${due ? `, ${due.label}` : ""}${also ? `. ${also}` : ""}`;
+                  const said = `${it.task.title}${it.done ? ", done" : due ? `, ${due.label}` : ""}${blockedByServer(it.task) ? ", blocked" : ""}${also ? `. ${also}` : ""}`;
                   return (
                     <button key={it.task.id} type="button" data-task={it.task.id}
                       class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}${dragged?.moved ? " dragging" : ""}`}

@@ -71,7 +71,7 @@ export function TableView(p: {
             const also = p.alsoOn?.(t.id) ?? "";
             return (
               <tr key={t.id} class={p.selected === t.id ? "sel" : ""}>
-                <td class="tv-c-title">
+                <td class="tv-c-title" role="rowheader">
                   <button type="button" class="tv-open" data-task={t.id} onClick={() => p.onOpen(t)}>{t.title}</button>
                   <span class="tv-tags">
                     <BlockedPill task={t} />

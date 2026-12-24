@@ -8,7 +8,7 @@ import { blockedByServer, openBlockers } from "./triage";
 
 export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee" | "assigneeLabel">; size?: number }) {
   const kind = assigneeKind(task);
-  if (!kind) return <span class="no-assignee" style={{ width: size, height: size }} title="Unassigned" aria-label="Unassigned" />;
+  if (!kind) return <span class="no-assignee" style={{ width: size, height: size }} title="Unassigned" aria-hidden="true" />;
   if (kind !== "user") return <span class="agent-av" style={{ width: size, height: size }} title={`${kind === "bot" ? "Bot" : "Agent"}: ${assigneeName(task)}`} aria-hidden="true"><Icon name="agent" size={Math.round(size * 0.6)} /></span>;
   return <Avatar name={assigneeName(task)} size={size} />;
 }
@@ -50,7 +50,7 @@ export function WorkPill({ work }: { work: TaskWork }) {
 /** The milestone a task belongs to, small and quiet. */
 export function MilestoneBadge({ title }: { title: string | null | undefined }) {
   if (!title) return null;
-  return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={11} /><span class="ell">{title}</span></span>;
+  return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={11} /><span class="ell"><span class="sr-only">Milestone </span>{title}</span></span>;
 }
 
 export function botRunLabel(status: string): string {

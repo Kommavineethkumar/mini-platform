@@ -933,6 +933,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
+      say(`${made.title} added to ${columns.find((c) => c.id === column)?.name ?? "the board"}`);
       return true;
     } finally { quickAddFlight.current = false; }
   };
@@ -1720,7 +1721,7 @@ function ColumnView(p: {
   for (const t of p.tasks) {
     const dragged = p.drag?.id === t.id;
     const head = p.heads.get(t.id);
-    if (head) items.push(<div key={`g-${head.key}`} class="grp-h"><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
+    if (head) items.push(<div key={`g-${head.key}`} class="grp-h" role="listitem"><h3>{head.label}</h3><span class="num">{head.tasks.length}<span class="sr-only"> {head.tasks.length === 1 ? "task" : "tasks"}</span></span></div>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
     items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
@@ -1729,11 +1730,11 @@ function ColumnView(p: {
     <section class={`col${p.dropIndex !== null ? " over" : ""}`} role="listitem" aria-label={`${p.column.name}, ${p.total} ${p.total === 1 ? "task" : "tasks"}`} onDragOver={p.onDragOver} onDrop={p.onDrop}>
       <div class="col-head">
         <span class="col-dot" aria-hidden="true" />
-        <span class="name" title={p.column.name}>{p.column.name}</span>
+        <h2 class="name" title={p.column.name}>{p.column.name}</h2>
         {(p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</span>}
       </div>
       <div class="col-body">
-        {items}
+        {items.length > 0 && <div class="col-cards" role="list" aria-label={`Tasks in ${p.column.name}`}>{items}</div>}
         {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd draftProbe={p.draftProbe} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
         {/* One way to add, where the next card would land: at the foot of the column. An empty column leads with it. */}
@@ -1848,7 +1849,7 @@ function Card({ task, completed, alsoOn = "", cardDefs, people, today, milestone
   const hasLabels = labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task);
   const hasFields = cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id]));
   return (
-    <div class={`task-wrap${dragging ? " dragging" : ""}`}>
+    <div class={`task-wrap${dragging ? " dragging" : ""}`} role="listitem">
     <button type="button" class={`task${selected ? " sel" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
       aria-keyshortcuts={canWrite ? "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown" : undefined}
       onClick={() => onOpen(task)} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
@@ -1863,11 +1864,11 @@ function Card({ task, completed, alsoOn = "", cardDefs, people, today, milestone
       {/* On a personal board every task is yours, so an unassigned card names nobody instead of saying Unassigned on each line. */}
       {(!quietOwner || task.work || targetDate || due || task.commentCount > 0) && <span class="t-meta">
         {!quietOwner && <><AssigneeMark task={task} />
-        <span class="who">{isBotTask(task) ? `Bot · ${who}` : who}</span></>}
+        <span class="who">{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{isBotTask(task) ? `Bot · ${who}` : who}</span></>}
         {task.work && <WorkPill work={task.work} />}
         {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>
           : due && <span class={`due ${due.tone}`}>{due.label}</span>}
-        {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} comments`}><Icon name="note" size={12} /> {task.commentCount}</span>}
+        {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} ${task.commentCount === 1 ? "comment" : "comments"}`}><Icon name="note" size={12} /> {task.commentCount}<span class="sr-only"> {task.commentCount === 1 ? "comment" : "comments"}</span></span>}
       </span>}
     </button>
     {isBotTask(task) && <BotRun taskId={task.id} />}
