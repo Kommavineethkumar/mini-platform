@@ -5,3 +5,5 @@
 .rm-else > .ho-note, .rm-else > [role="alert"] { flex: 1 0 100%; }
 .done-note > .rm { align-self: stretch; margin-top: var(--sp-05); }
 @media (pointer: coarse) { .rm .btn { min-height: 44px; } }
+/* Alone in its row, a quiet button's words stand in line with the words above. */
+.rm > .ho-acts > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
