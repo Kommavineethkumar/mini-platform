@@ -65,6 +65,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-card .mini-lr-title { font-weight: var(--fw-medium); }
 .tr-parts { display: flex; flex-direction: column; gap: var(--sp-4); }
 .tr-part-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-inline-start: var(--sp-1); font-size: var(--fs-sm); }
+.tr-part-head + .tr-tip, .tr-column > .tr-tip { padding-inline-start: var(--sp-1); }
 .tr-part-head h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .tr-part-head h2, .tr-aside { white-space: nowrap; }
 .tr-aside { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; }

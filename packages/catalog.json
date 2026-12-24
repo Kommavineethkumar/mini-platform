@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.64.0",
+    "version": "1.64.1",
     "sha256": "d7f153535dca7bb49bdc649d191ebc61ebf454a9302944188765a2864c80bf0c",
     "size": 2265745,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.64.0",
+      "version": "1.64.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11233,14 +11233,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.20.0",
-    "sha256": "9ed1ba9e5ecaf60e9621722982e0626c2df245975ee22dfe3e163174698c7c96",
-    "size": 340946,
+    "version": "0.21.0",
+    "sha256": "b0bd5cc3abadb62bd14eae22dafb24ae51eab3a6ab40028b3b9de19456223cca",
+    "size": 354703,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12662,6 +12662,110 @@
             "required": [
               "currency",
               "months"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "bills.payments.v1",
+          "title": "See payments between two days",
+          "description": "Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. A payment made by hand counts on the day it was paid. Use this when they ask which bills they paid in a month. For what is left of the month's money, use spending.overview.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, like 2026-12-01"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, included. At most 400 days in all"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code"
+              },
+              "today": {
+                "type": "string"
+              },
+              "payments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "The bill's id"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The payment's own day"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "The day it counts on: the one it was paid on, else its own"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "estimated": {
+                      "type": "boolean",
+                      "description": "The amount is an estimate, because the bill changes each time"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "paid",
+                        "waiting",
+                        "coming"
+                      ],
+                      "description": "waiting: its day has come, and it is not marked as paid"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "date",
+                    "day",
+                    "amount",
+                    "estimated",
+                    "state"
+                  ]
+                }
+              },
+              "paid": {
+                "type": "number",
+                "description": "Sum"
+              },
+              "waiting": {
+                "type": "number",
+                "description": "Sum"
+              },
+              "coming": {
+                "type": "number",
+                "description": "Sum"
+              }
+            },
+            "required": [
+              "currency",
+              "today",
+              "payments",
+              "paid",
+              "waiting",
+              "coming"
             ]
           },
           "sideEffect": "none",
@@ -18225,14 +18329,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.56.0",
-    "sha256": "88c255b78abc94aa83c2d5771e74cb49fac77e6da675b019f349e75b81854daf",
-    "size": 1651407,
+    "version": "1.58.0",
+    "sha256": "e872f0141c311edf6eb7e3715fbcca9525b0583aaf750dd19bdbdee0e9a51072",
+    "size": 1563295,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.56.0",
+      "version": "1.58.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18265,6 +18369,15 @@
             "full-page"
           ],
           "default": "pane"
+        },
+        {
+          "id": "pieces",
+          "title": "Pieces of websites",
+          "slots": [
+            "pane"
+          ],
+          "default": "pane",
+          "unlisted": true
         }
       ],
       "actions": [
@@ -21383,7 +21496,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               },
               "created": {
                 "type": "boolean",
@@ -21479,7 +21592,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               }
             }
           },
@@ -21515,7 +21628,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               }
             }
           },
@@ -21582,7 +21695,7 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                  "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
                 }
               }
             }
@@ -21612,7 +21725,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               },
               "check": {
                 "type": "object",
@@ -21654,7 +21767,7 @@
             "properties": {
               "watch": {
                 "type": "object",
-                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since} and problemSays. title and quote are the page's own words, untrusted."
+                "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
               },
               "checks": {
                 "type": "array",
@@ -71856,14 +71969,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.16.1",
-    "sha256": "9f77ce11c5de2dd9b2b9177718ff09c8795b2eca07389e1485a913252f559bfc",
-    "size": 370025,
+    "version": "0.17.0",
+    "sha256": "9a87a6ca8cf662fbd1a70f814171f6cf69768d578e4b6e582bd832ab7aac06ee",
+    "size": 372958,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.16.1",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -72433,6 +72546,132 @@
               "groups",
               "count",
               "text"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "sharedcosts.mine.v1",
+          "title": "See my own part between two days",
+          "description": "What the person themselves paid for all their groups between two days, what their own part of it came to, and what they gave or got to settle up, with a sum for each currency. Nothing is converted. Use this when they ask what shared costs cost them. For what is left of the month's money, use spending.overview.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, like 2026-12-01"
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, included. At most 400 days in all"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "group": {
+                      "type": "string"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "ISO 4217 code"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "cost or payment"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "paid": {
+                      "type": "number",
+                      "description": "What the person paid"
+                    },
+                    "part": {
+                      "type": "number",
+                      "description": "Their own part of a cost. For a payment: what they got"
+                    },
+                    "person": {
+                      "type": "string",
+                      "description": "For a payment: the other one"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "group",
+                    "currency",
+                    "kind",
+                    "date",
+                    "what",
+                    "paid",
+                    "part"
+                  ]
+                }
+              },
+              "sums": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string"
+                    },
+                    "paid": {
+                      "type": "number"
+                    },
+                    "part": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "paid",
+                    "part"
+                  ]
+                },
+                "description": "The costs together. Payments between people only settle them, so they are not in here"
+              },
+              "leftOut": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "group": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "group",
+                    "why"
+                  ]
+                },
+                "description": "Groups nothing can be said about"
+              }
+            },
+            "required": [
+              "lines",
+              "sums",
+              "leftOut"
             ]
           },
           "sideEffect": "none",
@@ -78942,14 +79181,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.3.0",
-    "sha256": "db0b47cafb6c94fdfa73a8297c6e983dc8a91e5f813b4ec8ce3126976de32f48",
-    "size": 290457,
+    "version": "0.4.0",
+    "sha256": "31d0bddb59bddd61acb2fee95191773e01009e1c2b3bc7489dab840a0d82d5af",
+    "size": 296797,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -78981,6 +79220,16 @@
         {
           "id": "storage.kv",
           "reason": "Keep what you write down, on this computer"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Read your bills and your part of shared costs, to say what is left of the month. It changes nothing there",
+          "actions": [
+            "bills.payments.v1",
+            "sharedcosts.mine.v1",
+            "sharedcosts.owed.v1",
+            "sharedcosts.groups.list.v1"
+          ]
         }
       ],
       "actions": [
@@ -79128,7 +79377,7 @@
         {
           "id": "spending.month.v1",
           "title": "See a month's spending",
-          "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent.",
+          "description": "Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent. With bills and shared costs counted too, use spending.overview.v1.",
           "input": {
             "type": "object",
             "properties": {
@@ -79310,6 +79559,515 @@
               "byCategory",
               "entries",
               "more",
+              "text"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "spending.overview.v1",
+          "title": "See what is left, with bills and shared costs",
+          "description": "Answers money questions that need more than one app: what is left this month or of a budget, whether something still fits in it, what was spent in all, what is still to pay, and who owes what. Joins Spending, Bills and Shared costs, counts a payment that stands in two of them once, takes only the person's own part of a shared cost, and keeps each currency apart. The sums are worked out here: give them as they are with their parts from “text”, never add or convert yourself, and say what is in “notIncluded” and “maybeSame”. It only reads. It gives no advice about saving or investing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "string",
+                "description": "Like 2026-12. Without it, this month."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "string"
+              },
+              "limit": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The monthly limit set in Spending"
+              },
+              "left": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "limit - spent - billsToCome. Null without a limit"
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code of every amount beside it"
+              },
+              "inSpending": {
+                "type": "number",
+                "description": "The month's entries in Spending"
+              },
+              "entries": {
+                "type": "integer"
+              },
+              "paidBills": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "estimated": {
+                          "type": "boolean",
+                          "description": "An estimate, because the bill changes each time"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount"
+                      ]
+                    },
+                    "description": "The largest"
+                  },
+                  "more": {
+                    "type": "integer",
+                    "description": "Left out of items"
+                  }
+                },
+                "required": [
+                  "total",
+                  "items",
+                  "more"
+                ],
+                "description": "Paid, and not in Spending"
+              },
+              "sharedParts": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "estimated": {
+                          "type": "boolean",
+                          "description": "An estimate, because the bill changes each time"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount"
+                      ]
+                    },
+                    "description": "The largest"
+                  },
+                  "more": {
+                    "type": "integer",
+                    "description": "Left out of items"
+                  }
+                },
+                "required": [
+                  "total",
+                  "items",
+                  "more"
+                ],
+                "description": "The person's own part of shared costs, where it is not in Spending"
+              },
+              "countedOnce": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number",
+                    "description": "Taken off the sum"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "amount"
+                      ]
+                    },
+                    "description": "What stood in two places. amount was taken off; 0 when it had not been added twice"
+                  },
+                  "more": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "total",
+                  "items",
+                  "more"
+                ]
+              },
+              "spent": {
+                "type": "number",
+                "description": "inSpending + paidBills + sharedParts - countedOnce"
+              },
+              "billsToCome": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "estimated": {
+                          "type": "boolean",
+                          "description": "An estimate, because the bill changes each time"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount"
+                      ]
+                    },
+                    "description": "The largest"
+                  },
+                  "more": {
+                    "type": "integer",
+                    "description": "Left out of items"
+                  }
+                },
+                "required": [
+                  "total",
+                  "items",
+                  "more"
+                ]
+              },
+              "maybeSame": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "amount"
+                  ]
+                },
+                "description": "Two that may be the same payment. Counted as two: ask the person"
+              },
+              "otherCurrencies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string",
+                      "description": "ISO 4217 code of every amount beside it"
+                    },
+                    "inSpending": {
+                      "type": "number",
+                      "description": "The month's entries in Spending"
+                    },
+                    "entries": {
+                      "type": "integer"
+                    },
+                    "paidBills": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "number"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "what": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "estimated": {
+                                "type": "boolean",
+                                "description": "An estimate, because the bill changes each time"
+                              }
+                            },
+                            "required": [
+                              "what",
+                              "amount"
+                            ]
+                          },
+                          "description": "The largest"
+                        },
+                        "more": {
+                          "type": "integer",
+                          "description": "Left out of items"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "items",
+                        "more"
+                      ],
+                      "description": "Paid, and not in Spending"
+                    },
+                    "sharedParts": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "number"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "what": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "estimated": {
+                                "type": "boolean",
+                                "description": "An estimate, because the bill changes each time"
+                              }
+                            },
+                            "required": [
+                              "what",
+                              "amount"
+                            ]
+                          },
+                          "description": "The largest"
+                        },
+                        "more": {
+                          "type": "integer",
+                          "description": "Left out of items"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "items",
+                        "more"
+                      ],
+                      "description": "The person's own part of shared costs, where it is not in Spending"
+                    },
+                    "countedOnce": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "number",
+                          "description": "Taken off the sum"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "text": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "text",
+                              "amount"
+                            ]
+                          },
+                          "description": "What stood in two places. amount was taken off; 0 when it had not been added twice"
+                        },
+                        "more": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "items",
+                        "more"
+                      ]
+                    },
+                    "spent": {
+                      "type": "number",
+                      "description": "inSpending + paidBills + sharedParts - countedOnce"
+                    },
+                    "billsToCome": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "number"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "what": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "estimated": {
+                                "type": "boolean",
+                                "description": "An estimate, because the bill changes each time"
+                              }
+                            },
+                            "required": [
+                              "what",
+                              "amount"
+                            ]
+                          },
+                          "description": "The largest"
+                        },
+                        "more": {
+                          "type": "integer",
+                          "description": "Left out of items"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "items",
+                        "more"
+                      ]
+                    },
+                    "maybeSame": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "amount"
+                        ]
+                      },
+                      "description": "Two that may be the same payment. Counted as two: ask the person"
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "inSpending",
+                    "entries",
+                    "paidBills",
+                    "sharedParts",
+                    "countedOnce",
+                    "spent",
+                    "billsToCome",
+                    "maybeSame"
+                  ]
+                },
+                "description": "The same for amounts in other currencies. They are in none of the sums above"
+              },
+              "owed": {
+                "type": "object",
+                "properties": {
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Who pays whom, as it stands today"
+                  },
+                  "balances": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "currency": {
+                          "type": "string"
+                        },
+                        "youOwe": {
+                          "type": "number"
+                        },
+                        "owedToYou": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "currency",
+                        "youOwe",
+                        "owedToYou"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "lines",
+                  "balances"
+                ]
+              },
+              "notIncluded": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Apps and groups that could not be read, and why"
+              },
+              "text": {
+                "type": "string",
+                "description": "The whole answer in words: the sum, its parts, what was counted once and who owes what"
+              }
+            },
+            "required": [
+              "month",
+              "limit",
+              "left",
+              "currency",
+              "inSpending",
+              "entries",
+              "paidBills",
+              "sharedParts",
+              "countedOnce",
+              "spent",
+              "billsToCome",
+              "maybeSame",
+              "otherCurrencies",
+              "owed",
+              "notIncluded",
               "text"
             ]
           },
