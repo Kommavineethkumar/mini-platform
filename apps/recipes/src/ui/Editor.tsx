@@ -265,7 +265,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
       <PromptRefs prompt={prompt} words={stepWords} />
       <div>
         <div class="lbl">Mode</div>
-        <Segmented<Mode> label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
+        <Segmented<Mode> kind="choice" label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
