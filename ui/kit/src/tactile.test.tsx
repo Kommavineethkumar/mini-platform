@@ -259,7 +259,7 @@ describe("RewindScrubber", () => {
     expect(s.getAttribute("aria-valuetext")).toBe("Renamed section, 1 min ago");
     expect(qa(".mk-rewind-tick").length).toBe(3);
     expect(q(".mk-rewind-time").classList.contains("num")).toBe(true);
-    expect(q(".mk-rewind-time time").textContent).toBe("11:59");
+    expect(q(".mk-rewind-time time").textContent).toBe(new Date(now - 60_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
     const restore = qa("button").pop()! as HTMLButtonElement;
     expect(restore.textContent).toBe("Current");
     expect(restore.disabled).toBe(true);
