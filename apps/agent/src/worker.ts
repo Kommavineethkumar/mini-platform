@@ -68,7 +68,7 @@ import { OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { localDay } from "./core/prompt";
 import { resolveRole, roleFromBot } from "./core/roles";
-import { MODES, readSettings } from "./core/settings";
+import { easyOptions, MODES, readSettings } from "./core/settings";
 import {
   INTERACTION_MODES,
   THINKING_LEVELS,
@@ -104,6 +104,7 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
+import { chatsUsing } from "./core/usedIn";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, modelFor, parseModelKey } from "./platform/common";
@@ -754,7 +755,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: look ? look.tokens : typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: cfg.memory,
       rememberTasks: cfg.rememberTasks && !look,
       autoCompact: cfg.autoCompact,
@@ -1027,7 +1028,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
       contextWindow,
       tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
@@ -1847,7 +1848,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       thinking: bot.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof bot.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
@@ -2116,7 +2117,11 @@ export default {
   },
 
   async "agent.kept.about.v1"(input: KeptAboutInput, ctx: WorkerCtx) {
-    return keptAbout(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
+    const mine = readsMemory(ctx.actor, ctx.task), about = await keptAbout(input, keptDeps(ctx), mine);
+    if (!mine || typeof input?.source !== "string") return about;
+    // Asked by the place itself: the chats whose answer rests on it come first (core/usedIn.ts).
+    const { section, partial } = await chatsUsing(createWorkerPlatform(ctx).store, input.source, clampInt(input.limit, 1, 50, 10));
+    return { sections: [...(section ? [section] : []), ...about.sections], ...(partial ? { partial: true } : {}) };
   },
 
   /** kept.items 1.1: one row in full, under the same rule as the list (memory only for Notes' own call with no run). */
@@ -2593,7 +2598,7 @@ export default {
       thinking: conv.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: typeof conv.botTokenBudget === "number" ? conv.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
+      costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
       autoCompact: cfg.autoCompact,
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },

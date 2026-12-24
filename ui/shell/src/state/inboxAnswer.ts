@@ -151,6 +151,8 @@ async function send(key: string, phase: "sending" | "taking", done: "Replied" | 
 
 /** Send what is in the box. True when it went. */
 export const sendAnswer = async (key: string): Promise<boolean> => { const { text } = now(key); return text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : false; };
+/** Send these words, whatever is in the box here: a reply written on the paired phone (state/phoneInbox.ts). */
+export const sendWords = (key: string, text: string): Promise<boolean> => (text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : Promise.resolve(false));
 /** "I have this": whoever gave it is told. The task or the item is read first, so nobody takes what has moved on. */
 export const takeIt = (key: string): Promise<boolean> => send(key, "taking", "You have this", haveBody);
 
@@ -186,24 +188,34 @@ export async function giveBack(key: string): Promise<boolean> {
   }
 }
 
-/** A thumbs up on the comment a row is about: whoever wrote it sees it there, and gets no notification. */
+/** A thumbs up on the comment or the message a row is about: whoever wrote it sees it there, and gets no notification. */
 export async function nod(key: string): Promise<boolean> {
   const it = itemAt(key), me = it && readerOf(it.account);
-  if (!it || !me || it.note.kind !== "task" || now(key).phase !== "idle") return false;
+  if (!it || !me || (it.note.kind !== "task" && it.note.kind !== "message") || now(key).phase !== "idle") return false;
   const n = it.note, stop = (notice: string): false => { set(key, { phase: "idle", notice }); return false; };
+  const finish = (says: string): true => {
+    set(key, { ...NEW, phase: "done", done: answersFor(n, me).nod === "Thanks" ? "Thanks sent" : "Got it" });
+    announce(says);
+    void markInboxRead(key, n.createdAt);
+    return true;
+  };
   set(key, { phase: "nodding", notice: "" });
   try {
+    if (n.kind === "message") {
+      // "On" said twice is still on, so a try whose answer was lost can go again.
+      await api.portal(it.account, "POST", `${talkPath(it, n.conversationId)}/messages/${enc(n.messageId)}/reactions`, { emoji: NOD, on: true });
+      return finish("Your thumbs up is on the message.");
+    }
     const r = await api.portal<{ comments?: unknown[] }>(it.account, "GET", `${taskPath(n)}/comments`, undefined, { cache: "no-store" });
     const raw = (Array.isArray(r?.comments) ? r.comments : []).filter(isObj).find((c) => c.id === n.commentId), { closed, to } = commentTarget(n, commentsIn(r), me);
     if (closed) return stop(closed);
     // The Portal takes a second one as taking it off, so one that is there already is left alone.
     const there = isObj(raw?.thread) && Array.isArray(raw.thread.reactions) ? raw.thread.reactions : [];
     if (!there.some((x) => isObj(x) && x.emoji === NOD && x.userId === me)) await api.portal(it.account, "POST", `${taskPath(n)}/comments/${enc(n.commentId)}/reactions`, { emoji: NOD });
-    set(key, { ...NEW, phase: "done", done: answersFor(n, me).nod === "Thanks" ? "Thanks sent" : "Got it" });
-    announce(to ? `${to.name} sees your thumbs up on the task.` : "Your thumbs up is on the task.");
-    void markInboxRead(key, n.createdAt);
-    return true;
+    return finish(to ? `${to.name} sees your thumbs up on the task.` : "Your thumbs up is on the task.");
   } catch (e) {
+    // An older Portal keeps none on a message.
+    if (n.kind === "message" && e instanceof HostError && e.status === 404) return stop("A thumbs up can't be left on this message. Reply instead.");
     return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not sent. ${explain(e)}`);
   }
 }

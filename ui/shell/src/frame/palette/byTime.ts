@@ -5,7 +5,7 @@ import type { ByKind, ByTime, ByTimeReading, ByWhat, Said } from "../../state/by
 import { widerPhrase } from "../../state/byTime";
 import type { ByTimeAnswer, TimedHit } from "../../state/byTimeAsk";
 import type { CrossHit, CrossKind } from "../../state/crossSearch";
-import { whenWords } from "../../state/crossSources";
+import { dayWords, whenWords } from "../../state/crossSources";
 import { dateWords } from "../../state/dateWords";
 import { clockSaid, startOfDay } from "../../state/quickAdd";
 import type { PaletteItem } from "../../state/rank";
@@ -39,7 +39,7 @@ const fromSaid = (s: Said, now: number): string => `${s.prep === "since" ? "sinc
 /** "last week", "on Monday 21 Dec", "in December". A day that is today or tomorrow takes no "on". */
 const atSaid = (s: Said, now: number): string => { const n = named(s, now); return s.prep && !/^(?:today|tomorrow|yesterday)$/.test(n) ? `${s.prep} ${n}` : n; };
 
-const NOUN: Record<Exclude<ByKind, "any">, string> = { note: "Notes", file: "Files", pdf: "PDFs", picture: "Pictures", task: "Tasks", page: "Pages", bookmark: "Bookmarks", chat: "Agent chats", notebook: "Notebook pages", event: "Events" };
+const NOUN: Record<Exclude<ByKind, "any">, string> = { note: "Notes", file: "Files", pdf: "PDFs", picture: "Pictures", task: "Tasks", page: "Pages", bookmark: "Bookmarks", chat: "Agent chats", notebook: "Notebook pages", event: "Events", session: "Sessions" };
 const DID: Record<ByWhat, string> = { "": "", changed: "changed", made: "written", opened: "opened", done: "finished", due: "due" };
 
 /** What was understood, as the group's heading. */
@@ -51,7 +51,7 @@ export function byTimeTitle(b: ByTime, now: number): string {
     return `${capital(`${whose}${noun}`)}${with_}${DID[b.what] && !b.late ? ` ${DID[b.what]}` : b.late && b.span ? ", due" : ""}${at ? ` ${at}` : ""}`;
   }
   const noun = `${NOUN[b.kind]}${with_}`;
-  if (b.kind === "event") return `${noun} ${at}`;
+  if (b.kind === "event" || b.kind === "session") return `${noun} ${at}`;
   if (b.kind === "page") return `${noun} visited ${at}`;
   // Files keep the time of their last change and no other.
   const did = b.kind === "file" || b.kind === "picture" ? "changed" : b.kind === "bookmark" ? "" : DID[b.what];
@@ -76,10 +76,13 @@ function didSaid(t: TimedHit): string {
 }
 function lineOf(t: TimedHit, b: ByTime, now: number): string {
   const { hit } = t;
-  // An event's own line is when it is.
-  const said = hit.kind === "event" ? hit.sub ?? "" : !Number.isFinite(t.at) ? "" : t.day ? `${t.at < startOfDay(now) ? "Was due" : "Due"} ${dayName(t.at, now, true)}` : momentSaid(t.at, now);
+  // An event's own line is when it is, and so is that of a session that is on or to come.
+  const own = hit.kind === "event" || (hit.kind === "live" && (t.at > now || !!hit.facts?.on));
+  const said = own ? hit.sub ?? "" : !Number.isFinite(t.at) ? "" : t.day ? `${t.at < startOfDay(now) ? "Was due" : "Due"} ${dayName(t.at, now, true)}` : momentSaid(t.at, now);
   const did = b.kind === "any" || (b.kind === "pdf" && !b.what) || (b.kind === "task" && b.what === "changed" && t.what === "done") ? didSaid(t) : "";
-  const rest = hit.kind === "event" ? "" : hit.kind === "task" ? (hit.sub ?? "").split(" · ").filter((p) => !p.startsWith("due ")).join(" · ")
+  const rest = own ? "" : hit.kind === "task" ? (hit.sub ?? "").split(" · ").filter((p) => !p.startsWith("due ")).join(" · ")
+    // The day a session was is in its own words too.
+    : hit.kind === "live" ? (hit.sub ?? "").split(" · ").filter((p) => p !== dayWords(t.at, now)).join(" · ")
     // A note's words begin with its title, which the row already says.
     : hit.kind === "note" && hit.sub?.startsWith(hit.title) ? hit.sub.slice(hit.title.length).trim() : hit.sub ?? "";
   return [did ? `${did} ${lower(said)}` : said, rest].filter(Boolean).join(" · ");
@@ -105,7 +108,7 @@ export function byTimeItems(b: ByTime, answer: ByTimeAnswer | null, r: ByTimeRea
   if (!found.length) {
     // An app that did not answer may hold some: nothing is said to be missing, and the notice names it.
     if (b.quiet || answer.failed.length) return [];
-    const wide = widerPhrase(b, r), said = b.span ? (b.what === "due" ? `Nothing due ${atSaid(b.span.said, r.now)}` : b.kind === "event" || b.what === "done" ? `Nothing ${b.what === "done" ? "finished " : ""}${atSaid(b.span.said, r.now)}` : `Nothing ${fromSaid(b.span.said, r.now)}`) : b.late ? "Nothing is overdue" : b.mine ? "No open tasks for you" : "No open tasks";
+    const wide = widerPhrase(b, r), said = b.span ? (b.what === "due" ? `Nothing due ${atSaid(b.span.said, r.now)}` : b.kind === "event" || b.kind === "session" || b.what === "done" ? `Nothing ${b.what === "done" ? "finished " : ""}${atSaid(b.span.said, r.now)}` : `Nothing ${fromSaid(b.span.said, r.now)}`) : b.late ? "Nothing is overdue" : b.mine ? "No open tasks for you" : "No open tasks";
     return [row("none", `${said}.${wide ? ` Show ${wide.says}` : ""}`, wide ? "search" : "clock", { byTime: "none", typed: wide?.typed ?? null })];
   }
   const shown = all ? found.slice(0, BYTIME_MOST) : calm(found, b), left = Math.min(found.length, BYTIME_MOST) - shown.length;

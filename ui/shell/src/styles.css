@@ -61,8 +61,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
 .tb-title.solo { max-width: min(460px, 40vw); display: flex; align-items: center; }
-/* While the centred island is showing something it can be as wide as 520px: the lone view's name yields the room it would run under. */
-.topband:has(.tb-center:not(.idle)) .tb-title.solo { max-width: min(460px, 40vw, max(120px, calc(50% - 350px))); }
+/* While the centred island is showing something it can be as wide as 520px: the lone view's name yields the room it would run under.
+   The island stops short of the controls at the band's right (--tb-right-w), so it is as far from the left edge: that room is the name's. */
+.topband:has(.tb-center:not(.idle)) .tb-title.solo { max-width: min(460px, 40vw, max(120px, calc(50% - 350px), calc(var(--tb-right-w, 0px) - 90px))); }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
 .band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; }
 .phead.tb-crumb { display: flex; flex: 0 1 auto; align-items: center; gap: var(--sp-15); min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }

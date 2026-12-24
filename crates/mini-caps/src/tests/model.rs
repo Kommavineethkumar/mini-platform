@@ -1921,9 +1921,26 @@ fn tail_goes_after_the_cache_breakpoint_and_never_into_the_system_prompt() {
         assert_eq!(m[0]["content"], "S");
         assert_eq!(m.last().unwrap(), &json!({"role": "user", "content": "GOAL"}));
     }
+    // After the person's own message it joins that message, so what they asked is still in the final one.
+    let asked = Request::parse(&json!({"tail": "NOTES", "messages": [{"role": "user", "content": "go"}]})).unwrap();
+    for body in [openai_body(&asked, "m", true), ollama_body(&asked, "m", None)] {
+        assert_eq!(body["messages"], json!([{"role": "user", "content": "go\n\nNOTES"}]));
+    }
     // Without a tail the request is byte-for-byte what it was.
     let plain = Request::parse(&with(args.clone(), "tail", Value::Null)).unwrap();
     assert_eq!(anthropic_body(&plain, "claude-x")["messages"].as_array().unwrap().len(), 3);
+}
+
+/// A kept agent finds its place in the conversation by the messages it was sent, so the tail is never one of them.
+#[test]
+fn a_local_agent_reads_the_tail_with_the_last_message() {
+    let turn = |messages: Value| crate::model::local_agent_turn(&Request::parse(&json!({"tail": "NOTES", "messages": messages})).unwrap()).unwrap();
+    let t = turn(json!([{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}, {"role": "user", "content": "more"}]));
+    assert_eq!(t.messages.len(), 3);
+    assert_eq!(t.messages[2], ("user".to_string(), "more\n\nNOTES".to_string()));
+    assert!(t.prompt.contains("more\\n\\nNOTES"), "{}", t.prompt);
+    let t = turn(json!([{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}]));
+    assert_eq!(t.messages[2], ("user".to_string(), "NOTES".to_string()));
 }
 
 // ---- speech on this device, through model/transcribe, model/speak and model/models ----

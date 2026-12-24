@@ -14,6 +14,7 @@ import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
+import { answerParam } from "../core/usedIn";
 import { SEAM_CHAT_GONE, SEAM_ITEM_GONE, seamItemOf, showSeamItem } from "./chatPlace";
 import type { ProjectDraftReview } from "./ProjectDraftChoice";
 import type { ReviewFixOutcome } from "./PlanReviewCards";
@@ -67,7 +68,8 @@ import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossi
 import { copyText, setStainClipSource } from "./copy";
 import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { importWords } from "../core/memory/importText";
-import { readSettings, type FollowUpChoice } from "../core/settings";
+import { pickEasyModel } from "../core/easy-steps";
+import { easyOptions, readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
 import type { LiveBoardOptions } from "../core/liveboard/types";
 import { boardForgetter } from "../core/liveboard/forget";
@@ -872,6 +874,7 @@ export class Controller {
         : windowFor(this.state.models, pm.provider, pm.model),
       costBudgetUsd: cfg.costBudgetUsd,
       modelPrices: cfg.modelPrices,
+      ...easyOptions(cfg),
       tokenBudget: cfg.tokenBudget,
       memory: cfg.memory,
       memoryConfig: cfg.memoryConfig,
@@ -2570,7 +2573,7 @@ export class Controller {
             if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
-            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
+            if (shown && this.state.conv?.id === id) { this.showAnswer(args.params); this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
         } else if (parseReplayRunLaunch(args.params)) {
@@ -4811,10 +4814,10 @@ export class Controller {
     this.botEdits.delete(conv.id); // the summary is made from the chat as stored
     try {
       const pm = parseModelKey(this.state.model);
-      const { compactChat } = await loadEngine();
-      const r = await this.store.withBotLock(conv.id, () => compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined }));
+      const { compactChat } = await loadEngine(), cfg = readSettings(this.mini.settings);
+      const r = await this.store.withBotLock(conv.id, () => compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined, ...easyOptions(cfg), modelPrices: cfg.modelPrices }));
       this.set({
-        info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
+        info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}${r.writer ? ` with ${this.state.models.find((m) => m.id === r.writer)?.name ?? r.writer}` : ""}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
       });
     } catch (e) {
       this.set({ error: `Could not summarize the chat: ${errMessage(e)}` });
@@ -5115,7 +5118,8 @@ export class Controller {
     const pm = parseModelKey(this.state.model);
     this.set({ memory: { ...this.state.memory, tidying: true, error: undefined, notice: undefined } });
     const [{ runDream }, engine] = await Promise.all([import("../core/memory/dream-run"), this.memory.ready()]);
-    const out = await runDream(engine, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: pm.provider, model: pm.model, force: true });
+    const easy = () => pickEasyModel(this.platform, { ...easyOptions(cfg), modelPrices: cfg.modelPrices, provider: pm.provider, model: pm.model });
+    const out = await runDream(engine, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: pm.provider, model: pm.model, easy, force: true });
     await this.loadMemory();
     if (out.error) return say(`The tidy pass did not finish: ${out.error}`);
     if (out.skipped === "busy") return say(undefined, "A tidy pass is already running.");
@@ -5639,8 +5643,8 @@ export class Controller {
    * only when they typed it here: not a mail's or a task's chat, not a worker's run), the addresses they allowed a send to
    * before in this chat (`sentRecipients`) and, kept on this device, in other chats of this workspace, and in a team
    * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts), and any marked
-   * address of a waiting stained step the host said is their own (`askHostOwn`). Mini has no contact book the Agent can
-   * read, so contacts stay empty.
+   * address of a waiting stained step the host said is their own (`askHostOwn`). People is no source: it
+   * answers only what the person asks for (`people.lookup.v1`), so contacts stay empty.
    */
   stainKnown(runId: string): KnownRecipients {
     const runs = this.state.runs;
@@ -8976,6 +8980,12 @@ export class Controller {
     await this.changeKeptAnswers((l) => dropAnswer(l, was));
     const { chat, item, text, at } = was;
     this.offerUndo("Removed from kept answers", () => this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text, at })));
+  }
+
+  /** Opened from "Used in" (view param `answer`, core/usedIn.ts): the thread of the chat on screen goes to that answer. */
+  showAnswer(params: unknown): void {
+    const at = answerParam(params);
+    if (at && this.state.conv?.id === at.chat) this.set({ keptOpen: at });
   }
 
   /** Open the chat a kept answer is in; the thread then scrolls to it (Chat.tsx). */
