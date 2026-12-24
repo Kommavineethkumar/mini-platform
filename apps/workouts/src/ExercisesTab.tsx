@@ -7,7 +7,7 @@ import { dayInWords, dayTitle } from "./days";
 import { NAME_MAX, pickFrom } from "./exercises";
 import { charts } from "./history";
 import { More, NotRead, Top, useEscape, Words } from "./parts";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted, KIND_WORDS } from "./sets";
 import type { HistoryOut } from "./worker";
 
