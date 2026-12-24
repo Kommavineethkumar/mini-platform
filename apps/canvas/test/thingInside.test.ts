@@ -1,5 +1,5 @@
 // What a large card shows of its thing (thingInside.ts, thingBody.ts, thingDraw.ts): each app's answer cut down to what a card holds, what
-// is asked for it, how it is drawn, and the size that fits it.
+// is asked for it, how it is drawn, and the size that fits it. And moving a task (taskMove.ts): where it can go, and why it did not.
 import { describe, expect, it, vi } from "vitest";
 import { previewOf } from "../../files/src/core";
 import { PICTURES_FOLDER, pictureTypeOf } from "../../files/src/pictures/keep";
@@ -7,6 +7,7 @@ import { exportSvg } from "../src/exportSvg";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import { draw } from "../src/render";
 import { Layout } from "../src/spatial";
+import { movedTo, movesOf, notMoved } from "../src/taskMove";
 import { bodySvg, goodSize } from "../src/thingBody";
 import { pictureAt } from "../src/thingDraw";
 import { hasMore, insideAction, largeEnough, markdownLines, PICTURE_MAX, plainLines, readInside, readTable, TEXT_MAX, type Inside } from "../src/thingInside";
@@ -181,5 +182,33 @@ describe("the buttons under a card", () => {
   const way = (key: string, rank: number): Way => ({ key, label: key, name: key, rank, press: () => {} }), ways = [way("Doing", 1), way("Open", 0), way("More", 2)], wide = () => 80;
   it("are those that fit its width, the most useful ones, in their order", () => {
     expect([260, 240, 170, 100, 0].map((room) => fitting(ways, room, wide).map((w) => w.key))).toEqual([["Doing", "Open", "More"], ["Doing", "Open"], ["Doing", "Open"], ["Open"], ["Open"]]);
+  });
+});
+
+describe("moving a task", () => {
+  const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }], answer = (board: object = {}, t: object = { id: "t1", columnId: "doing" }) => ({ board: { columns, ...board }, tasks: [t] });
+  it("goes to any column of its Board, unless this person may not", () => {
+    expect(movesOf(answer(), "t1")).toEqual({ at: "doing", columns: [columns[0], columns[1], { ...columns[2], done: true }] });
+    expect(movesOf(answer({ doneColumn: "doing" }), "t1")?.columns[1]).toMatchObject({ done: true });
+    expect([movesOf(answer({ readOnly: true }), "t1"), movesOf(answer(), "t2"), movesOf(answer({ columns: columns.slice(1, 2) }), "t1"), movesOf(null, "t1")]).toEqual([null, null, null, null]);
+  });
+  it("is finished on the Board itself where a team's Board asks for that", () => {
+    expect(movesOf(answer({ finishOnBoard: true }), "t1")?.columns.map((c) => c.there === true)).toEqual([false, false, true]);
+  });
+  it("shows where it is going at once, and is no longer late once it is done", () => {
+    const moves = movesOf(answer(), "t1") ?? undefined, late = known({ title: "Fix login", state: "Doing", line: "Overdue 3 days · Ben", late: "Overdue 3 days", ...(moves ? { moves } : {}) });
+    expect(movedTo(late, { id: "todo", name: "To do" })).toMatchObject({ state: "To do", late: "Overdue 3 days", moves: { at: "todo" } });
+    const done = movedTo(late, { id: "done", name: "Done", done: true });
+    expect(done).toMatchObject({ state: "Done", done: true, line: "Ben", moves: { at: "done" } });
+    expect(done).not.toHaveProperty("late");
+    expect(movedTo(done, { id: "todo", name: "To do" })).not.toHaveProperty("done");
+  });
+  it("says in plain words why it did not move", () => {
+    const said = (code: string, message = "No.") => notMoved(Object.assign(new Error(message), { code }));
+    expect(said("request_denied")).toBe("The task was not moved. You did not allow it.");
+    expect(said("denied_by_rule")).toBe("The task was not moved. A rule in Mini does not let Canvas change your Board.");
+    expect(said("timeout")).toBe("Board did not answer, so the task may not have moved. Look on the Board.");
+    expect(said("worker_error", "worker_error: Only two tasks can be in Doing")).toBe("The task was not moved. Only two tasks can be in Doing.");
+    expect(notMoved(undefined)).toBe("The task was not moved. Board did not say why.");
   });
 });

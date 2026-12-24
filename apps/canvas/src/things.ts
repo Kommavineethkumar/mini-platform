@@ -10,6 +10,7 @@ import type { CollabScope } from "@mini/types";
 import type { CopiedShapes } from "./boardClipboard";
 import { between } from "./fractional";
 import { isBox, type BoxShape, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
+import type { TaskMoves } from "./taskMove";
 
 /** The workspace and project a thing was in when it was put on the board: the same id in another one is another thing, or none. */
 export interface ThingPlace { workspace: string; project?: string }
@@ -229,6 +230,8 @@ export interface KnownThing {
   mark?: string; more?: true;
   /** How large a file is, in bytes. */
   size?: number;
+  /** Where a task can be moved to from its card (taskMove.ts). */
+  moves?: TaskMoves;
 }
 /**
  * `waiting`: not asked yet, or the answer is on its way. `gone`: its app answered and it is certainly not there. `unread`: anything

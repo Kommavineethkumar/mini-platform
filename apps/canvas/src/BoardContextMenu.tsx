@@ -23,6 +23,10 @@ export interface ContextRow {
   shape?: ReshapeKind; now?: boolean;
   /** An open lock beside the words. */
   unlocks?: boolean;
+  /** Said before the words where they cannot be seen: "Move to". */
+  before?: string;
+  /** A few muted words after them. */
+  sub?: string;
   /** The row opens these in place of the menu's own, rather than doing anything itself. */
   choices?: readonly ContextRow[];
 }
@@ -77,9 +81,10 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * `time` (PlanTime.tsx) sets time aside for the shape on the person's own Schedule: first behind "More…", and in the open on a
  * view-only board, whose short menu has no "More…".
  */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** What else that card can do: "Show more". */ card?: readonly ContextRow[]; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** What else that card can do: "Move to…", "Show more". Copy link gives its place to a second one, as it does to a task. */ card?: readonly ContextRow[]; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
+  const cards = o.card ?? [], ten = !!o.task || cards.length > 1;
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
   const task: ContextRow[] = a.addToTask ? [{ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, run: a.addToTask }] : [];
   const zoom: ContextRow = { label: "Zoom to selection", icon: "eye", keys: "Shift+2", run: a.zoomToSelection };
@@ -91,7 +96,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   if (!o.readOnly && o.selection.length > 0 && o.selection.every((id) => isLocked(o.doc.get(id)))) return { groups: [[unlockRow(a)], [copy, link], [...same, zoom]], more: [] };
   const made = o.task ? [o.task] : [];
   const time = o.time ? [o.time] : [];
-  const opens = [...(o.open ? [o.open] : []), ...(o.card ?? [])];
+  const opens = [...(o.open ? [o.open] : []), ...cards];
   if (o.readOnly) return { groups: [opens, [...made, ...time], [copy, link, ...task], [...same, zoom]], more: [] };
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
@@ -112,7 +117,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     some((s) => !isHidden(s)) ? { label: "Hide", icon: "eyeoff", run: () => a.flag("hidden", true) } : { label: "Show", icon: "eye", run: () => a.flag("hidden", false) },
   ];
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
-  return { more: [...time, ...(o.task ? [link] : []), ...task, ...(frame ? tidy : []), ...steps, ...change, ...around, ...off, ...flags, ...same, zoom], groups: [
+  return { more: [...time, ...(ten ? [link] : []), ...task, ...(frame ? tidy : []), ...steps, ...change, ...around, ...off, ...flags, ...same, zoom], groups: [
     opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
@@ -124,7 +129,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
       { label: "Bring to front", icon: "up", keys: "]", run: () => a.order("front") },
       { label: "Send to back", icon: "down", keys: "[", run: () => a.order("back") },
     ],
-    o.task ? made : [link],
+    o.task ? made : ten ? [] : [link],
     [{ label: "Delete", icon: "trash", keys: "Delete", danger: true, run: a.remove }],
   ] };
 }
@@ -159,8 +164,8 @@ export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y:
   // Once the menu has closed and the board has its focus back, so a row that opens a field keeps the focus there.
   const press = (row: ContextRow) => { onClose(); void Promise.resolve().then(row.run); };
   const item = (row: ContextRow) => (
-    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} onClick={() => { if (row.choices) setChoices(row.choices); else press(row); }}>
-      {row.unlocks ? <span class="shape-pick"><OpenLock />{row.label}</span> : row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : row.label}
+    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} sub={row.sub} onClick={() => { if (row.choices) setChoices(row.choices); else press(row); }}>
+      {row.unlocks ? <span class="shape-pick"><OpenLock />{row.label}</span> : row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : <>{row.before && <span class="sr-only">{row.before} </span>}{row.label}</>}
     </MenuItem>
   );
   if (choices) return <Popover x={x} y={y} width={240} onClose={onClose} label={label}><span ref={mark} hidden />{choices.map(item)}</Popover>;

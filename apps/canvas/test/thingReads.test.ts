@@ -177,6 +177,11 @@ describe("what is inside, before it is read", () => {
     expect(JSON.stringify(a)).not.toMatch(/Asha|numbers/);
     expect(noteNow({ text: "Plan\nShort." }, NOW)).not.toHaveProperty("more");
   });
+  it("has the columns a task can go to only where the Board can be asked to move it", async () => {
+    apps[READS.task] = { board: BOARD, tasks: [task()] };
+    expect(await known(TASK)).not.toHaveProperty("moves");
+    expect(((await one(TASK, { offered: new Set([...EVERY, "teamboard.task.update.v1"]) })) as KnownThing).moves).toMatchObject({ at: "doing" });
+  });
 });
 
 describe("where an app or a place is another", () => {

@@ -7,6 +7,7 @@
 // of both: Schedule gives another app only their times, and one it marks private is never offered.
 import { ago } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { movesOf, UPDATE_TASK } from "./taskMove";
 import { codeOf, LIST_MAX, LIST_TASKS, READ_MS, readBoard, standing, type TaskPlace, type TaskState } from "./boardTasks";
 import {
   cannotRead, fromElsewhere, notOffered, oneTitle, readThing, THING_KINDS, thingKey, THINGS, whereFrom,
@@ -161,8 +162,8 @@ const tasks: Reader<TaskThing> = async (things, at, ask, out) => {
     const s = standing(read, t.id);
     if (s.is === "gone") out.set(thingKey(t), { is: "gone" });
     if (s.is !== "known") continue;
-    const row = rows.find((r) => r.id === t.id), more = !!str(row?.notes) || (Array.isArray(row?.labels) && row.labels.length > 0);
-    out.set(thingKey(t), { ...taskNow(s.state, at.now), ...version(time(row?.updatedAt)), ...(more ? { more: true as const } : {}) });
+    const row = rows.find((r) => r.id === t.id), more = !!str(row?.notes) || (Array.isArray(row?.labels) && row.labels.length > 0), moves = at.offered?.has(UPDATE_TASK) ? movesOf(answer, t.id) : null;
+    out.set(thingKey(t), { ...taskNow(s.state, at.now), ...version(time(row?.updatedAt)), ...(more ? { more: true as const } : {}), ...(moves ? { moves } : {}) });
   }
 };
 /** What tells one version of a thing's inside from the next: when it changed. */

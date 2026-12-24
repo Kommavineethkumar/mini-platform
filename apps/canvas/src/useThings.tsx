@@ -29,6 +29,8 @@ import {
 import { ThingWays, type Way } from "./ThingWays";
 import type { Pt } from "./transform";
 import { canShowMore, useInsides } from "./useInsides";
+import { movedTo } from "./taskMove";
+import { useTaskMoves, type TaskMovesNow } from "./useTaskMoves";
 
 /** The Canvas app's own Labs switch (manifest setting `labsThings`): only an explicit `true` turns it on. */
 export const thingsLab = (settings: unknown): boolean => !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsThings === true;
@@ -61,6 +63,8 @@ export interface ThingsHost {
   palette: () => Palette | null;
   /** Writes these as one step of Undo. False when nothing was written. */
   commit: (ops: DocOp[]) => boolean;
+  /** The keyboard back on the board. */
+  focus: () => void;
   /** Puts these down with their middle at `at`, as one step of Undo. False when they could not be. */
   put: (made: CopiedShapes, at: Pt, words: string) => boolean;
   say: (text: string, ok: boolean) => void;
@@ -74,13 +78,15 @@ export interface Things {
   open(id: ShapeId): boolean;
   /** "Open in Board" for the one selected card, for the menus. */
   row: ContextRow | null;
-  /** What else can be done with that card, for the menus: "Show more". */
+  /** What else can be done with that card, for the menus: "Move to…" and its columns, "Show more". */
   rows: readonly ContextRow[];
   /** Opens the picker; null when nothing can be added here. */
   add: (() => void) | null;
   /** The buttons under the one selected card, and the picker while it is open. */
   node: ComponentChildren;
   picker: ComponentChildren;
+  /** After a task was moved from its card, with Undo. */
+  notice: TaskMovesNow["notice"];
 }
 
 const NONE: ReadonlyMap<string, ThingState> = new Map();
@@ -100,19 +106,29 @@ export function useThings(host: ThingsHost): Things {
   const want = useMemo(() => new Map([...cards.values()].map((t) => [thingKey(t), t])), [cards]);
 
   const [known, setKnown] = useState<Known>({ at: "", states: NONE, offered: null });
-  const states = on && known.at === at ? known.states : NONE, acts = known.at === at ? known.offered : null;
+  const read = on && known.at === at ? known.states : NONE, acts = known.at === at ? known.offered : null;
   const now = useRef({ on, at, here, board, want });
   now.current = { on, at, here, board, want };
   const lookAgain = useRef(() => {});
   const self = useMemo(() => {
     let alive = true, busy = false, again = false, read = 0, last: { at: string; asked: Set<string> } | null = null;
+    /** When a task was last moved from here: an answer that was on its way by then is older than that. */
+    const changed = new Map<string, number>();
     /** Lays what was found over what is known. */
-    const take = (at: string, found: ReadonlyMap<string, ThingState>, actions: Offered) => setKnown((was) => {
+    const take = (at: string, found: ReadonlyMap<string, ThingState>, actions: Offered, since: number) => setKnown((was) => {
       const old = was.at === at ? was.states : NONE, next = new Map(old);
-      for (const [k, s] of found) { const then = nextState(old.get(k), s); if (!same(old.get(k), then)) next.set(k, then); }
+      for (const [k, s] of found) { const then = nextState(old.get(k), s); if ((changed.get(k) ?? 0) <= since && !same(old.get(k), then)) next.set(k, then); }
       const other = next.size !== old.size || [...next].some(([k, s]) => old.get(k) !== s);
       return other || was.at !== at || !same([...(was.offered ?? [])], [...(actions ?? [])]) ? { at, states: other ? next : old, offered: actions ?? (was.at === at ? was.offered : null) } : was;
     });
+    /** Asks about this one alone, after it was moved. What cannot be read now leaves what is known. */
+    const one = async (t: Thing): Promise<void> => {
+      const { at, here, board } = now.current, since = Date.now();
+      if (!here) return;
+      const actions = await offered(), found = await readThings([t], { here, board, offered: actions, now: since });
+      if (alive && now.current.at === at && found.get(thingKey(t))?.is === "known") take(at, found, actions, since);
+    };
+    const keep = (k: string, s: ThingState) => { changed.set(k, Date.now()); setKnown((was) => ({ ...was, states: new Map(was.states).set(k, s) })); };
     const load = async (why: "new" | "back" | "minute"): Promise<void> => {
       const { on, at, here, board, want } = now.current;
       if (!alive || !on || !here || !want.size || !onScreen()) return;
@@ -124,15 +140,15 @@ export function useThings(host: ThingsHost): Things {
       const keys = why === "new" ? fresh : [...want.keys()];
       if (why !== "new" || !asked.size) read = Date.now();
       last = { at, asked: new Set([...asked, ...keys]) };
-      const actions = await offered();
+      const since = Date.now(), actions = await offered();
       const found = await readThings(keys.flatMap((k) => want.get(k) ?? []), { here, board, offered: actions, now: Date.now() });
       busy = false;
       if (!alive) return;
-      if (now.current.at === at) take(at, found, actions);
+      if (now.current.at === at) take(at, found, actions, since);
       if (why !== "new") lookAgain.current();
       if (again) { again = false; void load("new"); }
     };
-    return { load, start: () => { alive = true; }, stop: () => { alive = false; }, forget: () => { last = null; } };
+    return { load, one, keep, start: () => { alive = true; }, stop: () => { alive = false; }, forget: () => { last = null; } };
   }, []);
   useEffect(() => { self.start(); return self.stop; }, [self]);
   // Switched off, what was read is dropped; switched on again, it is asked afresh.
@@ -151,6 +167,11 @@ export function useThings(host: ThingsHost): Things {
     return () => { off(); stop(); window.removeEventListener("focus", back); };
   }, [self, on]);
 
+  const moves = useTaskMoves({
+    at, board, state: (k) => read.get(k), keep: self.keep, again: self.one, open: (t) => show(t), say: (text, ok) => live.current.say(text, ok), focus: () => live.current.focus(),
+  });
+  // A task on its way stands where it is going.
+  const states = useMemo(() => (!moves.going.size ? read : new Map([...read].map(([k, s]) => { const to = moves.going.get(k); return [k, to && s.is === "known" ? movedTo(s, to) : s] as const; }))), [read, moves.going]);
   const sight = on && cards.size ? host.view() : null;
   const { inside, get: getInside, again: lookInside } = useInsides({
     at: on && here ? at : "", cards: useMemo(() => [...cards].map(([id, thing]) => ({ shape: host.doc.get(id) as Shape, thing })), [cards]), states, offered: acts, read: () => (now.current.here ? { board: now.current.board } : null),
@@ -218,6 +239,11 @@ export function useThings(host: ThingsHost): Things {
   };
   const sizeLabel = !canSize || !picked ? null : large(picked, shape) ? "Show less" : "Show more";
 
+  // Where its task stands, and the columns it could: whoever may change this board, the Board says who may move it.
+  const stood = picked ? stateOf(picked) : undefined, stands = picked?.kind === "task" && on && stood?.is === "known" && !elsewhere(picked) ? stood.moves : undefined;
+  const columns: ContextRow[] = !stands || picked?.kind !== "task" ? [] : stands.columns.map((c) => ({ label: c.name, before: "Move to", now: c.id === stands.at, ...(c.there && c.id !== stands.at ? { sub: "on the Board" } : {}), run: () => { moves.move(picked, c); } }));
+  const column = stands?.columns.find((c) => c.id === stands.at)?.name;
+
   // The picker. What is added goes left to right in rows, in places nothing is in yet (things.ts `nextPlace`).
   const [adding, setAdding] = useState(false);
   const canAdd = on && !host.readOnly && !host.hidden && !!here;
@@ -234,6 +260,14 @@ export function useThings(host: ThingsHost): Things {
     return true;
   };
 
+  const go = useRef(columns);
+  go.current = columns;
+  const names = columns.filter((c) => !c.now).map((c) => c.label).join("\n");
+  useEffect(() => {
+    if (!names) return;
+    const undo = names.split("\n").map((name) => commands.register({ id: `thing.move.${name}`, label: `Move to ${name}`, keywords: ["task", "column", "board", "state", "status", "card"], enabled: (c: CommandContext) => !c.presenting && c.selection.length === 1, run: () => go.current.find((c) => c.label === name)?.run() }));
+    return () => { for (const u of undo) u(); };
+  }, [names]);
   const act = useRef({ open: () => {}, size: () => {}, start });
   act.current = { open: () => { if (only !== undefined) open(only); }, size: () => { if (only !== undefined) void resize(only); }, start };
   useEffect(() => {
@@ -250,6 +284,7 @@ export function useThings(host: ThingsHost): Things {
   }, [on]);
 
   const ways: Way[] = only === undefined || !picked || !label ? [] : [
+    ...(column && picked ? [{ key: "state", label: column, name: `${column}: move ${picked.title} to another column`, menu: "Move to another column", rank: 1, choices: columns }] : []),
     { key: "open", label, name: `${label}: ${picked.title}`, icon, rank: 0, press: () => { open(only); } },
     ...(sizeLabel ? [{ key: "size", label: sizeLabel, name: `${sizeLabel} of ${picked.title}`, rank: 2, press: () => { void resize(only); } }] : []),
   ];
@@ -258,7 +293,8 @@ export function useThings(host: ThingsHost): Things {
     name: (id) => { const t = cards.get(id); return t ? thingName(t, stateOf(t), 120) : null; },
     open,
     row: only !== undefined && label ? { label, icon, run: () => { open(only); } } : null,
-    rows: only !== undefined && sizeLabel ? [{ label: sizeLabel, icon: sizeLabel === "Show more" ? "plus" : "minus", run: () => { void resize(only); } }] : [],
+    rows: [...(columns.length ? [{ label: "Move to…", icon: "columns", run: () => {}, choices: columns }] : []), ...(only !== undefined && sizeLabel ? [{ label: sizeLabel, icon: sizeLabel === "Show more" ? "plus" : "minus", run: () => { void resize(only); } }] : [])],
+    notice: moves.notice,
     add: canAdd ? start : null,
     node: only !== undefined && picked && ways.length && !host.hidden && !elsewhere(picked)
       ? <ThingWays shape={only} ways={ways} room={isBox(shape) ? shape.w * host.zoom : 0} layer={host.layer} place={host.place} /> : null,

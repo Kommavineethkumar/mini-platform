@@ -1,16 +1,20 @@
-// The quiet row of buttons under one selected card of another app's thing (useThings.tsx): the way to open it,
-// and more or less of what is inside. It is placed by the board's draw loop as "Open where this came from" is (useDrawLoop.ts
+// The quiet row of buttons under one selected card of another app's thing (useThings.tsx): where its task stands and could go, the way to
+// open it, and more or less of what is inside. It is placed by the board's draw loop as "Open where this came from" is (useDrawLoop.ts
 // `placePins`). The row never runs past its card, where it would lie under the next one: what does not fit is in the right-click menu,
 // which has them all, and the way to open it is the last to go.
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, MenuItem, Popover } from "@mini/kit";
+import { useAnchored } from "./boardMenus";
+import type { ContextRow } from "./BoardContextMenu";
 import type { ShapeId } from "./model";
 import "./madeMark.css";
 import "./thingWays.css";
 
 /** One button. `rank`: which are kept when not all fit, the lowest first. */
-export interface Way { key: string; label: string; /** What a screen reader says of it, starting with the label. */ name: string; icon?: string; rank: number; press: () => void }
+export interface Way { key: string; label: string; /** What a screen reader says of it, starting with the label. */ name: string; icon?: string; rank: number; press?: () => void;
+  /** It opens a menu of these in place of doing something itself. */ choices?: readonly ContextRow[]; /** What the menu is called. */ menu?: string;
+}
 
 /** The space between two buttons (--sp-1). */
 const APART = 4;
@@ -41,7 +45,7 @@ export function ThingWays({ shape, ways, room, layer, place }: { shape: ShapeId;
     <div ref={layer} class="fb-pins made-pins source-way">
       <div key={shape} class="pin-at" data-shape={shape}>
         <div ref={row} class="thing-ways">
-          {shown.map((w) => (
+          {shown.map((w) => (w.choices ? <WayMenu key={w.key} way={w} /> :
             <button key={w.key} type="button" class="made-mark" data-way={w.label} title={w.name} aria-label={w.name} onClick={w.press}>
               {w.icon && <Icon name={w.icon} size={12} />}<span>{w.label}</span>
             </button>
@@ -49,5 +53,16 @@ export function ThingWays({ shape, ways, room, layer, place }: { shape: ShapeId;
         </div>
       </div>
     </div>
+  );
+}
+
+/** Where the task stands, and a press opens the columns it could stand in. */
+function WayMenu({ way }: { way: Way }) {
+  const [at, toggle, close] = useAnchored();
+  return (
+    <>
+      <button type="button" class="made-mark" data-way={way.label} title={way.menu} aria-label={way.name} aria-haspopup="menu" aria-expanded={at !== null} onClick={toggle}><span>{way.label}</span><Icon name="down" size={12} /></button>
+      {at && <Popover x={at.x} y={at.y} width={200} onClose={close} label={way.menu}>{way.choices?.map((c) => <MenuItem key={c.label} check={c.now} sub={c.sub} onClick={() => { close(); c.run(); }}>{c.before && <span class="sr-only">{c.before} </span>}{c.label}</MenuItem>)}</Popover>}
+    </>
   );
 }

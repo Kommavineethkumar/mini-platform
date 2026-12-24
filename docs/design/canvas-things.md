@@ -75,6 +75,18 @@ draws it). At the usual size nothing is different, and nothing more is read.
 * **Painting.** Each card's drawing is made once for as long as nothing in it changes, and from the second frame at one zoom the board
   lays down a picture of it (`thingStamp.ts`), its shadow with it, so a pan paints no words.
 
+## Moving a task from its card
+
+`taskMove.ts` has the columns, from the list that is read anyway, and the call; `useTaskMoves.tsx` shows the new column at once and puts it
+back when it is refused. `teamboard.task.update.v1` is an `external` action. Canvas calls it as itself, for the person, under its
+`actions.invoke` grant, as it does to make a task: the host lets an app's call through unless a rule of the person's asks or refuses, and
+`mini.call` waits for their answer. The Board has the last word on who may move what, so a board that is view-only here does not matter.
+It is no part of the board's Undo, since nothing on the board changed: the notice has its own.
+
+* Nothing is offered where the list says `readOnly`. Where it says `finishOnBoard`, the last column opens the task on the Board.
+* The row under a card is where the task stands, "Open in Board" and "Show more". It is never wider than its card; "Show more" goes first
+  and the state next, and the right-click menu has them all.
+
 ## How it looks
 
 * Three lines of words: a long title takes two and the muted words one, or the other way round. At the foot is the app it opens in,

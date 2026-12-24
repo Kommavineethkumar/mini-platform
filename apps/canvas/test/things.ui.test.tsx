@@ -390,4 +390,74 @@ describe("cards from your other apps", () => {
       expect(hint()).not.toContain("Third thing");
     });
   });
+
+  describe("moving a task from its card", () => {
+    const MOVE = "teamboard.task.update.v1", moved = () => mocks.call.mock.calls.filter(([a]) => a === MOVE);
+    let finish: (v?: unknown) => void, refuse: (e: unknown) => void;
+    beforeEach(() => {
+      mocks.actions = [...EVERY, MOVE];
+      const plain = mocks.call.getMockImplementation() as (a: string) => Promise<unknown>;
+      mocks.call.mockImplementation((action: string, input: { column?: string }) => (action !== MOVE ? plain(action) : new Promise((ok, no) => {
+        finish = (v = {}) => { answers[READS.task] = { board: BOARD, tasks: [{ id: "t1", title: "Fix login", columnId: input.column, assignee: "Ben" }] }; ok(v); };
+        refuse = no;
+      })));
+    });
+    const pick = async (name: string) => { await press(button("Doing: move Fix login to another column")); await press(must(menuRows("Move to another column").find((r) => r.textContent === name), name)); };
+
+    it("shows it at once, tells the Board, and Undo takes it back", async () => {
+      await open(MINE, { "a:1": card(TASK) });
+      await eventually(() => expect(painted).toContain("Doing"));
+      await clickAt(100, 50);
+      await press(button("Doing: move Fix login to another column"));
+      expect(menuRows("Move to another column").map((r) => [r.textContent, r.getAttribute("aria-current")])).toEqual([["Move to To do", null], ["Move to Doing", "true"], ["Move to Done", null]]);
+      await press(must(menuRows("Move to another column")[2], "Done"));
+      expect(moved().map(([, i]) => i)).toEqual([{ id: "t1", column: "done" }]);
+      expect(hint()).toContain("Task: Fix login, Done, in Board");
+      expect(document.body.textContent).not.toContain("Moved to Done");
+      await act(async () => { finish(); });
+      await eventually(() => expect(document.body.textContent).toContain("Moved to Done"));
+      const undo = must(must(document.querySelector(".mini-toast"), "the notice").querySelector<HTMLButtonElement>(".ta button"), "Undo");
+      await press(undo);
+      expect(moved().at(-1)?.[1]).toEqual({ id: "t1", column: "doing" });
+      await act(async () => { finish(); });
+      await eventually(() => expect(hint()).toContain("Task: Fix login, Doing"));
+      expect(shapes()).toHaveLength(1);
+      expect(JSON.stringify(shapes())).not.toContain("done");
+    });
+
+    it("puts it back with plain words when it is refused", async () => {
+      await open(MINE, { "a:1": card(TASK) });
+      await eventually(() => expect(painted).toContain("Doing"));
+      await clickAt(100, 50);
+      await pick("Move to Done");
+      await act(async () => { refuse(Object.assign(new Error("teamboard.task.update.v1 denied"), { code: "request_denied" })); });
+      await tick();
+      expect(hint()).toContain("Task: Fix login, Doing");
+      expect(document.body.textContent).toContain("The task was not moved. You did not allow it.");
+    });
+
+    it("is there on a board that can only be read, asked of that board's own Board, and not where the Board is only read", async () => {
+      await open(teamScope("viewer"), { "a:1": card(TASK) }, "viewer");
+      await eventually(() => expect(painted).toContain("Doing"));
+      await clickAt(100, 50);
+      await pick("Move to To do");
+      expect(moved()[0]?.[2]).toMatchObject({ context: { account: "acc_1", org: "org_1", workspace: "ws_1" } });
+      await act(async () => { finish(); });
+      await tick();
+      answers[READS.task] = { board: { ...BOARD, readOnly: true }, tasks: [{ id: "t1", title: "Fix login", columnId: "doing" }] };
+      await act(async () => { minute(); });
+      await eventually(() => expect([...host.querySelectorAll(".source-way button")].map((b) => b.textContent)).toEqual(["Open in Board"]));
+    });
+
+    it("opens the Board for a column only the person can move it to there", async () => {
+      answers[READS.task] = { board: { ...BOARD, finishOnBoard: true }, tasks: [{ id: "t1", title: "Fix login", columnId: "doing" }] };
+      await open(MINE, { "a:1": card(TASK) });
+      await eventually(() => expect(painted).toContain("Doing"));
+      await mouse("contextmenu", 100, 50);
+      await press(must(menuRows("Selected shapes").find((r) => rowLabel(r) === "Move to…"), "the row"));
+      await press(must(menuRows("Selected shapes")[2], "Done"));
+      expect(moved()).toEqual([]);
+      expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
+    });
+  });
 });

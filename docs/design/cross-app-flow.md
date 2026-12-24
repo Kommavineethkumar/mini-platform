@@ -293,7 +293,7 @@ private tabs out before it builds anything.
 
 Labs, Canvas's `labsThings`, off by default ([canvas-things](canvas-things.md)). Canvas asks these apps only to list what can be added
 and to show the cards on the open board, only while the board is in sight. What is inside a thing is asked for only while a card large enough
-to show it is in sight, kept in that view's memory and let go with the card. It writes nothing to them.
+to show it is in sight, kept in that view's memory and let go with the card. It writes to one of them, on the person's press: a task's column.
 
 | Comes in (action) | When | What is kept | What is left out | Tests |
 |---|---|---|---|---|
@@ -306,6 +306,7 @@ to show it is in sight, kept in that view's memory and let go with the card. It 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
 |---|---|---|---|---|---|
 | `apps/canvas/src/things.ts` `openThing`, `useThings.tsx` | the button under a selected card, a double-click, Enter, the right-click menu and the command menu | `{ task }`, `{ noteId }`, `{ eventId, day }` or `{ path }`; nothing for a thing that is gone | Board, Notes, Schedule, and Files, Tables or Reader | the title, and anything read | `apps/canvas/test/things.test.ts`, `things.ui.test.tsx` |
+| `apps/canvas/src/taskMove.ts` `moveTask`, `useTaskMoves.tsx` | a column chosen on a task's card, in its right-click menu or in the command menu, and Undo in the notice after it | `teamboard.task.update.v1` `{ id, column }`, in the place of the Board the card is read from | Board, which decides whether this person may; Mini asks first where their rules say so | the board's own content; nothing is offered where Board is read only, and a column a team's Board keeps for the person opens Board | `apps/canvas/test/thingInside.test.ts`, `things.ui.test.tsx` |
 
 ### Run a recipe on this
 
