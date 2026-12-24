@@ -603,7 +603,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.9.0",
+    "version": "2.10.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
