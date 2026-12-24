@@ -18,7 +18,7 @@ vi.mock("../api/client", async (orig) => {
 });
 
 import { activeTeamScope, loadIndex, resetDiscussionsForTests } from "./itemDiscussions";
-import { ask, followPicks, pick, picks, resetQuestionsForTests, waitingFor } from "./itemQuestions";
+import { ask, endedFor, followPicks, pick, picks, resetQuestionsForTests, sawEnd, waitingFor } from "./itemQuestions";
 import { tallyOf } from "./itemQuestionLogic";
 import { openThread, thread } from "./itemThread";
 import { connection, contexts } from "./store";
@@ -55,5 +55,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("closes on time for everyone, and an ans
     // A Mini that knows nothing of the end writes all the same.
     expect(await pick(cals, w.m, [0])).toBeNull();
     for (const p of [asha, ben, cal]) { await be(p); expect(stands(), p.name).toMatchObject({ open: false, people: 1, picked: [[], [ben.id]], lost: false }); }
+    // Only whoever asked is told, and not again once they have been there.
+    for (const [p, n] of [[ben, 0], [asha, 1]] as const) expect(endedFor(await be(p), Date.now()), p.name).toHaveLength(n);
+    const hers = await be(asha), [mine] = endedFor(hers, Date.now());
+    sawEnd(hers, mine.m, mine.q);
+    await vi.waitFor(() => expect(endedFor(hers, Date.now())).toEqual([]), 5000);
+    expect(endedFor(await be(asha), Date.now())).toEqual([]);
+    expect(stands()).toMatchObject({ open: false, people: 1, picked: [[], [ben.id]] });
   } finally { as.call = null; await t.end(); }
 }, 120_000);

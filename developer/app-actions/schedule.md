@@ -374,6 +374,7 @@ const out = await ctx.invoke("schedule.day.v1", {});
 | `events[].mine` | boolean | whether the person hosts it or was asked to it; left out when Schedule does not know. |
 | `events[].private` | boolean | true for an Only me event, which must not be shown to anyone else. |
 | `events[].busy` | boolean | true for an Only me event whose title is kept back. |
+| `events[].movable` | boolean | true for time the person set aside that Move the rest of the day (Labs) can move; told to Focus alone, while that is on. |
 | `keptFree` | list of objects | when the team keeps its time free of meetings on these days, by agreement; left out when it keeps none. |
 | `keptFree[].start` | string | local time, YYYY-MM-DDTHH:mm. |
 | `keptFree[].end` | string | local time, YYYY-MM-DDTHH:mm. |

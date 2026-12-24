@@ -114,7 +114,7 @@ export async function askQuestion(ctx: WorkerCtx, input: ItemInput & { text?: un
   const until = input.closes === undefined ? undefined : typeof input.closes === "string" ? Date.parse(input.closes) : Number.NaN;
   if (until !== undefined && !(until > Date.now() && until < Date.now() + OPEN_MS)) throw coded("invalid_input", "closes must be a time in the next 30 days, as in 2027-01-08T17:00:00+01:00.");
   const asked = askedItem(input), at = await placeOf(ctx), item = itemOf(input, await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)));
-  const { channel, message } = await send(ctx, at, item, questionBody(ready.question), QUESTION_SUBJECT);
+  const { channel, message } = await send(ctx, at, item, questionBody(ready.question), { subject: QUESTION_SUBJECT });
   const notes: string[] = [];
   try { await changeEntry(ctx, at, item, channel.id, { kind: "said", seq: message.seq, at: message.at, by: at.me }); } catch (e) { notes.push(`The list of discussions does not show it yet: ${why(e)}`); }
   // Where the question is, so that it is found when many comments have come after it. It stands in the discussion without it too.

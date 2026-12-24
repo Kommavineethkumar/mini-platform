@@ -483,6 +483,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   testpretend: "Stands in for a server your program calls, and can be slow, failing or down when you ask.",
   testagent: "Mini's Agent can run a set of your tests when you ask, and Mini checks with you before every run.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
+  restofday: "Shows where the rest of today would go when a block runs over, and moves it in one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
   // Notes
