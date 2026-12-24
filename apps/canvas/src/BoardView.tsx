@@ -522,14 +522,16 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const naming = editingShape?.kind === "frame";
   // The words are typed at the size the shape has them drawn at (textSize.ts).
   const typedPx = textPx(editBox), textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current), typedPx);
+  // How tall a shape that is no note and no text box is with the words typed so far. Opened and not yet typed into, it is as it was;
+  // a node of a mind map gets its size from its map.
+  const roomTall = !editBox || !editing || grows(editBox.kind) || mind.text(editing, editBox.text ?? "") ? null
+    : draft === (editBox.text ?? "") ? editBox.h : shapeHeightFor(editBox.kind, draft, editBox.w, editBox.h, textMeasure, typedPx);
   useLayoutEffect(() => {
     const s = editing ? store.current.doc.get(editing) : undefined;
     if (!editing || !isBox(s) || !editBox) { endGrow(); return; }
     const t = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (!grows(s.kind)) {
-      // A node of a mind map gets its size from its map. Opened and not yet typed into, a shape is as it was.
-      if (mind.text(editing, s.text ?? "")) { endGrow(); return; }
-      growTo(editing, s.h, draft === (s.text ?? "") ? s.h : shapeHeightFor(s.kind, draft, s.w, s.h, textMeasure, typedPx), draft, t, reducedMotion(), true);
+      if (roomTall === null) endGrow(); else growTo(editing, s.h, roomTall, draft, t, reducedMotion(), true);
       return;
     }
     growTo(editing, s.h, heightFor(s.kind, draft, s.w, s.h, textMeasure, typedPx), draft, t, reducedMotion());
@@ -1194,7 +1196,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               }}
               style={naming ? frameNameField(editShape, vp) : captioned
                 ? { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y + editShape.h - CAPTION_H - vp.y) * vp.zoom, width: editShape.w * vp.zoom, height: CAPTION_H * vp.zoom, padding: `${6 * vp.zoom}px ${8 * vp.zoom}px`, fontSize: CAPTION_SIZE * vp.zoom, textAlign: "center", background: "var(--ground-solid)", overflow: "hidden" }
-                : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure, typedPx)
+                : editBox ? editorStyle(editBox.kind, draft, editShape, roomTall ?? grownFor(editing, draft) ?? editShape.h, vp, textMeasure, typedPx)
                 : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: textPx(isConnector(editingShape) ? editingShape : undefined) * vp.zoom }}
               onInput={(e) => setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}

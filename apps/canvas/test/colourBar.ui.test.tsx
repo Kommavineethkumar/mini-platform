@@ -139,7 +139,14 @@ describe("the colour bar on the board", () => {
     expect(add()?.textContent).toBe("Add text");
     await act(async () => { add()?.click(); });
     const field = await vi.waitFor(() => { const f = el.querySelector<HTMLTextAreaElement>('textarea[data-shape="me1:1"]'); expect(f).not.toBeNull(); return f as HTMLTextAreaElement; });
-    await act(async () => { field.value = "Order comes in"; field.dispatchEvent(new Event("input", { bubbles: true })); field.blur(); field.dispatchEvent(new FocusEvent("blur")); });
+    await act(async () => { field.value = "Order comes in"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    // More words than fit: the field is as tall as the box at once, about the same middle.
+    const middle = () => Number.parseFloat(field.style.top) + Number.parseFloat(field.style.height) / 2, was = middle();
+    await act(async () => { field.value = Array.from({ length: 9 }, () => "word").join("\n"); field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(Number.parseFloat(field.style.height)).toBeGreaterThan(150);
+    expect(middle()).toBe(was);
+    await act(async () => { field.value = "Order comes in"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { field.blur(); field.dispatchEvent(new FocusEvent("blur")); });
     await vi.waitFor(() => { expect((active?.entries() ?? []).map((e) => (e.value as BoxShape).text)).toEqual(["Order comes in", "Two"]); expect(bar()).not.toBeNull(); });
     expect(add()).toBeNull();
   });
