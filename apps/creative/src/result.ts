@@ -1,23 +1,26 @@
 // What a session came to, in one short line: a row of the list of sessions (waitingFor.ts) and of the widget (widget.ts) says it. Pure, and
 // light enough for the worker: it imports the model alone.
-import { boardOf, isTask, type Entry, type Item, type Kind } from "./model";
+import { boardOf, isTask, type Entry, type Item, type Kind, type LaneView } from "./model";
 
 export const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** The counts of the lanes that say what came of a session, two at most; empty when it has come to nothing yet. */
+export function countsOf(lanes: readonly LaneView[], kind: Kind): string {
+  const lane = (id: string) => lanes.find((l) => l.lane.id === id)?.cards ?? [];
+  // On a brainstorm, a decision that asks for something is a decision: it is counted once.
+  const actions = lanes.reduce((n, { lane: l, cards }) => n + (kind === "brainstorm" && l.id === "decided" ? 0 : cards.filter((c) => isTask(l, c.card)).length), 0);
+  const n = (many: number, words: string) => (many > 0 ? `${many} ${words}` : "");
+  return {
+    meeting: [n(actions, actions === 1 ? "action" : "actions")],
+    brainstorm: [n(lane("decided").length, "decided"), n(actions, actions === 1 ? "action" : "actions")],
+    build: [n(lane("done").length, "done"), n(lane("doing").length, "being built"), n(lane("todo").length, "to build")],
+    review: [n(lane("change").length, "to change"), n(lane("question").length, lane("question").length === 1 ? "question" : "questions"), n(lane("good").length, lane("good").length === 1 ? "works well" : "work well")],
+  }[kind].filter(Boolean).slice(0, 2).join(", ");
+}
 
 /** What a session came to, in one short line: "3 decided, 5 actions", "4 actions", "2 done, 3 to build", "4 to change, 6 work well";
  *  how many cards it has when none of its lanes says so yet, and null when it has none. */
 export function resultOf(entries: readonly Entry<Item>[], kind: Kind, me: string): string | null {
   const board = boardOf(entries, kind, me);
-  if (board.cards === 0) return null;
-  const lane = (id: string) => board.lanes.find((l) => l.lane.id === id)?.cards ?? [];
-  // On a brainstorm, a decision that asks for something is a decision: it is counted once.
-  const actions = board.lanes.reduce((n, { lane: l, cards }) => n + (kind === "brainstorm" && l.id === "decided" ? 0 : cards.filter((c) => isTask(l, c.card)).length), 0);
-  const n = (many: number, words: string) => (many > 0 ? `${many} ${words}` : "");
-  const said = {
-    meeting: [n(actions, actions === 1 ? "action" : "actions")],
-    brainstorm: [n(lane("decided").length, "decided"), n(actions, actions === 1 ? "action" : "actions")],
-    build: [n(lane("done").length, "done"), n(lane("doing").length, "being built"), n(lane("todo").length, "to build")],
-    review: [n(lane("change").length, "to change"), n(lane("question").length, lane("question").length === 1 ? "question" : "questions"), n(lane("good").length, lane("good").length === 1 ? "works well" : "work well")],
-  }[kind].filter(Boolean).slice(0, 2);
-  return said.join(", ") || count(board.cards, "card", "cards");
+  return board.cards === 0 ? null : countsOf(board.lanes, kind) || count(board.cards, "card", "cards");
 }
