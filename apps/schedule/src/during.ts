@@ -25,6 +25,8 @@ export interface During {
   count: number;
   /** "2 decisions, 1 next step": what is written down so far; empty without any. */
   kept: string;
+  /** "About 8 min each": the time that is left, shared out over the points that are; empty with one left or near the end. */
+  pace: string;
   /** Said near the end while points are open; empty otherwise. */
   late: string;
 }
@@ -36,6 +38,7 @@ export function duringOf(o: { points: readonly TalkPoint[]; left: Left; end: num
   return {
     at: open[0] ?? null, after: open[1] ?? null, done: o.points.length - open.length, count: o.points.length,
     kept: [some(o.left.outcomes.length, "decision"), some(o.left.steps.length, "next step")].filter(Boolean).join(", "),
+    pace: open.length > 1 && min > SOON_MIN ? (min < open.length ? "Under a minute each" : `About ${Math.floor(min / open.length)} min each`) : "",
     late: min <= SOON_MIN && open.length > 0 ? `${endOf(min)}. ${some(open.length, "point")} still open.` : "",
   };
 }

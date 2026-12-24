@@ -10,9 +10,7 @@ export const ROW_H = 150;
 /** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
 export const SHOWN_MS = 1600;
 const PHANTOM = "\u0000drop";
-/** The width from which the greeting, the date and the way back fit on one line. */
-const ONE_LINE_W = 600;
-/** The Greeting is a hello and one box: across the whole grid it needs one row, not two. */
+/** The Greeting is a hello and one box: across the grid it needs one row, not two, however narrow that is. */
 const isLow = (i: Instance): boolean => i.ref.t === "builtin" && i.ref.id === "greeting";
 
 /** Where a widget of `size` lands when its centre is under the point (px, py), relative to the grid's top-left corner. */
@@ -109,8 +107,8 @@ export class GridCtl {
   }
   private shown = new Map<string, number>();
 
-  /** One row is enough: nothing in it but a line, or the Greeting in a grid of two columns that still has room for its one line. */
-  private oneRow(i: Instance): boolean { return this.rest.has(i.id) || (isLow(i) && this.sizeOf(i) === "xl" && this.cols === 2 && this.width >= ONE_LINE_W); }
+  /** One row is enough: nothing in it but a line. */
+  private oneRow(i: Instance): boolean { return this.rest.has(i.id); }
   private sizeOf(i: Instance): Size { return this.sizes.get(i.id) ?? i.size; }
 
   /** Where everything goes for an order (ids) and size overrides. Writes transforms; `skip` is the card being dragged. */

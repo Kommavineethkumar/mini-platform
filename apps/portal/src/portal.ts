@@ -490,7 +490,7 @@ export const workOrderHistory = {
           !Array.isArray(r.artifact.checklist) || !r.artifact.checklist.every(c => typeof c?.item === "string" && typeof c.done === "boolean") ||
           (r.artifact.evidenceGrantIds !== undefined && (!Array.isArray(r.artifact.evidenceGrantIds) ||
             !r.artifact.evidenceGrantIds.every(id => typeof id === "string")))) {
-        throw new Error("Portal did not return the selected delivery revision.");
+        throw new Error("Portal did not return the selected delivery version.");
       }
       if (r.artifact.fixturePublicationId !== undefined
         ? !validDeliveryFixtureEvidence(result.fixtureEvidence) || result.fixtureEvidence.publicationId !== r.artifact.fixturePublicationId
@@ -635,7 +635,7 @@ export async function compareRecommendations(account: string, left: Recommendati
     || !Array.isArray(result.sections) || !result.sections.every(section => section && typeof section.heading === "string"
       && ["same_text", "different_text", "left_only", "right_only"].includes(section.relation)
       && [section.left, section.right].every(body => body === null || typeof body === "string"))) {
-    throw new Error("Portal did not confirm both selected report revisions.");
+    throw new Error("Portal did not confirm both selected report versions.");
   }
   return result;
 }
@@ -650,7 +650,7 @@ export async function checkRecommendationEvidence(account: string, left: Recomme
   const exact = (side: ComparisonEvidenceSide, expected: RecommendationRef) => side?.workOrderId === expected.order.id
     && side.revision === expected.revision && ["none_declared", "grant_scoped", "unavailable"].includes(side.status);
   if (!result || result.binding !== binding || !exact(result.left, left) || !exact(result.right, right)) {
-    throw new Error("Portal did not confirm evidence status for both selected revisions.");
+    throw new Error("Portal did not confirm evidence status for both selected versions.");
   }
   return result;
 }
@@ -702,7 +702,7 @@ export async function readPublishedRecommendationSummary(account: string, orderI
   if (summary === null) return null;
   if (summary?.workOrderId !== orderId || summary.revision !== revision || !Number.isFinite(summary.publishedAt)
     || !["preferred", "not_preferred", "combine", "defer"].includes(summary.outcome)) {
-    throw new Error("Portal did not confirm a published summary for this work order and revision.");
+    throw new Error("Portal did not confirm a published summary for this work order and version.");
   }
   return { workOrderId: orderId, revision, outcome: summary.outcome, publishedAt: summary.publishedAt };
 }
