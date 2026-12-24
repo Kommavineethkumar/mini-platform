@@ -82,7 +82,7 @@ import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
-import { promptSkills, skillsBlock } from "./skills";
+import { promptSkills, skillsBlock, usable } from "./skills";
 import { SharedWork } from "./shared-work";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
@@ -1580,13 +1580,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Prompt 35: a reviewed run collects its context the same way the preview did and keeps only what the person approved.
   // Anything changed, missing or denied blocks the run (or, if the review says so, is left out); nothing unreviewed is
   // added; secrets are redacted. The record is kept on the run either way.
+  // One the person turned off is left out, and said. One they have not read stops the run: going on without its guidance, or
+  // with someone else's unread words, would both be wrong.
+  for (const name of botLoad.off) run.segments.push({ type: "notice", kind: "info", text: `The skill ${name} is turned off, so this ran without it.` });
   let contextBlocked = !review && botLoad.unverified.length
     ? "Mini could not verify a team skill configured for this bot. Check its current skills and start a new run."
-    : undefined;
+    : !review && botLoad.waiting.length
+      ? `This works with a skill you have not read yet: ${botLoad.waiting.join(", ")}. Open Skills, read it and choose Use this skill, then start again.`
+      : undefined;
   let projectInfo = loadedProjectInfo;
   let pinnedSent = pinnedSource;
   if (review) {
-    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: botLoad.unverified };
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: [...botLoad.unverified, ...botLoad.waiting] };
     const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
     const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
     run.consumedContext = gate.consumed;
@@ -3064,7 +3069,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (inp.skill) {
       const name = inp.skill.replace(/^\/+/, "");
       const listed = await runSkillCatalog();
-      const available = listed.find(s => s.id === name) ?? listed.find(s => !s.shadowed && s.name === name);
+      const available = usable(listed).find(s => s.id === name || s.name === name);
       const body = available ? await p.readSkill?.(available.id, runContext).catch(() => undefined) : undefined;
       if (!body) return err(`No readable skill named ${name} is available.`);
       if (!matchesRunSkillRead({ name: available?.id }, body, listed)) {

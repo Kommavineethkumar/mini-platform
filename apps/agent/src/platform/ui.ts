@@ -3,9 +3,10 @@ import type { Mini } from "@mini/sdk";
 import { bgOperation } from "../core/bg-tasks";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
-import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import { askedHere, tableInput } from "../core/tableAsks";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
+import { allowSkill, forgetSkill } from "../core/skillChoices";
+import { skillPorts } from "./skills";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
 export { islandText };
 
@@ -82,19 +83,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       }
     },
     listModels: async () => asModels(await mini.model.models()),
-    async listSkills(context) {
-      try {
-        return asSkills(await mini.cap("actions.invoke", "skills", skillContext(context)));
-      } catch {
-        return []; // older host: no skills
-      }
-    },
-    async listSkillsForResume(context) {
-      return asSkills(await mini.cap("actions.invoke", "skillsForResume", skillContext(context)));
-    },
-    async readSkill(id, context) {
-      return asSkillBody(await mini.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
-    },
+    ...skillPorts((op, args) => mini.cap("actions.invoke", op, args), () => platform),
     async canSaveSkills() {
       try {
         return (await mini.cap<{ ok?: unknown }>("skills.write", "check", {}))?.ok === true;
@@ -104,16 +93,25 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     },
     async saveSkill(s) {
       // The host's refusal (name taken, limit reached, invalid input) is thrown as it came: `saveRefusal` reads it.
-      const saved = await mini.cap<{ id: string; name: string }>("skills.write", "save", { name: s.name, description: s.description, body: s.body });
+      const saved = await mini.cap<{ id: string; name: string; hash?: string }>("skills.write", "save", { name: s.name, description: s.description, body: s.body });
+      // The person has just read it: these words, and no others, are in use from now.
+      await allowSkill(platform, saved).catch(() => undefined);
       return { id: saved.id, name: saved.name };
     },
     async updateSkill(s) {
-      const saved = await mini.cap<{ id: string; name: string; copied?: unknown }>("skills.write", "update", { name: s.name, description: s.description, body: s.body });
+      const saved = await mini.cap<{ id: string; name: string; copied?: unknown; hash?: string }>("skills.write", "update", { name: s.name, description: s.description, body: s.body });
+      await allowSkill(platform, saved).catch(() => undefined);
       return { id: saved.id, name: saved.name, copied: saved.copied === true };
     },
     async resetSkill(name) {
       const done = await mini.cap<{ name?: unknown; reset?: unknown }>("skills.write", "reset", { name });
+      await forgetSkill(platform, `profile:${name}`).catch(() => undefined);
       return { name, reset: done?.reset === true };
+    },
+    async removeSkill(name) {
+      const was = await mini.cap<{ description?: unknown; body?: unknown }>("skills.write", "remove", { name });
+      await forgetSkill(platform, `profile:${name}`).catch(() => undefined);
+      return { name, description: String(was?.description ?? ""), body: String(was?.body ?? "") };
     },
     askBudget: (q, signal) => o.onBudget(q, signal),
     promptLabels(scope) {
