@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -44,7 +44,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "See what is next on your Schedule and which times suit a plan to focus together, list your team from Board when you choose who may reach you, suggest what to focus on from today's plan in Capital and your Board tasks, and, when you press for it, move a task to done, tick a to-do in its note, add a line to the note a block came from or keep a time to focus together free in your Schedule"
+      "reason": "See what is next on your Schedule, when your team keeps time free of meetings, and which times suit a plan to focus together and who is away then, list your team from Board when you choose who may reach you, suggest what to focus on from today's plan in Capital and your Board tasks, and, when you press for it, move a task to done, tick a to-do in its note, add a line to the note a block came from or keep a time to focus together free in your Schedule"
     },
     {
       "id": "schedule",
@@ -55,7 +55,7 @@
     {
       "id": "focus.session.start.v1",
       "title": "Session start",
-      "description": "Manage your private focus blocks.",
+      "description": "Starts a focus block with a name and a length in minutes, 25 when none is given. Refused while another block runs or is paused.",
       "input": {
         "type": "object",
         "properties": {
@@ -97,7 +97,86 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block that began"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -109,7 +188,7 @@
     {
       "id": "focus.session.status.v1",
       "title": "Session status",
-      "description": "Manage your private focus blocks.",
+      "description": "Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today.",
       "input": {
         "type": "object",
         "properties": {
@@ -120,7 +199,95 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "idle when no block runs or is paused",
+            "enum": [
+              "idle",
+              "active",
+              "paused"
+            ]
+          },
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The running or paused block, else the last one. Left out when there was none"
+          },
+          "remainingSeconds": {
+            "type": "number",
+            "description": "0 when idle"
+          },
+          "progress": {
+            "type": "number",
+            "description": "0 to 1"
+          },
+          "todayCount": {
+            "type": "number",
+            "description": "blocks finished today"
+          }
+        },
+        "required": [
+          "status",
+          "remainingSeconds",
+          "progress",
+          "todayCount"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -128,7 +295,7 @@
     {
       "id": "focus.session.pause.v1",
       "title": "Session pause",
-      "description": "Manage your private focus blocks.",
+      "description": "Pauses the running focus block. The time that is left is kept.",
       "input": {
         "type": "object",
         "properties": {
@@ -143,7 +310,86 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block as it is now"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -155,7 +401,7 @@
     {
       "id": "focus.session.resume.v1",
       "title": "Session resume",
-      "description": "Manage your private focus blocks.",
+      "description": "Goes on with the paused focus block, with the time that was left.",
       "input": {
         "type": "object",
         "properties": {
@@ -170,7 +416,86 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block as it is now"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -182,7 +507,7 @@
     {
       "id": "focus.session.complete.v1",
       "title": "Session complete",
-      "description": "Manage your private focus blocks.",
+      "description": "Ends the running or paused focus block as done, and counts it.",
       "input": {
         "type": "object",
         "properties": {
@@ -197,7 +522,71 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The finished block"
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -209,7 +598,7 @@
     {
       "id": "focus.session.cancel.v1",
       "title": "Session cancel",
-      "description": "Manage your private focus blocks.",
+      "description": "Stops the running or paused focus block without counting it. focus.session.restore.v1 brings it back for 10 minutes.",
       "input": {
         "type": "object",
         "properties": {
@@ -224,7 +613,86 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block as it is now"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -259,7 +727,86 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block as it is now"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -294,7 +841,86 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block with its new end"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "preview": {
@@ -328,7 +954,86 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              "startedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "endsAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "durationMin": {
+                "type": "number",
+                "description": "minutes it was planned for"
+              },
+              "remainingMs": {
+                "type": "number",
+                "description": "what is left while it is paused"
+              },
+              "completedAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC"
+              },
+              "category": {
+                "type": "string"
+              },
+              "linkedTaskId": {
+                "type": "string",
+                "description": "the Board task it is for"
+              },
+              "linkedNoteId": {
+                "type": "string",
+                "description": "the note it is about"
+              },
+              "linkedHourId": {
+                "type": "string",
+                "description": "the Capital hour it is for"
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "startedAt",
+              "endsAt",
+              "durationMin"
+            ],
+            "description": "The block with its new name"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Focus' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "session"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -590,7 +1295,7 @@
     {
       "id": "focus.presets.list.v1",
       "title": "Presets list",
-      "description": "Manage your private focus blocks.",
+      "description": "The lengths offered when a focus block begins, each with a name.",
       "input": {
         "type": "object",
         "properties": {
@@ -601,7 +1306,29 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "presets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "title",
+                "minutes"
+              ]
+            }
+          }
+        },
+        "required": [
+          "presets"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -609,7 +1336,7 @@
     {
       "id": "focus.presets.save.v1",
       "title": "Presets save",
-      "description": "Manage your private focus blocks.",
+      "description": "Replaces the lengths offered when a focus block begins.",
       "input": {
         "type": "object",
         "properties": {
@@ -945,7 +1672,7 @@
     {
       "id": "active",
       "title": "Focus",
-      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today. It can start one length, for one thing.",
+      "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today and on the last 7 days. It can start one length, for one thing.",
       "action": "focus.widget.active.v1",
       "sizes": [
         "s",

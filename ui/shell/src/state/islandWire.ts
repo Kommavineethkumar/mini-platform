@@ -5,7 +5,7 @@ import type { BrokerApp, BrokerFrame } from "./islandLink";
 import { LinkBroker } from "./islandLink";
 import { api } from "../api/client";
 import { CLOSED_KEY } from "./islandKept";
-import { activityState, catchUp, closedElsewhere, forgetApp, receiveActivity, sweepNow } from "./islandActivities";
+import { activityState, catchUp, closedElsewhere, forgetApp, receiveActivity, sweepEnded, sweepNow } from "./islandActivities";
 import { ISLAND_ID } from "./island";
 import { ISLAND_HINT_KEY, islandSwitch, switchNotice } from "./islandChoice";
 import { apps, eventTaps, toast } from "./store";
@@ -14,7 +14,9 @@ import type { AppMessage } from "./bridgeMsg";
 import { wireTalkPoint } from "./talkPointLive";
 import { wireSayIt } from "./sayItStore";
 import { wireReminderTimers } from "./reminderTimers";
+import { wireStopwatch } from "./stopwatch";
 import { wireHanded } from "./handed";
+import { wireTheyFinished } from "./theyFinished";
 import { wireWithYou } from "./withYou";
 
 /** What the shell's built-in presenter can do; the Island app advertises its own list. */
@@ -74,18 +76,28 @@ export function wireIsland() {
   if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === CLOSED_KEY) closedElsewhere(e.newValue); });
   // The stream may have said hello before anyone here listened.
   void catchUp(api.liveActivities);
-  // heartbeat and housekeeping: once a second, only while there is something to look after
-  setInterval(() => {
+  // What ended goes in its time in any case; heartbeat and housekeeping are once a second, and rest while the window is hidden. Shown
+  // again they begin a second later, not at once (state/visibleInterval.ts): the app frames were asleep too, and say they are there first.
+  sweepEnded();
+  let beat: ReturnType<typeof setInterval> | undefined;
+  const rest = () => {
+    clearInterval(beat);
     if (typeof document !== "undefined" && document.hidden) return;
-    broker.tick();
-    const items = activityState.peek().items;
-    for (const _ in items) { sweepNow(); break; }
-  }, 1000);
+    beat = setInterval(() => {
+      broker.tick();
+      const items = activityState.peek().items;
+      for (const _ in items) { sweepNow(); break; }
+    }, 1000);
+  };
+  rest();
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", rest);
   effect(() => { void apps.value; untracked(() => broker.appsChanged()); });
   watchIslandSwitch();
   wireTalkPoint(broker); // Talk and point (Labs): follows Voice's session to know when it listens
   wireReminderTimers(); // A reminder that is close counts down in the band
+  wireStopwatch(); // The stopwatch counts up in it
   wireHanded(); // What a teammate handed over waits in the band
+  wireTheyFinished(); // What the person handed over is done
   wireWithYou(); // Who follows this person, with one press to go on alone
   wireSayIt(broker); // Say it, see it (Labs): follows Voice's session for the command bar's spoken mode
 }

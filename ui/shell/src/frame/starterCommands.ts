@@ -5,26 +5,36 @@ import { canGetReady, openComing } from "../state/comingStore";
 import { canGoAway, openAway } from "../state/coverStore";
 import { openHelp } from "../state/firstDayStore";
 import { openSteps } from "../state/firstStepsStore";
+import { openGoals, shownGoals } from "../state/goalsStore";
 import { canHand, openHand } from "../state/handWorkStore";
 import { activeTeamScope } from "../state/itemDiscussions";
-import { paletteOpen } from "../state/store";
+import { focused, paletteOpen } from "../state/store";
 import { explained } from "../state/teamWords";
 import { alone, sharedPlace } from "../state/teamSize";
 import { openWords, teamWords, wordsScope } from "../state/teamWordsStore";
 import { topicWords } from "../state/whoToAsk";
+import { openWhoSees } from "../state/whoCanSeeStore";
 import { askAbout, asks, openAsk } from "../state/whoToAskStore";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
+import { canKick, openKick } from "../state/kickOffStore";
 import { canWrap, openWrap } from "../state/wrapUpStore";
+import { shareable } from "./discussionCommands";
 
 export const STARTER_PREFIX = "starter.";
 const TAKE_OUT = "starter.takeOut", ASK = "starter.ask:", WORD = "starter.word:", MATE = "starter.mate:";
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
+/** Who sees what is in front: the shared item there, else the place itself. */
+function seeFront(): void {
+  const v = shareable(focused.peek()?.id);
+  if (v) openWhoSees(v.scope, { item: v.title }); else openWhoSees();
+}
+
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
-  keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
+  keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
 }, {
   name: "saveAsSet", title: "Save this as a set…", sub: "Keep the shape of this workspace or project for the next one",
   keywords: ["save", "set", "template", "reuse", "copy", "project", "shape", "next", "again", "duplicate"], icon: "bookmark", available: () => canKeepSet.value,
@@ -41,6 +51,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "whoToAsk", title: "Who to ask…", sub: "Who in your team looks after what here, and a message to them",
   keywords: ["who", "ask", "help", "expert", "contact", "owner", "responsible", "question", "team", "looks after", "person"], icon: "users", available: () => sharedPlace.value?.self != null,
 }, {
+  name: "whoCanSee", title: "Who can see this…", sub: "Everyone who can see what is shared here, and who of them can change it",
+  keywords: ["who", "see", "access", "permission", "permissions", "guest", "guests", "viewer", "private", "shared", "visible", "edit", "read only", "sharing", "allowed", "ask for access"], icon: "eye", available: () => sharedPlace.value != null,
+}, {
   name: "meetTeam", title: "Meet your team…", sub: "What everybody does, how to reach them, and their usual hours in your time",
   keywords: ["meet", "team", "people", "who", "about", "teammates", "colleagues", "contact", "hours", "time zone", "reach", "profile", "new"], icon: "users", available: () => teamScope.value?.self != null && !alone.value,
 }, {
@@ -50,11 +63,17 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "teamWords", title: "Words we use…", sub: "What the short names and abbreviations of your team mean, and a way to ask",
   keywords: ["words", "glossary", "dictionary", "abbreviation", "acronym", "jargon", "term", "meaning", "mean", "means", "what", "define", "stands for", "new"], icon: "book", available: () => wordsScope.value?.self != null,
 }, {
+  name: "goals", title: "Goals…", sub: "What this workspace or project is working toward, and how far each one is",
+  keywords: ["goal", "goals", "objective", "target", "aim", "plan", "priority", "progress", "toward", "okr", "quarter"], icon: "flag", available: () => activeTeamScope.value?.self != null && (!alone.value || shownGoals.value !== null),
+}, {
   name: "handWork", title: "Hand over your work…", sub: "Give your tasks, discussions and topics here to a teammate, with a note",
   keywords: ["hand", "over", "handover", "leave", "leaving", "holiday", "away", "give", "reassign", "pass", "tasks", "cover", "offboard"], icon: "users", available: () => canHand.value && !alone.value,
 }, {
   name: "goAway", title: "Going away…", sub: "Say until when, who covers for you, and what they should know",
   keywords: ["away", "holiday", "vacation", "leave", "out", "cover", "covers", "absence", "off", "back", "status", "time off"], icon: "cal", available: () => canGoAway.value && !alone.value,
+}, {
+  name: "kickOff", title: "Kick off this project…", sub: "Say what it is for and by when, and find a first time for everyone to meet",
+  keywords: ["kick", "off", "kickoff", "start", "begin", "project", "launch", "goal", "purpose", "description", "due", "date", "meeting", "first", "new"], icon: "flag", available: () => canKick.value,
 }, {
   name: "wrapUp", title: "Wrap up this project…", sub: "Say how it went, move what is still open, and mark it completed",
   keywords: ["finish", "finished", "complete", "completed", "close", "end", "done", "wrap", "project", "archive", "retro", "reopen", "open again"], icon: "flag", available: () => canWrap.value,

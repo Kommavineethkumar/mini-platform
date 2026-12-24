@@ -87,7 +87,8 @@ export class ExecutionCheckpoint {
   static initial(run: Run, conv: Conversation, options: RunOptions): ResumePoint {
     // `typed` is not saved either: a restored run, or a handoff built from its options, was not typed by the person
     // `onStainKept` neither (round one hundred and fifty-five): it tells the view that started the run, in that view only.
-    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, typed: _typed, onStainKept: _onStainKept, sharedWork: _sharedWork, ...savedOptions } = options;
+    // (nor `asked`: what a person's own message allows ends with the run they sent it to)
+    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, typed: _typed, asked: _asked, onStainKept: _onStainKept, sharedWork: _sharedWork, ...savedOptions } = options;
     return {
       runId: run.id, conversationId: conv.id, ownerId: OWNER_ID, generation: 0,
       heartbeatAt: Date.now(), historyLength: conv.history.length, stepIndex: run.steps.length, segmentIndex: run.segments.length,

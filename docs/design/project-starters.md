@@ -86,6 +86,9 @@ product tour (`state/welcomeTour.ts`), which shows Mini itself.
   Whoever made the place is not welcomed to it, nor is somebody alone in it.
 * **How long.** Until "Got it", or three days from when it first showed. The page's other suggestions wait while it is up.
 * **What a teammate left** for them (see "Someone joined" below) comes first.
+* **A guest or a viewer** is told on the same card what they can do here: open and read everything that is shared, but not change it,
+  and for a guest that they cannot write messages either. "Ask for access…" is next to it ("Who can see this" in
+  [collaboration-framework.md](collaboration-framework.md)). No task is offered to take, since the Portal would refuse it.
 * **It only reads.** Nothing is written for the team, so nobody can see who has or has not looked. It is held back while Mini is
   locked or the person is presenting. A read that fails shows nothing, and it is tried again when Home next comes up.
 
@@ -114,6 +117,20 @@ with three things, all optional: a first task, a time to say hello, and a few wo
   when the next hello is left. Nobody is told whether the new person has looked.
 
 The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what is read and written in `state/firstDayStore.ts`.
+
+## A week later
+
+A week after a teammate got somebody started, Home says so to that teammate, and to nobody else (`frame/WeekInCard.tsx`): "You got Ben
+started in Atlas a week ago". It stays for a week, until "Got it", or until they leave Ben something new.
+
+* **It says what everybody in the place can read already:** whether the first task is finished or open, how many of the first steps are
+  ticked, and how many other open tasks are theirs. When no step is ticked it says nothing about steps, because ticking them is up to
+  the person. Ben is not told that somebody looks, and nothing is counted or kept.
+* **"Choose what comes next…"** opens the dialog from "Someone joined" with the words for a second time: another task, 30 minutes
+  together, a few words. What is left there is news on Ben's Home as the first one was.
+* A day that was got ready before the person came does not start the week, because nobody knows when they came. The hello after it does.
+
+The rules are in `state/weekIn.ts` (pure), what is read in `state/weekInStore.ts`.
 
 ## Someone is coming
 
@@ -287,7 +304,7 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
   Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
 
 An agent can do the same for the person, who is asked first: say that they are away and who covers, read what they look after for others,
-and read what was kept for them ([collaboration-framework.md](collaboration-framework.md), "What someone says of themselves").
+add a line to what they keep for them, and read what was kept for the person ([collaboration-framework.md](collaboration-framework.md), "What someone says of themselves").
 
 What an entry may say is `sdk/types/teamStatus.ts`, the rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
 
@@ -312,6 +329,46 @@ the place, viewers too ("Read the story so far…").
 
 What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work
 in a project and another read it.
+
+## Goals
+
+What the team here is working toward, in words, and how far it is (`frame/GoalsDialog.tsx`, "Goals…" in the command bar and behind "More" in
+"Here now"). Five at a time, so that they stay goals.
+
+* **How far comes from the work.** A goal is linked to tasks and milestones of this place, and says "3 of 7 done" from them. Nobody types a
+  number in. A milestone brings every task in it, and a task linked twice counts once. A goal with no work linked says so and has no bar.
+* **It is about the work, not about people.** Nobody's name stands on a goal, and nothing is counted for a person.
+* **What is on the team shelf can be linked too,** to have at hand. It counts for nothing, and is only on the shelf because its owner put it there.
+* **Reached is a person's word.** All the work done does not mean the goal is, so "Mark as reached" is a press. Reached goals stay under "Reached
+  lately" for sixty days, with "Open again".
+* **On Home** the first three are a section of their own, for everybody in the place (`frame/HomeGoals.tsx`, [home.md](home.md)).
+* **Everybody who may write here may change them,** and each change has "Undo". When a teammate changed the same goal a moment before, the
+  dialog says so and keeps what was typed. Somebody who may only look sees them without the buttons.
+
+A goal is an entry `goal-<id>` in the room `goals` of the place (Mini's own, app id `core`): its words, its day and the ids of what it is linked to. No title
+of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `state/goals.ts` (pure), the reads and
+writes in `state/goalsStore.ts`, and `goals.e2e.test.ts` has one person set a goal, another move it by finishing a task, and a third only look.
+
+## Kick off a project
+
+The first day of a project, in one place (`frame/KickOffDialog.tsx`). It opens from the command bar ("Kick off this project…"), and Home
+suggests it for a new project that others are in already while nothing says what it is for. It waits behind "Start with a set". Only
+somebody who looks after the project sees either, because only they may change what the Portal says of it.
+
+* **What is asked.** What it is for, by when it should be done, and a first meeting. Each can be left out, and nothing is chosen
+  beforehand.
+* **Nothing is kept twice.** What it is for is the project's description and the day is its target date, so Portal, the welcome for
+  someone new and agents have them without asking here. The meeting is an ordinary event in Schedule.
+* **A time for everybody.** The next open times when nobody in the project is busy, within the usual hours that people wrote about
+  themselves. When no time suits all of them, each one says for whom it is early or late. The time is checked again before it is taken.
+  With more than 24 others, the meeting is left to Schedule, where whoever sets it chooses who comes.
+* **Everybody else in it is told** on their Home, with what it is for, the day and the meeting as Schedule has it now, until "Got it" or
+  for two weeks (`frame/KickOffCard.tsx`). Kicking it off again takes the place of what was said, and is news again.
+* **All of it or none.** What a teammate changed while the dialog was open is never written over. When one part fails, the parts before
+  it are taken back. Undo in the notice does the same, except for what somebody has changed since.
+
+The rules are in `state/kickOff.ts` and `state/kickOffTimes.ts` (pure), and `kickOffStore.ts` reads and writes: one entry, `kick-off`, in the
+core room `starters` says that it happened. `kickOff.e2e.test.ts` has one person kick a project off and two others find it.
 
 ## Wrap up a project
 

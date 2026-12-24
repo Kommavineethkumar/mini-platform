@@ -28,7 +28,7 @@ import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { aboutAnswer, aboutAsk, mayAskAbout, meetingDays, todosAbout, type AboutFound } from "./todos/about";
 import { MEETING_KEY } from "./meeting/record";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
-import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote } from "./append";
+import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
 import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppend } from "./appendUndo";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
@@ -574,6 +574,13 @@ async function chosenNote(ctx: WorkerCtx, id: unknown): Promise<Note | null> {
   return n && !isTrashed(n) && typeof n.text === "string" ? n : null;
 }
 
+/** The notes that what was typed in "Choose what it shows…" finds, as a search does, best first. */
+const FOUND_NOTES = 50;
+async function foundNotes(ctx: WorkerCtx, typed: string): Promise<Note[]> {
+  const ids = (await search(ctx, typed.slice(0, 200), FOUND_NOTES)).map((h) => h.id), got = await manyReader(ctx)(ids.map((id) => KEY_PREFIX + id));
+  return ids.map((id) => got.get(KEY_PREFIX + id)).filter((n): n is Note => isNote(n) && !isTrashed(n) && typeof n.text === "string");
+}
+
 /** The live notes among one window's rows. */
 const liveIn = (rows: Row[]): Note[] => rows.map((row) => row.value).filter((n): n is Note => isNote(n) && !isTrashed(n) && typeof n.text === "string");
 
@@ -727,8 +734,11 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     for (let attempt = 1; ; attempt++) {
       const cur = await kv.get(ctx, id, input.expectedWorkspace);
       if (!cur) throw new Error(`No note with id ${id}`);
+      // A note in Trash still answers as before: the update below says that it is there.
+      const add = ask.once && !isTrashed(cur) ? { ...ask, text: notYetIn(cur.text, ask.text) } : ask;
+      if (!add.text.trim()) return { id, created: false, note: view(cur) };
       try {
-        const put = appendPut(cur.text, ask), lines = linesHint(cur.text, put);
+        const put = appendPut(cur.text, add), lines = linesHint(cur.text, put);
         const saved = await worker["notes.update.v1"]({ id, text: put.text, expectedUpdatedAt: cur.updatedAt, ...guard, ...(ask.replace ? { keepVersion: true } : {}) }, ctx);
         const undo = lines ? undoAppend(id, saved.note.updatedAt, saved.note.text, lines) : saved.undo;
         return { id, created: false, note: saved.note, ...(undo ? { undo } : {}) };
@@ -837,11 +847,12 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
 
   /** What "Choose what it shows…" offers for that widget: the notes edited last that have open to-dos, and the one chosen now. */
   async "notes.widget.todoNotes.v1"(input, ctx) {
-    const today = dayOf(new Date());
-    const [{ todos }, one] = [await recentTodos(ctx, today), await chosenNote(ctx, input?.note)];
+    const today = dayOf(new Date()), find = typeof input?.find === "string" ? input.find.trim() : "";
+    if (find) return { choices: noteChoices(todosIn(await foundNotes(ctx, find), today)) };
+    const [{ todos, more }, one] = [await recentTodos(ctx, today), await chosenNote(ctx, input?.note)];
     const choices = noteChoices(todos);
     const all = one && !choices.some((c) => c.value === one.id) ? [{ value: one.id, label: titleOf(one.text), hint: "0 open" }, ...choices.slice(0, 99)] : choices;
-    return { choices: all, ...(all.length ? {} : { none: "Write “- [ ]” before a line in a note, and you can show only that note's to-dos." }) };
+    return { choices: all, ...(more || choices.length > 99 ? { more: true as const } : {}), ...(all.length ? {} : { none: "Write “- [ ]” before a line in a note, and you can show only that note's to-dos." }) };
   },
 
   /** One note (onenote/widget.ts): its first lines, its open to-dos and a box that adds a line. */
@@ -851,10 +862,12 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
 
   /** What "Choose what it shows…" offers for that widget: the notes edited last, and the one chosen now. */
   async "notes.widget.notes.v1"(input, ctx) {
-    const { notes } = (await indexedLive(ctx, "updated", 100, false)) ?? (await newestLive(ctx, 100, false));
+    const find = typeof input?.find === "string" ? input.find.trim() : "";
+    if (find) return { choices: oneNoteChoices(await foundNotes(ctx, find)) };
+    const { notes, total } = (await indexedLive(ctx, "updated", 100, false)) ?? (await newestLive(ctx, 100, false));
     const one = await chosenNote(ctx, input?.note);
     const choices = oneNoteChoices(one && !notes.some((n) => n.id === one.id) ? [one, ...notes.slice(0, 99)] : notes);
-    return { choices, ...(choices.length ? {} : { none: "Write a note in Notes, and you can keep it in view here." }) };
+    return { choices, ...(total > notes.length ? { more: true as const } : {}), ...(choices.length ? {} : { none: "Write a note in Notes, and you can keep it in view here." }) };
   },
 
   /** Add a line at the end of one note, written as the line it follows (a to-do after to-dos). Saved by the append, which answers with the way back. */

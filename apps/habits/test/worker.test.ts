@@ -62,6 +62,26 @@ describe("adding a habit", () => {
 });
 
 describe("ticking", () => {
+  it("answers with what takes the tick back, by as much as it changed", async () => {
+    const { id } = await add({ name: "Read" });
+    const { undo } = await run("habits.tick.v1", { id });
+    expect(undo).toEqual({ action: "habits.tick.v1", input: { id, date: "2026-12-24", add: -1 }, title: "Take back “Read” today" });
+    expect((await run("habits.tick.v1", { id })).undo).toBeNull();
+    expect((await run("habits.tick.v1", undo?.input as never)).habit.today.state).toBe("open");
+
+    const water = await add({ name: "Drink water", amount: 8 });
+    const first = await run("habits.tick.v1", { id: water.id, add: 3 });
+    await run("habits.tick.v1", { id: water.id, add: 1 });
+    expect((await run("habits.tick.v1", first.undo?.input as never)).habit.today.amount).toBe(1);
+    expect((await run("habits.tick.v1", { id: water.id, done: false })).undo).toMatchObject({ input: { add: 1 }, title: "Tick “Drink water” today again" });
+  });
+  it("skips the day again when the tick took the place of a skip", async () => {
+    const { id } = await add({ name: "Read" });
+    await run("habits.skip.v1", { id });
+    const { undo } = await run("habits.tick.v1", { id });
+    expect(undo).toEqual({ action: "habits.skip.v1", input: { id, date: "2026-12-24" }, title: "Skip “Read” today again" });
+    expect((await run("habits.skip.v1", undo?.input as never)).habit.today.state).toBe("skipped");
+  });
   it("marks today done by name, once however often it is asked, and unticks", async () => {
     await add({ name: "Read" });
     for (let i = 0; i < 2; i++) expect((await run("habits.tick.v1", { name: "read" })).habit).toMatchObject({ today: { state: "done", amount: 1 }, run: { count: 1, unit: "days", text: "1 day" } });
@@ -232,6 +252,27 @@ describe("the widget", () => {
     expect((await press(untick?.undo)).habit.today.state).toBe("done");
     expect((await press(less)).habit.today.amount).toBe(1);
   });
+  it("takes back what a press really did, also from a card that had not caught up", async () => {
+    await add({ name: "Read" }); await add({ name: "Drink water", amount: 8 });
+    type Back = { action: string; input: unknown } | null;
+    const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "habits.skip.v1", a?.input as Actions["habits.skip.v1"]["input"]);
+    const undo = async (u: Back) => (await run((u?.action ?? "") as "habits.skip.v1", u?.input as Actions["habits.skip.v1"]["input"])).habit.today;
+    const row = async (title: string) => (await widget()).items?.find((i) => i.title === title);
+    const read = await row("Read"), water = await row("Drink water");
+    // Done in the app meanwhile, then skipped from the old card: the skip takes the tick away, and Undo brings it back.
+    await run("habits.tick.v1", { name: "Read" });
+    expect(await undo((await press(read?.more?.[0])).undo)).toMatchObject({ state: "done", amount: 1 });
+    await run("habits.tick.v1", { name: "Drink water", amount: 8 });
+    expect(await undo((await press(water?.more?.[0])).undo)).toMatchObject({ state: "done", amount: 8 });
+    // Ticked twice: the second press changed nothing, so it has no Undo that would take the first away.
+    expect((await press(read?.action)).undo).toBeNull();
+    await run("habits.tick.v1", { name: "Drink water", amount: 0 });
+    expect((await press({ id: "habits.tick.v1", input: { name: "Drink water", add: -1 } })).undo).toBeNull();
+    // One added, two more since: Undo takes only its own one off.
+    const { undo: one } = await press(water?.action);
+    await run("habits.tick.v1", { name: "Drink water", add: 2 });
+    expect(await undo(one)).toMatchObject({ amount: 2 });
+  });
   it("ticks and counts in place, and Undo puts back exactly what was there", async () => {
     await add({ name: "Read" }); await add({ name: "Drink water", amount: 8 });
     const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "habits.tick.v1", a?.input as Actions["habits.tick.v1"]["input"]);
@@ -248,9 +289,23 @@ describe("the widget", () => {
   it("says how long a run is, and counts nothing when all of it is skipped", async () => {
     const h = await add({ name: "Read", from: back(3) });
     for (const n of [1, 2]) await run("habits.tick.v1", { id: h.id, date: back(n) });
-    expect((await widget()).items?.[0]?.subtitle).toBe("2 days in a row");
+    expect((await widget()).items?.[0]?.subtitle).toBe("2 in a row");
     await run("habits.skip.v1", { id: h.id });
     expect(await widget()).toMatchObject({ kind: "list", subtitle: "habit, skipped", glance: { text: "Skipped" } });
+  });
+  it("shows the last 7 days of a habit and of all of them, by its own count of days", async () => {
+    const read = await add({ name: "Read", from: back(20) }), water = await add({ name: "Drink water", amount: 8, unit: "glasses", from: back(3) });
+    for (const n of [1, 2, 4, 5, 6]) await run("habits.tick.v1", { id: read.id, date: back(n) });
+    await run("habits.tick.v1", { id: water.id, date: back(1), add: 8 }); await run("habits.tick.v1", { id: water.id, date: back(2), add: 3 });
+    const w = await widget(), of = (title: string) => w.items?.find((i) => i.title === title);
+    expect(of("Read")?.days).toEqual({ text: "5 of the last 7 days, today still open", from: "2026-12-18", marks: ["done", "done", "done", "missed", "done", "done", "today"] });
+    expect(of("Drink water")).toMatchObject({ subtitle: "0 of 8", days: { text: "1 of 4 days it was due in the last 7, today still open", marks: ["off", "off", "off", "missed", "partly", "done", "today"] } });
+    expect(w.days).toEqual({ text: "All habits done on 4 days of the last 7, today still open", from: "2026-12-18", marks: ["done", "done", "done", "missed", "partly", "done", "today"] });
+  });
+  it("has no days to show a new person, nor for a habit nobody has done yet", async () => {
+    await add({ name: "Read" }); await add({ name: "Walk", from: back(5) });
+    const w = await widget();
+    expect([w.days, ...(w.items ?? []).map((i) => i.days)]).toEqual([undefined, undefined, undefined]);
   });
   it("says so when nothing is due", async () => {
     await add({ name: "Piano", days: ["fri"] });

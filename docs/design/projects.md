@@ -52,7 +52,7 @@ press opens one and leaves the tray where it is. One that is gone says "Moved or
 project's environment has a folder inside the workspace's own, that comes first, as "Project folder"; Files is told it as a path in
 the workspace, and nothing of a folder anywhere else. Coming into a project opens nothing and goes nowhere.
 
-The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
+The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`; the Dashboard has none, see below),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 The Browser also hears the folder of the project's environment, as a path from the workspace's folder and only when it is in there, so a
 copy of a download from one of the project's pages can go in its `downloads` folder.
@@ -85,7 +85,8 @@ added while the filter is on is not put in the project; Board says that it does 
 History, Bookmarks, Read later and Downloads can show only the project's. While the person is in a project and the list has something of
 it, one row over the list offers "In <its name>" and "Everything", with how many there are. It starts on Everything until the person
 chooses, and then as they last left it. Search, days, folders and kinds work inside it. Leaving the project, presenting or locking shows
-everything again at once.
+everything again at once. With History by workspace on (Labs), History asks one question on that row instead of two: "In <its name>", "This
+workspace" or "All workspaces" ([history-by-workspace.md](history-by-workspace.md)).
 
 * **What belongs.** The project's own pages, and pages visited, bookmarked, put in Read later or downloaded in one of its tabs, or in a
   tab opened from those, while the person was in the project. A tab they opened by itself does not count until it is put in.
@@ -102,6 +103,28 @@ everything again at once.
 
 Code: `apps/browser/src/core/projectTrail.ts` (pure), `projectTrail.ts` (storage), `ui/ProjectOnly.tsx` (the row).
 
+### A project's own widgets on the Dashboard
+
+A widget can be kept for one project: "Only in <its name>" in its menu while the person is in the project, or in the notice after adding one.
+It shows while they are in that project and steps aside everywhere else. In the project its own widgets come first, in a band of their
+own under one line with the project's colour and name, and the rest follow. "Only these" sets the rest aside until "Show the rest" is
+pressed, and is remembered for each project. A project with no widgets of its own has the Dashboard as it always is.
+
+* **What the Dashboard is told.** Which project the person is in (`key`; a team's project keeps the team's id), its name and its colour, and
+  nothing else: not what is in it, how much, what it is for or its environment. The word is taken back while presenting, locked or watched, as for every
+  app, and what is kept for the project steps aside at once.
+* **What is kept.** By widget, the project's key and the name it was last heard with, in this workspace's storage beside the layout. Never in the
+  layout, so an export, a team's layout and what the Agent can list of the Dashboard say nothing of it. The note of drawn widgets
+  that the Browser's new tab page and the Agent can read leaves out what is kept for a project, also while the person is in it.
+* **Nothing can be lost.** While editing, every widget shows where the layout has it, and one kept for a project carries the project's name.
+  "Show everywhere" in Edit widget or the menu lets it go, also when the project was deleted or the lab is off: the Dashboard is not
+  told of either, so its widgets stay aside until then. While presenting or locked they do not show while editing either.
+* **Needs you** is where people are waited for. It cannot be kept for a project, and "Only these" leaves it.
+* **With the parts of the day.** A widget with both a part of the day and a project shows when both hold.
+* A dashboard the organization fixed shows everything and offers none of this.
+
+Code: `apps/dashboard/src/core/projectTiles.ts` (pure), `projectTilesState.ts` (which tiles, and what is kept), `ui/ProjectTiles.tsx`.
+
 **Reader's shelf.** In a project, Reader's start screen shows every PDF of the project as a book on a shelf, each where the project has
 it, so a book keeps its place. A spine is wider the more pages it has, and a ribbon hangs as far down as the person has read. The
 finished ones stand at the end under "Read", and the one read last is pulled forward, with "Continue" under the shelf; "Open a PDF…"
@@ -113,7 +136,7 @@ from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
 ## From inside an app
 
 A thing goes into a project from where the person sees it, not only from the sidebar. "Add to project…" is in Files (a row's menu, the More of
-the open file and of several picked rows), in Reader's More for a PDF of the workspace and in an open task's More in Board. Mini's own picker takes the menu's place, with
+the open file and of several picked rows), in Reader's More for a PDF of the workspace, in an open task's More in Board, and in an event of Schedule (see Events). Mini's own picker takes the menu's place, with
 the projects of that workspace, a mark on those that have all of it already, and "New project". A row of the Files list can also be dragged onto
 a project in the sidebar.
 
@@ -130,6 +153,39 @@ a project in the sidebar.
   because nothing could open it again.
 
 Code: `sdk/types/projectPick.ts` (shape and what is refused, shared), `frame/projectPickFrames.ts`, and `@mini/kit` `projectPick.ts` for any app.
+
+## Events
+
+A Labs switch of its own, "Events in projects" (`labs.projectEvents`), off by default; it does nothing without Projects. Off, an event that is in a project
+is kept, and neither shown nor counted anywhere.
+
+* **Putting one in.** "Add to project…" in the More menu of an event in Schedule, by the message and picker above. A project keeps Schedule's own id
+  of the event, with `me:` before it for an Only me event of a team's workspace. A series is one thing. An event on the schedule of a team's project
+  also has that project's id (`place`), because each of those schedules is apart from the workspace's.
+  "Add things" in a project finds events as well, by the search the palette uses, each with when it is.
+* **Its shelf.** The events stand under Schedule like any app's things, and each says when it is next: "Now", "2 PM", "Thu 2 PM", "Jan 9", "Was Dec 22".
+  Soonest first, the past ones last. A press opens Schedule on the event at its next time, or its last when it is over.
+* **How the times are known.** The shell asks Schedule about each event by its id (`schedule.event.when.v1`), as the person: when the shelf is opened,
+  when Mini comes back into view, and at most once a minute while it is open; at most 40 events, four at a time. The times live in memory only. When
+  the answer has another title, the project takes it. Without an answer the row has no time.
+* **Gone.** Only when Schedule looked and has no such event does the row say "Gone"; a press then offers to take it out. A schedule this computer has no
+  copy of says nothing.
+* **In Schedule.** While the sidebar is a project with events on the schedule that is shown, one chip under Schedule's header has the project's dot, name
+  and how many of its events are in the days shown. Pressed, only those are drawn, and an event made with the form then goes in the project, with the shell's
+  "Added to Trip." and Undo (`project.pick` with `here`, heard from Schedule alone). So does a date of one of its series that is changed by itself. What is
+  made in another way shows everything again. Leaving the project ends it. Schedule is told only its own events' ids, the name and the colour, and nothing
+  when it shows another workspace.
+* **Coming up.** A team's project also lists the next three events of that project's own schedule within 14 days, titles and times only, a series once. The
+  shell asks Schedule for them as the person (`schedule.events.list.v1` in that project), at the same moments as above, and keeps nothing. The person's Only
+  me events are not among them. A press goes to the team's space and opens the event there. Nothing stands there when there are none, or when Schedule was
+  never opened in that project.
+* **Who may be looking.** While presenting, locked, or with someone beside the person nothing is asked, and the rows have neither names nor times.
+* **The team.** An event is never offered in "Share with the team…". Who else is on an event is for Schedule to say.
+* **The Agent is not told.** `projects_look`, "Ask the Agent about it" and a project asking another leave events out: no names, and they are not counted.
+  Their titles, Only me ones too, would be new to it. That is the owner's to decide, not this switch's.
+
+Code: `state/projectEvents.ts` (pure), `state/projectEventsStore.ts` (asking and opening), `frame/sidebar/ProjectEvents.tsx` (the rows), and
+`apps/schedule/src/projectEvents.ts` and `ProjectLine.tsx`.
 
 ## Environments
 
@@ -204,7 +260,7 @@ Code: `apps/browser/src/core/projectTabs.ts` (pure), `projectTabs.ts` (what is k
 The owner's rule: by itself the Agent sees names only.
 
 * **What it can look up.** `projects_look`: the names of the person's projects and how many things each has, and, for one of them, the
-  names of its things with the app and kind of each. No address, id or path, not what a project is for, not its environment, and
+  names of its things with the app and kind of each. Events are left out (see Events). No address, id or path, not what a project is for, not its environment, and
   nothing of what is inside a thing. A page that has no title but its address is "Untitled".
 * **What it still asks for.** Finding, opening or reading a thing goes through that app's own actions, with the asking they always
   need. Looking a name up gives no right to the thing.

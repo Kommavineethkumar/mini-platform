@@ -1,6 +1,6 @@
 // The Dashboard's view of the host, as one typed interface. The real implementation talks HTTP with the app token and the
 // SDK; tests use a fake with the same shape. Everything the person could read as an error is turned into plain words here.
-import type { Context } from "@mini/types";
+import { widgetOptionProblems, type Context, type WidgetOption } from "@mini/types";
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
 import { normalizeWidgetData } from "./core/data";
@@ -64,8 +64,8 @@ export interface HostApi {
   summary(): Promise<AppSummary>;
   appIconUrl(appId: string): string;
   openView(a: OpenArgs): void;
-  /** `ask.agent`: the intent chooser first; when no one answers, the Agent's own panel. */
-  askAgent(prompt: string, attachments?: { kind: string; title: string; label: string; text: string }[]): Promise<"intent" | "view" | "cancelled" | "pending">;
+  /** `ask.agent`: the intent chooser first; when no one answers, the Agent's own panel. `asked`: the person typed it here and pressed Ask, so it is not a draft. */
+  askAgent(prompt: string, attachments?: { kind: string; title: string; label: string; text: string }[], asked?: boolean): Promise<"intent" | "view" | "cancelled" | "pending">;
   /**
    * Hand something to another app (CONTRACT § 3.8): Mini shows its chooser, or uses the app the person chose for good. `choose`
    * always asks. Rejects only when no answer came at all.
@@ -110,6 +110,12 @@ function parseSizes(v: unknown): Size[] {
   return s.length ? SIZES.filter((z) => s.includes(z)) : ["m"];
 }
 
+/** What a person may choose about a widget, when it is all as the contract says; else nothing is offered. */
+function parseOptions(v: unknown): WidgetOption[] | undefined {
+  if (!Array.isArray(v) || !v.length) return undefined;
+  return widgetOptionProblems(v, v.filter(isObj).map((o) => ({ id: o.from, sideEffect: "none" }))).length ? undefined : (v as WidgetOption[]);
+}
+
 export function parseDecl(w: unknown, app?: { id: string; name: string; icon?: string }): WidgetDecl | null {
   if (!isObj(w)) return null;
   const appId = str(w.appId, 200) ?? app?.id, id = str(w.id, 100), title = str(w.title, 100);
@@ -120,7 +126,8 @@ export function parseDecl(w: unknown, app?: { id: string; name: string; icon?: s
   const sizes = parseSizes(w.sizes);
   const defaultSize = (SIZES as unknown[]).includes(w.defaultSize) && sizes.includes(w.defaultSize as Size) ? (w.defaultSize as Size) : sizes[0];
   const refresh = typeof w.refreshSec === "number" && w.refreshSec > 0 ? Math.max(MIN_REFRESH, w.refreshSec) : 300;
-  return { appId, appName: str(w.appName, 100) ?? app?.name ?? appId, icon: str(w.icon, 300) ?? app?.icon, id, title, description: str(w.description, 300), action, sizes, defaultSize, refreshSec: refresh, input: isObj(w.input) ? (w.input as JsonSchema) : undefined, privacy: str(w.privacy, 20), ...(placements ? { placements } : {}), ...(isObj(w.preview) && typeof w.preview.kind === "string" && JSON.stringify(w.preview).length <= 8192 ? { preview: normalizeWidgetData(w.preview) } : {}) };
+  const options = parseOptions(w.options);
+  return { appId, appName: str(w.appName, 100) ?? app?.name ?? appId, icon: str(w.icon, 300) ?? app?.icon, id, title, description: str(w.description, 300), action, sizes, defaultSize, refreshSec: refresh, input: isObj(w.input) ? (w.input as JsonSchema) : undefined, privacy: str(w.privacy, 20), ...(options ? { options } : {}), ...(placements ? { placements } : {}), ...(isObj(w.preview) && typeof w.preview.kind === "string" && JSON.stringify(w.preview).length <= 8192 ? { preview: normalizeWidgetData(w.preview) } : {}) };
 }
 
 /** `GET /api/v1/widgets` → `{widgets: [...]}` (or a bare array). */
@@ -192,6 +199,8 @@ export function parseRequests(json: unknown): PendingRequest[] {
 /** Reads another app makes only to draw the Dashboard's own widgets somewhere else (the Browser's new tab page), and Focus looking at
  *  its own timer. The host logs each one; they are not something the person did, and shown as activity they would push out what was. */
 const PLUMBING_ACTIONS: ReadonlySet<unknown> = new Set(["dashboard.widgets.read.v1", "focus.session.status.v1"]);
+/** What the Agent looks for by itself as it opens, under this name in place of a run's id: nobody asked it anything yet. */
+const PLUMBING_RUNS: ReadonlySet<unknown> = new Set(["Load slash commands"]);
 /** One app reading what it shows from another ("List recent PDFs for Notes"): nothing changed, and nobody did anything. */
 const onlyRead = (r: Record<string, unknown>, by: unknown): boolean => by === "app" && r.result === "ok" && isObj(r.detail) && r.detail.sideEffect === "none";
 
@@ -202,7 +211,7 @@ export function parseActivity(json: unknown): ActivityRow[] {
     // What an app's worker wrote to its own log stands right after the action it belongs to, and says nothing a person did.
     if (!isObj(r) || typeof r.id !== "string" || PLUMBING_ACTIONS.has(r.action) || r.kind === "worker.log") continue;
     const actor = isObj(r.actor) ? r.actor : {}, d = isObj(r.detail) ? r.detail : {};
-    if (onlyRead(r, actor.kind)) continue;
+    if (onlyRead(r, actor.kind) || PLUMBING_RUNS.has(actor.runId)) continue;
     const byApp = str(actor.appId, 200), side = str(d.sideEffect, 20), intent = str(d.intent, 80), back = readBack(d.back), made = readBack(d.made);
     out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user", ...(byApp ? { byApp } : {}), ...(side ? { side } : {}), ...(intent ? { intent } : {}), ...(back ? { back } : {}), ...(made ? { made } : {}) });
   }

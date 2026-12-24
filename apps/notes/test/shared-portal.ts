@@ -14,6 +14,10 @@ export const note = (id: string, text: string): Note => ({ id, text, pinned: fal
 
 export function sharedNotes() {
   const portal = fakePortal();
+  /** The other rooms Notes keeps beside it ("notes-past"), each with entries of its own. */
+  const beside = new Map<string, ReturnType<typeof fakePortal>>();
+  const roomOf = (path: string): string => /\/collab\/[^/]+\/[^/]+\/([a-z0-9][a-z0-9._-]*)/.exec(path)?.[1] ?? "notes";
+  const portalOf = (room: string) => { let p = room.endsWith("-past") ? beside.get(room) : portal; if (!p) { p = fakePortal(); beside.set(room, p); } return p; };
   const devices = new Set<Device>();
   type Device = {
     h: ReturnType<typeof fakeCollabHost>; host: CollabHost; online: boolean;
@@ -23,8 +27,8 @@ export function sharedNotes() {
     sends: null | (() => Promise<void>);
     offline(): void; back(): void;
   };
-  const tell = (from: Device | null, ops: WireOp[]) => {
-    for (const d of devices) if (d !== from && d.online) d.h.hostEmit("portal.collab.ops", { room: "notes", scopeKey: noteScope("member").key, data: { head: portal.head, session: from ? "s_other" : "", ops: JSON.parse(JSON.stringify(ops)) } });
+  const tell = (from: Device | null, ops: WireOp[], room = "notes") => {
+    for (const d of devices) if (d !== from && d.online) d.h.hostEmit("portal.collab.ops", { room, scopeKey: noteScope("member").key, data: { head: portalOf(room).head, session: from ? "s_other" : "", ops: JSON.parse(JSON.stringify(ops)) } });
   };
   const device = (scope: CollabScope, kv = fakeKv("ws_1")): Device => {
     const down = () => { throw new TypeError("no connection"); };
@@ -34,11 +38,13 @@ export function sharedNotes() {
         const writes = method === "POST" && path.includes("/ops");
         if (writes && d.sends) await d.sends();
         if (!d.online) down();
-        const answer = await portal.request(method, path, body) as { applied?: { i: number; seq: number }[] };
+        const room = roomOf(path), at = portalOf(room);
+        if (at !== portal) at.who = scope.self?.id ?? "";
+        const answer = await at.request(method, path, body) as { applied?: { i: number; seq: number }[] };
         if (writes) {
           const sent = (body as { ops: WireOp[] }).ops;
           const ops = (answer.applied ?? []).flatMap(({ i, seq }) => (sent[i] ? [{ ...sent[i], seq, by: scope.self?.id ?? "" } as WireOp] : []));
-          if (ops.length) tell(d, ops);
+          if (ops.length) tell(d, ops, at === portal ? "notes" : room);
           if (d.answers) await d.answers();
           if (!d.online) down();
         }
@@ -53,6 +59,8 @@ export function sharedNotes() {
   };
   return {
     portal, device,
+    /** What is kept of the notes, as the portal has it. */
+    get past() { return portalOf("notes-past"); },
     text: (id: string): string | undefined => (portal.entries[id]?.value as Note | undefined)?.text,
     /** A teammate on a device of their own changes the text of a note, on top of what it says now. */
     teammate(id: string, change: (text: string) => string) {

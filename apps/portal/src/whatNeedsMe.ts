@@ -1,6 +1,7 @@
 // Portal home's "Needs you" (PTL-01): ONE list of what waits on this person, merged from records Home already reads —
-// their tasks (`GET /orgs/{o}/tasks?assignee=me`), their inbox rows (`GET /orgs/{o}/notifications`) and the approvals
-// count (only for someone who may open Approvals). Pure: the section renders each item and turns it into navigation.
+// their tasks (`GET /orgs/{o}/tasks?assignee=me`), their inbox rows (`GET /orgs/{o}/notifications`), the approvals
+// count (only for someone who may open Approvals) and the document reviews that wait for them (docNeeds.ts). Pure: the
+// section renders each item and turns it into navigation.
 //
 // The same thing is listed once:
 //   * a notice the portal sent twice (same id, same message, same comment, or the same kind of notice about one task)
@@ -14,6 +15,7 @@ import type { Address, Conversation, OrgNotification } from "@mini/types";
 import { unreadOf } from "@mini/sdk/conversations";
 import { FILTER_LABEL, INBOX_FILTERS, inboxKind, type InboxFilter, type InboxKind } from "./inboxFilter";
 import { dueText, isDueSoon, isMine, isOverdue } from "./projects";
+import type { DocNeed } from "./docNeeds";
 import type { RunHandoff } from "./runHandoffs";
 import type { OrgTask } from "./types";
 import type { TalkRow } from "./unreadTalk";
@@ -25,6 +27,8 @@ export type NeedItem =
   | { type: "unread"; key: string; unread: UnreadMessages }
   | { type: "task"; key: string; task: OrgTask; due: NeedDue }
   | { type: "talk"; key: string; talk: TalkRow }
+  /** A shared document whose review waits for this person. */
+  | { type: "doc"; key: string; doc: DocNeed; due?: NeedDue }
   /** A run a teammate offers, or (`answered`) the answer to one this person offered. */
   | { type: "offer"; key: string; offer: RunHandoff; answered: boolean }
   | { type: "notice"; key: string; notice: OrgNotification; kind: InboxKind; /** Unread copies of the same notice, marked read with it. */ also: string[]; due?: NeedDue; /** Other unread messages in the same direct messages. */ more?: number };
@@ -41,6 +45,8 @@ export interface NeedsInput {
   talks?: readonly TalkRow[] | undefined;
   /** Agent runs offered to this person, and the answers to those they offered. */
   offers?: { waiting: readonly RunHandoff[]; answered: readonly RunHandoff[] } | undefined;
+  /** Reviews of shared documents that wait for this person. */
+  docs?: readonly DocNeed[] | undefined;
   /** This person's conversations, for what is unread in them; `undefined` for someone who may not open Messages. */
   conversations?: readonly Pick<Conversation, "id" | "mine">[] | undefined;
 }
@@ -125,13 +131,14 @@ function joinTalks(list: Notice[], talks: readonly TalkRow[]): NeedItem[] {
 // Which notice a due task joins when several are about it: a review someone waits on, then the hand-off, a mention, bot work.
 const HOST: Record<InboxKind, number> = { review: 0, handoff: 1, mention: 2, work: 3 };
 
-/** 0 approvals · 1 overdue · 2 unread reviews and offered runs · 3 other unread · 4 due this week · 5 already read. */
+/** 0 approvals · 1 overdue · 2 unread reviews, document reviews and offered runs · 3 other unread · 4 due this week · 5 already read. */
 function rank(i: NeedItem): number {
   if (i.type === "approvals") return 0;
   if (i.type === "offer") return i.answered ? 3 : 2;
   if (i.type === "talk") return 3;
   if (i.type === "unread") return 3;
   if (i.due?.overdue) return 1;
+  if (i.type === "doc") return 2;
   if (i.type === "notice" && !i.notice.readAt) return i.kind === "review" ? 2 : 3;
   return i.due ? 4 : 5;
 }
@@ -175,9 +182,10 @@ export function whatNeedsMe(input: NeedsInput): { items: NeedItem[]; waiting: nu
   items.push(...joinTalks(notices, input.talks ?? []), ...notices);
   for (const offer of input.offers?.waiting ?? []) items.push({ type: "offer", key: `h:${offer.id}`, offer, answered: false });
   for (const offer of input.offers?.answered ?? []) items.push({ type: "offer", key: `h:${offer.id}`, offer, answered: true });
-  const at = (i: NeedItem) => (i.type === "notice" ? i.notice.createdAt : i.type === "talk" ? i.talk.at
+  for (const doc of input.docs ?? []) items.push({ type: "doc", key: `r:${doc.id}:${doc.revision}`, doc, ...(doc.day ? { due: { date: doc.day, text: dueText(doc.day, input.today), overdue: doc.day < input.today } } : {}) });
+  const at = (i: NeedItem) => (i.type === "notice" ? i.notice.createdAt : i.type === "talk" ? i.talk.at : i.type === "doc" ? i.doc.at
     : i.type === "offer" ? (i.answered ? i.offer.decidedAt : i.offer.createdAt) ?? 0 : 0);
-  const dueOf = (i: NeedItem) => (i.type === "task" || i.type === "notice" ? i.due : undefined);
+  const dueOf = (i: NeedItem) => (i.type === "task" || i.type === "notice" || i.type === "doc" ? i.due : undefined);
   items.sort((a, b) => {
     const r = rank(a) - rank(b);
     if (r) return r;
@@ -189,7 +197,7 @@ export function whatNeedsMe(input: NeedsInput): { items: NeedItem[]; waiting: nu
 }
 
 const filterOf = (i: NeedItem): NeedFilter | null => (i.type === "notice" ? i.kind : i.type === "task" || i.type === "talk" ? i.type
-  : i.type === "offer" && !i.answered ? "handoff" : null);
+  : i.type === "doc" ? "review" : i.type === "offer" && !i.answered ? "handoff" : null);
 
 /** The chips worth showing: All, and each kind that has a row. With one kind only, no chips at all. */
 export function needFilters(items: readonly NeedItem[]): NeedFilter[] {

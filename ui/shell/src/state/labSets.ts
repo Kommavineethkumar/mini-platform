@@ -11,15 +11,25 @@ export interface LabSetInfo {
   gives: string;
   /** In the order the work goes, not the order of the apps. */
   labs: readonly LabId[];
+  /** Only for somebody who has company in the place in front: a person on their own has nobody to use it with. */
+  shared?: true;
 }
 
 export const LAB_SETS: readonly LabSetInfo[] = [
+  {
+    id: "team", name: "Team", icon: "users", shared: true,
+    gives: "Write a note together, comment on notes and code, share files, and see everyone's day, across Notes, Files, Editor, Reader and Schedule.",
+    labs: ["teamnote", "notecomments", "notereads", "todowho", "sharedfiles", "linecomments", "edittogether", "teammarks", "everyonesday", "eventtasks"],
+  },
   {
     id: "coding", name: "Coding", icon: "code",
     gives: "Run your project, go from an error to its line, run it again, then review and commit, across Terminal, Editor and Files.",
     labs: ["scripts", "runandfix", "afterfail", "runerrors", "repeatrun", "gitchanges", "commitfiles", "filesgit", "codeleftoff", "branchwork"],
   },
 ];
+
+/** The sets this person is offered. */
+export const setsFor = (company: boolean): readonly LabSetInfo[] => LAB_SETS.filter((s) => company || !s.shared);
 
 /** Row id of a set (`data-setting`), for Settings search and links. */
 export const labSetId = (id: string): string => `labs-set-${id}`;

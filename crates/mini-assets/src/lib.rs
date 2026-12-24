@@ -52,8 +52,8 @@ pub fn local_package(id: &str) -> Option<&'static LocalPackage> {
     LOCAL_PACKAGES.binary_search_by(|p| p.id.cmp(id)).ok().map(|i| &LOCAL_PACKAGES[i])
 }
 
-/// Embedded compact local catalog bytes.
-pub const LOCAL_CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
+/// The local catalog, compact and gzipped (empty when there is none).
+pub const LOCAL_CATALOG_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/catalog.json.gz"));
 
 /// Embedded gzipped `third-party-licenses.json` bytes.
 pub const THIRD_PARTY_LICENSES_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/third-party-licenses.json.gz"));
@@ -61,16 +61,16 @@ pub const THIRD_PARTY_LICENSES_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"
 #[cfg(test)]
 mod tests {
     use super::pieces::{join, Pieces};
-    use super::{local_package, LOCAL_CATALOG, LOCAL_PACKAGES, PIECES};
+    use super::{local_package, LOCAL_CATALOG_GZ, LOCAL_PACKAGES, PIECES};
     use sha2::{Digest, Sha256};
 
     #[test]
     fn every_package_comes_back_byte_for_byte() {
-        if LOCAL_CATALOG.is_empty() {
+        if LOCAL_CATALOG_GZ.is_empty() {
             assert!(LOCAL_PACKAGES.is_empty());
             return;
         }
-        let entries: Vec<serde_json::Value> = serde_json::from_slice(LOCAL_CATALOG).unwrap();
+        let entries: Vec<serde_json::Value> = serde_json::from_reader(flate2::read::GzDecoder::new(LOCAL_CATALOG_GZ)).unwrap();
         assert_eq!(entries.len(), LOCAL_PACKAGES.len());
         for entry in &entries {
             let package = local_package(entry["packageId"].as_str().unwrap()).expect("catalog package is embedded").bytes();

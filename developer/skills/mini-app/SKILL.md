@@ -37,15 +37,16 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 - One primary action per view, at most about 6 controls in a toolbar and 5 tabs; put the rest in a "More" menu or a "More options" section.
 - Plain words in labels: no ids, JSON, setting keys or command syntax. Show actions only when they apply (a selection, a non-zero count).
 - Say what is there when nothing is: an empty screen names the first thing to do. A failure is a sentence, never a code.
-- Colours, type and spacing come from the kit's tokens, never written out. Icon names are the kit's own (the list is in the UI guidelines); an unknown name draws a plain box.
+- Colours, type and spacing come from the kit's tokens, never written out. Icon names are the kit's own (the list is in the UI guidelines); a wrong one is a type error.
 - The full rule is the "Simple first" section of the UI guidelines (`developer/ui-guidelines.md`).
 
 ## Declare only what you need
 
 - Read the capability guide before you choose: what each capability does, the manifest entry and the call. When you are connected to Mini, call `mini_capabilities` (or the action `platform.guide.v1`); otherwise read `developer/capabilities.md`.
 - List only the capabilities the app really uses. Every one is shown to the person when they install it.
+- Before you write something Mini already has (notes, tasks, events, files), look in `developer/actions-list.md`: each of Mini's apps has a page with its actions, their fields, what comes back and a line to copy. Do not guess an id or a field. An app made in Builder offers `<app>.<list>.list.v1`, `.add.v1`, `.update.v1`, `.remove.v1` and `.import.v1` for each list it keeps.
 - To use another app's action, declare `actions.invoke` and list the ids: `{ "id": "actions.invoke", "reason": "Read today's events", "actions": ["schedule.events.list.v1"] }`. A worker calls it with `ctx.invoke(id, input)` and gets the answer itself, or an error with a `code` when that app is missing or the person said no. Say so on the screen in words, and keep the rest of the app working.
-- Offer the app's useful operations as actions, each with a description that says when to use it. Mini's agent and connected agents call them as tools.
+- Offer the app's useful operations as actions, each with a description that says when to use it and an `output` schema that is true (test it with `answerProblems`). Mini's agent and connected agents call them as tools.
 - Give each action the lowest `sideEffect` that is true: `none` (reads or computes), `local` (changes data on this device), `external` (reaches a site or sends something), `destructive` (deletes or cannot be undone).
 - Answer a change with the item as you saved it, under the names of the input's fields. When nothing was changed, answer `false`, `0` or an empty list and say why in `note`. Mini holds that answer against what was asked, so an agent never says "done" when it was not, and never has to read the item back.
 - Do not add network access unless the app cannot work without it, and name the hosts.
