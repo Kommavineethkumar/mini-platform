@@ -45,6 +45,8 @@ import { useSeamLandings, useSeamSources } from "./labs/useSeams";
 import { useToday } from "./today/useToday";
 import type { DeleteReview, LinkReview, Mode, NotesRefs, PurgeChoice, SaveState, Sel } from "./ui/types";
 import type { KeptItem } from "@mini/sdk/kept";
+import { focusMore } from "./ui/EditorMenus";
+import { PublishPage, type PublishTarget } from "./ui/PublishPage";
 import { useShelf } from "./shelf/useShelf";
 import { useTodos } from "./todos/useTodos";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
@@ -219,6 +221,9 @@ export function App() {
   const deniedAt = useRef(0);
   const rs = useCollabRoom<Note, NotesArrangement, NotesRoom>(room);
   const team = !!scope && scope.kind !== "personal";
+  /** The organisation a note here can be published to (orgPage.ts): a team workspace's own. A personal workspace has none. */
+  const publishOrg = team || personalCopy ? ctx?.org : undefined;
+  const [publishing, setPublishing] = useState<PublishTarget | null>(null);
   const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope!.capabilities.canWrite);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
 
@@ -1319,6 +1324,7 @@ export function App() {
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
           togglePin={togglePin} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} files={files}
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
+          onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: draft, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
@@ -1336,6 +1342,7 @@ export function App() {
       <NoteDialogs deleteShown={!!confirmDelete && isDeleteReviewCurrent(confirmDelete) && !readOnly} current={current} setConfirmDelete={setConfirmDelete} remove={remove}
         room={room} team={team} personalCopy={personalCopy} scope={scope} openLink={openLink}
         confirmPurge={confirmPurge} setConfirmPurge={setConfirmPurge} purge={purge} createLink={createLink} cancelLinked={cancelLinked} createLinked={createLinked} />
+      {publishing && publishing.org === publishOrg && publishing.workspace === mini.context?.workspace && <PublishPage key={publishing.id} note={publishing} announce={announce} onClose={() => { setPublishing(null); focusMore(); }} />}
       {files.view}
       {dryRun && <BarDryRunView run={dryRun} />}
     </div>
