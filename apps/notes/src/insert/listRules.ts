@@ -103,6 +103,19 @@ function aboveAt(lines: readonly string[], i: number, level: number): { it: Item
   return null;
 }
 
+/** A list's start typed after the one the list put there by itself: "2. 2.", "- -", "- [ ] []". */
+const TWICE = /^([ \t]*)(?:(\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(\2)|([-*+])[ \t]+(?:\[ \][ \t]+(?:\[ ?\]|\4)|\4))$/;
+
+/**
+ * A space at `pos` after a list's start that was typed once more: the list goes on by itself, so the second one goes. Only under
+ * another item, and with nothing else on the line yet. Null for any other space.
+ */
+export function startTwice(text: string, pos: number): Edit | null {
+  const ls = lineFrom(text, pos), typed = text.slice(ls, pos), it = TWICE.test(typed) ? itemOf(typed) : null;
+  if (!it || text.slice(pos, lineTo(text, pos)).trim() || !itemOf(text.slice(lineFrom(text, ls - 1), Math.max(0, ls - 1))) || inFence(text, pos)) return null;
+  return { from: ls + it.words, to: pos, insert: "", selFrom: ls + it.words, selTo: ls + it.words };
+}
+
 /** Move the item on the line that starts at `ls`, and what is under it, to `indent`; `num` is its number there. */
 function moveItem(lines: string[], i: number, it: Item, indent: string, num: number | null): void {
   const end = withChildren(lines, i, it);

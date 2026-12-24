@@ -451,7 +451,7 @@ export function NoteEditor({
             {find && find.open > 0 && <FindBar find={find} taRef={taRef} previewRef={previewRef} mode={mode} draft={draft} text={previewDraft} fixed={locked || readOnly || !!conflict} composition={composition} />}
             <div class={`note-and-comments${comments?.shown ? " open" : ""}`}>
             <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
-              {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title, and [] starts a to-do." spellcheck onClick={openLinkInWrite}
+              {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title, and [] starts a to-do." spellcheck onClick={openLinkInWrite}
                 onCompositionStart={e => {
                   if (readOnlyRef.current) return;
                   composition.current = e.currentTarget;
