@@ -1,4 +1,4 @@
-import { Button, Field, Icon, Pill } from "@mini/kit";
+import { Badge, Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -7,6 +7,7 @@ import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isRetired, knownEvent } from "../events";
 import { extrasLine } from "../stepEach";
 import { focusFell, useRowKeys } from "./focus";
+import type { Discuss } from "./sharedItem";
 import { RunDid } from "./RunDid";
 
 /** What the existing action lookup established for display, not whether an app is installed or allowed to run. */
@@ -220,7 +221,7 @@ function stepLine(s: StepResult) {
 }
 
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
-export function RunResult({ run, actions = [], onUndone }: { run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown }) {
+export function RunResult({ run, actions = [], onUndone, share }: { run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
   const did = actions.length > 0;
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" ? "" : "bad";
   return (<>
@@ -232,7 +233,7 @@ export function RunResult({ run, actions = [], onUndone }: { run: RunRecord; act
       </div>
       {run.steps.map((s, i) => (did && s.status === "ok" ? null : <div key={i}>{stepLine(s)}</div>))}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
-      {run.text?.trim() && <div><Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button></div>}
+      {(run.text?.trim() || share) && <div class="rs-acts">{run.text?.trim() && <Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button>}{share}</div>}
       {run.status === "handoff" && run.prompt && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           <span class="rc-sub" style={{ flex: 1 }}>The prompt went to the Agent panel. If it did not open, copy the prompt into the Agent.</span>
@@ -250,6 +251,10 @@ export function stepsText(recipe: Recipe): string {
   if (recipe.prompt.trim()) lines.push(`${lines.length + 1}. Mini's agent does the rest`);
   return lines.length ? `${recipe.title}\n${lines.join("\n")}` : "";
 }
+
+/** Mini's discussion of the shared recipe or result on screen, where there is one to have (sharedItem.ts). */
+export const DiscussButton = ({ discuss }: { discuss?: Discuss }) => (discuss
+  ? <Button icon="chat" label={discuss.count ? `Discuss, ${discuss.count} ${discuss.count === 1 ? "message" : "messages"}` : undefined} onClick={discuss.open}>Discuss{discuss.count > 0 && <Badge>{discuss.count}</Badge>}</Button> : null);
 
 export function copyText(text: string, copied = "Prompt copied") {
   const done = () => mini.ui.toast(copied);

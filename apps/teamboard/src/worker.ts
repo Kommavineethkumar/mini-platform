@@ -14,7 +14,7 @@ import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioSched
 import { installedGuard } from "./installedGuard";
 import { PLAN_LAB, boardLab } from "./labs";
 import { blockedFacts } from "./triage";
-import { listToday, picksOn, parseKept, todayKey } from "./todayPicks";
+import { carry, listToday, mayPick, picksOn, parseKept, readCarry, todayKey, writeKept } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
 import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
@@ -24,12 +24,14 @@ import { keepWork, roomEntries, tasksOfWork, workAsked, workGiven, type LinkStor
 import type { LauncherAnswer } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
-import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, validState } from "./personal";
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
 import { type OneTask, oneTask } from "./oneTask";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
+import { type ExportOut, type FileIn, type ImportOut, type PreviewOut, exportOut, previewImport, runImport, undoImport } from "./bringActions";
+import { dayStamp, fileTitle } from "@mini/bring/text";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -61,7 +63,12 @@ export type Actions = {
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.today.v1": { input: Record<string, never> | undefined; output: TaskWidget };
   "teamboard.today.list.v1": { input: Record<string, never> | undefined; output: { day: string; tasks: ListedToday[] } };
-  "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean } | undefined; output: LauncherAnswer };
+  "teamboard.today.pick.v1": { input: { day: string; add?: string[]; remove?: string[] }; output: { day: string; added: string[]; removed: string[] } };
+  "teamboard.import.preview.v1": { input: FileIn; output: PreviewOut };
+  "teamboard.import.v1": { input: FileIn & { milestone?: boolean }; output: ImportOut };
+  "teamboard.import.undo.v1": { input: { id: string }; output: { removed: number; kept: number; message: string } };
+  "teamboard.export.v1": { input: { project?: string } | undefined; output: ExportOut };
+  "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean; filter?: string } | undefined; output: LauncherAnswer };
 };
 
 /** A field as the fields action describes it: names and option labels, which is what `fields` accepts. */
@@ -222,6 +229,12 @@ function workRoomPath(ctx: Ctx): string {
   return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${WORK_ROOM}`;
 }
 
+/** An import by action changes this device's board only: on a shared one, a person adds them in Board and watches it go. */
+function importBoard(ctx: WorkerCtx) {
+  if (!isPersonal(ctx)) throw Object.assign(new Error("On a team’s board, import tasks in Board itself: open More, then Import tasks."), { code: "forbidden" });
+  return { store: workerStore(ctx), ws: ctx.context.workspace ?? "" };
+}
+
 /**
  * The same room, for keeping one more link in it. On the portal it is one write of the room's own, so a board that is open hears of it
  * as of a teammate's. On this device it is one entry in the form `personalDriver` stores; the room's counter is worked out from its
@@ -341,11 +354,22 @@ export default defineWorker<Actions>({
     return todays(ctx);
   },
 
+  /** What the person carries over from the Dashboard's evening card. Who asks is settled before anything is read; the board itself is not touched. */
+  async "teamboard.today.pick.v1"(input, ctx) {
+    mayPick(ctx.actor, ctx.task);
+    const today = dayString(new Date()), ask = readCarry(input, today);
+    if (!boardLab(ctx.settings, PLAN_LAB)) throw Object.assign(new Error("Plan today is off. Turn it on in Settings › Labs."), { code: "conflict" });
+    let was = new Set<string>();
+    const kept = await writeKept(workerStore(ctx), todayKey(ctx.context as Ctx), today, (k) => { was = new Set(picksOn(k, ask.day).map((p) => p.id)); return carry(k, ask); });
+    const now = new Set(picksOn(kept, ask.day).map((p) => p.id));
+    return { day: ask.day, added: ask.add.filter((id) => now.has(id) && !was.has(id)), removed: ask.remove.filter((id) => was.has(id) && !now.has(id)) };
+  },
+
   /** "Search tasks" and "My open tasks" in Mini's launcher. Both sorts of board filter by `q` themselves. */
   async "teamboard.launcher.tasks.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
     const mine = input?.mine === true;
-    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
+    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx), ...(typeof input?.filter === "string" ? { filter: input.filter } : {}) });
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {
@@ -518,5 +542,30 @@ export default defineWorker<Actions>({
     await need(ctx).deleteTask(id);
     ctx.log("deleted personal task", id);
     return { deleted: true };
+  },
+
+  /** What importing a file would do. Only reads: it never makes the first personal board. */
+  async "teamboard.import.preview.v1"(input, ctx) {
+    const { store, ws } = importBoard(ctx), saved = await store.get<unknown>(personalKey(ws));
+    return previewImport(validState(saved) ? saved : { v: 1, seq: 0, createdAt: 0, tasks: [], comments: [] }, ws, input);
+  },
+
+  async "teamboard.import.v1"(input, ctx) {
+    const { store, ws } = importBoard(ctx), done = await runImport(personalBoard(store, ctx.context as Ctx).change, ws, input);
+    ctx.log("imported tasks", done.added);
+    return done;
+  },
+
+  async "teamboard.import.undo.v1"(input, ctx) {
+    const { store } = importBoard(ctx), done = await undoImport(personalBoard(store, ctx.context as Ctx).change, input?.id);
+    ctx.log("took back imported tasks", done.removed);
+    return done;
+  },
+
+  async "teamboard.export.v1"(input, ctx) {
+    const api = await readOnly(ctx, input?.project || undefined);
+    const empty: BoardData = { board: personalBoardMeta(ctx.context.workspace ?? ""), tasks: [], people: [], can: { write: true, delete: true, columns: false } };
+    const [data, milestones] = api ? await Promise.all([api.board(), api.milestones().catch(() => [])]) : [empty, []];
+    return exportOut(data, milestones, (name) => `${fileTitle(name, "Board")} ${dayStamp()}.csv`);
   },
 });

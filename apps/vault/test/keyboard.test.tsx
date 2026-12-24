@@ -68,7 +68,7 @@ it("opens the new item form on its first field and hands focus back when it clos
 });
 
 it("moves into the import and export cards and back to More", async () => {
-  for (const [row, inside, close] of [["Import logins…", "input[type=file]", "Close import"], ["Export list…", ".transfer-card", "Close export"]] as const) {
+  for (const [row, inside, close] of [["Import…", ".bring-drop button", "Close import"], ["Export list…", ".transfer-card", "Close export"]] as const) {
     await press(named("More"));
     await press(named(row));
     expect(focused().matches(inside)).toBe(true);
