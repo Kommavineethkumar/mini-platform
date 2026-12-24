@@ -54,7 +54,7 @@ const saved = async (mem: Map<string, unknown>, f: (v: unknown) => void) => vi.w
 it("is declared as a switch that starts off", () => {
   const s = manifest.settings.find((x) => x.key === "labsWrapup");
   expect(s).toMatchObject({ type: "boolean", default: false, title: "Labs: Wrap up the day" });
-  expect(s?.description).toContain("Off by default; also in Settings › Labs.");
+  expect(s?.description).toContain("Off by default; also in Settings › Advanced › Labs.");
 });
 
 it("off: nothing shows, nothing is read or asked for", async () => {
@@ -248,7 +248,7 @@ it("one block at a time: waits behind the checklist, and holds the suggestions w
   expect(card()).not.toBeNull();
 });
 
-it("not while presenting, not while editing, not on a dashboard the organization fixed", async () => {
+it("not while presenting, not while editing, not on a dashboard the organisation fixed", async () => {
   store = (await mountLab(root, { host: host(), settings: ON })).store;
   const s = store;
   await act(async () => { s.editing.value = true; });

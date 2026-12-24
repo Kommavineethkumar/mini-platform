@@ -86,7 +86,7 @@ describe("the one thing to do", () => {
   it("leaves permission and size to the person, with no button", () => {
     const perm = card(host("capability_not_granted", "not granted"));
     expect(perm.action).toBeUndefined();
-    expect(perm.todo).toContain("Settings › Apps");
+    expect(perm.todo).toContain("Library › Installed");
     expect(card(worker("Writes are limited to 1.9 MB.")).action).toBeUndefined();
   });
 

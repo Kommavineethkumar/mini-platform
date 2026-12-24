@@ -6991,8 +6991,8 @@
     },
     {
       "id": "bills.launcher.upcoming.v1",
-      "title": "Show the bills in the launcher",
-      "description": "The bills as a screen of Mini's launcher, the next ones first. To read them, use bills.upcoming.v1.",
+      "title": "Show the bills in the command bar",
+      "description": "The bills as a screen of Mini's command bar, the next ones first. To read them, use bills.upcoming.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -7276,8 +7276,8 @@
     },
     {
       "id": "bills.launcher.find.v1",
-      "title": "Find a bill in the launcher",
-      "description": "The bills as a screen of Mini's launcher, opened first and marked paid second. To read them, use bills.list.v1.",
+      "title": "Find a bill in the command bar",
+      "description": "The bills as a screen of Mini's command bar, opened first and marked paid second. To read them, use bills.list.v1.",
       "input": {
         "type": "object",
         "properties": {

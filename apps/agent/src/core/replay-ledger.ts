@@ -77,7 +77,7 @@ export function placeOfRun(conv: Conversation, run: Run): RunPlace {
 
 /** What the Agent says when the ledger's hand-off can't open Replay where it asked. */
 export const RUN_WORDS = {
-  off: "Replay is off, so the Agent can't show that run. Turn it on in Settings › Labs › Rewind an Agent chat.",
+  off: "Replay is off, so the Agent can't show that run. Turn it on in Settings › Advanced › Labs › Rewind an Agent chat.",
   gone: "Mini no longer keeps that run, so Replay can't open it.",
   chat: "The chat that run belongs to could not be opened, so Replay can't show it.",
   busy: "Wait for the run to finish first.",

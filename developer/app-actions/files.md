@@ -1042,6 +1042,7 @@ const out = await ctx.invoke("files.tidy.move.v1", { moves: [ { name: "Trip", fo
 | `skipped[].reason` | string |  |
 | `made` | list of strings |  |
 | `untracked` | boolean |  |
+| `undo` | object | Puts back every file of this tidy. |
 
 ## Undo a tidy
 

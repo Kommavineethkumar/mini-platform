@@ -128,7 +128,10 @@ describe("setting a rule", () => {
   it("starts from a rule many teams want", async () => {
     await open();
     await click([...must(dialog()).querySelectorAll<HTMLElement>(".rules-ideas button")][0]);
-    expect(says()).toBe("When a task is moved to Review, write “This is ready for you to look at” on it.");
+    expect(says()).toBe("Fill in what is missing, and the rule stands here in words.");
+    expect(offered("Whom to tell")[0]).toBe("Choose who to tell");
+    await choose("Whom to tell", "u_priya");
+    expect(says()).toMatch(/^When a task is moved to Review, .*This is ready for you to look at.*Priya/);
     await click(button("Back"));
     expect(list()).toEqual([]);
   });
@@ -145,6 +148,7 @@ describe("setting a rule", () => {
     expect(document.activeElement?.textContent).toBe(titles()[0]);
     expect(titles().some((t) => t.startsWith("Keep what is finished at hand"))).toBe(false);
     await click(document.activeElement as HTMLElement);
+    await choose("Whom to tell", "u_priya");
     expect(says()).toContain("When a task is moved to Review");
   });
   it("never offers to finish a task: that is a person's to say", async () => {
@@ -426,5 +430,36 @@ describe("who may do what", () => {
     await click(button("Try again"));
     expect(dialog()?.textContent).toContain("No rules here yet");
     expect(paletteCommands().some((c) => c.name === "teamRules")).toBe(true);
+  });
+});
+
+describe("what is so already", () => {
+  const late = (id: string, title: string) => ({ id, title, column: "todo", assignee: "user:u_priya", due: "2020-01-02", updatedAt: 1, commentCount: 0 });
+  const fill = (tasks: object[]) => { (portal.answers["workspaces/ws/board"] as { tasks: object[] }).tasks = tasks; for (const t of tasks as { id: string }[]) portal.answers[`tasks/${t.id}`] = { task: t, comments: [], standing: { done: false, columnName: "To do" } }; };
+  const tick = () => [...must(dialog()).querySelectorAll<HTMLElement>(".mini-check")].find((e) => e.textContent?.includes("Do this once"));
+  const start = async () => { await open(); await click(button("Add a rule")); await choose("What starts the rule", "late"); await choose("What the rule does", "say"); await type("The comment", "What does it need?"); await flush(); };
+  it("is named, and left alone unless they ask for it", async () => {
+    fill([late("t1", "Launch page"), late("t2", "Price list")]); await start();
+    expect(tick()?.textContent).toBe("Do this once for the 2 tasks that are late already“Launch page” and “Price list”. Without this, the rule leaves them as they are.");
+    await click(button("Save rule")); await flush(30);
+    expect(kept()).toHaveLength(1); expect(portal.rooms.ruleruns ?? {}).toEqual({});
+  });
+  it("is seen to when they do, and the list says who asked", async () => {
+    fill([late("t1", "Launch page")]); await start();
+    await click(tick()?.querySelector("input")); await click(button("Save rule")); await flush(30);
+    expect(Object.values(portal.rooms.ruleruns ?? {}).map((e) => e.value)).toMatchObject([{ asked: true, late: true, item: { key: "t1" }, state: "done" }]);
+    await act(async () => { rulesHeard.value++; }); await flush(400);
+    await click([...must(dialog()).querySelectorAll<HTMLElement>("[role=radio], [role=tab], .mini-seg button")].find((b) => b.textContent === "What they did"));
+    expect(dialog()?.textContent).toContain("It was there before the rule. You had the rule see to it");
+  });
+  it("is not offered for a start nobody is at, and a tick does not stay for another start", async () => {
+    fill([late("t1", "Launch page")]); await start();
+    await click(tick()?.querySelector("input"));
+    await choose("What starts the rule", "done"); await flush(); expect(tick()).toBeUndefined();
+    await choose("What starts the rule", "late"); await flush(); expect(tick()?.querySelector("input")?.checked).toBe(false);
+  });
+  it("is not offered to somebody who has rules off for what they do", async () => {
+    fill([late("t1", "Launch page")]); put("rules", "off-u_me", { v: 1, off: true }, "u_me"); await start();
+    expect(tick()).toBeUndefined();
   });
 });
