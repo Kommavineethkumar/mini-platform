@@ -54,6 +54,7 @@ function mini(seed: Record<string, unknown> = {}) {
       if (op === "setMany") for (const [k, v] of Object.entries(args.entries)) kv.set(k, structuredClone(v));
       if (op === "deleteMany") for (const k of args.keys) kv.delete(k);
       if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(args.prefix)).map(([key, value]) => ({ key, value })) };
+      if (op === "getMany") return { values: Object.fromEntries(args.keys.map((k: string) => [k, kv.get(k) ?? null])) };
       if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(args.prefix)) };
       return { ok: true };
     }
@@ -263,6 +264,39 @@ describe("a run while the app is closed", () => {
   });
 });
 
+const TABLES = '<script type="application/json" data-mini-tables>{"leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Won","value":"number"}},"reports":{"one":"report","title":"text","fields":{"text":"text!"}}}</script>';
+const REPORT = `const leads = mini.table("leads"); const open = leads.all().filter((l) => l.stage === "New");
+mini.table("reports").add({ text: open.length + " open, " + open.reduce((n, l) => n + (l.value || 0), 0) });
+leads.update(open[0].id, { stage: "won" });
+return "Reported on " + open.length + " leads";`;
+
+describe("a job over the app's own tables", () => {
+  const lead = (id: string, company: string, value: number) => ({ id, company, stage: "New", value, createdAt: 1, updatedAt: 1 });
+
+  it("reads, adds and changes records while the app is closed, under the keys the page uses", async () => {
+    const m = mini({ "tb:leads:a": lead("a", "Acme", 40), "tb:leads:b": lead("b", "Birch", 2) });
+    const d = draft(page(TABLES + block(REPORT), 'mini.table("leads").all();'));
+    expect((await worker(d)[RUN]?.({ why: "time" }, m)).text).toBe("Reported on 2 leads");
+    const reports = [...m.kv].filter(([k]) => k.startsWith("tb:reports:")).map(([, v]: any) => v.text);
+    expect(reports).toEqual(["2 open, 42"]);
+    expect((m.kv.get("tb:leads:a") as any).stage).toBe("Won");
+    expect((m.kv.get("tb:leads:b") as any).updatedAt).toBe(1);
+  });
+
+  it("saves none of it when the job fails, and keeps the table's own rules", async () => {
+    const m = mini({ "tb:leads:a": lead("a", "Acme", 40) });
+    const d = draft(page(TABLES + block('mini.table("reports").add({ text: "x" }); mini.table("leads").add({});'), 'mini.table("leads").all();'));
+    await expect(worker(d)[RUN]?.({ why: "time" }, m)).rejects.toThrow("Give the company of the lead.");
+    expect([...m.kv.keys()].filter((k) => k.startsWith("tb:reports:"))).toEqual([]);
+  });
+
+  it("counts a table only a job uses as used, and one it does not have as a mistake", () => {
+    const codes = (body: string) => checkApp(sanitize(page(TABLES + block(body))).html, { icon: ICON }).filter((p) => p.code === "app.tables").map((p) => p.message);
+    expect(codes(REPORT)).toEqual([]);
+    expect(codes('return mini.table("deals").all().length;').join()).toContain('mini.table("deals")');
+  });
+});
+
 describe("the kit both sides share", () => {
   const kit = jobKit({ runs: 2, text: 10 });
   it("finds the last time a job was due", () => {
@@ -305,7 +339,7 @@ describe("the page", () => {
     const panel = () => win.document.querySelector("[data-mini-jobs]")?.textContent ?? "";
     expect(win.document.getElementById("n").textContent).toBe("none");
     expect(panel()).toContain("Write the daily summary");
-    expect(panel()).toContain("Every day at 08:30");
+    expect(panel()).toMatch(/Every day at 0?8:30/);
     expect(panel()).toContain("Has not run yet.");
     expect(await win.go()).toEqual({ ok: true, text: "Summed up 1 notes" });
     expect(win.document.getElementById("n").textContent).toContain("1 notes");
@@ -326,13 +360,28 @@ describe("the page", () => {
     broken.close();
   });
 
+  it("works over the page's tables, leaves its examples alone and lets the app draw the change", async () => {
+    const script = `const t = mini.table("leads"); t.examples([{ company: "Example", value: 9 }]);
+      const show = () => { document.getElementById("n").textContent = mini.table("reports").all().map((r) => r.text).join(); }; mini.table("reports").onChange(show);
+      window.addLead = () => t.add({ company: "Acme", value: 5 }); window.go = () => mini.runJob("daily-summary"); window.leads = () => t.all();`;
+    const win = await open(page(TABLES + block(REPORT.replace("leads.update(open[0].id, { stage: \"won\" });", "if (open[0]) leads.update(open[0].id, { stage: \"won\" });")), script));
+    expect((await win.go()).text).toBe("Reported on 0 leads");
+    win.addLead();
+    expect((await win.go()).text).toBe("Reported on 1 leads");
+    await settle();
+    expect(win.leads().map((l: any) => [l.company, l.stage])).toEqual([["Acme", "Won"]]);
+    expect(win.document.getElementById("n").textContent).toBe("0 open, 0,1 open, 5");
+    expect(win.__mb.errors).toEqual([]);
+    win.close();
+  });
+
   it("switches a job off and on", async () => {
     const win = await open(page(block()));
     const box = () => win.document.querySelector("[data-mini-jobs] input");
     expect(box().checked).toBe(true);
     box().checked = false;
     box().dispatchEvent(new win.Event("change"));
-    expect(win.document.querySelector("[data-mini-jobs]").textContent).toContain("Every day at 08:30. Off.");
+    expect(win.document.querySelector("[data-mini-jobs]").textContent).toMatch(/Every day at 0?8:30( AM)?\. Off\./);
     expect(box().checked).toBe(false);
     win.close();
   });

@@ -9,6 +9,8 @@
 //              whose worker action notifies for the due ones, also while the app is closed.
 //   jobs       the page holds `<script type="text/mini-job">` blocks (jobs.ts); the package gains one action and two
 //              `background` triggers for each.
+//   tables     the app declares its records and uses `mini.table(name)` (records.ts); the package gains, per table, actions
+//              that list, add, change and remove them, for the Agent and other apps.
 //
 // The worker is one plain script with no imports (developer/kinds.md "A small service can be one plain script"), written
 // here as functions and serialised with `toString()`, like the page runtime: none of the serialised functions
@@ -19,6 +21,10 @@
 import { ICONS } from "@mini/kit/src/icons";
 import type { AppDraft, Draft } from "../types";
 import { jobManifest, jobNotes, jobScripts, jobWorkerSource } from "./jobs";
+import {
+  kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig,
+  type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
+} from "./records";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
 export const LS_PREFIX = "ls:";
@@ -60,6 +66,8 @@ export interface AppSurfaces {
   widget: boolean;
   inbox: boolean;
   reminders: boolean;
+  /** The tables the app keeps records in (records.ts). Absent when it has none. */
+  tables?: TableSpec[];
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -92,15 +100,17 @@ export const REMINDERS_KEY_USE = REMINDERS_USE;
  */
 export function surfacesOf(html: string): AppSurfaces {
   const script = scriptText(html);
+  const tables = TABLE_USE.test(script) ? tablesOf(html) : [];
   const writes = /(?<![\w$])localStorage\s*\.\s*setItem\s*\(|(?<![\w$])localStorage\s*\[/.test(script);
   return {
     widget: writes && WIDGET_USE.test(script),
     inbox: INBOX_USE.test(script),
     reminders: writes && REMINDERS_USE.test(script),
+    ...(tables.length > 0 ? { tables } : {}),
   };
 }
 
-export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders;
+export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders || !!s.tables?.length;
 
 // ---- the icon -----------------------------------------------------------------------------------
 
@@ -252,10 +262,11 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => R
 
 /**
  * The source the generated page runs after the runtime (`bootRuntime`) and before the app's script, or "" for an app that
- * uses neither the inbox nor reminders. runtime.ts `appBootSource` appends it.
+ * uses no tables, no inbox and no reminders. runtime.ts `appBootSource` appends it.
  */
-export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders">): string {
-  if (!surfaces || (!surfaces.inbox && !surfaces.reminders)) return "";
+export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">): string {
+  const records = recordBootSource(surfaces?.tables ?? []);
+  if (!surfaces || (!surfaces.inbox && !surfaces.reminders)) return records;
   const config: SurfaceBootConfig = {
     inbox: surfaces.inbox,
     reminders: surfaces.reminders,
@@ -269,7 +280,7 @@ export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "remind
     staleMs: SURFACE_LIMITS.reminderStaleMs,
     pollMs: SURFACE_LIMITS.pollMs,
   };
-  return `\n(${bootSurfaces.toString()})(window,${JSON.stringify(config)},(${reminderTools.toString()}));`;
+  return `${records}\n(${bootSurfaces.toString()})(window,${JSON.stringify(config)},(${reminderTools.toString()}));`;
 }
 
 /**
@@ -381,9 +392,8 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
 
 // ---- the manifest ------------------------------------------------------------------------------------
 
-const namespaceOf = (appId: string) => appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
-
 /** The ids of the actions a draft's worker answers. Action ids are global in Mini, so they start with the app's own id. */
+const namespaceOf = (appId: string) => appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
 export function surfaceActionIds(appId: string) {
   const ns = namespaceOf(appId);
   return { widget: `${ns}.widget.v1`, add: `${ns}.add.v1`, reminders: `${ns}.reminders.v1` };
@@ -451,6 +461,7 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
       handler: "worker",
     });
   }
+  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables));
   if (uses.reminders) {
     out.actions.push({
       id: ids.reminders,
@@ -488,6 +499,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   const uses = surfacesOf(app.html);
   const out: string[] = [];
   if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
+  out.push(...recordNotes(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, Running: Mini leaves background work off until you do.");
   out.push(...jobNotes(app.html));
@@ -502,6 +514,7 @@ interface WorkerConfig {
   widget: { action: string; key: string; limits: WidgetLimits } | null;
   inbox: { action: string; prefix: string; max: number; text: number } | null;
   reminders: { action: string; key: string; prefix: string; max: number; text: number; perRun: number; staleMs: number } | null;
+  tables?: RecordWorkerConfig;
 }
 
 interface WorkerCtx {
@@ -530,10 +543,12 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
           staleMs: SURFACE_LIMITS.reminderStaleMs,
         }
       : null,
+    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables) } : {}),
   };
+  const records = uses.tables ? `,(${recordActions.toString()}),(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()})` : "";
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.
   const json = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-  const table = `(${appWorkerTable.toString()})(${json},(${reminderTools.toString()}),(${widgetDataOf.toString()}))`;
+  const table = `(${appWorkerTable.toString()})(${json},(${reminderTools.toString()}),(${widgetDataOf.toString()})${records})`;
   if (!jobs) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   return `// Made by Builder. It saves only to this app's own storage; its jobs reach outside only as the manifest says.\nexport default Object.assign(${table},\n${jobs});\n`;
 }
@@ -542,7 +557,14 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
  * The worker's action table (`{ "<id>": (input, ctx) => ... }`, as the host's runtime reads a worker's default export).
  * Serialised into worker.js; runs in QuickJS with no window, where `ctx.cap` is the only way out.
  */
-export function appWorkerTable(cfg: WorkerConfig, tools: typeof reminderTools, toWidget: typeof widgetDataOf) {
+export function appWorkerTable(
+  cfg: WorkerConfig,
+  tools: typeof reminderTools,
+  toWidget: typeof widgetDataOf,
+  recordTable?: typeof recordActions,
+  checks?: ReturnType<typeof recordTools>,
+  makeStore?: typeof kvRecordStore,
+) {
   const { read, key, clean } = tools();
   const table: Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> = {};
   /** A localStorage value of the app: the shim stores each one as a string under the `ls:` prefix. */
@@ -613,6 +635,8 @@ export function appWorkerTable(cfg: WorkerConfig, tools: typeof reminderTools, t
       return { sent };
     };
   }
+
+  if (cfg.tables && recordTable && checks && makeStore) Object.assign(table, recordTable(cfg.tables, checks, makeStore));
 
   return table;
 }

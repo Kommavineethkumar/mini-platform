@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "iconLayers", "category", "entry", "views", "actions", "capabilities",
     "settings", "orgSettings", "roles", "needsComputer", "requires", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
-    "extends", "contributes", "webExtension", "pack", "background", "topbar", "intro", "devKeys",
+    "extends", "contributes", "webExtension", "pack", "background", "topbar", "launcher", "intro", "devKeys",
 ];
 
 const SEMVER: &str = r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$";
@@ -160,6 +160,7 @@ pub fn manifest_json_schema() -> Value {
             } },
             "surfaces": crate::surfaces::json_schema(),
             "topbar": crate::topbar::topbar_schema(),
+            "launcher": crate::launcher::launcher_schema(),
             "devKeys": {
                 "description": "Public keys allowed to patch this install in developer mode. Omit to lock.",
                 "oneOf": [{"const": ["*"]}, {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}]
@@ -271,7 +272,7 @@ mod tests {
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, icon_layers: _, category: _, entry: _, views: _, actions: _,
             capabilities: _, settings: _, org_settings: _, roles: _, needs_computer: _, requires: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
-            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _, dev_keys: _,
+            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, launcher: _, audience: _, intro: _, dev_keys: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -279,7 +280,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 41, "40 manifest fields plus $schema");
+        assert_eq!(known.len(), 42, "41 manifest fields plus $schema");
     }
 
     #[test]

@@ -10,6 +10,7 @@ import { notesText } from "../appnotes";
 import { DEFAULT_STYLE, frameFor, type Style } from "./look";
 import { withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
+import { RECORDS_BUILD_TEXT } from "./records";
 
 /** One chat message, the shape `mini.models` takes. */
 export interface PromptMessage {
@@ -100,7 +101,7 @@ OUTPUT FORMAT
 
 HARD RULES
 - Everything inline: one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below). Pictures, charts and icons are inline SVG or CSS; icons use stroke="currentColor", 16-20px, stroke-width 1.5-2. No emoji anywhere, not even in sample data.
-- Write the script in this order: constants and the examples, state read with load(), one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
+- Write the script in this order: constants and the examples, tables and settings, one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
 - Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no "Item 1", "John Doe" or "Test", no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
@@ -115,15 +116,17 @@ MINI CALLS (use one only when the request or the build brief calls for it; \`min
 - await mini.use("<action id>", input): reads from another app, only with an id the brief names.
 - mini.inbox(function (text) { ... }): lines handed to the app from elsewhere in Mini; treat each like typed input.
 - Reminders at a set time: keep localStorage "app:reminders" as [{"at": <ms>, "text": "..."}]; Mini notifies when each is due.
-- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays"). The code has no page: localStorage and the mini calls only (no document, no Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through. Save its results under a key only the job writes. In the page: mini.runJob("daily-summary") resolves to { ok, text }; mini.onJobRun(function () { load again and redraw }). Mini draws the panel with times, last run and switch itself.
+- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays"). The code has no page: localStorage, mini.table and the other mini calls only (no document, no Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through. Save its results in a table, or under a localStorage key only the job writes. In the page: mini.runJob("daily-summary") resolves to { ok, text }; mini.onJobRun(function () { load again and redraw }). Mini draws the panel with times, last run and switch itself.
 - Home widget: after every change the person makes, save localStorage "app:widget" as {"value","label","caption"}, worked out from their own records and never from the examples.
 - Files: <input type="file"> with FileReader to bring one in; a Blob with URL.createObjectURL and a[download] to save one.
+
+${RECORDS_BUILD_TEXT}
 
 THE PAGE
 - One primary button per view. Every list has an empty state.
 - Use the PAGE structure in the request and the supplied controls. Put secondary actions in More. Keep keyboard access.
 - Use one app style block for unique elements only. Leave the base classes intact. Colour only with var(--page), var(--card), var(--border), var(--text), var(--muted), var(--accent), var(--on-accent) and var(--danger), never a fixed colour.
-- Use uid() for local record IDs. Save real edits under app: keys inside try/catch. Keep examples in demo state.
+- Keep settings and single values under app: keys with load() and save().
 - Render every view from the same saved records. Check the worked example before returning the file.
 - Plain human words in labels and messages. No ids, keys or technical terms on screen.`;
 
@@ -196,7 +199,7 @@ Keep the brief under 700 words; anything longer is cut from the end, so put what
 OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, VIEWS, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
 APP: <name, 2-4 words> - <what it is for, one sentence>
 FOR: <who uses it and the job it does for them>
-DATA: <each kind of thing kept: its fields with type and default, and the "app:" key it is saved under>
+DATA: <each kind of thing kept as a table: its name, the word for one, its fields with type, which must be given, choices in order, links, and the field that names a record; then each setting with its default and "app:" key>
 VIEWS: <each view in one line: its name, what it is for, and how the person gets there; "One view" for a simple tool>
 STYLE: <focus|list-detail|board|dashboard|canvas> <blue|teal|rust|red|#rrggbb> <regular|compact> <sans|book|rounded>
 SCREEN: <main object, labelled result, primary action, selected item if any>

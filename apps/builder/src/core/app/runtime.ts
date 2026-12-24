@@ -26,6 +26,7 @@
 
 import { jobBootSource } from "./jobs";
 import { type AppSurfaces, surfaceBootSource } from "./surfaces";
+import { RECORD_PREFIX } from "./records";
 import { PREVIEW_NOTES } from "./uses";
 
 /** The kv key prefix the shim keeps localStorage under, so it never collides with other keys. */
@@ -42,6 +43,8 @@ import { reachBootSource } from "./reach";
 /** What the shim talks to: the installed page's `cap()` or `__mb.memory(seed)`. */
 export interface AppHost {
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  /** Calls `fn` with the keys of the app's own storage that changed, by whom ever; null when some may have been missed. */
+  watch?(fn: (keys: string[] | null) => void): void;
 }
 
 /** Posted to the parent when the app's own code fails. `line` is in the model's file, when known. */
@@ -61,6 +64,8 @@ export interface AppStorageErrorMessage {
 
 interface BootConfig {
   prefix: string;
+  /** Prefix of the keys records are kept under (records.ts). */
+  records: string;
   limit: number;
   flushMs: number;
   batch: number;
@@ -69,10 +74,10 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders">, html = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
-  // An app that uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`; so does
-  // one with scheduled jobs (jobs.ts, read from `html`).
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, html = ""): string {
+  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
+  // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
+  // so does one with scheduled jobs (jobs.ts, read from `html`).
   return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${jobBootSource(html)}`;
 }
 
@@ -220,9 +225,11 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     return local;
   };
 
+  // Records (records.ts) are kept beside localStorage, under their own keys: a seed and a dump name them as they are.
+  const own = (key: string) => key.startsWith(config.records);
   const memory = (seed?: Record<string, unknown>) => {
     const data = new Map<string, unknown>();
-    for (const [k, v] of Object.entries(seed ?? {})) data.set(config.prefix + k, v);
+    for (const [k, v] of Object.entries(seed ?? {})) data.set(own(k) ? k : config.prefix + k, v);
     return Object.freeze({
       async cap(capability: string, op: string, args: Record<string, unknown>) {
         // Nothing leaves the frame: what would reach the internet, files, a model or the activity log is refused in words
@@ -242,7 +249,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       /** What the app has saved, keyed as the app named it. The smoke run samples fixtures from it. */
       dump() {
         const out: Record<string, unknown> = {};
-        for (const [k, v] of data) if (k.startsWith(config.prefix)) out[k.slice(config.prefix.length)] = v;
+        for (const [k, v] of data) {
+          if (k.startsWith(config.prefix)) out[k.slice(config.prefix.length)] = v;
+          else if (own(k)) out[k] = v;
+        }
         return out;
       },
     });
@@ -313,6 +323,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     if (map && Number.isFinite(map.at) && Number.isFinite(map.from)) lineMap = { at: map.at, from: map.from };
     const shim = local ?? kv(memory());
     await ready;
+    // A plug that reads something first (records.ts) does it here; what it could not read, it has said itself.
+    for (const first of before) await first(host).catch(() => undefined);
     patch();
     const h = host;
     type ReachApi = {
@@ -388,7 +400,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       const extra: Record<string, unknown> = {};
       for (const plug of plugs) {
         try {
-          Object.assign(extra, plug(h, shim, (err) => report(describe(err), lineOf(err)), mini));
+          Object.assign(extra, plug(h, shim, (err) => report(describe(err), lineOf(err)), () => given as Record<string, unknown>));
         } catch {
           // A plug that fails adds nothing; the app still runs.
         }
@@ -403,10 +415,14 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   };
 
   // Extensions to `mini`, registered before the app's script runs and called once, when it starts.
-  type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void, mini: unknown) => Record<string, unknown>;
+  type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
   const plugs: Plug[] = [];
-  const plug = (fn: Plug) => {
+  const before: Array<(host: unknown) => Promise<void>> = [];
+  const saves: Array<() => Promise<void>> = [];
+  const plug = (fn: Plug, first?: (host: unknown) => Promise<void>, save?: () => Promise<void>) => {
+    if (typeof save === "function") saves.push(save);
     if (typeof fn === "function") plugs.push(fn);
+    if (typeof first === "function") before.push(first);
   };
 
   const onHide = () => void flush();
@@ -424,7 +440,15 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   }
 
   Object.defineProperty(win, "__mb", {
-    value: Object.freeze({ kv, memory, start, flush: () => flush(), refresh: (keys: string[]) => refresh(keys), errors, plug }),
+    value: Object.freeze({
+      kv,
+      memory,
+      start,
+      flush: () => Promise.all([flush(), ...saves.map((save) => save())]).then(() => undefined),
+      refresh: (keys: string[]) => refresh(keys),
+      errors,
+      plug,
+    }),
     configurable: false,
     writable: false,
   });

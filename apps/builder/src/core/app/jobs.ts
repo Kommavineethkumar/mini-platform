@@ -21,6 +21,7 @@
 // `jobKit`, `jobWorkerTable` and `bootJobs` are serialised with `toString()`: none may reference anything outside its body.
 // Pure: no DOM at module level, no Preact.
 import { attrsOf } from "./look";
+import { type AppRecord, kvRecordStore, RECORD_LIMITS, RECORD_PREFIX, recordTools, TABLE_USE, type TableSpec, tablesOf } from "./records";
 
 /** The `type` of a job's script block. */
 export const JOB_TYPE = "text/mini-job";
@@ -114,7 +115,7 @@ const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|runJob|onJobRun|fs|net|model|activity)(?![\w$])/, "any mini call but mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|runJob|onJobRun|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   [/(?<![\w$.])(?:import|export)(?=[\s({*])/, "import or export"],
 ];
@@ -165,7 +166,7 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
     if (!code.trim()) bad("has no code.");
     for (const [re, what] of NOT_THERE) {
       const hit = re.exec(code);
-      if (hit) bad(`uses ${what}. A job runs with no page: it reads and saves with localStorage, may call mini.fetch, mini.ask, mini.use and mini.notify, and returns one short sentence.`, bodyAt + hit.index);
+      if (hit) bad(`uses ${what}. A job runs with no page: it reads and saves with localStorage and mini.table, may call mini.fetch, mini.ask, mini.use and mini.notify, and returns one short sentence.`, bodyAt + hit.index);
     }
     if (problems.length === before) jobs.push({ id, title, when, body, at, bodyAt });
   }
@@ -387,6 +388,61 @@ export function jobKit(limits: { runs: number; text: number }) {
   return { clean, readState, lastDue, dueSince, storageOver, addRun, errorText };
 }
 
+/**
+ * `mini.table(name)` for a job (records.ts has the page's): the same calls over the records as they were when the run began,
+ * with the job's own changes on top, saved together when it has finished. Serialised into both sides.
+ */
+export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTools>, saved: Map<string, AppRecord[]>, max: number) {
+  const rows = new Map(tables.map((t) => [t.name, new Map((saved.get(t.name) ?? []).map((r) => [r.id, r] as const))] as const));
+  const changed = new Map<string, { table: string; id: string; record: AppRecord | null; fresh: boolean }>();
+  const rowsOf = (name: string): Iterable<AppRecord> => rows.get(name)?.values() ?? [];
+  const copy = (r: AppRecord): AppRecord => JSON.parse(JSON.stringify(r)) as AppRecord;
+  const note = (t: TableSpec, id: string, record: AppRecord | null, fresh = false) => {
+    const key = `${t.name}:${id}`;
+    const had = changed.get(key);
+    // Added and removed in one run: nothing to save.
+    if (had?.fresh && !record) changed.delete(key);
+    else changed.set(key, { table: t.name, id, record, fresh: had?.fresh ?? fresh });
+  };
+  const table = (name: unknown) => {
+    const t = tables.find((x) => x.name === String(name).toLowerCase());
+    const own = t && rows.get(t.name);
+    if (!t || !own) throw new Error(`This app has no table called "${String(name)}".`);
+    return Object.freeze({
+      all: () => Array.from(own.values()).sort(tools.order).map(copy),
+      get: (id: unknown) => {
+        const r = own.get(String(id));
+        return r ? copy(r) : null;
+      },
+      add: (input: unknown) => {
+        if (own.size >= max) throw new Error(`This app can keep ${max} ${t.many}. Remove some first.`);
+        const now = Date.now();
+        const last = Array.from(own.values()).reduce((n, r) => Math.max(n, r.createdAt), 0);
+        const r = { ...tools.make(tables, t, input, null, rowsOf), id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
+        own.set(r.id, r);
+        note(t, r.id, r, true);
+        return copy(r);
+      },
+      update: (id: unknown, patch: unknown) => {
+        const from = own.get(String(id));
+        if (!from) throw new Error(`This ${t.one} is not there any more.`);
+        const r = { ...from, ...tools.make(tables, t, patch, from, rowsOf), updatedAt: Date.now() } as AppRecord;
+        own.set(r.id, r);
+        note(t, r.id, r);
+        return copy(r);
+      },
+      remove: (id: unknown) => {
+        const r = own.get(String(id));
+        if (!r) return null;
+        own.delete(r.id);
+        note(t, r.id, null);
+        return copy(r);
+      },
+    });
+  };
+  return { table, changes: () => Array.from(changed.values()) };
+}
+
 const KIT_LIMITS = { runs: JOB_LIMITS.runs, text: JOB_LIMITS.text };
 
 /** A job's script as a function expression. Strict in both places, and without the names only a page has. */
@@ -401,7 +457,21 @@ interface JobWorkerConfig {
   offPrefix: string;
   sites: readonly string[];
   jobs: Array<{ id: string; action: string; when: JobWhen }>;
+  /** The app's tables, when a job uses them. */
+  tables: TableSpec[];
+  records: string;
+  rows: number;
 }
+
+/** What `jobTables` needs, passed in only when a job uses the app's tables. */
+interface TableKit {
+  tools: ReturnType<typeof recordTools>;
+  over: typeof jobTables;
+  store: typeof kvRecordStore;
+}
+const tablesFor = (jobs: readonly AppJob[], html: string): TableSpec[] => (jobs.some((j) => TABLE_USE.test(j.body)) ? tablesOf(html) : []);
+const tableKitSource = (tables: readonly TableSpec[]): string =>
+  tables.length === 0 ? "null" : `{tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),over:(${jobTables.toString()}),store:(${kvRecordStore.toString()})}`;
 
 interface WorkerCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -412,19 +482,21 @@ interface WorkerCtx {
 export function jobWorkerSource(ns: string, name: string, html: string, ls: string, sites: readonly string[]): string | null {
   const jobs = jobsOf(html);
   if (jobs.length === 0) return null;
-  const config: JobWorkerConfig = { name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, sites, jobs: jobs.map((j) => ({ id: j.id, action: jobActionId(ns, j.id), when: j.when })) };
+  const tables = tablesFor(jobs, html);
+  const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, sites, jobs: jobs.map((j) => ({ id: j.id, action: jobActionId(ns, j.id), when: j.when })) };
   const bodies = jobs.map((j) => `${JSON.stringify(j.id)}:${jobFunction(j.body)}`).join(",\n");
-  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}})`;
+  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)})`;
 }
 
 /** Serialised into worker.js: runs in QuickJS with no window, where `ctx` is the only way out. */
-export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobKit>, bodies: Record<string, JobFn>) {
+export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobKit>, bodies: Record<string, JobFn>, records: TableKit | null) {
   const table: Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> = {};
 
   // The same calls the page has (reach.ts, crossApp.ts), over the worker's own context. The host checks the manifest's
   // sites, actions and permissions again on every one.
-  const miniOver = (ctx: WorkerCtx) =>
+  const miniOver = (ctx: WorkerCtx, table: unknown) =>
     Object.freeze({
+      ...(table ? { table } : {}),
       notify: async (text: unknown) => {
         const said = kit.clean(text);
         if (said) await ctx.cap("notify", "toast", { text: `${cfg.name}: ${said}`, deliver: true });
@@ -492,16 +564,30 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const saved = new Map<string, string>();
       for (const row of res?.entries ?? []) if (typeof row?.key === "string") saved.set(row.key.slice(cfg.ls.length), typeof row.value === "string" ? row.value : JSON.stringify(row.value));
       const over = kit.storageOver({ getItem: (k) => saved.get(k) ?? null }, () => Array.from(saved.keys()));
+      const rows = new Map<string, AppRecord[]>();
+      if (records) {
+        const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records, () => undefined);
+        for (const t of cfg.tables) rows.set(t.name, (await store.load(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
+      }
+      const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const asked = why ? {} : { asked: true };
       try {
-        const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniOver(ctx)));
+        const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniOver(ctx, tables?.table)));
         const changes = over.changes();
         const sets = changes.filter((c): c is [string, string] => c[1] !== null);
         const gone = changes.filter((c) => c[1] === null).map(([k]) => cfg.ls + k);
+        const put: Record<string, unknown> = {};
+        for (const c of tables?.changes() ?? []) {
+          if (c.record) put[`${cfg.records}${c.table}:${c.id}`] = c.record;
+          else gone.push(`${cfg.records}${c.table}:${c.id}`);
+        }
+        const last = Object.entries(put).splice(0);
+        // One write takes 500 keys; more records than that go first, a part at a time.
+        while (last.length > 400) await ctx.cap("storage.kv", "setMany", { entries: Object.fromEntries(last.splice(0, 400)) });
         const run = { at: now, ok: true, text, ...asked, keys: changes.map(([k]) => k).slice(0, 20) };
         // What it saved and the note that it ran go in one write.
-        await ctx.cap("storage.kv", "setMany", { entries: { ...Object.fromEntries(sets.map(([k, v]) => [cfg.ls + k, v])), [key]: kit.addRun(state, run) } });
-        if (gone.length > 0) await ctx.cap("storage.kv", "deleteMany", { keys: gone });
+        await ctx.cap("storage.kv", "setMany", { entries: { ...Object.fromEntries(last), ...Object.fromEntries(sets.map(([k, v]) => [cfg.ls + k, v])), [key]: kit.addRun(state, run) } });
+        while (gone.length > 0) await ctx.cap("storage.kv", "deleteMany", { keys: gone.splice(0, 500) });
         return { ok: true, text };
       } catch (err) {
         const text = kit.errorText(err);
@@ -523,13 +609,18 @@ interface JobBootConfig {
   stuckMs: number;
   /** `closed`: Mini can run it while the app is closed. */
   jobs: Array<{ id: string; title: string; when: JobWhen; words: string; closed: boolean }>;
+  tables: TableSpec[];
+  rows: number;
 }
 
 /** The source the page runs after its runtime (`bootRuntime`) and before the app's script, or "" for an app with no job. */
 export function jobBootSource(html: string): string {
   const jobs = jobsOf(html);
   if (jobs.length === 0) return "";
+  const tables = tablesFor(jobs, html);
   const config: JobBootConfig = {
+    tables,
+    rows: RECORD_LIMITS.rows,
     prefix: JOB_PREFIX,
     offPrefix: JOB_OFF_PREFIX,
     pollMs: JOB_LIMITS.pollMs,
@@ -537,7 +628,7 @@ export function jobBootSource(html: string): string {
     stuckMs: JOB_LIMITS.slowMs + 30_000,
     jobs: jobs.map((j) => ({ id: j.id, title: j.title, when: j.when, words: jobWords(j.when), closed: runsClosed(j.body) })),
   };
-  return `\n(${bootJobs.toString()})(window,${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}));`;
+  return `\n(${bootJobs.toString()})(window,${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${tableKitSource(tables)});`;
 }
 
 /**
@@ -559,17 +650,17 @@ export function jobPageScripts(html: string, before: string): string {
  * Adds `mini.runJob(id)` and `mini.onJobRun(fn)`, keeps an open app's saved data up to date with what a job saved behind it,
  * and draws the "Runs by itself" panel at the foot of the page: what runs when, how the last run went, Run now and a switch.
  */
-function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs?: unknown }, cfg: JobBootConfig, kit: ReturnType<typeof jobKit>) {
-  type Host = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump?: unknown } | null;
+function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs?: unknown }, cfg: JobBootConfig, kit: ReturnType<typeof jobKit>, records: TableKit | null) {
+  type Host = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump?: unknown; watch?(fn: (keys: string[] | null) => void): void } | null;
   type Local = Store & { length: number; key(i: number): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
-  type Plug = (host: Host, local: Local, fail: (err: unknown) => void, mini: Record<string, unknown>) => Record<string, unknown>;
+  type Plug = (host: Host, local: Local, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
   const mb = win.__mb as { plug?: (plug: Plug) => void; refresh?: (keys: string[]) => Promise<void>; flush?: () => Promise<void> } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const doc = win.document;
   const bodies = new Map<string, JobFn>();
   Object.defineProperty(win, "__mbJob", { value: (id: string, fn: JobFn) => bodies.set(id, fn) });
 
-  mb.plug((host, local, fail, mini) => {
+  mb.plug((host, local, fail, given) => {
     const preview = typeof host?.dump === "function";
     const states = new Map<string, JobState>();
     const off = new Set<string>();
@@ -646,12 +737,24 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       let run: JobRun;
       const over = kit.storageOver(local, () => Array.from({ length: local.length }, (_, i) => local.key(i) ?? ""));
       try {
-        const given = Object.freeze({ notify: mini.notify, fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
-        const text = kit.clean(await body(over.storage, given));
+        const mini = given();
+        // The records as the page has them, without the examples it shows until there are real ones.
+        type PageTable = { all(): AppRecord[]; restore(record: unknown): unknown; remove(id: string): unknown };
+        const pageTable = (name: string) => (mini.table as (name: string) => PageTable)(name);
+        const rows = new Map<string, AppRecord[]>();
+        if (records) for (const t of cfg.tables) rows.set(t.name, pageTable(t.name).all().filter((r) => r.demo !== true));
+        const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
+        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: mini.notify, fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
+        const text = kit.clean(await body(over.storage, calls));
         const changes = over.changes();
         for (const [k, v] of changes) {
           if (v === null) local.removeItem(k);
           else local.setItem(k, v);
+        }
+        for (const c of tables?.changes() ?? []) {
+          const to = pageTable(c.table);
+          if (!c.record) to.remove(c.id);
+          else to.restore(c.record);
         }
         await mb.flush?.();
         run = { at: now, ok: true, text, ...asked, keys: changes.map(([k]) => k).slice(0, 20) };
@@ -683,6 +786,8 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       const ago = Math.round((day(new Date()) - day(d)) / 86_400_000);
       return ago === 0 ? `today at ${time}` : ago === 1 ? `yesterday at ${time}` : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${time}`;
     };
+    // "at 08:30" the way this computer writes a time.
+    const words = (job: JobBootConfig["jobs"][number]) => job.words.replace(/\d\d:\d\d$/, (t) => new Date(2026, 0, 1, Number(t.slice(0, 2)), Number(t.slice(3))).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
     const status = (job: JobBootConfig["jobs"][number]): { text: string; bad?: boolean } => {
       const s = states.get(job.id) ?? { runs: [] };
       const last = s.runs[0];
@@ -727,10 +832,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       for (const { job, now } of all) {
         const row = make("li", "item");
         row.style.flexWrap = "wrap";
-        const words = make("div", "grow");
+        const about = make("div", "grow");
         const state = make("div", "sub", now.text);
         if (now.bad) state.style.color = "var(--danger)";
-        words.append(make("div", "", job.title), make("div", "sub", `${job.words}${off.has(job.id) ? ". Off." : job.closed ? "." : ", while this app is open or the next time you open it."}`), state);
+        about.append(make("div", "", job.title), make("div", "sub", `${words(job)}${off.has(job.id) ? ". Off." : job.closed ? "." : ", while this app is open or the next time you open it."}`), state);
         const go = make("button", "button", "Run now") as HTMLButtonElement;
         go.type = "button";
         go.disabled = busy.has(job.id);
@@ -749,7 +854,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           draw();
         });
         label.append(box2, "On");
-        row.append(words, label, go);
+        row.append(about, label, go);
         list.append(row);
       }
       box.append(list);
@@ -776,6 +881,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       if (!hidden()) void look();
     };
     setInterval(glance, cfg.pollMs);
+    // Mini says when this app's storage changes, so a run made behind the open page shows at once.
+    host?.watch?.((keys) => {
+      if (keys === null || keys.some((k) => k.startsWith(cfg.prefix))) glance();
+    });
     doc.addEventListener("visibilitychange", glance);
     win.addEventListener("focus", glance);
     const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
