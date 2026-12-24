@@ -35,9 +35,16 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   `id` (the entry's own) and `updatedAt` (the time of the entry).
 - A shared record also says who added it: the app reads `addedBy` (a name) and `mine`. The name is the one the workspace knows
   the person by when they add it. It is there to show, not as proof: someone with their own program could write another name.
+- `mini.people()` gives the app the names of those who joined and may change records, to suggest when work is given to someone.
+  Each person's own app writes their entry (`p-<id>` beside `sharing`) when they join and takes it off when they go back to their
+  own records; stopping clears them all. It is not the workspace's member list, which an app does not get. Someone taken out of
+  the workspace stays named until sharing stops.
 - Two people changing different fields of one record both keep their change. When both change the same field, the first one
   stands, and the second person is told.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
+- A change the Portal did not keep (it was restored from a backup, or an admin deleted the records meanwhile) stays on the
+  device. The line says so and offers **Send again** and **Let them go**. Send again leaves a record alone when someone else
+  changed it since.
 - When sharing stops, the shared copy is taken off each device the next time the app is open there.
 
 ## The Agent, other apps and scheduled work
@@ -70,6 +77,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 ## Limits
 
 - A room holds 2,000 entries, 64 KB each, 4 MB together. That is per table. An app alone on one Mini can keep 5,000 records.
+  Sharing with more than 2,000 in one table is refused before anything is sent.
 - Every record is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
 
 ## Other ways, and what a switch would take

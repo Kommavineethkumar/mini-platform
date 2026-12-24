@@ -185,6 +185,20 @@ describe("platform worker", () => {
     expect(calls[0]).toEqual({ capability: "activity.read", op: "list", args: { limit: 100 } });
   });
 
+  it("the launcher tools pass the request to the host and its answer back", async () => {
+    const settings = { aliases: { "app:x": "x" }, hidden: [], shown: [], pins: [], commands: [] };
+    const { c, calls } = ctx({ "shell.launcher/get": () => ({ settings, commands: [] }), "shell.launcher/update": () => ({ settings }) });
+    expect(await run("platform.launcher.get.v1", {}, c)).toEqual({ settings, commands: [] });
+    const changes = [{ do: "alias", row: "app:x", alias: "x" }];
+    expect(await run("platform.launcher.update.v1", { changes }, c)).toEqual({ settings });
+    expect(await run("platform.launcher.open.v1", { row: "app:x" }, c)).toEqual({ shown: true });
+    expect(calls).toEqual([
+      { capability: "shell.launcher", op: "get", args: {} },
+      { capability: "shell.launcher", op: "update", args: { changes } },
+      { capability: "shell.launcher", op: "open", args: { row: "app:x", query: undefined } },
+    ]);
+  });
+
   it("a reminder keeps its text and schedules this app's own fire action with its id", async () => {
     const { c, calls } = ctx({ "schedule/set": () => ({ schedule: { id: "reminder-water", describe: "every 30 minutes", nextAt: 5 } }) });
     expect(await run("platform.reminder.set.v1", { id: "water", text: "Drink water", every: "30m" }, c)).toEqual({ id: "water", text: "Drink water", when: "every 30 minutes", nextAt: 5 });

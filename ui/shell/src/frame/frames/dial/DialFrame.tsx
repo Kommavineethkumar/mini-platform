@@ -8,9 +8,9 @@
 // (../model.ts); the ring's ticks, the arcs' angles, the open/close rules and the arc keys are ./dial.ts.
 import type { ComponentChildren, RefObject } from "preact";
 import { useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
-import { AppIcon, Icon, formatShortcut } from "@mini/kit";
+import { AppIcon, Icon } from "@mini/kit";
 import { api } from "../../../api/client";
-import { categoryIcon, openApp } from "../../../state/launcher";
+import { categoryIcon } from "../../../state/launcher";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { focused, focusView, itemTitle, setMode } from "../../../state/store";
 import { layoutMode } from "../../../state/layoutMode";
@@ -18,22 +18,25 @@ import { resumeShown } from "../../ResumeStrip";
 import { packById, themePackPref } from "../../../state/themePack";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, trafficProps, useSplit, WindowBand } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, trafficProps, useSplit, WindowBand } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
-import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { useOptimisticCurrent } from "../useCurrent";
+import {
+  AGENT_APP,
+  appStatusLabel,
+  BROWSER_APP,
+  entryHint,
+  paneKind,
+  SplitButton,
+  TabCloseButton,
+  useDismissLayer,
+  useFrameLists,
+  WorkingStatusPill,
+} from "../shared";
 import { ARCS_WIDE, actionSpots, appSpots, arcKey, reduceDial, ringTicks, type ArcSpot, type DialEvent } from "./dial";
 
-const AGENT = "dev.mini.agent";
-const BROWSER = "dev.mini.browser";
-/** The lists shown from every app (Tabs, Chats); they come before the focused app's own lists, as the mock orders them. */
-const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
-/** A kit menu, list or dialog layered over the page (found by role: they render through the kit's portal). One opened from the
- *  dial (the profile's menu, an app's context menu) takes Escape and focus before the dial does. */
-const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(", ");
-const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
 /** The pressable items of one arc, in order: the first button of each of its spots (an app's update mark comes after it). */
 const ARC_ITEMS = ":scope > .dl-it > button:first-child";
 
@@ -66,7 +69,7 @@ function AppItem({ entry, at, i }: { entry: ChromeApp; at: ArcSpot; i: number })
   const { app, open, current, working } = entry;
   const { props, menu } = useAppButton(app);
   const needs = attention(app.id);
-  const label = `${app.manifest.name}${open ? ", open" : ""}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  const label = appStatusLabel(entry, needs);
   return (
     <Spot at={at} i={i}>
       <button type="button" class="frame-hit dl-b" data-pick="" aria-label={label} title={label} aria-current={current ? "true" : undefined}
@@ -115,17 +118,13 @@ function useRoving(box: RefObject<HTMLElement>) {
 function CardRow({ e, current, onPick, onClose }: { e: SbEntry; current: boolean; onPick: (e: SbEntry) => void; onClose: (e: SbEntry) => void }) {
   return (
     <li data-on={current ? "" : undefined} data-st={rowState(e)}>
-      <button type="button" class="dl-row" data-pick="" data-key={keyOf(e)} title={e.subtitle ? `${e.title}, ${e.subtitle}` : e.title}
+      <button type="button" class="dl-row" data-pick="" data-key={keyOf(e)} title={entryHint(e)}
         aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="dl-pd" aria-hidden="true" />
         <span class="dl-rt">{e.title}</span>
         {e.subtitle && <em>{e.subtitle}</em>}
       </button>
-      {e.kind === "tab" && (
-        <button type="button" class="frame-hit dl-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => onClose(e)}>
-          <Icon name="x" size={14} stroke={2} />
-        </button>
-      )}
+      <TabCloseButton entry={e} class="dl-x" size={14} onClose={onClose} />
     </li>
   );
 }
@@ -162,77 +161,35 @@ function Dial() {
   const outerKeys = useRoving(outer);
   const right = packById(themePackPref.value)?.options.corner === "bottom-right";
 
-  const apps = frameApps.value.filter((a) => a.app.enabled);
-  const f = focused.value;
-  const appId = f?.appId ?? null;
+  const {
+    appId,
+    currentKey,
+    activate,
+    globalLists: sharedLists,
+    ownLists: appLists,
+    adds,
+    apps,
+    name,
+    context,
+    palette,
+    newOf,
+  } = useFrameLists({ ownOnlyFocused: true });
   const here = apps.find((a) => a.app.id === appId)?.app ?? null;
-  const lists = frameLists.value;
-  const rows = focusedRows(lists, appId);
-  const { currentKey, activate } = useOptimisticCurrent(rows, appId);
-  // The mock's order: the lists every app shares (tabs, chats) first, then the focused app's own. The shell has no bookmarks.
-  const sharedLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
-  const appLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind) && l.entries.some((e) => e.appId === appId));
-  // A section's "+" is the "new" action of the app that owns its rows, once per app (its first list), as the island does.
-  const newOf = useNewActionOf();
-  const adds = new Map<ChromeList["kind"], { label: string; press: () => void }>();
-  const claimed = new Set<string>();
-  for (const l of [...sharedLists, ...appLists]) {
-    const owner = l.entries[0]?.appId;
-    if (owner === undefined || claimed.has(owner)) continue;
-    claimed.add(owner);
-    const a = newOf(owner);
-    if (a) adds.set(l.kind, a);
-  }
-  const newTab = newOf(BROWSER);
-  const newChat = newOf(AGENT);
+  const newTab = newOf(BROWSER_APP);
+  const newChat = newOf(AGENT_APP);
   // Busy means kind "working", as the sidebar's `data-working` does; "done" fades, "needs"/"listening" are not busy.
   const working = apps.some((a) => a.working);
-  const name = frameUserName.value;
-  const context = frameContextName.value;
-  const palette = formatShortcut("Mod+K");
 
-  // While open: a press outside the dial closes it; Escape closes it and returns focus to the hub, unless a menu opened from
-  // the dial took the key first.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const down = (e: PointerEvent) => {
-      if (root.current?.contains(e.target as Node)) return;
-      if (e.target instanceof Element && e.target.closest(LAYERS)) return;
-      send({ type: "stage" });
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      const handled = e.defaultPrevented || layerOpen();
-      send({ type: "escape", handled });
-      if (handled) return;
-      e.preventDefault();
-      hub.current?.focus();
-    };
-    // A press on an app's page lands in its iframe, out of this document's sight: the shell only sees the window lose focus
-    // with the iframe as its active element. Another OS window taking focus leaves the active element where it was.
-    let check = 0;
-    const blur = () => {
-      cancelAnimationFrame(check);
-      check = requestAnimationFrame(() => { if (document.activeElement instanceof HTMLIFrameElement) send({ type: "stage" }); });
-    };
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("keydown", key);
-    window.addEventListener("blur", blur);
-    return () => {
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("keydown", key);
-      window.removeEventListener("blur", blur);
-      cancelAnimationFrame(check);
-    };
-  }, [open]);
+  const focusOut = useDismissLayer(open, {
+    container: root,
+    opener: hub,
+    allowLayerClicks: true,
+    closeOnIframeBlur: true,
+    onStage: () => send({ type: "stage" }),
+    onEscape: (handled) => send({ type: "escape", handled }),
+    onFocusOut: (inside) => send({ type: "focusout", inside }),
+  });
 
-  const focusOut = (e: FocusEvent) => {
-    if (!open) return;
-    const to = e.relatedTarget;
-    // Focus going nowhere (the window blurring, a press on blank page) is the stage press's business, not this one's.
-    if (!(to instanceof Element)) return;
-    send({ type: "focusout", inside: !!root.current?.contains(to) || !!to.closest(LAYERS) });
-  };
   // Choosing an app, an action or a row folds the dial away; focus goes back to the hub first, so it is never left inside it.
   // Bound as a capture on the dial rather than a handler per item; it only reacts to the items' own buttons.
   const pickCapture = (e: MouseEvent) => {
@@ -339,22 +296,6 @@ export function DialChrome() {
 
 // ───────────── a pane head: the side button, the field in its well, the tools ─────────────
 
-/**
- * Shows "Agent is working" while the focused pane's app has a working island entry, for any app (the mock shows it only for the
- * Agent because the Agent is the only app there that publishes one, and in the shell any app can), and never inside the Agent's
- * own pane, which shows its own work.
- */
-function WorkingStatus({ item }: { item: PaneHeadProps["item"] }) {
-  const entry = frameApps.value.find((a) => a.app.id === item.appId);
-  if (!entry?.working || item.appId === AGENT) return null;
-  const label = `${entry.app.manifest.name} is working`;
-  return (
-    <button type="button" class="frame-hit dl-status" aria-label={label} title={label} onClick={() => openApp(entry.app)}>
-      <i aria-hidden="true" /><span>{label}</span>
-    </button>
-  );
-}
-
 export function DialPaneHead({ item, focusedPane, multi, pos, onPointerDown }: PaneHeadProps) {
   const app = itemTitle(item).app;
   const title = viewTitle(item) || app;
@@ -362,7 +303,7 @@ export function DialPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
   // split, or `layoutColumns.2` at 1000px), and then the way back to one pane has to stay on every head.
   const split = useSplit() ?? (multi ? { on: true, label: "One pane", press: () => setMode(1) } : null);
   const entry = frameApps.value.find((a) => a.app.id === item.appId);
-  const kind = item.appId === BROWSER ? "browser" : item.appId === AGENT ? "agent" : "app";
+  const kind = paneKind(item.appId);
   return (
     <div class="dl-head" data-window-drag="" {...(pos === "first" || !pos ? trafficProps() : {})} data-app={kind} data-focused={multi && focusedPane ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
       {multi && (
@@ -373,12 +314,8 @@ export function DialPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
       )}
       <FrameField item={item} class="dl-well" variant="bare" nav="dl-nav" fallback={<span class="dl-well dl-ttl window-drag-space" title={title}>{title}</span>} />
       <div class="dl-tools">
-        {focusedPane && <WorkingStatus item={item} />}
-        {split && (
-          <button type="button" class="frame-hit dl-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-            <Icon name="split" size={18} stroke={1.6} />
-          </button>
-        )}
+        {focusedPane && <WorkingStatusPill item={item} class="dl-status" marker={<i aria-hidden="true" />} />}
+        <SplitButton split={split} class="frame-hit dl-ib" size={18} stroke={1.6} />
         {(focusedPane || !multi) && <DialMenu class="frame-hit dl-ib" />}
         <MoreActionsButton class="frame-hit dl-ib">
           <Icon name="more" size={18} stroke={1.6} />

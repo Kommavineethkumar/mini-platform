@@ -273,6 +273,21 @@ try {
     assert.equal((await t.refusal("platform.reminder.set.v1", { text: "x" })).code, "invalid_input");
   });
 
+  await check("launcher: a command an agent makes says so, the person's yes is kept, a change is all or nothing, and open runs nothing", async () => {
+    const command = { id: "plan", title: "Plan my day", do: "ask", prompt: "Plan my day. {input}" };
+    const { settings } = await t.out("platform.launcher.update.v1", { changes: [{ do: "command", command }, { do: "alias", row: "own:plan", alias: "PD" }, { do: "pin", row: "own:plan" }] });
+    assert.deepEqual(settings, { aliases: { "own:plan": "pd" }, hidden: [], shown: [], pins: ["own:plan"], commands: [{ ...command, madeBy: { kind: "agent", name: AGENT_NAME } }] });
+    assert.deepEqual((await t.out("platform.launcher.get.v1", {})).settings, settings);
+    // The person agreed to it in the shell: the whole setting is written without the mark.
+    const yes = await t.person("PUT", "/api/v1/settings", { launcher: { ...settings, commands: [command] } });
+    assert.equal(yes.status, 200, JSON.stringify(yes.json).slice(0, 300));
+    const e = await t.refusal("platform.launcher.update.v1", { changes: [{ do: "remove", id: "plan" }, { do: "pin", row: "nowhere" }] });
+    assert.match(e.message, /Change 2: row must be/);
+    assert.deepEqual((await t.out("platform.launcher.get.v1", {})).settings.commands, [command]);
+    assert.deepEqual(await t.out("platform.launcher.open.v1", { row: "own:plan" }), { shown: true });
+    assert.deepEqual((await t.out("platform.launcher.update.v1", { changes: [{ do: "remove", id: "plan" }] })).settings, { aliases: {}, hidden: [], shown: [], pins: [], commands: [] });
+  });
+
   await check("models: with none set up the list is empty and asking says so in plain words (skipped where this machine has its own)", async () => {
     const list = await t.out("platform.model.list.v1", {});
     assert.ok(Array.isArray(list.models), JSON.stringify(list).slice(0, 300));
@@ -331,7 +346,7 @@ try {
 
   await check("approvals: the person was asked for what changes or leaves the device, never for a read", async () => {
     console.log(`       asked: ${JSON.stringify([...new Set(t.approved)].sort())}`);
-    for (const read of ["platform.guide.v1", "platform.store.get.v1", "platform.store.list.v1", "platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.model.list.v1", "platform.activity.recent.v1", "platform.reminder.list.v1"]) {
+    for (const read of ["platform.guide.v1", "platform.store.get.v1", "platform.store.list.v1", "platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.model.list.v1", "platform.activity.recent.v1", "platform.reminder.list.v1", "platform.launcher.get.v1", "platform.launcher.open.v1"]) {
       assert.ok(!t.approved.includes(read), `${read} is a read and asked for approval`);
     }
     for (const asked of ["platform.command.run.v1", "platform.web.fetch.v1", "platform.git.commit.v1"]) assert.ok(t.approved.includes(asked), `${asked} ran without asking`);
