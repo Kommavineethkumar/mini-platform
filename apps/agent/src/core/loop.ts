@@ -140,6 +140,7 @@ import { CARD_NOTE, COMING_UP, comingUpOf } from "./coming-up";
 import {
   ACTIVATE_TOOLS,
   FIND_TOOLS,
+  LOOKS_AGAIN,
   ASK_TOOL,
   CHANGE_TOGETHER,
   BOT_MEMORY_TOOLS,
@@ -6241,7 +6242,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (result?.type === "tool_result" && result.isError !== true && SELF_NOTE_TOOLS.has(u.name)) return;
         const poll = childPolls.get(u.id);
         if (poll && progress.stall.inheritPoll(poll)) return;
-        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action });
+        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action ?? (LOOKS_AGAIN.has(u.name) ? { sideEffect: "none" } : undefined) });
       });
       unfinishedChildren.clear();
       childPolls.clear();
