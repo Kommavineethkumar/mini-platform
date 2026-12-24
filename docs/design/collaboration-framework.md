@@ -140,6 +140,17 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 - **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
 - **Between portals.** Offered only when everyone in the conversation is on this portal: an item of one portal does not open on another.
 
+### Answering in the inbox
+
+`frame/InboxAnswer.tsx` draws it, `state/inboxAnswer.ts` sends, `state/inboxAnswerLogic.ts` holds the rules.
+
+- **The row says what was said.** An unread mention, or something handed over, shows its words under the title: two lines, and all of them while it is answered. Ids are never shown: the reader is "@you", anyone else "@teammate".
+- **Reply** (or R on the row) opens a box under the row. The line under the box says who is told and who can read the answer, from the conversation or the task as it is now. A reply alone tells nobody on the Portal, so the answer mentions whoever wrote; a direct message needs no mention, and a bot gets none.
+- **I have this** shows for a task given to the reader and for a task or an item handed over to them. It says so in the task's comments or the item's discussion, to whoever gave it. The task is read first: one that has moved on to somebody else says who has it, and nothing is sent.
+- **Nothing is sent twice.** A message keeps one `clientId` for the same words. A task's comment has none, so after a lost answer the task is read for it before it is sent again.
+- **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
+- **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
+
 ### Team shelf
 
 Added 2026-12-24. The few items a workspace or project is working from, on one short list that everyone there sees (`ui/shell/src/state/teamShelf.ts`, `teamShelfLogic.ts`, `frame/TeamShelf.tsx`). It holds the items apps name with `mini.shared.show`; no app takes part. A person's own pins stay their own, and the Dashboard's Team links stay the place for web addresses and app pages.

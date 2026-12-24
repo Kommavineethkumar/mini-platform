@@ -1465,6 +1465,9 @@ importers:
 
   ui/shell:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../briefs
       '@mini/filetext':
         specifier: workspace:*
         version: link:../filetext
