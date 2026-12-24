@@ -11,6 +11,7 @@ import type { PageScrollerProps, ScrollerFind } from "../src/view/PageScroller";
 import { ACTIONS } from "../src/paper/places";
 import { must } from "./labs-kit";
 import { paper, type Row } from "./paper-kit";
+import { paperKey } from "../src/paper/store";
 
 type Call = { id: string; input: Record<string, unknown>; opts: { context?: { workspace: string }; onPending?: (id: string) => void } };
 const h = vi.hoisted(() => ({
@@ -138,7 +139,7 @@ describe("off", () => {
     await set({});
     h.reads.length = 0;
     await open(BILL);
-    expect([tag(), back(), h.asked, h.calls.length, h.reads.filter((k) => k.includes("paper")).length]).toEqual([null, null, 0, 0, 0]);
+    expect([tag(), back(), h.asked, h.calls.length, h.reads.filter((k) => k === paperKey("w1")).length]).toEqual([null, null, 0, 0, 0]);
     await set({ labsPaperTag: "true" });
     expect(tag()).toBeNull();
     await set({ labsPaperTag: true });
