@@ -10,7 +10,7 @@ import { nameFor } from "./core/address";
 import { type Outcome, runAll, summary } from "./core/run";
 import { changeBook, loadBooks, loadCollections, loadValues } from "./core/store";
 import { APP_ID, type Collection, type WireAnswer, newId } from "./core/types";
-import { type Row, collectionsList, resultsList, setsScreen, testsWidget } from "./core/widgets";
+import { type Row, collectionsList, findCollection, noCollection, resultsList, setsScreen, testsWidget } from "./core/widgets";
 
 export interface RunInput { collection: string }
 export interface RunOutput { message: string; passed: number; total: number; ok: boolean; requests: { name: string; passed: boolean }[] }
@@ -52,8 +52,8 @@ export default defineWorker<TestingActions>({
 
   async "testing.run.v1"(input, ctx) {
     need(ctx, "run your tests");
-    const id = typeof input?.collection === "string" ? input.collection : "", c = (await loadCollections(ctx.cap)).find((x) => x.id === id);
-    if (!c) throw Object.assign(new Error("That collection is not in Tests any more."), { code: "not_found" });
+    const all = await loadCollections(ctx.cap), c = findCollection(all, typeof input?.collection === "string" ? input.collection : "");
+    if (!c) throw Object.assign(new Error(noCollection(all)), { code: "not_found" });
     if (!c.requests.length) throw Object.assign(new Error(`${c.name} has no requests yet. Open Tests to add one.`), { code: "invalid_input" });
     const values = await loadValues(ctx.cap), set = values.sets.find((s) => s.id === values.active) ?? values.sets[0], shop = practiceShop();
     const res = await runAll(c, set, { now: () => Date.now(), send: async (w) => (isPractice(w.url) ? shop(w) : ctx.cap<WireAnswer>("net.fetch", "request", w)) });

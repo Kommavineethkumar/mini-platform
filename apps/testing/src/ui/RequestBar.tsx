@@ -9,7 +9,7 @@ import { hasBody, plainOptions } from "../core/request";
 import type { Outcome } from "../core/run";
 import { type Body, type BodyKind, type Collection, METHODS, type Method, type Req } from "../core/types";
 import { explain } from "../host";
-import type { Tests } from "../model";
+import { DRAFT, type Tests } from "../model";
 import { Pairs } from "./Pairs";
 import { SignInPanel } from "./SignInPanel";
 import { Waiting } from "./parts";
@@ -31,7 +31,8 @@ export function RequestBar({ m, req, set, outcome, panel, setPanel }: { m: Tests
     { id: "sign", label: "Sign-in", holds: req.signIn.as === "none" ? "" : req.signIn.item ? req.signIn.item.label : req.signIn.lost ? "needs typing" : "on" },
     ...(odd || panel === "options" ? [{ id: "options" as const, label: "Options", holds: odd ? "changed" : "" }] : []),
   ];
-  const notes = m.state.notes[req.id] ?? [];
+  // For a request someone else filled in, the banner above says these.
+  const notes = set.id === DRAFT ? [] : m.state.notes[req.id] ?? [];
   return (
     <section class="ts-ask" aria-label="Request">
       <form class="ts-line" onSubmit={(e) => { e.preventDefault(); if (!sending) send(); }}>

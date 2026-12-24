@@ -32,9 +32,9 @@
     },
     {
       "id": "testing.run.v1",
-      "title": "Run a collection of tests",
+      "title": "Test a collection",
       "description": "Sends every request of a saved collection, top to bottom, and says which passed. For the person only for now; agents and other apps are refused.",
-      "input": { "type": "object", "properties": { "collection": { "type": "string", "maxLength": 80, "description": "The collection's id" } }, "required": ["collection"] },
+      "input": { "type": "object", "properties": { "collection": { "type": "string", "maxLength": 80, "description": "The collection's name" } }, "required": ["collection"] },
       "output": { "type": "object", "properties": { "message": { "type": "string" }, "ok": { "type": "boolean" }, "passed": { "type": "integer" }, "total": { "type": "integer" }, "requests": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "passed": { "type": "boolean" } }, "required": ["name", "passed"] } } }, "required": ["message", "ok", "passed", "total"] },
       "sideEffect": "external",
       "preview": { "kind": "text", "template": "Sends every request of this collection to its server, and keeps which ones passed" },

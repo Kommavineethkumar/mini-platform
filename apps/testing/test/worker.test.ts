@@ -41,7 +41,14 @@ describe("for the person", () => {
     const tea = await worker["testing.run.v1"]({ collection: w.tea.id }, w.ctx(SELF));
     expect(tea.message).toMatch(/^Tea shop: 3 of 4 passed\./);
     expect(w.sent).toHaveLength(1); // The tea shop is inside the app.
-    await expect(worker["testing.run.v1"]({ collection: "gone" }, w.ctx(PERSON))).rejects.toMatchObject({ code: "not_found" });
+    await expect(worker["testing.run.v1"]({ collection: "gone" }, w.ctx(PERSON))).rejects.toMatchObject({ code: "not_found", message: "Tests found no single collection by that name. You have “Tea shop”, “Orders”." });
+  });
+  it("takes a collection by name, and never guesses between two", async () => {
+    const w = await world();
+    expect((await worker["testing.run.v1"]({ collection: "tea" }, w.ctx(PERSON))).message).toMatch(/^Tea shop: /);
+    await saveCollection(w.cap, { ...w.api, name: "Tea orders" });
+    await expect(worker["testing.run.v1"]({ collection: "tea" }, w.ctx(PERSON))).rejects.toMatchObject({ code: "not_found" });
+    expect((await worker["testing.run.v1"]({ collection: "TEA SHOP" }, w.ctx(PERSON))).message).toMatch(/^Tea shop: /);
   });
   it("lists names and pass or fail, never an address or an answer", async () => {
     const w = await world();

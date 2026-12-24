@@ -3,7 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "preact/hoo
 import { nameFor } from "../core/address";
 import { looksLikeCurl, writeCurl } from "../core/curl";
 import { plainOptions } from "../core/request";
-import type { Outcome } from "../core/run";
+import { type Outcome, list } from "../core/run";
 import type { Answer, Req } from "../core/types";
 import { namesOfAll } from "../core/values";
 import { explain } from "../host";
@@ -68,6 +68,8 @@ function RequestView({ m, req, outcome, side, dialogs }: { m: Tests; req: Req; o
   const at = m.find(req.id), [panel, setPanel] = useState<Panel | null>(null), [fresh, setFresh] = useState<string | undefined>(), { values } = m.state;
   if (!at) return null;
   const draft = at.set.id === DRAFT, uses = namesOfAll(at.set).length > 0 || values.sets.some((s) => s.values.length) || Object.keys(m.state.kept).length > 0;
+  // Whoever filled it in may have named a value of the person's, so the ones that would really go are said.
+  const sends = draft ? namesOfAll(at.set).filter((n) => m.look(n)) : [], notes = draft ? m.state.notes[req.id] ?? [] : [];
   const copy = async () => { try { await m.host.copy(writeCurl(req, m.look)); m.say("Copied as curl, with a gap where a key goes"); } catch (e) { m.say(explain(e), undefined, true); } };
   const answered = outcome?.answer ? (outcome as Outcome & { answer: Answer }) : undefined, sending = m.state.sending[req.id] !== undefined;
   // Nothing was ever sent from this collection, and nothing is there to hold yet.
@@ -88,7 +90,7 @@ function RequestView({ m, req, outcome, side, dialogs }: { m: Tests; req: Req; o
           {!draft && <><MenuSep /><MenuItem icon="trash" danger onClick={() => { close(); m.remove(req.id); }}>Delete</MenuItem></>}
         </>}</More>
       </header>
-      {draft && <Banner tone="info" icon="edit" title="Filled in for you." action={<><Button size="sm" onClick={() => m.dropDraft()}>Discard</Button><Button size="sm" onClick={() => m.keepDraft()}>Save it</Button></>}>Look it over before you send it. {namesOfAll(at.set).length ? `It would send your ${namesOfAll(at.set).join(", ")}. ` : ""}Nothing was sent or saved.</Banner>}
+      {draft && <Banner tone="info" icon="edit" title="Filled in for you." action={<><Button size="sm" onClick={() => m.dropDraft()}>Discard</Button><Button size="sm" onClick={() => m.keepDraft()}>Save it</Button></>}>Look it over before you send it. {sends.length ? `It would send your ${list(sends)}. ` : ""}Nothing was sent or saved.{notes.length > 0 && <ul class="ts-notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}</Banner>}
       <RequestBar m={m} req={req} set={at.set} outcome={outcome} panel={panel} setPanel={setPanel} />
       {/* Beside each other when there is room; else what has to hold comes first, so a long answer never pushes it away. */}
       <div class="ts-below" data-side={side && came ? "" : undefined} data-sending={sending ? "" : undefined}>

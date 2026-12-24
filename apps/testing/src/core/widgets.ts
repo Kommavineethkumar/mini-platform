@@ -52,3 +52,12 @@ export function setsScreen(rows: readonly Row[], now: number) {
     empty: { title: "No tests yet", text: "Open Tests to send a first request and add checks." },
   };
 }
+
+/** The one a person means: its id, its name in any case, or part of a name that only one has. */
+export function findCollection(list: readonly Collection[], said: string): Collection | undefined {
+  const w = said.trim().toLowerCase(), by = (f: (name: string) => boolean) => { const hit = list.filter((c) => f(nameOr(c).toLowerCase())); return hit.length === 1 ? hit[0] : undefined; };
+  return w ? list.find((c) => c.id === said.trim()) ?? by((n) => n === w) ?? by((n) => n.includes(w)) : undefined;
+}
+export const noCollection = (list: readonly Collection[]): string => list.length
+  ? `Tests found no single collection by that name. You have ${list.slice(0, 5).map((c) => `“${nameOr(c).slice(0, 60)}”`).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}.`
+  : "There are no collections in Tests yet. Open Tests to send a first request.";

