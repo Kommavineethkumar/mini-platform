@@ -4,7 +4,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { Frame } from "./Frame";
-import { apps, focusedId, layout, hideSidebarOnCollapse, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
+import { apps, focusedId, layout, hideSidebarOnCollapse, sidebarCollapsed, sidebarSheet, winH, winW } from "../state/store";
+import { openList } from "../state/openApps";
 import { sidebarEntries } from "../state/sidebar";
 import { occlusionReasons } from "../state/occlusion";
 import { sidebarCommand } from "./sidebar/commands";
@@ -99,6 +100,26 @@ it("retains click-open sheet and rail keyboard actions", () => {
   act(() => rail.querySelector<HTMLButtonElement>('[aria-label="Show sidebar"]')!.click());
   expect(root.querySelector(".sidebar.sheet")).not.toBeNull();
   expect(root.querySelector(".sb-scrim")).not.toBeNull();
+});
+it("leaves room for the tabs when many apps are open, and keeps the app in front in sight", () => {
+  const rail = () => root.querySelector<HTMLElement>(".sidebar.rail");
+  const app = (id: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name: id, capabilities: [], entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }] } }) as never;
+  const height = winH.peek();
+  act(() => {
+    winH.value = 820;
+    apps.value = Array.from({ length: 20 }, (_, i) => app(`app${i}`));
+    openList.value = Array.from({ length: 20 }, (_, i) => ({ appId: `app${i}`, at: i }));
+    layout.value = { mode: 1, items: [{ id: "v", appId: "app15", viewId: "main", slot: "pane" }] }; focusedId.value = "v";
+    sidebarEntries.value = Array.from({ length: 20 }, (_, i) => ({ appId: "app0", id: `t${i}`, kind: "tab" as const, title: `Tab ${i}`, state: { active: true } }));
+  });
+  const shown = [...(rail()?.querySelectorAll<HTMLElement>(".app-row [data-app-id]") ?? [])].map((b) => b.dataset.appId);
+  expect(shown).toHaveLength(6);
+  expect(shown).toContain("app15");
+  expect(rail()?.querySelector<HTMLElement>(".sb-listwrap")?.style.minHeight).toBe("280px");
+  // The list is the tabs' alone; every other app is one press away.
+  expect(rail()?.querySelectorAll(".sb-scroll [data-app-id]")).toHaveLength(0);
+  expect(rail()?.querySelector('[aria-label="All apps, 14 not pinned"]')).not.toBeNull();
+  winH.value = height; openList.value = [];
 });
 it("scopes rail layout and selection styles to the rail sidebar", () => {
   const css = readFileSync("src/sidebar.css", "utf8");

@@ -32,7 +32,7 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 
 **The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
 
-The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. When widgets take room too, the open apps and the widgets shrink and scroll, and the list always keeps three rows. The icon rail shows the open apps that are not pinned, up to five.
+The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. When widgets take room too, the open apps and the widgets shrink and scroll, and the list always keeps three rows. The icon rail keeps half of its height for the tabs (seven of them at 820 px). The rest holds the pinned apps, and an open app that is not among them takes the place of the last of them: the one in front first, then those that wait for the person, then the ones used last (`railApps`). All the others are behind All apps.
 
 ## Keys
 
