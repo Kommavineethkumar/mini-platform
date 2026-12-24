@@ -1,8 +1,9 @@
 // Small parts used on several tabs: the glyph of a booking's kind, a copy button, and the line to type into under a day or a group.
-import { Button, ErrorNote, Field, Icon } from "@mini/kit";
+import { Avatar, Button, ErrorNote, Field, Icon } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { BookingType } from "./core";
+import { useLineOpens } from "./motion";
 import { copyText, explain } from "./shared";
 
 const GLYPHS: Partial<Record<BookingType, JSX.Element>> = {
@@ -20,6 +21,9 @@ export function TypeIcon({ type = "other", size = 16 }: { type?: BookingType; si
 
 /** Facts on one muted line. When it wraps, the dot stays behind at the end of the line. */
 export const dots = (...facts: (string | false | undefined)[]): string => facts.filter(Boolean).join("\u00a0· ");
+
+/** On a shared trip, the teammate who added something, as a small face with their name. */
+export const AddedBy = ({ name }: { name: string }) => <span class="tr-by" title={`Added by ${name}`}><Avatar name={name} size={18} /><span class="sr-only">Added by {name}</span></span>;
 
 const COPIED_MS = 2000;
 export function CopyButton({ text, what, onFail }: { text: string; what: string; onFail: (e: unknown) => void }) {
@@ -61,18 +65,19 @@ function AddLine({ label, placeholder, onAdd, onClose }: { label: string; placeh
 }
 
 /** A heading with "Add" beside it, what is under it, and the line that Add opens there. */
-export function AddSection({ title, aside, add, placeholder, onAdd, open = false, children }: { title: string; aside?: ComponentChildren; add: string; placeholder: string; onAdd: (text: string) => Promise<unknown>; open?: boolean; children?: ComponentChildren }) {
+export function AddSection({ title, aside, add, placeholder, onAdd, open = false, fresh, children }: { title: string; aside?: ComponentChildren; add: string; placeholder: string; /** Left out where nothing can be added. */ onAdd?: (text: string) => Promise<unknown>; open?: boolean; /** Made just now, by a press. */ fresh?: boolean; children?: ComponentChildren }) {
   const [adding, setAdding] = useState(open);
-  const button = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLSpanElement>(null), part = useRef<HTMLElement>(null);
+  useLineOpens(part, adding);
   const close = (back: boolean) => { setAdding(false); if (back) button.current?.querySelector("button")?.focus(); };
   return (
-    <section class="tr-part" aria-label={title}>
+    <section ref={part} class={fresh ? "tr-part mini-settle-sm" : "tr-part"} aria-label={title}>
       <header class="tr-part-head">
         <h3>{title}</h3>{aside}<span class="tr-grow" />
-        <span ref={button}><Button size="sm" kind="ghost" icon="plus" label={add} expanded={adding} onClick={() => setAdding(!adding)}>Add</Button></span>
+        {onAdd && <span ref={button}><Button size="sm" kind="ghost" icon="plus" label={add} expanded={adding} onClick={() => setAdding(!adding)}>Add</Button></span>}
       </header>
       {children}
-      {adding && <AddLine label={add} placeholder={placeholder} onAdd={onAdd} onClose={close} />}
+      {adding && onAdd && <AddLine label={add} placeholder={placeholder} onAdd={onAdd} onClose={close} />}
     </section>
   );
 }

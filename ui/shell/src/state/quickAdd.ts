@@ -31,7 +31,8 @@ export interface QuickEvent {
   notes: string[];
 }
 export type QuickRepeat = { every: string } | { daily: string };
-export interface QuickReminder { kind: "reminder"; title: string; at: number; needsTime: boolean; repeat: QuickRepeat | null; notes: string[] }
+/** `minutes`: a timer, which is that long from the moment it is started, to the second. */
+export interface QuickReminder { kind: "reminder"; title: string; at: number; needsTime: boolean; repeat: QuickRepeat | null; notes: string[]; minutes?: number }
 /** `due`: the start of that day. */
 export interface QuickTask { kind: "task"; title: string; due: number | null; notes: string[] }
 export interface QuickFocus { kind: "focus"; title: string; minutes: number; notes: string[] }
@@ -432,6 +433,24 @@ const FOCUS = new RegExp(`^(?:start\\s+)?(?:an?\\s+)?(?:${DURATION}[\\s-]+)?focu
 /** A question is for the agent or the web, whatever times are in it. */
 const QUESTION = /^(?:how|what|what['’]?s|why|when|who|where|which|is|are|was|were|can|could|does|did|do\s+(?:i|we|you|they)|should|would|will)\b|\?\s*$/i;
 
+const TIMER = new RegExp(`^(?:(?:set|start)\\s+)?(?:an?\\s+)?(?:${DURATION}[\\s-]+)?timer(?![\\w'’-])\\s*:?`, "i");
+
+/** "timer 5 min tea": a reminder that many minutes from now, named after what follows or after itself. */
+function timerFrom(line: string, r: Reading): QuickReminder | null {
+  const m = TIMER.exec(line);
+  if (!m) return null;
+  let minutes = minutesOf(m.slice(1, DURATION_GROUPS + 2)), rest = line.slice(m[0].length);
+  if (minutes === null) {
+    const d = new RegExp(`^\\s*(?:for\\s+)?${DURATION}`, "i").exec(rest);
+    if (!d) return null;
+    minutes = minutesOf(d.slice(1));
+    rest = rest.slice(d[0].length);
+  }
+  if (!minutes || minutes > DAY_MINUTES) return null;
+  const title = titleOf(rest, [], "for|to|on|called");
+  return { kind: "reminder", title: named(title) ? title : `${minutes % 60 ? `${minutes}-minute` : `${minutes / 60}-hour`} timer is up`, at: r.now + minutes * MINUTE, needsTime: false, repeat: null, notes: [], minutes };
+}
+
 function focusFrom(line: string): QuickFocus | null {
   const m = FOCUS.exec(line);
   if (!m) return null;
@@ -528,6 +547,8 @@ export function parseQuickAdd(typed: string, r: Reading): QuickAdd | null {
   if (line.length < 5 || line.length > QUICK_MAX || !line.includes(" ")) return null;
   const reminder = reminderFrom(line, r);
   if (reminder || REMIND.test(line)) return reminder;
+  const timer = timerFrom(line, r);
+  if (timer) return timer;
   const focus = focusFrom(line);
   if (focus) return focus;
   if (TASK.test(line)) return taskFrom(line, r);

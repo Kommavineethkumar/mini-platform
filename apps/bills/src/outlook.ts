@@ -40,6 +40,8 @@ export interface BillOut {
   /** A price that is already known to change. */
   becomes?: { amount: number; from: string };
   cancelled: boolean; cancelledOn?: string;
+  /** Each payment is written into Spending, from this day on. */
+  intoSpending?: string;
 }
 
 /** "March" for a price that changed on the 1st of April, else its last day. */
@@ -75,7 +77,7 @@ export function billOut(b: Bill, cash: Cash, today: string): BillOut {
     ...(left.length && left.length < LEFT_MAX ? { paymentsLeft: left.length } : {}),
     ...(before && present ? { was: { amount: money(before.amount), until: untilText(present.from, today) } } : {}),
     ...(after ? { becomes: { amount: money(after.amount), from: dateText(after.from, today) } } : {}),
-    ...(cancelled ? { cancelledOn: off } : {}),
+    ...(cancelled ? { cancelledOn: off } : {}), ...(b.spend && b.manual === undefined ? { intoSpending: b.spend } : {}),
   };
 }
 
@@ -146,7 +148,7 @@ export function year(bills: readonly Bill[], cash: Cash, today: string): MonthOu
   });
 }
 
-export interface PastPayment { date: string; amount: number; estimated: boolean; /** Absent when it is paid by itself. */ paid?: boolean; paidOn?: string }
+export interface PastPayment { date: string; amount: number; estimated: boolean; /** Absent when it is paid by itself. */ paid?: boolean; paidOn?: string; /** Written into Spending. */ inSpending?: true }
 export interface BillPage {
   /** Newest first. */
   payments: PastPayment[]; more: number;
@@ -156,13 +158,13 @@ export interface BillPage {
   thisYear: Sum & { since: string };
 }
 const PAST_MAX = 60;
-export function billPage(b: Bill, cash: Cash, today: string): BillPage {
+export function billPage(b: Bill, cash: Cash, today: string, inSpending: Record<string, number> = {}): BillPage {
   const first = b.terms[0]?.from ?? today, newYear = `${today.slice(0, 4)}-01-01`, since = first > newYear ? first : newYear;
   const early = Object.keys(b.log).filter((d) => d > today && b.log[d]?.paid).sort().pop() ?? today;
   const past = paymentsIn(b, first, early).filter((p) => p.date <= today || b.log[p.date]?.paid).reverse();
   const made = past.filter((p) => p.date >= newYear && (byHand(b, p.date) ? !!b.log[p.date]?.paid : p.date < today));
   return {
-    payments: past.slice(0, PAST_MAX).map((p) => { const paidOn = b.log[p.date]?.paid; return { date: p.date, amount: toDecimal(p.amount, cash), estimated: p.estimated, ...(byHand(b, p.date) ? { paid: !!paidOn } : {}), ...(paidOn ? { paidOn } : {}) }; }),
+    payments: past.slice(0, PAST_MAX).map((p) => { const paidOn = b.log[p.date]?.paid; return { date: p.date, amount: toDecimal(p.amount, cash), estimated: p.estimated, ...(byHand(b, p.date) ? { paid: !!paidOn } : {}), ...(paidOn ? { paidOn } : {}), ...(p.date in inSpending ? { inSpending: true as const } : {}) }; }),
     more: Math.max(0, past.length - PAST_MAX), thisYear: { ...sumOf(made, cash), since },
     prices: prices(b).length > 1 ? prices(b).map((p) => ({ amount: toDecimal(p.amount, cash), from: p.from })) : [],
   };
@@ -199,6 +201,18 @@ export function toComeText(o: Pick<Overview, "today" | "toCome">, say: Say): str
   const month = monthName(monthOf(o.today), o.today);
   return o.toCome.count ? `${capital(say(o.toCome.amount, o.toCome.estimated))} still to come in ${month}` : `Nothing more to pay in ${month}`;
 }
+
+/** How near a last day to cancel or the end of a free trial is when the morning reminder says so. */
+const REMIND_DAYS = 3;
+/** The morning reminder. It can be seen by others, so it names no bill and no amount. */
+export function reminderText(o: Pick<Overview, "today" | "bills" | "decisions">): string | null {
+  const near = (day: string) => daysBetween(o.today, day) <= REMIND_DAYS, pay = o.bills.filter((b) => b.group === "to-pay").length;
+  const trials = o.decisions.filter((d) => d.freeTrial && (near(d.by) || near(d.payment))).length, last = o.decisions.filter((d) => !d.freeTrial && near(d.by)).length;
+  const said = [pay && `${billsWord(pay)} to pay`, trials && (trials === 1 ? "1 free trial ends soon" : `${trials} free trials end soon`), last && `${pay ? last : billsWord(last)} to keep or cancel soon`].filter(Boolean);
+  return said.length ? andWords(said as string[]) : null;
+}
+/** "a", "a and b", "a, b and c" */
+const andWords = (words: readonly string[]): string => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
 
 /** The whole list as plain text, for a message or a note. */
 export function asText(o: Overview, say: Say): string {

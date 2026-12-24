@@ -88,6 +88,15 @@ it("moves nobody's page: one quiet line, then joining and leaving are one press 
   expect(round.update).not.toHaveBeenCalled();
 });
 
+it("one thing above the form at a time: while a round goes on, what my last check-in left waits", async () => {
+  state.updates = [post("m1", NOW - 60_000, body("", "- Plan the launch", ""), me), ...state.updates];
+  await mount(App, { labsLeftOff: true });
+  expect(root.textContent).toContain("Pick up where you left off");
+  await goes();
+  expect(line()).toBe("Asha is going round the check-ins. Join");
+  expect(root.textContent).not.toContain("Pick up where you left off");
+});
+
 it("is led from the keyboard, and only by whoever leads", async () => {
   await mount(App);
   await goes();
@@ -159,6 +168,26 @@ it("two who start in the same moment are in one round", async () => {
   await click("Go round together");
   expect(page()?.textContent).toContain("Asha is");
   expect(saved()?.id).toBe("r1");
+});
+
+it("a start that is refused before the other round is here goes into that round once it comes", async () => {
+  await mount(App);
+  round.update.mockImplementationOnce(async () => { throw Object.assign(new Error("Changed"), { collabCode: "collab_conflict" }); });
+  await click("Go round together");
+  expect(page()).toBeNull();
+  await inRoom(() => round.put("round", theirs(), "u1", NOW));
+  expect(page()?.textContent).toContain("Asha is");
+  expect(round.update).toHaveBeenCalledTimes(1);
+});
+
+it("a start in the moment the last round is ended is a new round", async () => {
+  round.put("round", theirs({ over: true }), "u1", NOW);
+  await mount(App);
+  round.update.mockImplementationOnce(async () => { round.put("round", theirs({ over: true, name: "Ben" }), "u2", NOW); throw Object.assign(new Error("Changed"), { collabCode: "collab_conflict" }); });
+  await click("Go round together");
+  expect(page()?.textContent).toContain("You are leading");
+  expect(saved()?.over).toBeUndefined();
+  expect(saved()?.id).not.toBe("r1");
 });
 
 it("a viewer follows, and is asked to lead or write nothing", async () => {

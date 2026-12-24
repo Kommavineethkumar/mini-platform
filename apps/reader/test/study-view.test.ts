@@ -37,10 +37,12 @@ describe("study view", () => {
     expect(lit?.h).toBeCloseTo(0.05);
   });
 
-  it("puts the Excerpt button under the words, or above them near the bottom, and inside the pane", () => {
+  it("puts the Excerpt button above the words, or under them near the top, and inside the pane", () => {
     const root = { left: 0, top: 0, width: 800, height: 600 };
+    expect(chipPlace({ x: 400, y: 200, top: 180 }, root)).toEqual({ x: 344, y: 144 });
+    // Under the floating bar there is no room, so it goes below; a selection as tall as the pane still leaves it in view.
     expect(chipPlace({ x: 400, y: 100, top: 80 }, root)).toEqual({ x: 344, y: 108 });
-    expect(chipPlace({ x: 400, y: 590, top: 570 }, root).y).toBe(530);
+    expect(chipPlace({ x: 400, y: 590, top: 20 }, root).y).toBe(560);
     expect(chipPlace({ x: 2, y: 100, top: 80 }, root).x).toBe(8);
     expect(chipPlace({ x: 799, y: 100, top: 80 }, root).x).toBe(680);
   });

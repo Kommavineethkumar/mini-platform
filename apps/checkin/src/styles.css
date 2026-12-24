@@ -68,7 +68,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .blocker-line > p { flex: 1; min-width: 0; white-space: pre-wrap; }
 .blocker-line > .btn { flex: none; }
 .blocker-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
-.body .blocker-problem { color: var(--danger-ink); }
+.blocker-said:focus { outline: none; }
+.blocker-problem { color: var(--danger-ink); }
+.blocker-problem p { margin: 0; }
 
 /* Release gates: crisp flat readiness chips */
 .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
@@ -212,6 +214,17 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .glance-part li[data-level="2"] { margin-inline-start: calc(2 * var(--sp-4)); }
 .glance-part li[data-level="3"] { margin-inline-start: calc(3 * var(--sp-4)); }
 .glance-none { margin: var(--sp-2) 0 0; }
+/* What you said, what happened: one folded line; open, each planned line has its state at the end, or under it in a narrow pane. */
+.said-card p { margin: 0; }
+.said-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-3); font-size: var(--fs-body); }
+.said-card .lab-list { margin-bottom: var(--sp-2); }
+/* Up next into tasks: a quiet line under the form, and its short list. */
+.next-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.next-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); padding: var(--sp-2) 0; }
+.next-row > .mini-check { flex: 1 1 220px; min-width: 0; }
+.next-due { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.next-card .lab-head, .next-card .actions { align-items: center; }
+.next-added .lab-sub { margin-bottom: var(--sp-1); }
 /* Under a shared check-in: one quiet row to reply or make a task, and the replies once they are opened. */
 .talk { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); margin-top: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); min-width: 0; }
 .talk p { margin: 0; }
@@ -266,6 +279,12 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 @media (forced-colors: active) { .signs-own { border-color: CanvasText; } }
 /* The menu is the only way to rename or remove a line, so it shows at rest. */
 .signoff .sign-more .ib { opacity: 1; }
+/* What is in the way: the words and who is helping, then one thing to press. It drops under the words in a narrow pane. */
+.way { overflow-wrap: anywhere; }
+.way-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; }
+.way-words { flex: 1 1 calc(200px * var(--text-scale)); }
+.way-help { color: var(--ink2, var(--ink)); }
+.way-acts, .way-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; }
 /* Going round the check-ins together: a quiet line at the top of the feed, and one person at a time over the whole page. */
 .round-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); margin: 0; font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); overflow-wrap: anywhere; }
 .round-problem { flex: 1 1 100%; min-width: 0; }
@@ -303,3 +322,13 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 /* In a very low window the steps scroll with the words, so there is room to read. */
 @media (max-height: 420px) { .round-foot { position: static; } }
 @media (forced-colors: active) { .round-foot { border-color: CanvasText; } .round-words .glance-part[data-part="blockers"] h3 { color: CanvasText; } }
+/* Check-in days: the line, with what is yours to do at its end; it drops under the words in a narrow pane. */
+.days { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
+.days-undo { margin: 0; }
+.days > .days-change { align-self: flex-start; }
+.days-row, .days-acts, .days-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); min-width: 0; }
+.days-row > .who-line { flex: 0 1 auto; min-width: 0; }
+.days-row > .days-acts { padding-inline-start: var(--sp-1); }
+.days-edit { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); min-width: 0; max-width: 100%; }
+.days .who-body p { color: var(--ink2, var(--ink)); }
+.days .who-body .muted { color: var(--muted); }

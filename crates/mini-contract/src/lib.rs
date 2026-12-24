@@ -555,7 +555,7 @@ pub const SKILLS_PATH_MAX: usize = 200;
 pub const WIDGET_SIZES: &[&str] = &["s", "m", "l", "xl"];
 pub const WIDGET_MIN_REFRESH_SEC: u32 = 30;
 /// The intents every Mini knows (CONTRACT § 3.8). Apps may also use their own (`acme.thing`).
-pub const STANDARD_INTENTS: &[&str] = &["share.text", "share.url", "share.file", "open.url", "open.file", "create.note", "create.task", "ask.agent"];
+pub const STANDARD_INTENTS: &[&str] = &["share.text", "share.url", "share.file", "open.url", "open.file", "create.note", "create.task", "create.event", "ask.agent"];
 
 /// A widget (CONTRACT § 3.7).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -601,6 +601,9 @@ pub struct IntentDef {
     /// Input key → `$.path` into `data`, a template with `{$.path}` parts, or a literal. Only with `action`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map: Option<serde_json::Map<String, Value>>,
+    /// Which own view shows what the action made, so the shell can offer "Open" after it was sent. Only with `action`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<IntentResultView>,
     /// Only for data with a `url`: the URL schemes this handler takes (`["file"]`, `["http", "https"]`).
     /// Empty: any. Lets the Editor take `open.url` for `file:` URLs without showing up for web pages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -611,6 +614,15 @@ pub struct IntentDef {
     /// File extensions accepted by `open.file` or `share.file`; leading dots are optional.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+}
+
+/// `IntentDef.result`: the view that opens what the action made. `params` values are like `map`'s, read from the action's OUTPUT.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntentResultView {
+    pub view: String,
+    #[serde(default)]
+    pub params: serde_json::Map<String, Value>,
 }
 
 fn default_category() -> String {
@@ -1221,6 +1233,9 @@ impl Manifest {
                     if i.map.is_some() {
                         return Err(MiniError::invalid(format!("intent {}: map only applies to an action", i.intent)));
                     }
+                    if i.result.is_some() {
+                        return Err(MiniError::invalid(format!("intent {}: result only applies to an action", i.intent)));
+                    }
                     format!("view:{v}")
                 }
                 _ => return Err(MiniError::invalid(format!("intent {} needs exactly one of action or view", i.intent))),
@@ -1248,6 +1263,14 @@ impl Manifest {
             if let Some(m) = &i.map {
                 if m.len() > 50 || m.keys().any(|k| k.is_empty() || k.len() > 100) {
                     return Err(MiniError::invalid(format!("intent {}: map has too many or invalid keys", i.intent)));
+                }
+            }
+            if let Some(r) = &i.result {
+                if !self.views.iter().any(|x| x.id == r.view) {
+                    return Err(MiniError::invalid(format!("intent {}: result names the unknown view {}", i.intent, r.view)));
+                }
+                if r.params.len() > 50 || r.params.keys().any(|k| k.is_empty() || k.len() > 100) {
+                    return Err(MiniError::invalid(format!("intent {}: result.params has too many or invalid keys", i.intent)));
                 }
             }
         }
@@ -2289,7 +2312,7 @@ mod tests {
         let mut m = sample();
         let i = |v: serde_json::Value| -> IntentDef { serde_json::from_value(v).unwrap() };
         m.intents = vec![
-            i(serde_json::json!({"intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": {"text": "$.url"}})),
+            i(serde_json::json!({"intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": {"text": "$.url"}, "result": {"view": "main", "params": {"noteId": "$.id"}}})),
             i(serde_json::json!({"intent": "create.note", "title": "New note", "view": "main"})),
             i(serde_json::json!({"intent": "open.file", "title": "Open file", "action": "notes.create.v1", "types": ["application/pdf", "image/*"], "extensions": ["pdf", ".png"]})),
         ];
@@ -2302,6 +2325,11 @@ mod tests {
         assert!(bad(1, &|x| x.view = None), "one of them");
         assert!(bad(1, &|x| x.view = Some("nope".into())));
         assert!(bad(1, &|x| x.map = Some(Default::default())), "map needs an action");
+        let shows = |v: &str| Some(IntentResultView { view: v.into(), params: Default::default() });
+        assert!(bad(1, &|x| x.result = shows("main")), "result needs an action");
+        assert!(bad(0, &|x| x.result = shows("nope")), "result names a view of this app");
+        assert!(bad(0, &|x| x.result.as_mut().unwrap().params = (0..51).map(|n| (n.to_string(), Value::Null)).collect()));
+        assert!(serde_json::from_value::<IntentDef>(serde_json::json!({"intent": "share.url", "title": "T", "action": "a.b.v1", "result": {"params": {}}})).is_err(), "result needs a view");
         assert!(bad(0, &|x| x.intent = "Share URL".into()));
         assert!(bad(0, &|x| x.intent = "share".into()));
         assert!(bad(2, &|x| x.types = vec!["image/".into()]));

@@ -13,7 +13,7 @@ export const STORE_PREFIX = "agent:";
 export const REMINDER_PREFIX = "reminder:";
 export const REMINDER_ACTION = "platform.reminder.fire.v1";
 
-export type Coded = Error & { code: "invalid_input" | "not_found" };
+export type Coded = Error & { code: "invalid_input" | "not_found" | "forbidden" | "conflict" };
 export const coded = (code: Coded["code"], message: string): Coded => Object.assign(new Error(message), { code });
 const invalid = (message: string) => coded("invalid_input", message);
 

@@ -18,9 +18,15 @@ export type Modal =
   | { t: "team-links"; add?: boolean }
   /** A notice for everyone: a new one, or one of this person's own to change (`id`, its entry's). */
   | { t: "notice"; id?: string }
+  /** A question for the team: a new one, or one of this person's own to change (`id`, its entry's). */
+  | { t: "question"; id?: string }
+  /** A date for the team: a new one, or one to change (`key`). */
+  | { t: "date"; key?: string }
   /** Look closer (Labs, `labsLookcloser`): one tile, large. */
   | { t: "look"; id: string };
 export const modal = signal<Modal | null>(null);
+/** Put the keyboard on the bar's Done or Edit (on a dashboard that is set, its first button), when what it was on goes away. */
+export const toBar = () => (document.querySelector<HTMLElement>('.bar [aria-keyshortcuts="E"]') ?? document.querySelector<HTMLElement>(".bar button"))?.focus();
 /** The Edit widget popover: which tile, and where. */
 export const editing = signal<{ id: string; x: number; y: number } | null>(null);
 /** A catalog card is being dragged: Esc then cancels the drag only, and the drop zones show. */

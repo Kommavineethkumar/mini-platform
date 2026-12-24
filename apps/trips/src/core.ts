@@ -3,6 +3,9 @@
 // A trip is two stored values. `trip:<id>` is its head (name, dates, places), small, so the list of trips opens quickly however many
 // there are. `in:<id>` is what is in it: the plan, the bookings and the packing list, with what was changed or taken out lately,
 // so that it can be put back. Changing a trip's dates never touches what is in it: a plan item keeps the day it was given.
+//
+// A trip a team shares is kept in the same two values, as a copy of what the team's room holds (team.ts), with `team` on its head. The
+// packing list, what was taken out, and a code marked `mine` stay between the person and this computer.
 import { addDays, agoText, aheadText, daysBetween, isDay, isTime, rangeText } from "./days";
 
 export const TRIPS_MAX = 300;
@@ -18,6 +21,15 @@ export const NOTE_MAX = 2000;
 const REMOVED_DAYS = 7;
 const REMOVED_MAX = 20;
 
+/** Someone in the workspace, as it knows them. */
+export interface Teammate { id: string; name: string }
+/** Where a trip is shared, by whom, who `self` is there, and who is going. */
+export interface TripTeam {
+  scope: string; project: string; place: string; by: Teammate; self: Teammate; going: Teammate[];
+  /** Only its name and dates are known here: nobody looked into it on this computer yet. */
+  unread?: true;
+}
+
 export interface Trip {
   v: 1; id: string; name: string;
   /** Both or neither. */
@@ -25,9 +37,10 @@ export interface Trip {
   /** "Some time in May", for a trip without dates. */
   when?: string;
   places?: string; note?: string;
+  team?: TripTeam;
 }
-/** Without a day it is an idea. */
-export interface PlanItem { id: string; text: string; day?: string; time?: string; note?: string }
+/** Without a day it is an idea. `by`: who added it, on a shared trip. */
+export interface PlanItem { id: string; text: string; day?: string; time?: string; note?: string; by?: Teammate }
 
 export const BOOKING_TYPES = ["flight", "train", "bus", "car", "stay", "ticket", "other"] as const;
 export type BookingType = (typeof BOOKING_TYPES)[number];
@@ -37,13 +50,17 @@ export interface Booking {
   /** Left out: it ends on the day it starts. */
   to?: string; toTime?: string;
   code?: string; place?: string; phone?: string; note?: string;
+  /** On a shared trip: who added it, and who has its code or phone number without sharing it. */
+  by?: Teammate; keeper?: Teammate;
+  /** On a shared trip: the code and the phone number here are known to this person alone. */
+  mine?: true;
 }
 export interface PackItem { id: string; name: string; group: string; amount: number; packed: boolean }
 export interface Removed { key: string; on: string; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[] }
 export interface Contents { v: 1; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; removed: Removed[] }
 
 /** A sentence for the person; the worker's errors are all of these. */
-export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" = "invalid_input"): Error => Object.assign(new Error(message), { code });
+export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" | "forbidden" = "invalid_input"): Error => Object.assign(new Error(message), { code });
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -60,16 +77,26 @@ const time = (v: unknown): string | undefined => (isTime(v) ? v : undefined);
 const each = <T>(v: unknown, read: (o: Record<string, unknown>, id: string) => T | null): T[] =>
   (Array.isArray(v) ? v : []).flatMap((o) => (isObj(o) && text(o.id) ? (read(o, o.id as string) ?? []) : []));
 
+export const readTeammate = (v: unknown): Teammate | undefined => (isObj(v) && text(v.id) ? { id: v.id as string, name: (text(v.name) ?? "Someone").slice(0, NAME_MAX) } : undefined);
+function readTeam(v: unknown): TripTeam | undefined {
+  const by = isObj(v) ? readTeammate(v.by) : undefined, self = isObj(v) ? readTeammate(v.self) : undefined;
+  if (!isObj(v) || !by || !self || typeof v.scope !== "string") return undefined;
+  return {
+    scope: v.scope, project: text(v.project) ?? "", place: text(v.place) ?? "your workspace", by, self,
+    going: (Array.isArray(v.going) ? v.going : []).flatMap((g) => readTeammate(g) ?? []), ...(v.unread === true ? { unread: true as const } : {}),
+  };
+}
+
 /** A stored value as a trip, or null when it is not one. Anything odd in it is left out. */
 export function readTrip(v: unknown): Trip | null {
   if (!isObj(v) || !text(v.id) || !text(v.name)) return null;
   const dated = isDay(v.from) && isDay(v.to) && v.from <= v.to;
-  return { v: 1, id: v.id as string, name: v.name as string, ...(dated ? { from: v.from as string, to: v.to as string } : some({ when: text(v.when) })), ...some({ places: text(v.places), note: text(v.note) }) };
+  return { v: 1, id: v.id as string, name: v.name as string, ...(dated ? { from: v.from as string, to: v.to as string } : some({ when: text(v.when) })), ...some({ places: text(v.places), note: text(v.note), team: readTeam(v.team) }) };
 }
 
 const readItems = (v: unknown): PlanItem[] => each(v, (o, id) => {
   const words = text(o.text);
-  return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note) }) } : null;
+  return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note), by: readTeammate(o.by) }) } : null;
 });
 const isType = (v: unknown): v is BookingType => (BOOKING_TYPES as readonly unknown[]).includes(v);
 const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
@@ -80,6 +107,7 @@ const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
     id, title, type: isType(o.type) ? o.type : "other",
     ...some({ from, fromTime: from && time(o.fromTime), to: from && to && to > from ? to : undefined, toTime: from && time(o.toTime) }),
     ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
+    ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true ? (true as const) : undefined }),
   };
 });
 const readPacking = (v: unknown): PackItem[] => each(v, (o, id) => {
@@ -199,10 +227,10 @@ export function withPlan(base: PlanItem, f: PlanFields): PlanItem {
   return next;
 }
 
-export type BookingFields = { [K in Exclude<keyof Booking, "id">]?: unknown };
+export type BookingFields = { [K in Exclude<keyof Booking, "id" | "by" | "keeper" | "mine">]?: unknown };
 export function withBooking(base: Booking, f: BookingFields): Booking {
   const next: Booking = { ...base };
-  const put = (k: Exclude<keyof Booking, "id" | "type" | "title">, v: string) => { if (v) next[k] = v; else delete next[k]; };
+  const put = (k: Exclude<keyof Booking, "id" | "type" | "title" | "by" | "keeper" | "mine">, v: string) => { if (v) next[k] = v; else delete next[k]; };
   if (f.type !== undefined) {
     if (!isType(f.type)) throw problem("Say what it is: a flight, train, bus, car, stay, ticket or other.");
     next.type = f.type;
@@ -280,7 +308,7 @@ export function duplicate(trip: Trip, c: Contents, id: string, name: string, fro
   let n = 0;
   // Without a first day there is no day to put a plan item on: in the order of the plan, they become ideas.
   const plan = (by === null ? [...c.plan].sort((a, b) => (`${a.day ?? "9"} ${a.time ?? "99"}` < `${b.day ?? "9"} ${b.time ?? "99"}` ? -1 : 1)) : c.plan)
-    .map(({ day: on, ...rest }): PlanItem => ({ ...rest, id: newId(n++), ...(on && by !== null ? { day: addDays(on, by) } : {}) }));
+    .map(({ day: on, by: _by, ...rest }): PlanItem => ({ ...rest, id: newId(n++), ...(on && by !== null ? { day: addDays(on, by) } : {}) }));
   return { trip: copy, contents: { ...emptyContents(), plan, packing: c.packing.map((p) => ({ ...p, id: newId(n++), packed: false })) } };
 }
 
@@ -295,10 +323,28 @@ export interface TripRow {
   /** "14 to 21 May" */
   dates?: string;
   from?: string; to?: string; days?: number; places?: string; note?: string;
+  /** For a trip a team shares. */
+  shared?: SharedRow;
+}
+export interface SharedRow {
+  /** "Mini HQ", or "the project Launch". */
+  with: string;
+  by: string; /** The person shared it themselves. */ mine: boolean;
+  /** Whether the person is going, and the names of the others who are. */
+  iGo: boolean; going: string[];
+  unread?: true;
 }
 
+const sharedRow = ({ place, by, self, going, unread }: TripTeam): SharedRow => ({
+  with: place, by: by.name, mine: by.id === self.id, iGo: going.some((g) => g.id === self.id), going: going.filter((g) => g.id !== self.id).map((g) => g.name), ...(unread ? { unread } : {}),
+});
+/** A trip others in the team are planning. It never stands for "my trip". */
+export const isTheirs = (r: Pick<TripRow, "shared">): boolean => !!r.shared && !r.shared.iGo;
+/** Whether a trip can be the one that is on or comes next. */
+export const isAhead = (r: Pick<TripRow, "shared" | "status"> | undefined): boolean => !!r && r.status !== "past" && !isTheirs(r);
+
 export function rowOf(t: Trip, today: string): TripRow {
-  const base = { id: t.id, name: t.name, ...some({ places: t.places, note: t.note }) };
+  const base = { id: t.id, name: t.name, ...some({ places: t.places, note: t.note, shared: t.team && sharedRow(t.team) }) };
   if (!t.from || !t.to) return { ...base, status: "open", when: t.when ?? "Dates open" };
   const days = daysBetween(t.from, t.to) + 1;
   const dated = { ...base, dates: rangeText(t.from, t.to, today), from: t.from, to: t.to, days };
@@ -308,8 +354,10 @@ export function rowOf(t: Trip, today: string): TripRow {
 }
 
 const ORDER: Record<Status, number> = { now: 0, ahead: 1, open: 2, past: 3 };
-/** The one that is on, then the next ones by date, then those without dates, then past ones, the latest first. */
+/** The one that is on, then the next ones by date, then those without dates, then past ones, the latest first. Trips the person is
+ *  not going on come after all of them. */
 export function compareTrips(a: TripRow, b: TripRow): number {
+  if (isTheirs(a) !== isTheirs(b)) return isTheirs(a) ? 1 : -1;
   if (a.status !== b.status) return ORDER[a.status] - ORDER[b.status];
   const [x, y] = a.status === "now" ? [a.to, b.to] : a.status === "past" ? [b.to, a.to] : [a.from, b.from];
   if (x !== y) return (x ?? "") < (y ?? "") ? -1 : 1;
@@ -324,7 +372,7 @@ export function findTrip(rows: readonly TripRow[], ref: unknown): TripRow {
   if (!q) {
     const first = sorted[0];
     if (!first) throw problem("There are no trips yet. Add one first.", "not_found");
-    if (first.status === "past") throw problem("No trip is coming up. Say which one, by its name.");
+    if (first.status === "past" || isTheirs(first)) throw problem("No trip is coming up. Say which one, by its name.");
     return first;
   }
   const byRef = sorted.find((r) => r.id === q);

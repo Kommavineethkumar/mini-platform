@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.voice",
   "name": "Voice",
-  "version": "2.4.0",
+  "version": "2.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself.",
+  "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. Team debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -234,6 +234,82 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "voice.message.send.v1",
+      "title": "Leave a message for Mini",
+      "description": "Leaves a typed message for the main Agent, as a spoken voice message would be. Voice hands it over and keeps the answer beside it. Only the person can leave one.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "What to ask or say."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "voice.message.heard.v1",
+      "title": "Mark a voice message as heard",
+      "description": "Marks one voice message, or the answer to one, as heard, or as new again. Only the person can say what they have heard.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "heard": {
+            "type": "boolean",
+            "description": "False makes it new again. True when left out."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "voice.widget.messages.v1",
+      "title": "Voice messages widget",
+      "description": "The voice messages the person has not heard yet and those on their way to a bot, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "capabilities": [
@@ -251,15 +327,15 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. The words you tell Voice it gets wrong are kept until you remove them. No recording is kept."
+      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
     },
     {
       "id": "actions.invoke",
-      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists a project's people and adds the tasks of a debrief you chose to share."
+      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and their people, and adds a debrief to the Board project you share it with."
     },
     {
       "id": "device.microphone",
-      "reason": "Hear you while a voice session is listening. Mini shows \"Mic in use\" whenever it does."
+      "reason": "Hear you while a voice session is listening or you record a debrief. Mini shows \"Mic in use\" whenever it does."
     },
     {
       "id": "notify",
@@ -579,6 +655,99 @@
         "glance": {
           "text": "3 recent requests",
           "icon": "mic"
+        }
+      }
+    },
+    {
+      "id": "messages",
+      "title": "Voice messages",
+      "description": "Messages and answers from your bots that you have not heard yet. Tick one off once you have, or type a message for Mini and read the answer here.",
+      "action": "voice.widget.messages.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "placements": [
+        "sidebar",
+        "menubar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Voice messages",
+        "value": 2,
+        "subtitle": "new",
+        "items": [
+          {
+            "id": "m1",
+            "title": "The numbers for Monday are ready. Two of them need your eye.",
+            "subtitle": "From Writer",
+            "icon": "chat",
+            "time": 1763640000000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            },
+            "action": {
+              "id": "voice.message.heard.v1",
+              "label": "Heard",
+              "icon": "check",
+              "input": {
+                "id": "m1"
+              }
+            }
+          },
+          {
+            "id": "m2",
+            "title": "Yes, the train at 9:12 still has seats.",
+            "subtitle": "Mini answered",
+            "icon": "chat",
+            "time": 1763636400000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            },
+            "action": {
+              "id": "voice.message.heard.v1",
+              "label": "Heard",
+              "icon": "check",
+              "input": {
+                "id": "m2"
+              }
+            }
+          },
+          {
+            "id": "m3",
+            "title": "Find a quiet place for lunch on Friday",
+            "subtitle": "To Mini. Working on it",
+            "icon": "clock",
+            "time": 1763632800000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            }
+          }
+        ],
+        "add": {
+          "id": "voice.message.send.v1",
+          "label": "Leave a message for Mini",
+          "placeholder": "Message Mini",
+          "field": "text"
+        },
+        "glance": {
+          "text": "2 new messages",
+          "icon": "chat",
+          "tint": "accent"
         }
       }
     }

@@ -6,7 +6,7 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS, builtinsFor } from "../core/builtins";
 import { refKey } from "../core/doc";
@@ -171,7 +171,7 @@ export function CatalogPreview({ e, size, width }: { e: CatEntry; size: Size; wi
   const { w: cw, h: ch } = cellsFor(size, 4);
   const W = cw * CELL + (cw - 1) * GAP, H = ch * ROW_H + (ch - 1) * GAP;
   const k = Math.min(1, width / W);
-  const data = e.preview as WgData | undefined;
+  const data = e.preview && sampleNow(e.preview as WgData);
   return (
     <div class="cat-pv" style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="cat-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
@@ -206,19 +206,22 @@ function CatalogCard({ e, isNew, here, zone }: { e: CatEntry; isNew?: boolean; /
       onCancel: () => store.say("Drag cancelled."),
     });
   };
+  const name = <div class="cat-meta">
+    <span class="cat-ic">{iconOf(store, e, 14)}</span>
+    <span class="cat-tx"><span class="cat-name">{e.title}</span><span class="cat-app">{e.appName}</span></span>
+    {isNew && <span class="cat-new" title="Added to the catalog this week"><Pill kind="ink">New</Pill></span>}
+  </div>;
+  // With no sample to draw, a picture would only say the name and the description a second time: the card is dragged by its name.
+  const drawn = !!e.preview;
   return (
     <article class="cat-card" role="listitem" tabIndex={0} aria-label={`${e.title}, ${e.appName}${isNew ? ", new" : ""}${here ? ", on your dashboard" : ""}${ok ? "" : e.kind === "library" ? ", not installed" : ", not available on the Dashboard"}. Press Enter to add it.`}
       data-entry={e.key} data-ok={ok ? "1" : "no"}
       onKeyDown={(ev) => { if (ev.key === "Enter" && ev.target === ev.currentTarget) { ev.preventDefault(); add(); } }}>
-      <div class="cat-grab" onPointerDown={start} title={ok ? "Drag onto your dashboard" : undefined}>
-        <CatalogPreview e={e} size={size} width={232} />
+      <div class={drawn ? "cat-grab" : "cat-grab cat-plain"} onPointerDown={start} title={ok ? "Drag onto your dashboard" : undefined}>
+        {drawn ? <CatalogPreview e={e} size={size} width={232} /> : name}
         {!ok && <span class="cat-na">{e.kind === "library" ? "Not installed" : "Not available on the Dashboard"}</span>}
       </div>
-      <div class="cat-meta">
-        <span class="cat-ic">{iconOf(store, e, 14)}</span>
-        <span class="cat-tx"><span class="cat-name">{e.title}</span><span class="cat-app">{e.appName}</span></span>
-        {isNew && <span class="cat-new" title="Added to the catalog this week"><Pill kind="ink">New</Pill></span>}
-      </div>
+      {drawn && name}
       {e.description && <p class="cat-d">{e.description}</p>}
       {here && <LinkButton tone="muted" label={`Show ${e.title} on your dashboard`} onClick={() => gridRef.current?.reveal(here)}><span class="cat-here"><Icon name="check" size={12} />On your dashboard</span></LinkButton>}
       <div class="cat-row">

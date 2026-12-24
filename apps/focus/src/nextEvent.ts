@@ -19,7 +19,7 @@ export interface DayEvent { title: string; start: number; team: boolean }
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
 /** One line without control or direction-changing characters, cut and never half a character. */
-function lineOf(v: unknown): string {
+export function lineOf(v: unknown): string {
   const chars = [...(typeof v === "string" ? v : "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim()];
   return chars.length <= TITLE_MAX ? chars.join("") : `${chars.slice(0, TITLE_MAX - 1).join("").trimEnd()}…`;
 }
