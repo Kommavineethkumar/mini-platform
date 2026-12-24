@@ -1,5 +1,5 @@
 import { mini } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, UNDO_WINDOW_MS } from "@mini/kit";
+import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type DayView, type HabitView, pressed, tally } from "./core";
 import { localDay, longDate, parseDate } from "./days";
@@ -8,8 +8,9 @@ import type { Details } from "./edits";
 import { HabitForm } from "./HabitForm";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
+import { useDayDone, useFolding } from "./motion";
 import type { OnTick } from "./Tick";
-import { TodayPage } from "./TodayPage";
+import { restShows, TodayPage } from "./TodayPage";
 import { explain, useHabits } from "./useHabits";
 
 type Page = { at: "today" } | { at: "stopped" } | { at: "habit"; id: string; back: "today" | "stopped" };
@@ -26,7 +27,13 @@ export function App() {
 
   const today = parseDate(lists?.date) ?? localDay(), all = lists ? [...lists.habits, ...lists.stopped] : [];
   const open = page.at === "habit" ? all.find((h) => h.id === page.id) : undefined;
-  const state = tally(lists?.habits ?? []).text;
+  const day = tally(lists?.habits ?? []), state = day.text;
+
+  // Rows come, go and change place inside the column, which is always there. Another page, and the first habit of all, settles it.
+  const inFold = lists?.habits.filter((h) => !h.today.due) ?? [], inDay = lists?.habits.filter((h) => h.today.due) ?? [];
+  const seen = page.at === "habit" ? [] : page.at === "stopped" ? lists?.stopped ?? [] : restShows(restOpen, inDay) ? [...inDay, ...inFold] : inDay;
+  useListMotion(root, seen.map((h) => h.id), { view: page.at === "habit" ? page.id : page.at === "today" && !lists?.habits.length ? "none" : page.at, layout: String(inDay.length), ready: !!lists, still: useFolding(restOpen) });
+  useDayDone(root, day.done, day.total);
 
   useEffect(() => { if (lists) mini.ui.setTitle("Habits", lists.habits.length ? state : undefined); }, [state, !lists, lists?.habits.length]);
   useEffect(() => { if (lists && !lists.habits.length) setStarting(true); }, [lists?.habits.length]);
@@ -117,7 +124,7 @@ export function App() {
                 {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
                 <ul class="rows" role="list">
                   {lists.stopped.map((h) => (
-                    <li key={h.id} class="habit" data-habit={h.id}>
+                    <li key={h.id} class="habit" data-habit={h.id} data-flip-key={h.id}>
                       <button type="button" class="habit-open" onClick={() => go({ at: "habit", id: h.id, back: "stopped" })}><span class="habit-name">{h.name}</span><span class="sr-only">, </span><span class="habit-note">{h.note}</span></button>
                       <Button label={`Start ${h.name} again`} onClick={() => onCommand(h, "restart")}>Start again</Button>
                     </li>
