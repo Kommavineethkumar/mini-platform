@@ -1,0 +1,3 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>After the consent page</title><link rel="stylesheet" href="page.css"></head>
+<body><main><h1>The page after the consent page</h1><p id="said"></p></main><script>document.getElementById("said").textContent = `The site heard: ${new URLSearchParams(location.search).get("set_eom") === "true" ? "no" : "yes"}`;</script></body></html>

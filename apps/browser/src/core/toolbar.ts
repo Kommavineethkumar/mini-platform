@@ -18,6 +18,8 @@ export const EXT_HOLE_ITEM = "exthole";
 export const LOGIN_OFFER_ITEM = "vaultLogin";
 /** The `toolbar.item` id of the offer to save a login (core/loginSave.ts): shown after a sign-in form is sent; a press opens the question. */
 export const LOGIN_SAVE_ITEM = "vaultSave";
+/** The `toolbar.item` id of the hand that says Mini answered this page's cookie notice (Labs, noticesLab.ts); a press opens Site information. */
+export const NOTICE_ITEM = "notices";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
@@ -115,6 +117,8 @@ export interface ToolbarInput {
   loginOffer?: { host: string };
   /** A sign-in form was sent on this tab (src/loginSave.ts): the band shows "Save login" or "Update saved login" for the site. */
   loginSave?: { host: string; update: boolean };
+  /** Labs, Say no to cookie notices: Mini said no on this page (src/noticesLab.ts). */
+  saidNo?: boolean;
   /** The tab's identity (core/identity.ts `labelOf`): non-personal profiles stay visible by default. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
   /** Gravity (Labs) is on and this tab offers a place step (core/pagePlace.ts `toolbarPlaceStep`): the pin button's words, and
@@ -228,6 +232,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   list.push({ id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" });
   list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `Zoom ${pct}%`, live: i.web && i.zoom !== 1 });
   list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) });
+  if (i.saidNo && i.web) list.push({ id: NOTICE_ITEM, name: "Cookie notices", title: "Mini said no to cookies here", icon: "hand", default: "band" });
   if (i.loginOffer) {
     list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
   }
