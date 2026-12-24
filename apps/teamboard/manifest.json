@@ -851,7 +851,12 @@
             "subtitle": "Overdue 1 d · To do",
             "tint": "danger",
             "icon": "kanban",
-            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_1", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_1", "column": "todo" } } }
+            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_1", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_1", "column": "todo" } } },
+            "more": [
+              {"id": "teamboard.task.update.v1", "label": "Move to tomorrow", "icon": "cal", "input": {"id": "tsk_1", "due": "2026-12-25"}, "done": "Moved to tomorrow", "undo": {"id": "teamboard.task.update.v1", "input": {"id": "tsk_1", "due": "2026-12-23"}}},
+              {"id": "teamboard.task.update.v1", "label": "Move to next week", "icon": "cal", "input": {"id": "tsk_1", "due": "2026-12-28"}, "done": "Moved to next week", "undo": {"id": "teamboard.task.update.v1", "input": {"id": "tsk_1", "due": "2026-12-23"}}},
+              {"id": "teamboard.task.update.v1", "label": "Start", "icon": "play", "input": {"id": "tsk_1", "column": "doing"}, "done": "Started", "undo": {"id": "teamboard.task.update.v1", "input": {"id": "tsk_1", "column": "todo"}}}
+            ]
           },
           {
             "id": "tsk_2",
@@ -926,7 +931,12 @@
             "subtitle": "Overdue 2 d · To do",
             "tint": "danger",
             "icon": "kanban",
-            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_4", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_4", "column": "todo" } } }
+            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_4", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_4", "column": "todo" } } },
+            "more": [
+              {"id": "teamboard.task.update.v1", "label": "Move to tomorrow", "icon": "cal", "input": {"id": "tsk_4", "due": "2026-12-25"}, "done": "Moved to tomorrow", "undo": {"id": "teamboard.task.update.v1", "input": {"id": "tsk_4", "due": "2026-12-22"}}},
+              {"id": "teamboard.task.update.v1", "label": "Move to next week", "icon": "cal", "input": {"id": "tsk_4", "due": "2026-12-28"}, "done": "Moved to next week", "undo": {"id": "teamboard.task.update.v1", "input": {"id": "tsk_4", "due": "2026-12-22"}}},
+              {"id": "teamboard.task.update.v1", "label": "Start", "icon": "play", "input": {"id": "tsk_4", "column": "doing"}, "done": "Started", "undo": {"id": "teamboard.task.update.v1", "input": {"id": "tsk_4", "column": "todo"}}}
+            ]
           },
           {
             "id": "tsk_5",
@@ -934,7 +944,11 @@
             "subtitle": "Due today · Doing",
             "tint": "warn",
             "icon": "kanban",
-            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_5", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_5", "column": "doing" } } }
+            "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_5", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_5", "column": "doing" } } },
+            "more": [
+              {"id": "teamboard.task.update.v1", "label": "Move to tomorrow", "icon": "cal", "input": {"id": "tsk_5", "due": "2026-12-25"}, "done": "Moved to tomorrow", "undo": {"id": "teamboard.task.update.v1", "input": {"id": "tsk_5", "due": "2026-12-24"}}},
+              {"id": "teamboard.task.update.v1", "label": "Move to next week", "icon": "cal", "input": {"id": "tsk_5", "due": "2026-12-28"}, "done": "Moved to next week", "undo": {"id": "teamboard.task.update.v1", "input": {"id": "tsk_5", "due": "2026-12-24"}}}
+            ]
           },
           {
             "id": "tsk_6",

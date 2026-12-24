@@ -210,6 +210,21 @@ describe("looking", () => {
     expect(checkWidgetData(none)).toBeNull();
     expect(none.empty?.text).toContain("No chores yet");
   });
+  it("puts a chore off a day or a week from its row, from its own day when that is ahead, and takes it back", async () => {
+    await add("Water the plants", "1 day", { lastDone: "2026-12-20" });
+    await add("Clean the oven", "1 month", { lastDone: "2026-11-26" });
+    const before = await run("chores.widget.due.v1", {});
+    const row = (title: string) => before.items?.find((i) => i.title === title);
+    expect(row("Water the plants")?.more?.map((a) => [a.label, a.input])).toMatchObject([["Put off a day", { to: "2026-12-25" }], ["Put off a week", { by: "week" }]]);
+    expect(row("Clean the oven")?.more?.[0]?.input).toMatchObject({ to: "2026-12-27" });
+    for (const [n, due] of [[0, "2026-12-25"], [1, "2026-12-31"]] as const) {
+      const a = row("Water the plants")?.more?.[n];
+      const out = await host.run(worker, a?.id ?? "", a?.input) as { chore: { due: string }; undo: { action: string; input: Record<string, unknown> } };
+      expect(out.chore.due).toBe(due);
+      await undo(out.undo);
+      expect(await run("chores.widget.due.v1", {})).toEqual(before);
+    }
+  });
   it("counts the rows a full widget leaves out", async () => {
     for (let i = 0; i < 15; i++) await add(`Chore ${i}`);
     expect(await run("chores.widget.due.v1", {})).toMatchObject({ footer: { text: "5 more" } });
