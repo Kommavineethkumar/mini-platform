@@ -29011,14 +29011,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.27.0",
-    "sha256": "c35dccd677ff32cec16bfd22db3e05f71b67ac79fc0652101eea430827dd3447",
-    "size": 807061,
+    "version": "0.28.0",
+    "sha256": "edb6fc4ac85704c6c23e021c959158f45327821948446c3b51d3b49fbe651c3a",
+    "size": 809352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.27.0",
+      "version": "0.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29246,9 +29246,10 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
+          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
           "actions": [
             "schedule.live.upcoming.v1",
+            "schedule.origin.events.v1",
             "teamboard.work.tasks.v1",
             "teamboard.tasks.list.v1",
             "teamboard.project.people.v1",
@@ -58235,14 +58236,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.38.0",
-    "sha256": "c6600a4e75c34d7808174026c7b52a2cf7ffe91870486280f9eb5c65eadc9c55",
-    "size": 448238,
+    "version": "0.39.0",
+    "sha256": "cf14993caeec23ca06dbb34b33628730a88ecd63b6a6a745ef95c180243bf6ec",
+    "size": 449854,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.38.0",
+      "version": "0.39.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59288,6 +59289,88 @@
             },
             "required": [
               "found"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "schedule.origin.events.v1",
+          "title": "Events made from an app's own things",
+          "description": "The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered only to that app itself and to the person.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "description": "The id of the app that asks."
+              },
+              "params": {
+                "type": "object",
+                "description": "What the way back of the thing holds, 1 to 4 short texts, such as a session's id. An event whose way back holds all of them is found.",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Optional. Events on a shared schedule that the app heard of from teammates, by their ids, at most 50."
+              }
+            },
+            "required": [
+              "app",
+              "params"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "start": {
+                      "type": "number",
+                      "description": "ms time"
+                    },
+                    "end": {
+                      "type": "number",
+                      "description": "ms time"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "repeats": {
+                      "type": "boolean"
+                    },
+                    "private": {
+                      "type": "boolean",
+                      "description": "true for an Only me event"
+                    },
+                    "params": {
+                      "type": "object",
+                      "description": "The texts of the way back it was made with. Left out for an event only its id was known of.",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "incomplete": {
+                "type": "boolean",
+                "description": "true when not every event could be read or listed, or this device has not heard of one that was named"
+              }
+            },
+            "required": [
+              "events"
             ]
           },
           "sideEffect": "none",

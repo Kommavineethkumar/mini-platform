@@ -23,6 +23,7 @@ describe("the wire", () => {
   it("carries a reply with its lines, cut to its length, and never an empty one", () => {
     const w: TeamWire = { team: 1, item: "t-3", press: "answer", text: "Yes.\nRoom 2\u202e", cmd: "c1" };
     expect(parseTeamWire(w)).toEqual({ ...w, text: "Yes.\nRoom 2" });
+    expect(parseTeamWire({ ...w, text: "\u{1F468}\u200d\u{1F467} is  here" })?.text).toBe("\u{1F468}\u200d\u{1F467} is  here");
     expect(parseTeamWire({ ...w, text: "x".repeat(TEAM_REPLY_MAX + 5) })?.text).toHaveLength(TEAM_REPLY_MAX);
     for (const text of [undefined, "", " \n ", 4]) expect(parseTeamWire({ ...w, text })).toBeNull();
   });
