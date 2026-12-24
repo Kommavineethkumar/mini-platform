@@ -355,8 +355,31 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
     <div style={{ width: props.width }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
+/**
+ * Keeps a field's words clear of what sits at its end (a clear button, "Save" and "Cancel"): the input's end padding is at least that wide.
+ * An app that already set more room keeps its own.
+ */
+function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
+  useLayoutEffect(() => {
+    const el = end.current;
+    const input = el?.parentElement?.querySelector<HTMLInputElement>(":scope > .inp");
+    if (!on || !el || !input || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      input.style.paddingRight = "";
+      const room = el.offsetWidth + 12;
+      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingRight) || 0)) input.style.paddingRight = `${room}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => { ro.disconnect(); input.style.paddingRight = ""; };
+  }, [on]);
+}
+
         {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
         <input id={id} name={props.name} class="inp" type={props.type ?? "text"} spellcheck={fieldSpellcheck(props.type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
+  const end = useRef<HTMLSpanElement>(null);
+  useTrailingRoom(end, !!props.trailing);
           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
@@ -366,7 +389,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
             props.onEnter();
           }}
           style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--fs-sm)" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
-        {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
+        {props.trailing && <span ref={end} style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
