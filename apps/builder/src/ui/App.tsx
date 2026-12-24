@@ -36,6 +36,8 @@ import { aboutScreen, screenLinks, type Views } from "../core/screens";
 import "./AppFirst.css";
 import { useScreenFocus } from "./keepFocus";
 import { ScreenMap, ScreenRail, useScreenPictures } from "./ScreenPictures";
+import { carryOn } from "../core/carried";
+import type { CarryParcel } from "../core/carry";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
 import { AnotherDialog, type TypedAnother } from "./AnotherDialog";
 import { MAX_NOTES, type TypedNotes, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
@@ -55,7 +57,8 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { StorageNote } from "./StorageNote";
-import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
+import { duplicateName } from "../core/duplicateName";
+import { StartScreen, hasRecentWork } from "./StartScreen";
 import { useScreens } from "./motion";
 import { useNaming } from "./useNaming";
 import { readStartPrefs, withPin } from "../core/startPrefs";
@@ -292,6 +295,10 @@ export interface Host extends TeamHost {
   installed?: () => Promise<InstalledApp[]>;
   /** Hands the app to Mini's Share window, which asks who gets it. Absent outside Mini. */
   share?: (pkg: SharePackage) => void;
+  /** Hands an app to Mini's window that copies it to another workspace (Labs), which asks where. Absent outside Mini. */
+  carry?: (parcel: CarryParcel) => void;
+  /** Whether the person has another workspace, now and later: yes or no, never which. */
+  onOtherWorkspace?: (f: (on: boolean) => void) => () => void;
   /** Mini says where a version went once the person pressed there: shared, or saved as a file. Returns a way to stop listening. */
   onSent?: (f: (appId: string, version: string, to: SentTo) => void) => () => void;
   /** Builder is open in an organisation project, whose apps are reviewed in the Workshop. */
@@ -452,6 +459,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Live cards for websites, a core setting: the shell says when it is on.
   const [liveCards, setLiveCards] = useState(false);
   useEffect(() => host.onLiveCards?.(setLiveCards), [host]);
+  // Labs: Copy an app to another workspace. Off unless the Builder setting `labsCarry` is on, and offered only to someone with another workspace.
+  const [carryLab, setCarryLab] = useState(() => { try { return carryOn(labs()); } catch { return false; } });
+  const [otherWorkspace, setOtherWorkspace] = useState(false);
+  useEffect(() => host.onOtherWorkspace?.(setOtherWorkspace), [host]);
+  const canCarry = carryLab && otherWorkspace && Boolean(host.carry);
   // Labs: Rapid. Off unless the Builder setting `labsRapid` is on.
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(labs()); } catch { return false; } });
   const [rapiding, setRapiding] = useState(() => rapidLab && Boolean(host.prefill));
@@ -593,6 +605,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
     setLookLab(lookOn(s));
     setTrailLab(trailOn(s));
+    setCarryLab(carryOn(s));
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
     setPicturesLab(picturesOn(s));
     setWaysLab(waysOn(s));
@@ -1352,11 +1365,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     help: () => setKeysOpen(true),
   });
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
+  // Copy to another workspace (Labs): the app as it is now goes to Mini's own window, which asks where.
+  const carryApp = async (of: Draft | string) => {
+    try {
+      const d = typeof of === "string" ? await host.store.project(of) : of;
+      const { parcelOf } = await import("../core/carry");
+      const team = teamNow.current, key = team && d.projectId ? team.keyOf(d.projectId) : null;
+      const parcel = await parcelOf(d, Boolean(team && key && team.list().some((a) => a.key === key)));
+      if (!parcel) throw new Error("There is no app to copy yet.");
+      host.carry?.(parcel);
+    } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be copied."); }
+  };
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
     if (to === "about") { setAboutOpen(true); return; }
     if (to === "team") { setTeamDialog(currentDraft.current?.projectId ?? null); return; }
     if (to === "send") return;
+    if (to === "carry") { if (currentDraft.current) void carryApp(currentDraft.current); return; }
     // A build goes on where it is: a new app starts in another view of Builder.
     if (to === "start" && runCtl.current && host.another) { host.another({ start: true }); return; }
     setWorking(false);
@@ -2094,7 +2119,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onReady={(which) => { void makeReady(which); }} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
-          onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
+          onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }}
           {...(team && (teamShelfMod || teamAsksMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
             {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} />}</> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
@@ -2135,7 +2160,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}

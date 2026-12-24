@@ -118,6 +118,8 @@ Under the apps shown, **Asked for in Garden** has what someone needs an app for 
    waits for it.
 5. **Take back**, or **Remove** once there is an app, is for the person who asked, and takes along what the others said to it.
 
+An app made in one workspace can go on in another: see [Copy an app to another workspace](builder-carry.md).
+
 The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
 to a teammate. Only an app that its maker shows is ever named there.
 
