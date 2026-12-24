@@ -8,7 +8,7 @@ Ideas 15, 17 and 35 of the owner's list of 2026-12-23. The owner asked for the e
 
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
-| D100 | Whose look it is | A name, a colour and a logo belong to the **organisation**. Every team workspace and project of it shows them; a personal workspace has none (the workspace model, D86). They mark things that are the team's: its invitation page, its row in Mini, its slides. They never replace the person's own accent, which stays one choice on the root (CONVENTIONS, "The accent is set on the root only"). | One place to set it (Portal > Organisation), from a picture file or pasted SVG. No separate look per workspace: two looks for one team would have to be kept in step. The invitation page shows it only while the invitation can still be used, so a spent link does not say whose it was. |
+| D120 | Whose look it is | A name, a colour and a logo belong to the **organisation**. Every team workspace and project of it shows them; a personal workspace has none (the workspace model, D86). They mark things that are the team's: its invitation page, its row in Mini, its slides. They never replace the person's own accent, which stays one choice on the root (CONVENTIONS, "The accent is set on the root only"). | One place to set it (Portal > Organisation), from a picture file or pasted SVG. No separate look per workspace: two looks for one team would have to be kept in step. The invitation page shows it only while the invitation can still be used, so a spent link does not say whose it was. |
 
 ## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
 
