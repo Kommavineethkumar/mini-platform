@@ -140,7 +140,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
-      const key = extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {};
+      const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}) };
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
       if (context?.workspace || context?.project) {
         const r = await fetch(`${host}/api/v1/actions/invoke`, {
@@ -157,7 +157,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
       // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode` nor a retry key, so a call with either goes
       // through the capability.
-      if (!mode && !extra?.idempotencyKey) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
+      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
       return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key });
     },
     ask(task, q, onRequest, signal) {

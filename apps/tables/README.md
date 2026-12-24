@@ -18,6 +18,7 @@ src/walk.ts       the bounded look through the workspace for table files (the st
 src/words.ts      every sentence about something that did not work
 src/App.tsx, Bar.tsx, Ask.tsx, Start.tsx, rows.ts     the view, and its rows in Mini's sidebar
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
+src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
 src/parts.ts      the one place the shared package's working parts come in
 ```
 

@@ -39,7 +39,7 @@ export function areaRevokes(struck: readonly Pick<Grant, "id" | "capability">[])
   return [...by].map(([capability, lines]) => ({ capability, struck: lines, deleted: [], undoable: true }));
 }
 
-/** What a press still holds off: its grants whose area was not put back since (from a tile or Settings), and its agent yeses. */
+/** What a press still holds off: its grants whose area was not put back since (from a tile or Settings), and its agent permissions. */
 export function stillOff(x: DontAllowDone, struck: ReadonlySet<string>): { struck: DGrant[]; agents: AppAgentYes[] } {
   const spentLines = new Set(x.areas.filter(putBackSpent).flatMap((r) => r.struck));
   return {
@@ -57,7 +57,7 @@ const NO_LEDGER = "This Mini can't put these permissions back, so nothing more w
 
 export function useDontAllow(o: {
   api: Pick<RevokeApi, "revokeTrust" | "restoreTrust">; appName: string; notify: Notify; reload: () => void;
-  /** Read the agent yeses again after a press or its Undo changed them (the Agents in this app section). */
+  /** Read the agent permissions again after a press or its Undo changed them (the Agents in this app section). */
   reloadAgents?: () => void;
   /**
    * The app's id, as the map's own revokes are kept (useMapRevoke's `appId`). With it, each area the press took is kept as
@@ -186,7 +186,7 @@ export function useDontAllow(o: {
   const left = done && !done.undoing ? stillOff(done, struck.current) : undefined;
   /** Capabilities whose permissions this press struck and can still put back (for the Undo cell). */
   const held = left ? [...new Set(left.struck.map((g) => g.capability))] : [];
-  /** How many agent yeses this press struck that its Undo can still put back (for the Undo cell). */
+  /** How many agent permissions this press struck that its Undo can still put back (for the Undo cell). */
   const heldAgents = left ? left.agents.length : 0;
   /** Whether an area the press took can be put back on its own from its tile. */
   const tickable = Boolean(o.appId && left?.struck.length);
@@ -199,7 +199,7 @@ export function useDontAllow(o: {
  */
 export function DontAllowAll(props: {
   appName: string; grants: readonly DGrant[]; state: ReturnType<typeof useDontAllow>; busy?: boolean;
-  /** The agent yeses that reach this app now (AppAgentTouch's `onYeses`). Left out: the press is the app's own only. */
+  /** The agent permissions that reach this app now (AppAgentTouch's `onYeses`). Left out: the press is the app's own only. */
   agents?: readonly AppAgentYes[];
 }) {
   const { state, appName } = props;

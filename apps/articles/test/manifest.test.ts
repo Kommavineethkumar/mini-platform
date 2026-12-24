@@ -3,7 +3,7 @@ import { checkLauncherScreen, checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetData } from "@mini/types";
-import { launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { NEW_DAYS } from "../src/core/cadence";
@@ -133,6 +133,16 @@ describe("in Mini's launcher", () => {
     expect(s.sections?.map((x) => x.title)).toEqual(["slow · About twice a month", "middle · About twice a week", "busy · About 20 a day"]);
     expect(s.items[0]).toMatchObject({ title: "slow 0", actions: [{ do: "open", view: "main", params: { site: expect.any(String), post: expect.any(String) } }, { do: "link" }, { do: "copy" }, { do: "run", action: "articles.posts.mark.v1" }] });
     expect(checked(await worker["articles.launcher.new.v1"]({}, fake().ctx)).empty.title).toBe("No sites yet");
+  });
+  it("finds a site and a saved page by name for the launcher's search, and Return opens them", async () => {
+    const f = await setUp();
+    await f.worker["articles.saved.put.v1"]({ url: "https://a.example/1", title: "Slow bread", blocks: [{ t: "p", spans: [{ text: "x" }] }] }, f.ctx);
+    expect(launcherSearchOf(manifest)?.action).toBe("articles.launcher.find.v1");
+    const { items } = checked(await f.worker["articles.launcher.find.v1"]({ query: "slow" }, f.ctx));
+    const { sites } = await f.worker["articles.sites.list.v1"]({}, f.ctx);
+    const first = (title: string) => items.find((i) => i.title === title)?.actions?.[0];
+    expect(first("slow")).toMatchObject({ do: "open", view: "main", params: { tab: "sites", site: sites.find((s) => s.title === "slow")?.id } });
+    expect(first("Slow bread")).toMatchObject({ do: "open", view: "main", params: { saved: expect.any(String) } });
   });
   it("searches saved pages", async () => {
     const f = fake();

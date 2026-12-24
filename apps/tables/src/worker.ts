@@ -1,16 +1,22 @@
-// The headless half: the launcher's list of table files, taking one off it, and what Mini's Agent hears of a table when the person
-// asks it something (agentAnswers.ts). Everything else about a table happens in the view, on the person's own press.
-import type { LauncherAnswer } from "@mini/types";
+// The headless half: the launcher's list of table files and its search, the widget with the ones opened lately, taking one off that list, and
+// what Mini's Agent hears of a table when the person asks it something (agentAnswers.ts). Changing and saving a table happens in the
+// view, on the person's own press.
+import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type AnswerInput, type Answered, answerFor, type Looked, type LookInput, look, type Unclear } from "./agentAnswers";
-import { Keep, type Store } from "./keep";
+import { Keep, type Recent, readRecent, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
 import { hostPath, requireTable } from "./policy";
 import { findTables, type Listed } from "./walk";
+import { recentTables } from "./widget";
 
 export type TablesActions = {
   "tables.launcher.open.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
-  "tables.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
+  "tables.launcher.find.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
+  "tables.forget.v1": { input: { path: string }; output: { forgotten: boolean; undo?: { action: string; input: { file: Recent }; title: string } } };
+  /** Takes back a `forget`: `file` is what it answered. */
+  "tables.remember.v1": { input: { file: unknown }; output: { kept: boolean } };
+  "tables.widget.recent.v1": { input: Record<string, never> | undefined; output: WidgetData };
   "tables.look.v1": { input: LookInput; output: Looked };
   "tables.answer.v1": { input: AnswerInput; output: Answered | Unclear };
 };
@@ -39,13 +45,32 @@ export default defineWorker<TablesActions>({
     return tablesScreen(recent, found.files);
   },
 
+  // For the launcher's search, asked as the person types: only the files opened here, so no folder is walked for it. Mini picks the
+  // ones that have the words, and finds the other files by itself.
+  async "tables.launcher.find.v1"(_input, ctx) {
+    return tablesScreen(isPerson(ctx) ? await new Keep(storeOf(ctx)).recents(false) : [], []);
+  },
+
   async "tables.forget.v1"(input, ctx) {
     const path = requireTable(input?.path), keep = new Keep(storeOf(ctx));
     const was = await keep.recent(path);
     // A file with changes that are not saved stays on the list: it is the way back to them.
     if (!was || was.unsaved) return { forgotten: false };
     await keep.forget(path);
-    return { forgotten: true };
+    return { forgotten: true, undo: { action: "tables.remember.v1", input: { file: was }, title: "Put the table back on the list" } };
+  },
+
+  async "tables.remember.v1"(input, ctx) {
+    const file = readRecent(input?.file), path = requireTable(file?.path), keep = new Keep(storeOf(ctx));
+    // Opened again since: that is newer than what is put back.
+    if (!file || !isPerson(ctx) || await keep.recent(path)) return { kept: false };
+    const { unsaved: _none, ...rest } = file;
+    await keep.remember({ ...rest, path });
+    return { kept: true };
+  },
+
+  async "tables.widget.recent.v1"(_input, ctx) {
+    return recentTables(isPerson(ctx) ? await new Keep(storeOf(ctx)).recents(false) : [], Date.now());
   },
 
   "tables.look.v1": (input, ctx) => look(ctx, input, (path) => new Keep(storeOf(ctx)).recent(path)),

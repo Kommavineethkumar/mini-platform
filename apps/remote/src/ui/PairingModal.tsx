@@ -1,12 +1,12 @@
 // Pair a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, ago, encodeQr, qrPath, useFocusScope } from "@mini/kit";
+import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, encodeQr, qrPath, useFocusScope } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
 import { phoneEnds, untilWords } from "../phones";
 import type { PhoneItem } from "../tophone";
-import { useNow } from "./bits";
+import { agoWithin, useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
 export function QrCodeSvg({ text, size = 200 }: { text: string; size?: number }) {
@@ -241,7 +241,7 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
                   {p.devices.map((d) => (
                     <li key={d.id} class="dev-row">
                       <Icon name="phone" size={14} />
-                      <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {ago(d.lastSeenAt)}{endOf(d)}</span></span>
+                      <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {agoWithin(d.lastSeenAt)}{endOf(d)}</span></span>
                       <Button size="sm" kind="danger" label={`Revoke ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id))} disabled={!!busy}>Revoke</Button>
                     </li>
                   ))}

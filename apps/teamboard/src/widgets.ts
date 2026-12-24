@@ -7,6 +7,7 @@ import { lengthWords } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
 import { isUntouchedStarter } from "./personal";
 import { addDays, weekStart } from "./plan";
+import { dayWords } from "./report";
 import { blockedByServer } from "./triage";
 import { waitingColumns } from "./waiting";
 
@@ -15,10 +16,11 @@ const UPDATE = "teamboard.task.update.v1";
 const CREATE = "teamboard.task.create.v1";
 
 type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
-interface TickAction { id: string; label: string; icon: "check"; input: { id: string; column: string }; done: string; undo: { id: string; input: { id: string; column: string } } }
-type Change = { id: string; due: string | null } | { id: string; column: string };
+interface Move { id: string; column: string; project?: string }
+interface TickAction { id: string; label: string; icon: "check"; input: Move; done: string; undo: { id: string; input: Move } }
+type Change = ({ id: string; due: string | null } | { id: string; column: string }) & { project?: string };
 /** An entry of a row's "More" menu. */
-interface RowAction { id: string; label: string; icon: string; input: Change; done: string; undo: { id: string; input: Change } }
+interface RowAction { id: string; label: string; hint?: string; icon: string; input: Change; done: string; undo: { id: string; input: Change } }
 export interface TaskWidget {
   kind: "list" | "empty"; title: string; subtitle?: string; updatedAt: number;
   /** How many there are, also when fewer are listed. `subtitle` is the word for it. */
@@ -26,7 +28,9 @@ export interface TaskWidget {
   items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } }; action?: TickAction; more?: RowAction[] }[];
   footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } | { section: string } } };
   empty?: { text: string };
-  add?: { id: string; label: string; field: string; input: Record<string, string>; done: string };
+  add?: { id: string; label: string; field: string; input: Record<string, string | string[]>; done: string };
+  /** What the person chose it to show ("Website"), or which of their choices is not there any more. */
+  chosen?: { text?: string; gone?: string };
   /** Counts only, never a title: shown in the menu bar, whoever is looking (CONTRACT § 3.7). */
   glance?: { text: string; icon: string };
 }
@@ -41,6 +45,24 @@ export const isDone = (t: Task, data: BoardData) => boardDoneColumn(data.board) 
  */
 export const mineOf = (data: BoardData): Task[] => (data.board.personal ? data.tasks.filter((t) => !isBotTask(t) && !isUntouchedStarter(t)) : data.tasks);
 
+/** What a person chose a widget to show: another project's board, and one label. Both are left out for the board they are on, whole. */
+export interface Chosen { project?: string; label?: string }
+const sameLabel = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** The board with only the tasks of the label that was chosen. */
+export const chosenTasks = (data: BoardData, { label }: Chosen): BoardData => (label ? { ...data, tasks: data.tasks.filter((t) => t.labels.some((l) => sameLabel(l, label))) } : data);
+/** "Website, home", for the card's title. */
+const chosenWords = (data: BoardData, c: Chosen): Pick<TaskWidget, "chosen"> => {
+  const text = [c.project ? data.board.project?.name : undefined, c.label].filter(Boolean).join(", ");
+  return text ? { chosen: { text } } : {};
+};
+/** The labels of a board's open tasks, most used first, and how many tasks have each. The one chosen stays, also when nothing has it. */
+export function labelChoices(data: BoardData, chosen?: string): { value: string; label: string; hint: string }[] {
+  const found = new Map<string, { label: string; n: number }>();
+  for (const t of data.tasks) for (const l of isDone(t, data) || (data.board.personal && isUntouchedStarter(t)) ? [] : t.labels) { const k = l.trim().toLowerCase(), at = found.get(k); if (at) at.n++; else if (k) found.set(k, { label: l.trim(), n: 1 }); }
+  if (chosen && !found.has(chosen.trim().toLowerCase())) found.set(chosen.trim().toLowerCase(), { label: chosen.trim(), n: 0 });
+  return [...found.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, 100).map(({ label, n }) => ({ value: label, label, hint: `${n} open` }));
+}
+
 const tintOf = (tone: string | undefined): Tint | undefined => (tone === "overdue" ? "danger" : tone === "today" ? "warn" : tone === "soon" ? "accent" : undefined);
 const DAY = 86_400_000;
 const clampInt = (v: unknown, def: number, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : def);
@@ -52,10 +74,10 @@ const isMineOrFree = (t: Task, meId: string): boolean => !assigneeKind(t) || (!!
  * The tick box that finishes a task, with the way back to the column it was in. None when the board would not take the move as it
  * is: a task that needs a review or waits for unfinished work is finished on its own card, where the board says why.
  */
-function tick(t: Task, data: BoardData): TickAction | undefined {
+function tick(t: Task, data: BoardData, at: { project?: string }): TickAction | undefined {
   const done = boardDoneColumn(data.board);
   if (!done || t.column === done || !data.can.write || data.board.reviewWorkflow || blockedByServer(t)) return undefined;
-  return { id: UPDATE, label: "Mark done", icon: "check", input: { id: t.id, column: done }, done: "Marked done", undo: { id: UPDATE, input: { id: t.id, column: t.column } } };
+  return { id: UPDATE, label: "Mark done", icon: "check", input: { id: t.id, column: done, ...at }, done: "Marked done", undo: { id: UPDATE, input: { id: t.id, column: t.column, ...at } } };
 }
 
 /**
@@ -63,11 +85,11 @@ function tick(t: Task, data: BoardData): TickAction | undefined {
  * nobody has begun is started. A day it has already, or is past, is not offered. The days are written out, so a card drawn before
  * midnight does what it says. Starting obeys what the tick box obeys; a date is free to change even where moves are reviewed.
  */
-function moreFor(t: Task, data: BoardData, today: string): RowAction[] {
+function moreFor(t: Task, data: BoardData, today: string, at: { project?: string }): RowAction[] {
   if (!data.can.write) return [];
   const tomorrow = addDays(today, 1), monday = addDays(weekStart(today), 7);
   const to = (due: string, words: string): RowAction[] => (t.due && t.due >= due ? [] : [{
-    id: UPDATE, label: `${t.due ? "Move to" : "Due"} ${words}`, icon: "cal", input: { id: t.id, due }, done: `${t.due ? "Moved to" : "Due"} ${words}`, undo: { id: UPDATE, input: { id: t.id, due: t.due ?? null } },
+    id: UPDATE, label: `${t.due ? "Move to" : "Due"} ${words}`, hint: dayWords(due), icon: "cal", input: { id: t.id, due, ...at }, done: `${t.due ? "Moved to" : "Due"} ${words}`, undo: { id: UPDATE, input: { id: t.id, due: t.due ?? null, ...at } },
   }]);
   const done = boardDoneColumn(data.board), waits = waitingColumns(data.board.columns, done);
   const begin = data.board.reviewWorkflow || blockedByServer(t) || !waits.has(t.column) ? undefined : data.board.columns.find((c) => !waits.has(c.id) && c.id !== done);
@@ -75,28 +97,29 @@ function moreFor(t: Task, data: BoardData, today: string): RowAction[] {
     // A task due later this week is not pulled forward to tomorrow by "not now".
     ...(t.due && t.due > tomorrow ? [] : to(tomorrow, "tomorrow")),
     ...(monday === tomorrow ? [] : to(monday, "next week")),
-    ...(begin ? [{ id: UPDATE, label: "Start", icon: "play", input: { id: t.id, column: begin.id }, done: "Started", undo: { id: UPDATE, input: { id: t.id, column: t.column } } }] : []),
+    ...(begin ? [{ id: UPDATE, label: "Start", icon: "play", input: { id: t.id, column: begin.id, ...at }, done: "Started", undo: { id: UPDATE, input: { id: t.id, column: t.column, ...at } } }] : []),
   ];
 }
 
 /** The line to add a task, unless the board asks for more than a title: then the task is added on the board, which has the form. */
-function addLine(data: BoardData, label: string, input: Record<string, string>): TaskWidget["add"] {
+function addLine(data: BoardData, label: string, input: Record<string, string>, c: Chosen = {}): TaskWidget["add"] {
   if (!data.can.write || missingRequired(data.board.fields ?? [], {}).length) return undefined;
-  return { id: CREATE, label, field: "title", input, done: "Task added" };
+  return { id: CREATE, label, field: "title", input: { ...input, ...(c.project ? { project: c.project } : {}), ...(c.label ? { labels: [c.label] } : {}) }, done: "Task added" };
 }
 
 /**
  * One row: the title gets the width, and under it when it is due, then who has it (`who`, a name) or else the column it is in. The
  * first column, where every task starts, goes without saying.
  */
-function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: boolean }) {
+function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: boolean; project?: string }) {
   const d = dueInfo(t.due, today);
   const tint = tintOf(d?.tone);
   const at = data.board.columns.findIndex((c) => c.id === t.column), column = at === 0 ? "" : data.board.columns[at]?.name ?? t.column;
+  const on = o.project ? { project: o.project } : {};
   // The board says "Due Jan 8"; here the day comes first, as in the other widgets.
   const due = d?.label.replace(/^Due ([A-Z][a-z]{2}) (\d+)$/, "Due $2 $1");
   const sub = [due, o.who || column].filter(Boolean).join(" · ");
-  const action = o.tick ? tick(t, data) : undefined, more = o.tick ? moreFor(t, data, today) : [];
+  const action = o.tick ? tick(t, data, on) : undefined, more = o.tick ? moreFor(t, data, today, on) : [];
   return {
     id: t.id, title: t.title, ...(sub ? { subtitle: sub } : {}), ...(tint ? { tint } : {}), icon: "kanban",
     open: { app: APP_ID, view: "main", params: { task: t.id } }, ...(action ? { action } : {}), ...(more.length ? { more } : {}),
@@ -108,32 +131,34 @@ const counted = (word: string, overdue: number): string => `${word}${overdue ? `
 const byDue = (a: Task, b: Task): number => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.order - b.order;
 
 /** Open tasks due within `days` (overdue first, then soonest), anyone's. `meId`: whose tasks may be ticked here, besides nobody's. */
-export function dueSoonWidget(data: BoardData, input: { days?: number; limit?: number } | undefined, now = Date.now(), meId = ""): TaskWidget {
+export function dueSoonWidget(whole: BoardData, input: ({ days?: number; limit?: number } & Chosen) | undefined, now = Date.now(), meId = ""): TaskWidget {
   const days = clampInt(input?.days, 7, 1, 60), limit = clampInt(input?.limit, 6, 1, 20);
+  const c = input ?? {}, data = chosenTasks(whole, c);
   const today = dayString(new Date(now));
   const until = dayString(new Date(now + days * DAY));
   const due = data.tasks.filter((t) => t.due && !isDone(t, data) && t.due <= until).sort(byDue);
-  const add = addLine(data, "Add a task for today", { due: "today" });
-  const base = { title: "Due soon", updatedAt: now, ...(add ? { add } : {}) };
+  const add = addLine(data, "Add a task for today", { due: "today" }, c);
+  const base = { title: "Due soon", updatedAt: now, ...chosenWords(data, c), ...(add ? { add } : {}) };
   if (!due.length) return { ...base, kind: "empty", empty: { text: days === 1 ? "Nothing due in the next day." : `Nothing due in the next ${days} days.` } };
   const words = counted("due", due.filter((t) => t.due && t.due < today).length);
   return {
-    ...base, kind: "list", value: due.length, subtitle: words, items: due.slice(0, limit).map((t) => item(t, data, today, { who: assigneeKind(t) && !isMineOrFree(t, meId) ? assigneeName(t) : undefined, tick: isMineOrFree(t, meId) })),
+    ...base, kind: "list", value: due.length, subtitle: words, items: due.slice(0, limit).map((t) => item(t, data, today, { who: assigneeKind(t) && !isMineOrFree(t, meId) ? assigneeName(t) : undefined, tick: isMineOrFree(t, meId), project: c.project })),
     glance: { text: `${due.length} ${words}`, icon: "flag" },
   };
 }
 
 /** This person's tasks that are not done (`mineOf`): overdue first, then soonest due, then board order. */
-export function myOpenWidget(data: BoardData, input: { limit?: number } | undefined, now = Date.now()): TaskWidget {
+export function myOpenWidget(whole: BoardData, input: ({ limit?: number } & Chosen) | undefined, now = Date.now()): TaskWidget {
   const limit = clampInt(input?.limit, 6, 1, 20);
+  const c = input ?? {}, data = chosenTasks(whole, c);
   const today = dayString(new Date(now));
   const open = mineOf(data).filter((t) => !isDone(t, data)).sort(byDue);
-  const add = addLine(data, "Add a task", { assignee: "me" });
-  const base = { title: "My open tasks", updatedAt: now, ...(add ? { add } : {}) };
+  const add = addLine(data, "Add a task", { assignee: "me" }, c);
+  const base = { title: "My open tasks", updatedAt: now, ...chosenWords(data, c), ...(add ? { add } : {}) };
   if (!open.length) return { ...base, kind: "empty", empty: { text: data.board.personal ? "Nothing open. Add a task when one comes up." : "Nothing assigned to you is open." } };
   const words = counted("open", open.filter((t) => t.due && t.due < today).length);
   return {
-    ...base, kind: "list", value: open.length, subtitle: words, items: open.slice(0, limit).map((t) => item(t, data, today, { tick: true })),
+    ...base, kind: "list", value: open.length, subtitle: words, items: open.slice(0, limit).map((t) => item(t, data, today, { tick: true, project: c.project })),
     glance: { text: `${open.length} ${words}`, icon: "kanban" },
   };
 }

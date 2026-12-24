@@ -356,6 +356,7 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
 
 /** A section heading in the review sheet: a real h3 for assistive tech that keeps the `.cap` label's look, so it drops
  *  the heading margin and display face it would otherwise take from the kit. */
+const REVIEW_LIST = { margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 };
 const CAP_HEADING = { margin: 0, fontFamily: "inherit" };
 
 export function ReviewDialog(props: {
@@ -433,8 +434,8 @@ export function ReviewDialog(props: {
         {/* A fresh install keeps the listing's own picture from the card to here; the icon set dresses it once it is installed.
             With no listing (a file, an app from Builder), it is the picture the package brings. */}
         <AppIcon icon={target.icon ?? review.app.icon} appId={props.updating || !target.icon ? target.appId ?? review.app.id : undefined} name={review.app.name} category={target.category} size={44} />
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: "var(--fs-lead)", fontWeight: 650 }}>{review.app.name} {review.app.version}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: "var(--fs-lead)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{review.app.name} {review.app.version}</div>
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
         </div>
       </div>
@@ -460,8 +461,16 @@ export function ReviewDialog(props: {
       {review.background && (
         <div data-testid="background-review">
           <h3 class="cap" style={CAP_HEADING}>Works in the background</h3>
-          <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
+          <ul style={REVIEW_LIST}>
             {review.background.lines.map((l) => <li key={l}>{l}</li>)}
+          </ul>
+        </div>
+      )}
+      {review.downloads && (
+        <div data-testid="downloads-review">
+          <h3 class="cap" style={CAP_HEADING}>Mini downloads this once</h3>
+          <ul style={REVIEW_LIST}>
+            {review.downloads.map((l) => <li key={l}>{l}</li>)}
           </ul>
         </div>
       )}
@@ -523,7 +532,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
         <span ref={doneRef}><Button kind={openable ? undefined : "primary"} onClick={props.onDone}>Done</Button></span>
         {openable && shell && <Button kind="primary" onClick={() => { openApp(shell); props.onDone(); }}>Open {name}</Button>}
       </>}>
-      <div data-testid="install-ready" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+      <div data-testid="install-ready" style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
         <AppIcon appId={app?.id} name={name} category={app?.manifest?.category} size={44} />
         <div style={{ flex: 1, minWidth: 0, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
           {about && <span class="lib-ready-about">{about}</span>}
