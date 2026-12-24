@@ -550,7 +550,7 @@
     {
       "id": "notes.meeting.find.v1",
       "title": "Find a meeting's notes",
-      "description": "Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each. Answers ids, a day and counts, never a note's words. Notes in Trash are left out.",
+      "description": "Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each and how many decisions this meeting's note holds. Answers ids, a day and counts, never a note's words. Notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {
@@ -579,7 +579,8 @@
             "description": "This meeting's own note. Left out when there is none",
             "properties": {
               "noteId": {"type": "string"},
-              "openTodos": {"type": "number"}
+              "openTodos": {"type": "number"},
+              "decisions": {"type": "number"}
             }
           },
           "last": {

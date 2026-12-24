@@ -35,6 +35,9 @@ export interface ScheduleWidget {
   glance: { text: string; icon: string };
 }
 
+/** The room of the "Only me" events. */
+export const ONLY_ME_PREFIX = "collab/v1/p/schedule-private";
+
 /** A personal workspace (or none): its schedule is only this person's. */
 export const isPersonalContext = (c: WidgetContext) => !isTeamWorkspace(c);
 
@@ -56,7 +59,7 @@ export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
     const m = /^(collab\/v1\/(?:p\/schedule(?:-private)?|t\/[^\n]+?\/schedule))\/(?:meta|e\/[^/]+|a\/[^/]+)$/.exec(k);
     if (!m) continue;
     const prefix = m[1]!;
-    if (prefix === "collab/v1/p/schedule-private") found.set(prefix, { prefix, private: true });
+    if (prefix === ONLY_ME_PREFIX) found.set(prefix, { prefix, private: true });
     else if (prefix === "collab/v1/p/schedule") { if (personal) found.set(prefix, { prefix, private: true }); }
     else if (prefix === team) found.set(prefix, { prefix, private: false });
   }

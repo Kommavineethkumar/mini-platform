@@ -401,7 +401,7 @@ describe("the reminder tick", () => {
     await tick(h);
     expect(h.writes().length).toBeGreaterThan(0);
     for (const key of h.writes()) expect([ME_KEY, SENT_KEY]).toContain(key);
-    expect(h.calls.every((c) => ["storage.kv", "notify", "schedule"].includes(c.cap))).toBe(true);
+    expect(h.calls.every((c) => ["storage.kv", "notify", "schedule"].includes(c.cap) || (c.cap === "actions.invoke" && c.op === "list"))).toBe(true);
   });
 
   it("ignores events of other accounts", async () => {

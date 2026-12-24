@@ -72,8 +72,11 @@ import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, ta
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
-import { TakeNotes } from "./TakeNotes";
-import { meetingFacts, meetingId } from "./meetingNotes";
+import { StripNotes, TakeNotes } from "./TakeNotes";
+import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
+import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
+import { bindNoter, type Noter } from "./aroundPress";
+import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
@@ -766,6 +769,13 @@ export function App() {
     bindJoiner((id) => (joiner.current ? joiner.current(id) : Promise.resolve(null)));
     return () => bindJoiner(null);
   }, []);
+  // The Notes button on the reminder card (aroundPress.ts): bound the same way.
+  const noter = useRef<Noter | null>(null);
+  noter.current = null;
+  useEffect(() => {
+    bindNoter((press) => (noter.current ? noter.current(press) : Promise.resolve(null)));
+    return () => bindNoter(null);
+  }, []);
   // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
   const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
   useEffect(() => {
@@ -1285,6 +1295,17 @@ export function App() {
     });
   };
 
+  noter.current = async ({ id, onlyMe, day }) => {
+    const source = roomFor(onlyMe);
+    if (!source || (onlyMe ? ps : rs).status === "loading") return null;
+    const s = stored.find((e) => e.private === onlyMe && e.id === id), meeting = s && meetingId(id, onlyMe, s.value, day);
+    if (!s || !meeting) return { message: "This event is not on your schedule any more." };
+    const place = scheduleContext();
+    const facts = () => (scheduleContext() === place ? meetingFacts(meeting, source.get(id)?.value ?? s.value, day, me, hour12) : null);
+    const answer = await notesOf(notesClient, meeting, facts, mini.context?.workspace);
+    return scheduleContext() === place ? answer : { message: "Schedule changed while the notes were opening. Try again." };
+  };
+
   const openItem = (it: OverlayItem) => {
     if (!ownsOverlayRoom()) return;
     setNotice(null);
@@ -1542,13 +1563,21 @@ export function App() {
     return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now) };
   };
 
-  /** "Take notes" on the event that is open: its own occurrence, from the event as it is stored. */
-  const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
+  /** The notes of one occurrence, from the event as it is stored. */
+  const notesUse = (s: Stored, day: string): MeetingNotesUse | undefined => {
     const meeting = meetingId(s.id, s.private, s.value, day), source = s.private ? privateRoom : room;
-    if (!meeting) return undefined;
-    return (changed) => <TakeNotes meeting={meeting} changed={changed} shared={!s.private && scope.kind !== "personal"}
-      current={() => roomFor(s.private) === source}
-      facts={() => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12)} />;
+    return meeting ? { meeting, current: () => roomFor(s.private) === source, facts: () => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12) } : undefined;
+  };
+  /** "Take notes" on the event that is open. */
+  const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
+    const use = notesUse(s, day);
+    return use && ((changed) => <TakeNotes {...use} changed={changed} shared={!s.private && scope.kind !== "personal"} />);
+  };
+  /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
+  const stripActs = (o: Occurrence) => {
+    const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
+    const s = offersNotes(o) && stored.find((e) => e.private === o.private && e.id === o.eventId), use = s ? notesUse(s, o.day) : undefined;
+    return use ? <StripNotes key={use.meeting.key} title={o.value.title} join={toJoin} {...use} /> : toJoin && <span class="card-acts">{toJoin}</span>;
   };
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   // Without it the form still says when someone on the event shares that they are busy then.
@@ -1695,8 +1724,7 @@ export function App() {
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
-                  <span class="grow" />
-                  {(v.link || v.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
+                  {stripActs(o)}
                 </div>
               </article>
             );
