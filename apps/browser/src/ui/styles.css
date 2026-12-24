@@ -728,7 +728,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 
 /* Pane chrome stays usable at the shell's 280px minimum. */
 .br-bar { min-width: 0; box-sizing: border-box; }
-.br-bar > .ib, .eng-chip { flex-shrink: 0; }
+.br-bar > .ib, .eng-chip, .pl-chip { flex-shrink: 0; }
 .engine-progress { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); min-width: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .engine-progress.banner { background: var(--fill); border-bottom: 1px solid var(--hair); }
 .engine-progress-detail { flex: 1; min-width: 0; overflow-wrap: anywhere; display: grid; gap: var(--sp-1); }

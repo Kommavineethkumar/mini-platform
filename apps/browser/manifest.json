@@ -4274,6 +4274,13 @@
       "default": false
     },
     {
+      "key": "labsPageLinks",
+      "type": "boolean",
+      "title": "Labs: What links to this page",
+      "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsNotices",
       "type": "boolean",
       "title": "Labs: Say no to cookie notices",

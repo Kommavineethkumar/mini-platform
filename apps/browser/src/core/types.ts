@@ -190,6 +190,8 @@ export interface Settings {
   labsDarkPages: boolean;
   /** Labs, Fill in your details (detailsGate.ts, details.ts): a form's name, address, phone and email fields filled in one press. Off by default. */
   labsDetails: boolean;
+  /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
+  labsPageLinks: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -235,6 +237,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsNotices: false,
   labsDarkPages: false,
   labsDetails: false,
+  labsPageLinks: false,
 };
 
 export const KV = {
