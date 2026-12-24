@@ -1479,12 +1479,35 @@ fn prune_queued(e: &mut Entry, now: i64, started: i64) -> Recorded {
     out
 }
 
-/// The entry's app is installed where it was set but turned off: its queued windows wait.
+/// The entry's app is installed where it was set but turned off, or the person took its schedule back: its queued windows wait.
 fn app_off(state: &S, e: &Entry) -> bool {
     match dispatch::known_context(state, &e.context) {
-        Ok(Some(ctx)) => matches!(apps::visible_app(state, &ctx, &e.app_id), Ok(Some(app)) if !app.enabled),
+        Ok(Some(ctx)) => matches!(apps::visible_app(state, &ctx, &e.app_id), Ok(Some(app)) if !app.enabled || taken_back(state, &app).is_some()),
         _ => false,
     }
+}
+
+/// The refusal when `app` asks for `schedule` and the person declined it or took it back. What it scheduled before does not
+/// run while that holds, and runs again once they allow it.
+fn taken_back(state: &HostState, app: &mini_contract::InstalledApp) -> Option<MiniError> {
+    app.manifest.declares("schedule")?;
+    dispatch::grant_constraints(state, app, "schedule").err().filter(|e| e.code == mini_contract::ErrorCode::CapabilityNotGranted)
+}
+
+/// A run that did not start because the schedule was taken back. It is said once in Activity, not at every due time, and it is
+/// not a failure of the app: nothing is counted towards a pause, so the routine is as it was when the person allows it again.
+fn note_taken_back(state: &S, e: &Entry, due: i64, why: &MiniError) {
+    let told = update(state, &e.key(), |cur| {
+        let told = cur.last_status.as_deref() == Some("denied") && cur.last_error.as_deref() == Some(why.message.as_str());
+        cur.last_status = Some("denied".into());
+        cur.last_error = Some(why.message.clone());
+        told
+    });
+    if !matches!(told, Ok(Some(false))) {
+        return;
+    }
+    let actor = Actor::App { app_id: e.app_id.clone() };
+    state.log(&actor, Some(&e.app_id), "schedule.run", Some(&e.action), format!("Scheduled run of {} did not start. {}", title_of(e), why.message), "denied", json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "error": why.message }), None, Some(&e.context));
 }
 
 /// A host event saying "Pause background work" changed (a pause that ends by Resume, or a new one).
@@ -1527,7 +1550,13 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
     // The app or the workspace may be gone: drop the schedule instead of running it elsewhere.
     let gone = match dispatch::known_context(state, &e.context) {
         Ok(Some(ctx)) => match apps::visible_app(state, &ctx, &e.app_id) {
-            Ok(Some(_)) => None,
+            Ok(Some(app)) => {
+                if let Some(why) = taken_back(state, &app) {
+                    note_taken_back(state, &e, due, &why);
+                    return;
+                }
+                None
+            }
             _ => Some("the app is no longer installed in this workspace"),
         },
         _ => Some("the workspace no longer exists"),
