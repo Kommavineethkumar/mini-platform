@@ -239,13 +239,13 @@ describe("a last day", () => {
     expect(text(".with-end")).toContain("Until Thursday 31 December, 7 days left. Done once between you so far.");
     await run("habits.tick.v1", { name: "Read", done: false }); await emit("storage.changed", { appId: "dev.mini.habits" }); expect(mine()?.sum).toEqual({ from: TODAY, days: 0 }); expect(text(".with-end")).not.toContain("Done");
     await press("Change last day"); await type("2027-01-10"); await press("Save last day"); expect(end()).toEqual({ from: TODAY, until: "2027-01-10" });
-    await press("Back"); expect(text(".habit-note")).toContain("with Asha, until 10 January 2027"); await press("Read, ");
+    await press("Back"); expect(text(".habit-note")).toContain("with Asha, until 10 January"); await press("Read, ");
     await press("Change last day"); await press("Remove last day"); expect(end()).toBeUndefined(); expect(mine()?.sum).toBeUndefined(); expect(names()).toContain("Set a last day");
   });
   it("says what it came to once it is over, never whose part was small, and goes on with one press", async () => {
     team.put("asha", "u:r1", { from: "2026-12-10", until: "2026-12-23" });
     await start({ sum: { from: "2026-12-10", days: 12 } });
-    expect(text(".with-end")).toContain("You kept it together until Wednesday 23 December. Done 12 times between you."); expect(document.body.textContent).not.toMatch(/missed|only|0 times/i);
+    expect(text(".with-end")).toContain("Done 12 times between you. You kept it together until Wednesday 23 December."); expect(document.body.textContent).not.toMatch(/missed|only|0 times/i);
     await press("Keep it going"); expect(end()).toBeUndefined(); expect(root.querySelector(".with-end")).toBeNull();
     await press("Undo"); expect(end()).toEqual({ from: "2026-12-10", until: "2026-12-23" });
     await press("Set a new last day"); expect(names()).not.toContain("Remove last day"); await type("2026-12-30"); await press("Save last day");

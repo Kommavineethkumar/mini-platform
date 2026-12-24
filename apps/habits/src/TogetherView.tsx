@@ -80,8 +80,10 @@ function Ending({ group, today, onEnd, onOn }: { group: Group; today: number; on
   const words = endWords(group, today), over = isOver(group, today);
   if (!words) return null;
   return (
-    <div class="with-end" data-over={over ? "" : undefined}>
-      <p class="with-who">{words.when}{words.came && <> <span class={over ? "num" : "num muted"}>{words.came}</span></>}</p>
+    <div class="with-end">
+      {over && words.came
+        ? <p class="with-who"><span class="t-title num">{words.came}</span> <span class="with-said">{words.when}</span></p>
+        : <p class="with-who">{words.when}{words.came && <> <span class="num muted">{words.came}</span></>}</p>}
       {onEnd && onOn && (over
         ? <span class="with-acts"><Button size="sm" kind="primary" onClick={onOn}>Keep it going</Button><Button size="sm" onClick={onEnd}>Set a new last day</Button></span>
         : <Button size="sm" onClick={onEnd}>Change last day</Button>)}
