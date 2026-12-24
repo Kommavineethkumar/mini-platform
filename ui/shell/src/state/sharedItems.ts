@@ -5,16 +5,16 @@
 // reaches the app, as `{ sharedItem: key }`: never other view params, which no app wrote for a stranger (state/openLink.ts).
 import { computed, signal } from "@preact/signals";
 import type { CollabScope, Context } from "@mini/types";
-import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type SharedShow } from "@mini/types/sharedItem";
+import { NO_SHARED_INFO, SHARED_PARAM, parseSharedKey, type SharedAsk, type SharedInfo, type ShownItem } from "@mini/types/sharedItem";
 import { appCollabMode, frameCollabScopes } from "./collabScope";
 import { CORE } from "./layout";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { appById, contexts, layout, openView } from "./store";
 
-interface Said extends SharedShow { appId: string; viewId: string; bound: Context | undefined }
+interface Said extends ShownItem { appId: string; viewId: string; bound: Context | undefined }
 
 /** What a view shows, and the team scope it works in. */
-export interface SharedView extends SharedShow { itemId: string; appId: string; viewId: string; scope: CollabScope }
+export interface SharedView extends ShownItem { itemId: string; appId: string; viewId: string; scope: CollabScope }
 
 const said = signal<ReadonlyMap<string, Said>>(new Map());
 
@@ -22,7 +22,7 @@ const said = signal<ReadonlyMap<string, Said>>(new Map());
 export function sharedSaid(itemId: string, item: Said | null): void {
   const cur = said.peek().get(itemId);
   if (!item) { sharedForgot(itemId); return; }
-  if (cur && cur.key === item.key && cur.title === item.title && cur.bound === item.bound && cur.viewId === item.viewId && cur.ownPresence === item.ownPresence) return;
+  if (cur && cur.key === item.key && cur.title === item.title && cur.discussion === item.discussion && cur.ownPresence === item.ownPresence && cur.bound === item.bound && cur.viewId === item.viewId) return;
   said.value = new Map(said.peek()).set(itemId, item);
 }
 
@@ -41,7 +41,7 @@ export const sharedViews = computed<ReadonlyMap<string, SharedView>>(() => {
   const tree = contexts.value;
   for (const [itemId, s] of said.value) {
     const scope = frameCollabScopes(s.appId, tree, s.bound, appCollabMode.value[s.appId])?.scope;
-    if (scope && scope.kind !== "personal") out.set(itemId, { itemId, appId: s.appId, viewId: s.viewId, key: s.key, title: s.title, scope, ...(s.ownPresence === undefined ? {} : { ownPresence: s.ownPresence }) });
+    if (scope && scope.kind !== "personal") out.set(itemId, { itemId, appId: s.appId, viewId: s.viewId, key: s.key, title: s.title, scope, ...(s.discussion === false ? { discussion: false as const } : {}), ...(s.ownPresence === undefined ? {} : { ownPresence: s.ownPresence }) });
   }
   return out;
 });

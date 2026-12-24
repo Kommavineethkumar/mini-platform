@@ -6,7 +6,7 @@ import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { Empty } from "@mini/kit";
 import { loadedEditorCore } from "../editorCoreLazy";
-import { renderMarkdown } from "../markdown";
+import { type RenderOptions, renderMarkdown } from "../markdown";
 import type { StainMark } from "../stainMarks";
 import { tickIn } from "../usePreviewLinks";
 import { Divider } from "./Divider";
@@ -50,8 +50,8 @@ function pressedIn(el: Element, x: number, y: number): ReturnType<typeof wordAt>
   return wordAt(node.textContent ?? "", offset, ahead.toString());
 }
 
-export function BesidePane({ name, view, beside, onLink, onFile, stain }: {
-  name: string; view: () => EditorView | null; beside: Beside; onLink: (href: string) => void; onFile: (href: string) => void; stain?: readonly StainMark[];
+export function BesidePane({ name, view, beside, onLink, onFile, stain, block }: {
+  name: string; view: () => EditorView | null; beside: Beside; onLink: (href: string) => void; onFile: (href: string) => void; stain?: readonly StainMark[]; block?: RenderOptions["block"];
 }) {
   const page = useRef<HTMLElement>(null);
   const [doc, setDoc] = useState<Text | undefined>(() => view()?.state.doc);
@@ -118,8 +118,8 @@ export function BesidePane({ name, view, beside, onLink, onFile, stain }: {
 
   const text = useMemo(() => doc?.toString() ?? "", [doc]);
   const body = useMemo(() => renderMarkdown(text, {
-    lines: true, onLink: (href) => link.current(href), onFile: (href) => file.current(href), onTick: (line, checked, box) => tick.current(line, checked, box), ...(stain ? { stain } : {}),
-  }), [text, stain]);
+    lines: true, onLink: (href) => link.current(href), onFile: (href) => file.current(href), onTick: (line, checked, box) => tick.current(line, checked, box), ...(stain ? { stain } : {}), ...(block ? { block } : {}),
+  }), [text, stain, block]);
 
   // The page has just been laid out again: back to the same place beside the text, and the line being written in sight.
   useLayoutEffect(() => {

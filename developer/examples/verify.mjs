@@ -45,9 +45,9 @@ rmSync(join(scratch, "packages"), { recursive: true, force: true });
 const donor = ["notes", "terminal", "editor"].map((n) => join(root, "apps", n, "node_modules")).find(existsSync);
 if (!donor) { console.error("No app with node_modules found to copy links from; run `pnpm install`."); process.exit(2); }
 
-function scaffold(name, id, title, overlay) {
+function scaffold(name, id, title, overlay, ...flags) {
   rmSync(join(scratch, "apps", name), { recursive: true, force: true });
-  const r = sh("node", [join(scratch, "tools/create-app.mjs"), name, "--id", id, "--title", title, "--publisher", "acme:Acme", "--dir", join(scratch, "apps")]);
+  const r = sh("node", [join(scratch, "tools/create-app.mjs"), name, "--id", id, "--title", title, "--publisher", "acme:Acme", "--dir", join(scratch, "apps"), ...flags]);
   check(r.status === 0, `scaffold ${name} with create-app`, r.stderr);
   const dir = join(scratch, "apps", name);
   if (overlay) { rmSync(join(dir, "src"), { recursive: true, force: true }); rmSync(join(dir, "test"), { recursive: true, force: true }); cpSync(overlay, dir, { recursive: true }); }
@@ -81,9 +81,10 @@ const apps = [
   ["hello", "dev.acme.hello", "Hello", null],
   ["water", "dev.acme.water", "Water", join(here, "water")],
   ["cap-tour", "dev.acme.cap-tour", "Capability Tour", join(here, "cap-tour")],
+  ["books", "dev.acme.books", "Books", null, "--start", "list"], // the template as it is written, with no edits
   ["hello-panel", "dev.acme.hello-panel", "Hello Panel", join(here, "hello-panel")],
 ];
-for (const [name, id, title, overlay] of apps) buildApp(name, scaffold(name, id, title, overlay));
+for (const [name, id, title, overlay, ...flags] of apps) buildApp(name, scaffold(name, id, title, overlay, ...flags));
 
 // ---------------------------------------------------------------- a real host
 rmSync(profile, { recursive: true, force: true });
@@ -114,6 +115,16 @@ try {
     const r = mini("app", "install", join(scratch, "packages", ".local", `${id}.minipkg`), "--yes");
     check(r.status === 0 && /Installed/.test(r.stdout), `${name}: mini app install`, r.stdout + r.stderr);
   }
+
+  // ---- the app `--start list` writes
+  const added = call("books.add.v1", { title: "The Dispossessed", note: "Ursula K. Le Guin" });
+  check(added.ok && added.out.item.title === "The Dispossessed", "books.add.v1 adds", added.text);
+  check(call("books.list.v1", { query: "le guin" }).out?.items?.length === 1, "books.list.v1 finds by the note");
+  check(call("books.widget.v1").out?.value === 1 && call("books.find.v1").out?.items?.[0]?.title === "The Dispossessed", "books: the widget and the launcher screen show it");
+  const taken = call("books.remove.v1", { id: added.out?.item?.id });
+  check(taken.ok && call("books.list.v1").out?.total === 0, "books.remove.v1 deletes", taken.text);
+  check(call("books.restore.v1", { item: taken.out?.item }).ok && call("books.list.v1").out?.total === 1, "books.restore.v1 puts it back");
+  check(/Give the item a title/.test(call("books.add.v1", { title: " " }).text), "books: a missing title is said in words");
 
   // ---- Quickstart app
   let r = call("hello.greet.v1", { name: "Ada" });

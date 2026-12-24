@@ -79,7 +79,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
     ...(needs > 0 || tab === "needs" ? [{ id: "needs" as const, label: "Needs you", icon: "bell", badge: needs }] : []),
     { id: "apps", label: "Apps", icon: "grid" },
     ...(capture ? [{ id: "capture" as const, label: "Capture", icon: "mic", badge: land.queue.filter((x) => x.state === "waiting").length }] : []),
-    ...(hand ? [{ id: "hand" as const, label: "Hand", icon: "cursor" }] : []),
+    ...(hand ? [{ id: "hand" as const, label: "Trackpad", icon: "cursor" }] : []),
   ];
   // A tab that has gone (its lab switched off) falls back to Controls.
   const shownTab: Tab = tabs.some((t) => t.id === tab) ? tab : "controls";
@@ -93,7 +93,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
           {desktopApp ? <><AppGlyph app={desktopApp} size={14} via={ctl.via} /><span>{desktopApp.name}</span></> : <span class="muted">{s.context.workspaceName ?? "Mini"}</span>}
         </span>
         {ctl.via !== "mini" && s.apps.length > 0 && actionProvided(s, REMINDER_SET) && (
-          <button type="button" class={`tb-btn icon${timing ? " on" : ""}`} aria-expanded={timing} aria-label="Set a timer" onClick={() => { pick("controls"); setTiming(!timing || shownTab !== "controls"); }}><Icon name="clock" size={15} /></button>
+          <button type="button" class={`tb-btn icon${timing ? " on" : ""}`} aria-expanded={timing} aria-label="Timers and reminders" onClick={() => { pick("controls"); setTiming(!timing || shownTab !== "controls"); }}><Icon name="clock" size={15} /></button>
         )}
         <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" onClick={toggleDnd}><Icon name="bell" size={15} /></button>
         {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" onClick={onPair}><Icon name="qr" size={15} /></button>}

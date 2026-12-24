@@ -29,6 +29,11 @@ describe("what a view shows", () => {
     expect(sharedViews.value.get("l")).not.toHaveProperty("ownPresence");
     sharedSaid("l", { ...board, ownPresence: true });
     expect(sharedViews.value.get("l")?.ownPresence).toBe(true);
+    // An app with a discussion of its own still says who is here; a later change of mind is heard.
+    sharedSaid("l", { ...board, discussion: false });
+    expect(sharedViews.value.get("l")).toMatchObject({ key: "launch", title: "Launch", discussion: false });
+    sharedSaid("l", board);
+    expect(sharedViews.value.get("l")).not.toHaveProperty("discussion");
     sharedForgot("l");
     expect(sharedViews.value.size).toBe(0);
   });
@@ -98,6 +103,8 @@ describe("the messages", () => {
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", params: { x: 1 } } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", ownPresence: true } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch", ownPresence: true } });
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", ownPresence: "yes" } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
+    expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: false } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: false } });
+    expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: "no" } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
     expect(read({ type: "shared.show", item: null })).toEqual({ type: "shared.show", item: null });
     for (const item of [undefined, "b1", { key: "", title: "x" }, { key: "b1" }]) expect(read({ type: "shared.show", item })).toBeNull();
     expect(read({ type: "shared.ask", act: "discuss" })).toEqual({ type: "shared.ask", act: "discuss" });

@@ -7,8 +7,10 @@ import type { AddInput } from "./bring/model";
 const notes = mini.typed<NotesActions>();
 
 export const api = {
-  /** `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. `limit`: more than the usual 200 (at most 500). */
+  /** `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. `limit`: more than the usual 200 (at most 2,000). */
   list: (kind?: NoteKind, limit?: number) => notes.call("notes.list.v1", { ...(kind ? { kind } : {}), ...(limit ? { limit } : {}) }).then((r) => r.notes),
+  /** How many notes there are; `undefined` where Mini cannot say. */
+  count: () => notes.call("notes.list.v1", { limit: 1, total: true }).then((r) => r.total),
   /** One note as it is stored now. Rejects when it is gone or in Trash. */
   get: (id: string, expectedWorkspace?: string) => notes.call("notes.get.v1", { id, expectedWorkspace }).then((r) => r.note),
   // endregion

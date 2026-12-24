@@ -511,6 +511,15 @@ const decision = (id: string, seq: number, text: string, at = Date.now(), over =
 const today = () => new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 describe("what was decided", () => {
+  it("names the agent that marked it for somebody, and keeps that through Undo", async () => {
+    const c = talk("launch", ["Ship on Friday"]);
+    note("launch", { conversation: c.id, decided: [decision("mcnv_11", 1, "Ship on Friday", Date.now(), { via: "Claude" })] });
+    await show(); await open();
+    expect(lines()).toEqual([`Decided: Ship on Friday Priya via Claude, ${today()}`]);
+    await choose(0, "Not decided any more");
+    toasts.value.at(-1)?.onAction?.(); await flush(10);
+    expect(entry()).toMatchObject({ decided: [{ id: "mcnv_11", by: "u_priya", via: "Claude" }] });
+  });
   it("is marked from a comment's menu, stands at the top for everyone, and leads back to the comment", async () => {
     talk("launch", ["When?", "Ship on Friday, @{user:u_me}.\nReally."]);
     await show(); await open();
@@ -658,6 +667,20 @@ describe("a task from a comment", () => {
     portal.noTasks = "lost";
     await click(button("Make task", sheet()));
     expect(must(sheet().querySelector('[role="alert"]')).textContent).toContain("may have been made");
+  });
+});
+
+describe("an item whose app has its own place to talk", () => {
+  it("offers no button, count, command to talk or hand-over, only the link, also where a discussion was started before", async () => {
+    talk("launch", ["Hi"]);
+    await show();
+    expect(button("Discuss Launch plan") ?? root.querySelector("button")).toBeTruthy();
+    expect(discussionPaletteCommands().length).toBeGreaterThan(0);
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key: "launch", title: "Launch plan", bound: team as never, discussion: false }); });
+    await flush();
+    expect(sharedInfoOf(view())).toEqual({ available: false, comments: 0, unread: 0, resolved: false });
+    expect(root.querySelector("button")).toBeNull();
+    expect(discussionPaletteCommands().map((c) => c.name)).toEqual(["discuss.copyLink"]);
   });
 });
 

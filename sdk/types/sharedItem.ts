@@ -17,8 +17,10 @@ export interface SharedItem {
   title: string;
 }
 
-/** What an app says of the item its view shows. */
-export interface SharedShow extends SharedItem {
+/** What an app says its view shows: the item, whether Mini offers its own discussion of it, and who draws who is there. */
+export interface ShownItem extends SharedItem {
+  /** `false` when the app has its own place to talk about the whole item: Mini then offers no discussion and no hand-over, which is one. */
+  discussion?: false;
   /**
    * The app draws who has this item open by itself, where the person sees it now. Mini then leaves its own faces out of the view's
    * header, so nobody is drawn twice. Say it only while those faces are in sight, and only when they are about this item.
@@ -31,7 +33,7 @@ export const SHARED_PARAM = "sharedItem";
 
 /** What the team has on the item this view shows. */
 export interface SharedInfo {
-  /** Mini can discuss and hand over this item: the view works in a team workspace or project, and shows an item. */
+  /** Mini can discuss and hand over this item: the view works in a team workspace or project, and shows an item it wants discussed there. */
   available: boolean;
   /** Messages in the item's discussion. */
   comments: number;
@@ -70,17 +72,22 @@ export function parseSharedItem(raw: unknown): SharedItem | null {
   return title ? { key, title } : null;
 }
 
-/** `shared.show` from an app: the item, and whether the app draws its own faces when it said so. Any other field is dropped. */
-export function parseSharedShow(raw: unknown): SharedShow | null {
-  const item = parseSharedItem(raw), own = item && (raw as { ownPresence?: unknown }).ownPresence;
-  return item && { ...item, ...(typeof own === "boolean" ? { ownPresence: own } : {}) };
-}
-
 /** The most a few words about a change may hold, in characters; more is cut. */
 export const DID_MAX = 60;
 /** What an app or a teammate says a person did to an item ("added 3 tasks"): one short line without its full stop. Undefined when nothing is left of it. */
 export const parseDid = (raw: unknown): string | undefined =>
   parseSharedItem({ key: "n", title: raw })?.title.slice(0, DID_MAX).replace(/[\ud800-\udbff]$/, "").replace(/[\s.,;:!]+$/, "") || undefined;
+
+/**
+ * What an app said its view shows (`shared.show`), or null when its key or title is not usable. Only an exact `false` turns the
+ * discussion off, and only a boolean says who draws the faces. Any other field is dropped.
+ */
+export function parseShownItem(raw: unknown): ShownItem | null {
+  const item = parseSharedItem(raw);
+  if (!item) return null;
+  const { discussion, ownPresence } = raw as { discussion?: unknown; ownPresence?: unknown };
+  return { ...item, ...(discussion === false ? { discussion } : {}), ...(typeof ownPresence === "boolean" ? { ownPresence } : {}) };
+}
 
 /** The key in view params Mini opened the app with, or null when they are not exactly that. */
 export function sharedKeyOf(params: unknown): string | null {

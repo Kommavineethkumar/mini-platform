@@ -43,6 +43,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .col-body { min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-2) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-15); }
 .col-cards { flex: none; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
 /* A full column scrolls: the edge that hides more cards fades, so no card is cut through its words. */
+.col-gap { flex: none; }
 .col-body[data-more-up] { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5)); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5)); }
 .col-body[data-more-down] { -webkit-mask-image: linear-gradient(to top, transparent, var(--ink) var(--sp-5)); mask-image: linear-gradient(to top, transparent, var(--ink) var(--sp-5)); }
 .col-body[data-more-up][data-more-down] { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5), var(--ink) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5), var(--ink) calc(100% - var(--sp-5)), transparent); }
@@ -132,9 +133,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv > label, .kv > .k { color: var(--muted); }
 .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
-.kv .due-row { display: flex; gap: var(--sp-15); align-items: center; }
+.kv .due-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
 /* The date takes the room its row has, like every other field; what sits beside it (Clear, Today, Open) keeps its own width. */
-.kv .due-row > :first-child { flex: 1; min-width: 0; }
+.kv .due-row > :first-child { flex: 1 1 9.5em; min-width: 0; }
 .kv .due-row > :not(:first-child) { flex: none; }
 /* "Plan time" (PlanTime.tsx): when the task is planned, under its due date, and the small panel that offers open times. */
 .kv > .plan-line { grid-column: 2; min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
@@ -317,6 +318,10 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (max-width: 480px) { .tb-head-done { display: none; } }
 .tb-pointer { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
 .task-wrap { position: relative; flex: none; }
+/* Where a task came from, as the sender's icon in the corner. It makes way for the button that shows there under the pointer. */
+.t-from { position: absolute; top: 11px; right: 11px; display: inline-flex; color: var(--muted); opacity: .85; transition: opacity 120ms ease; }
+.task-wrap:hover .t-from, .task-wrap:focus-within .t-from, .task-wrap.can-pick[data-picking] .t-from { opacity: 0; }
+@media (hover: none) { .t-from { right: 36px; } .task-wrap:has(.t-from) .t-title { padding-right: var(--sp-12); } }
 .task-wrap.dragging .t-run { visibility: hidden; }
 /* Only the title's first line steps aside for the corner's buttons; the lines under it use the card's whole width. */
 .task-wrap .t-title::before { content: ""; float: right; width: 22px; height: 1.35em; }
@@ -358,6 +363,19 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (hover: none) { .tb-find-key { display: none; } }
 .tb-find input[type="search"]::-webkit-search-cancel-button { display: none; }
 .tb-count { font-size: var(--fs-sm); white-space: nowrap; }
+/* The board's samples: what they are, and "Set up a project" (ProjectSetup.tsx). */
+.tb-samples { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); padding: var(--sp-25) var(--sp-4) 0; color: var(--muted); font-size: var(--fs-sm); }
+.ps { display: flex; flex-direction: column; gap: var(--sp-35); }
+.ps-plan { padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.ps-plan h3 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.ps-plan ul { margin: 0; padding: 0; list-style: none; }
+.ps-plan li { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-body); }
+.ps-plan .col-dot { align-self: center; }
+.ps-plan .col-dot[data-column="doing"] { --hue: var(--progress); }
+.ps-plan .col-dot[data-column="done"] { --hue: var(--ok); }
+.ps-title { flex: 1; min-width: 0; }
+.ps-when { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.ps-plan p { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); }
 .tb-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) 0; color: var(--muted); font-size: var(--fs-sm); }
 /* While the filters are open their button stays pressed in, so what opened the row below is plain. */
 .tb-bar > .btn[aria-expanded="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
@@ -386,6 +404,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tv { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); }
 .tv th { position: sticky; top: 0; z-index: 1; background: var(--ground); text-align: left; height: 32px; padding: 0 var(--sp-25); border-bottom: 1px solid var(--hair); white-space: nowrap; }
 .tv td { padding: var(--sp-15) var(--sp-25); height: 38px; border-bottom: 1px solid var(--hair); vertical-align: middle; min-width: 0; }
+.tv .tv-gap td { padding: 0; border: 0; }
 .tv tr:last-child td { border-bottom-color: transparent; }
 .tv tr.sel td { background: var(--c-row-sel-c, var(--sel)); }
 .tv tbody tr:not(.sel):hover td { background: var(--c-row-hov-c, var(--hover)); }
@@ -491,9 +510,16 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .work > .lbl { margin: 0; }
 .work-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .work-list li, .work-undo, .work-thing { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
-.work-list svg, .work-thing svg { flex: none; color: var(--muted); }
+.work-tile { flex: none; display: grid; place-items: center; width: var(--sp-6); height: var(--sp-6); border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); }
+.work-mine, .work-seen { display: flex; align-items: center; gap: var(--sp-1); }
+.work-mine { flex: none; font-size: var(--fs-sm); white-space: nowrap; }
+.work-mine svg, .work-seen svg { flex: none; }
 .work-undo:empty { display: none; }
 .work-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* One line for each thing: the title gives way last, and the whole of it is in its tooltip. */
+.work-list .work-t, .work-thing .work-t { display: flex; align-items: baseline; gap: var(--sp-15); white-space: nowrap; }
+.work-list .work-t > *, .work-thing .work-t > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.work-meta { flex-shrink: 3; color: var(--muted); font-size: var(--fs-sm); }
 .work-add { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .work-thing { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
 .work-hint { margin: 0; font-size: var(--fs-sm); }

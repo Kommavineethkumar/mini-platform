@@ -3,6 +3,7 @@
 // asks and draws. Both answers come from other apps, so nothing in them is trusted to have its shape.
 import { BLOCK_MAX, BLOCK_MIN } from "./moreTime";
 import { lineOf, runsInto, untilMinutes, type DayEvent } from "./nextEvent";
+import { todosOf, type TodoRef } from "./noteTodos";
 
 export const BLOCKS_ACTION = "schedule.blocks.list.v1";
 export const TODAY_ACTION = "teamboard.today.list.v1";
@@ -20,6 +21,8 @@ export interface PlannedItem {
   key: string;
   title: string;
   taskId?: string;
+  /** The to-dos in Notes a time block was set aside for. */
+  todos?: TodoRef[];
   /** The minutes the board has for it. */
   minutes?: number;
   start?: number;
@@ -50,12 +53,12 @@ export function blocksOf(answer: unknown): TimeBlock[] {
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
   return list.slice(0, READ_MAX).flatMap((x): TimeBlock[] => {
-    const o = rec(x), name = title(o?.title), id = text(o?.id), start = o?.start, end = o?.end, taskId = taskIdOf(o?.taskId);
+    const o = rec(x), name = title(o?.title), id = text(o?.id), start = o?.start, end = o?.end, taskId = taskIdOf(o?.taskId), todos = todosOf(o?.todos);
     if (!id || !name || typeof start !== "number" || typeof end !== "number" || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return [];
     const key = `block:${id}:${start}`;
     if (seen.has(key)) return [];
     seen.add(key);
-    return [{ key, title: name, start, end, ...(taskId ? { taskId } : {}) }];
+    return [{ key, title: name, start, end, ...(taskId ? { taskId } : todos.length ? { todos } : {}) }];
   }).sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
@@ -92,8 +95,8 @@ export function planOf(blocks: readonly TimeBlock[], picks: { open: readonly Pla
   ];
   const ids = new Set<string>(), names = new Set<string>(), plain = new Set<string>();
   const once = items.filter((t) => {
-    const name = sameName(t.title);
-    // The same title twice is two things only when both are tasks of their own.
+    // The same title twice is two things only when both are tasks of their own, or blocks for to-dos ("3 quick things").
+    const name = t.todos ? t.key : sameName(t.title);
     if (t.taskId ? ids.has(t.taskId) || plain.has(name) : names.has(name)) return false;
     if (t.taskId) ids.add(t.taskId); else plain.add(name);
     names.add(name);

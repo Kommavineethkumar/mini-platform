@@ -99,7 +99,7 @@ it("says an import once per step, not once per login", async () => {
   let finish: () => void = () => {};
   mock.create.mockImplementationOnce(async () => ({ id: "a" })).mockImplementationOnce(() => new Promise((ok) => { finish = () => ok({ id: "b" }); }));
   await start();
-  await press(button("Import from another tool"));
+  await press(button("Bring in passwords from a browser"));
   const line = () => host.querySelector('.transfer-card > .sr-only[role="status"]')?.textContent;
   expect(line()).toBe("");
   const input = must(host.querySelector<HTMLInputElement>('input[type="file"]'));

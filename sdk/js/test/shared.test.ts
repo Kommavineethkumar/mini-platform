@@ -1,6 +1,6 @@
 // Shared items (`mini.shared`, CONTRACT § 5 "Shared items").
 import { describe, expect, it, vi } from "vitest";
-import { DID_MAX, SHARED_KEY_MAX, SHARED_TITLE_MAX, parseSharedInfo, parseSharedItem, parseSharedKey, sharedKeyOf } from "@mini/types/sharedItem";
+import { DID_MAX, SHARED_KEY_MAX, SHARED_TITLE_MAX, parseSharedInfo, parseSharedItem, parseSharedKey, parseShownItem, sharedKeyOf } from "@mini/types/sharedItem";
 import { readyMini, tick } from "./harness";
 
 const shows = (fromApp: { type?: string; item?: unknown }[]) => fromApp.filter((m) => m.type === "shared.show").map((m) => m.item);
@@ -14,6 +14,13 @@ describe("the checks (shared with the shell)", () => {
     expect(parseSharedItem({ key: "b1", title: "  Launch\n plan\u202e ", params: { path: "/etc" } })).toEqual({ key: "b1", title: "Launch plan" });
     expect(parseSharedItem({ key: "b1", title: "é".repeat(400) })?.title).toHaveLength(SHARED_TITLE_MAX);
     for (const bad of [null, "b1", { key: "b1" }, { key: "b1", title: " \n " }, { title: "x" }]) expect(parseSharedItem(bad)).toBeNull();
+  });
+  it("lets the app say it has its own discussion, with an exact false, and never takes that from a teammate's item", () => {
+    const item = { key: "b1", title: "Launch" };
+    expect(parseShownItem({ ...item, discussion: false, params: 1 })).toEqual({ ...item, discussion: false });
+    for (const discussion of [true, undefined, null, 0, "false"]) expect(parseShownItem({ ...item, discussion })).toEqual(item);
+    expect(parseShownItem({ key: "b1", discussion: false })).toBeNull();
+    expect(parseSharedItem({ ...item, discussion: false })).toEqual(item);
   });
   it("reads the key only from params that hold nothing else", () => {
     expect(sharedKeyOf({ sharedItem: "b1" })).toBe("b1");
@@ -46,6 +53,16 @@ describe("mini.shared over the bridge", () => {
     mini.shared.show({ key: "b1", title: "Launch", ownPresence: "yes" } as never);
     await tick(5);
     expect(shows(shell.fromApp)).toEqual([{ key: "b1", title: "Launch", ownPresence: true }, { key: "b1", title: "Launch" }]);
+  });
+
+  it("says again when only the discussion changed", async () => {
+    const { mini, shell } = await readyMini();
+    const item = { key: "b1", title: "Launch" };
+    mini.shared.show({ ...item, discussion: false });
+    mini.shared.show({ ...item, discussion: false });
+    mini.shared.show(item);
+    await tick(5);
+    expect(shows(shell.fromApp)).toEqual([{ ...item, discussion: false }, item]);
   });
 
   it("an item it cannot name is none, with a warning", async () => {

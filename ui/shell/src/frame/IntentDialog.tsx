@@ -146,7 +146,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
               onMouseDown={(e) => e.preventDefault()} onClick={(e) => press(h, e)}>
               <HandlerIcon h={h} />
               <span class="ic-text"><span class="ic-app">{h.appName}</span><span class="ic-does">{h.title}</span></span>
-              {h.id === ask.last && ask.handlers.length > 1 && <span class="ic-last">Used last</span>}
+              {h.first ? <span class="ic-last">{h.first}</span> : h.id === ask.last && ask.handlers.length > 1 && <span class="ic-last">Used last</span>}
               {picked ? <span class={`ic-pick${picked.includes(h.id) ? " on" : ""}`} aria-hidden="true">{picked.includes(h.id) && <Icon name="check" size={12} />}</span>
                 : i < 9 && <span class="ic-key"><Kbd>{`${mod}${i + 1}`}</Kbd></span>}
             </button>,
@@ -160,7 +160,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
           {canPick && <Button size="sm" kind="ghost" pressed={!!picked} title={`Send it to up to ${MOST_PLACES} apps at once`} onClick={() => { setPicked(picked ? null : []); find.current?.focus(); }}>Pick several</Button>}
           <span class="ic-count" role="status">{picked && full ? `${MOST_PLACES} is the most` : ""}</span>
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
-          <Button size="sm" kind="primary" disabled={picked ? !places.length : !cur} onClick={go}>{places.length > 1 ? `Send to ${places.length}` : intentPress(ask.intent)}</Button>
+          <Button size="sm" kind="primary" disabled={picked ? !places.length : !cur} onClick={go}>{places.length > 1 ? `Send to ${places.length}` : intentPress(ask.intent, (picked ? places[0] : cur)?.kind)}</Button>
         </div>
       </div>
     </Dialog>

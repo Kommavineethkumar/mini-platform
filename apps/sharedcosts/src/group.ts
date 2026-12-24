@@ -32,8 +32,13 @@ export interface Cost {
   /** For a cost in another currency than the group's: which, and the rate the person typed. */
   other?: { currency: string; rate: string; flipped?: true };
   note?: string;
+  /** It comes every month, on this day of it (monthly.ts). */
+  monthly?: number;
   /** Who wrote it down, in a group a team shares. */
   by?: Teammate;
+  /** In a group a team shares: a teammate asked to check it, by their id there, with what they said. A change to the cost answers it and
+   *  takes it away. `kept` is who said instead that the cost is right as it is. */
+  question?: { by: string; text?: string; kept?: string };
   /** My share as it was written into Spending, in the group's currency (spending.ts). */
   spent?: { amount: number; date: string; what: string };
 }
@@ -80,14 +85,17 @@ export interface Sums {
   entries: number; costs: number; total: number; mine: number; payments: number;
   /** Payments to me that I have not confirmed, in a group a team shares. */
   unsure: number;
+  /** Costs of mine that a teammate asks to check. */
+  asked: number;
 }
-export const NO_SUMS: Sums = { entries: 0, costs: 0, total: 0, mine: 0, payments: 0, unsure: 0 };
+export const NO_SUMS: Sums = { entries: 0, costs: 0, total: 0, mine: 0, payments: 0, unsure: 0, asked: 0 };
 
 export const GROUP_NAME_MAX = 60;
 export const NAME_MAX = 40;
 export const PEOPLE_MAX = 30;
 export const WHAT_MAX = 120;
 export const NOTE_MAX = 500;
+export const QUESTION_MAX = 200;
 /** The most entries a group holds: far more than a flat share writes in ten years, and its sums stay exact. */
 export const ENTRIES_MAX = 5000;
 export const ME = "Me";
@@ -121,7 +129,7 @@ export function readGroup(v: unknown): Group | null {
   return {
     id: text(v.id), name: text(v.name), currency: v.currency, people, months: [...new Set(list(v.months).filter(isMonth))].sort(),
     ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}),
-    sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments), unsure: count(sums.unsure) },
+    sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments), unsure: count(sums.unsure), asked: count(sums.asked) },
     ...(team ? { team } : {}),
   };
 }
@@ -143,6 +151,12 @@ function readShares(v: unknown, people: readonly Person[]): Share[] | null {
 
 export const readSpent = (s: unknown): Cost["spent"] | null => (isObj(s) && isAmount(s.amount) && isDay(s.date) ? { amount: s.amount, date: s.date, what: text(s.what) } : null);
 
+function readQuestion(q: unknown): Cost["question"] | null {
+  if (!isObj(q) || !text(q.by)) return null;
+  const said = oneLine(text(q.text)).slice(0, QUESTION_MAX).trim();
+  return { by: text(q.by), ...(said ? { text: said } : {}), ...(text(q.kept) ? { kept: text(q.kept) } : {}) };
+}
+
 /** A rate given as a number may have three decimals. Typed like that it could be thousands, so it is written with a zero more. */
 const clear = (rate: string): string => (/^[1-9]\d{0,2}\.\d{3}$/.test(rate) ? `${rate}0` : rate);
 
@@ -158,12 +172,12 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
   const paid = readShares(v.paid, people), of = readShares(v.of, people);
   const split = SPLITS.find((s) => s === v.split);
   if (!paid || !of || !split || !text(v.what)) return null;
-  const o = v.other, spent = readSpent(v.spent);
+  const o = v.other, spent = readSpent(v.spent), question = readQuestion(v.question);
   if (o !== undefined && !(isObj(o) && isCurrency(o.currency) && /^\d+(\.\d+)?$/.test(text(o.rate)) && /[1-9]/.test(text(o.rate)))) return null;
   return {
     ...base, what: text(v.what), paid, split, of,
     ...(isObj(o) ? { other: { currency: text(o.currency), rate: clear(text(o.rate)), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
-    ...(spent ? { spent } : {}),
+    ...(count(v.monthly) >= 1 && count(v.monthly) <= 31 ? { monthly: count(v.monthly) } : {}), ...(question ? { question } : {}), ...(spent ? { spent } : {}),
   };
 }
 
@@ -227,7 +241,7 @@ export const balancesOf = (group: Pick<Group, "people" | "currency">, entries: r
 
 export function sumsOf(group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): Sums {
   const { balances, total, costs } = tally(group, entries);
-  return { entries: entries.length, costs, total, mine: balances[group.people.findIndex((p) => p.me)] ?? 0, payments: settle(balances).length, unsure: toConfirm(group.people, entries) };
+  return { entries: entries.length, costs, total, mine: balances[group.people.findIndex((p) => p.me)] ?? 0, payments: settle(balances).length, unsure: toConfirm(group.people, entries), asked: toCheck(group.people, entries) };
 }
 
 /** Whether whoever got a payment has said so. Null where nobody can: they are not a teammate anyone knows of. */
@@ -238,6 +252,14 @@ export function confirmed(p: Payment, people: readonly Person[]): boolean | null
 const toConfirm = (people: readonly Person[], entries: readonly Entry[]): number => {
   const me = people.find((p) => p.me);
   return me ? entries.filter((e) => isPayment(e) && e.to === me.id && confirmed(e, people) === false).length : 0;
+};
+
+/** Whether a question about a cost is for this person to answer: they wrote it down or paid it, and someone else asked. */
+export const forMe = (c: Cost, me: Person | undefined): boolean =>
+  !!me?.user && !!c.question && c.question.by !== me.user && (c.by?.id === me.user || c.paid.some(([id]) => id === me.id));
+const toCheck = (people: readonly Person[], entries: readonly Entry[]): number => {
+  const me = people.find((p) => p.me);
+  return entries.filter((e) => !isPayment(e) && !e.question?.kept && forMe(e, me)).length;
 };
 
 // ------------------------------------------------------------------ names
