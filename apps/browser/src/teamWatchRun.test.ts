@@ -339,6 +339,16 @@ describe("the pages a team watches", () => {
     expect(state(p)?.changes?.[0]?.now).toBe(SHUT);
   });
 
+  it("waits with its notice until the person's quiet hours end", async () => {
+    const day = new Date(START), night = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 0).getTime(), s = site(), a = computer(asha, p, s);
+    at(night); await a.round();
+    s.text = "The tide tables of the new year are out.";
+    at(night + 2 * 60 * MIN); await a.round();
+    expect([state(p)?.changes?.length, a.notices]).toEqual([1, []]);
+    at(night + 9 * 60 * MIN); await a.round();
+    expect(a.notices).toHaveLength(1);
+  });
+
   it("tells of a page that changes at every look only now and then", async () => {
     const s = site(), a = computer(asha, p, s), said = [OPEN, SHUT, DONE, KEEPER];
     for (let i = 0; i < 12; i++) { s.text = said[i % 4] as string; await a.round(); later(HOUR); }

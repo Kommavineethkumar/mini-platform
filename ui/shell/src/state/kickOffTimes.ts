@@ -10,7 +10,7 @@ import { hour12 } from "./firstDayTimes";
 export type { Goer };
 export interface CrewSlot extends Span { label: string; /** Whose usual hours it is outside of. */ off?: string }
 
-export function crewTimes(o: { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; me: Goer; them: readonly Goer[]; now: number; minutes: number }): { slots: CrewSlot[]; goes: string } {
+export function crewTimes(o: { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; /** The busy times could not be read: it says so. */ missing?: boolean; me: Goer; them: readonly Goer[]; now: number; minutes: number }): { slots: CrewSlot[]; goes: string } {
   const { times, goes } = timesOf(o);
   return { goes, slots: times.map(({ off, ...s }) => ({ ...s, label: slotLabel(s, o.now, hour12()), ...(off.length && { off: `Early or late for ${names(off)}` }) })) };
 }
