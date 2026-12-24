@@ -103,6 +103,8 @@ export function asModels(v: unknown): ModelInfo[] {
       providerKind: typeof m.kind === "string" ? m.kind : undefined,
       contextWindow: typeof m.contextWindow === "number" ? m.contextWindow : undefined,
       default: m.default === true,
+      ...(m.local === true ? { local: true } : {}),
+      ...(m.gateway === true ? { gateway: true } : {}),
     }));
 }
 

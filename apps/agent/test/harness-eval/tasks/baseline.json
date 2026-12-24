@@ -8,6 +8,7 @@
     "get ready for a meeting": { "passed": true, "modelCalls": 5, "toolCalls": 4, "usd": 0.041 },
     "next steps after a meeting": { "passed": true, "modelCalls": 5, "toolCalls": 4, "usd": 0.039 },
     "write it down, then correct it": { "passed": true, "modelCalls": 6, "toolCalls": 4, "usd": 0.0444 },
+    "a review from several apps": { "passed": true, "modelCalls": 10, "toolCalls": 9, "usd": 0.0762 },
     "sort a receipt": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0326 },
     "add up spending": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0316 },
     "what is left this month": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0275 },

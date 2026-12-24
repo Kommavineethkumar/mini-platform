@@ -108,3 +108,19 @@ it("saves everyone as a file", async () => {
   expect(went).toHaveBeenCalledOnce();
   made.mockRestore(); went.mockRestore();
 });
+
+it("offers to try again when the recent changes cannot be read, and gives the keyboard to the list", async () => {
+  await mount(App, [person("Zoe Park"), person("Ben Okafor")]);
+  await press(/^ZPZoe Park/);
+  root.querySelector<HTMLElement>('main [aria-haspopup="menu"][aria-label="More"]')?.click(); await flush();
+  await press("Remove from People");
+  store.fail.set("people.changes.v1", { message: "Mini was busy." });
+  await press("More");
+  await press("Recent changes…");
+  expect(says()).toContain("Mini was busy.");
+  store.fail.clear();
+  await press("Try again");
+  expect(says()).not.toContain("Mini was busy.");
+  expect(maybe("Try again")).toBeUndefined();
+  expect(document.activeElement).toBe(button("Undo: Removed 1"));
+});

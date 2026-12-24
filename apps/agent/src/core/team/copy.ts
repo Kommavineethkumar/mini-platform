@@ -78,14 +78,21 @@ export function fetchCopy(open: OpenRoom, name: string, scopeKey: string, chat: 
 
 /** Take every entry out of a room, whatever it holds. True once Mini confirmed it, or when there was nothing in it. */
 export async function clearRoom(open: OpenRoom, name: string, scopeKey: string): Promise<boolean> {
-  return withRoom((room) => open(room, () => null), name, scopeKey, async (room) => {
-    if (!await settle(room, () => room.status === "live", 5000) || room.readOnly) return false;
-    const ids = room.entries().map((e) => e.id);
-    for (let from = 0; from < ids.length; from += 40) {
-      const part = ids.slice(from, from + 40), stored = new Set<number>();
-      await room.batch(part.map((id) => ({ op: "del" as const, id })), { onApplied: (index) => stored.add(index) });
-      if (stored.size !== part.length) return false;
-    }
-    return true;
-  });
+  for (let tries = 0; tries < 2; tries++) {
+    const cleared = await withRoom((room) => open(room, () => null), name, scopeKey, async (room) => {
+      // Opened while the link was down, a room says it is live before it was read again, and looks empty until then.
+      const read = room.status === "live";
+      if (!await settle(room, () => room.status === "live", 5000) || room.readOnly) return false;
+      if (!read) return undefined;
+      const ids = room.entries().map((e) => e.id);
+      for (let from = 0; from < ids.length; from += 40) {
+        const part = ids.slice(from, from + 40), stored = new Set<number>();
+        await room.batch(part.map((id) => ({ op: "del" as const, id })), { onApplied: (index) => stored.add(index) });
+        if (stored.size !== part.length) return false;
+      }
+      return true;
+    });
+    if (cleared !== undefined) return cleared;
+  }
+  return false;
 }

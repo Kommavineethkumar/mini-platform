@@ -76,6 +76,20 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   In a note other people can open, a PDF is named by its title and page, never its path, and what an app keeps for the person
   alone with no page or PDF behind it (Agent memory) is not offered. The same quote can start a note, or go into one the person
   picks, from a row opened in the sources list.
+* **Find support for this** (`apps/notes/src/support/`), in More while words are chosen or the caret is in a sentence, beside
+  Reword in the bar at chosen words, or Ctrl- or Cmd-Shift-6, lists passages the person already has that say something close to that
+  sentence, the closest first: from their PDFs, the pages they highlighted, Read later and saved articles, and their other notes. The
+  panel does not say that a passage backs the sentence; the person judges. A press opens the passage at its place. "Add under the
+  sentence" writes the quote and its source line right after the paragraph, under what was added there before, with Undo; another note
+  is named by a link to it. The sentence is followed while the note is written on.
+  **No model.** `@mini/sdk/passages` takes the words of the sentence that say something (small words go by its language, numbers and
+  names weigh more) and finds them in their other everyday forms. A passage counts by how much of the sentence it says, and how close
+  together; it needs two of the words and about a third of their weight. The words stand in the panel's search field, to change.
+  **From what is kept.** The Reader answers from the text "Find in all PDFs" kept (`reader.passages.find.v1`, a part every half
+  second) and says how many PDFs that is; it opens no file. The `kept.items` apps are asked for two of the words at a time, since they
+  find a thing only when every word is in it, so a passage without two of the four weightiest words is missed there. An app that is
+  slow or refuses is named. In a note other people can open, a PDF is named by its title and page, and what an app keeps for the
+  person alone is never listed.
 * **Ask about these**, in Sources in this note and under ticked rows of Your sources, opens the Agent beside the note with exactly those
   sources attached and the question left to the person. "Put in the note" under the answer brings it back as text with a source line for
   each place, where the person was writing (`apps/notes/src/askset/`; cross-app-flow.md, "Ask about these sources").
