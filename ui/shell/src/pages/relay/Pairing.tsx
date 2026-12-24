@@ -34,7 +34,7 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
   });
   const at = Math.max(now, Date.now());
   const visible = enabled && pair && pair.expiresAt > at;
-  return <SettingGroup id="relay-pair" title="Pair another device" sub="Make a link and open it on the other device. Share it only with a device you trust.">
+  return <SettingGroup id="relay-pair" title="Connect another device" sub="Make a link and open it on the other device. Share it only with a device you trust.">
     {/* The link first: making it is what the card is for. What the device may do is said here, and changed under the line below. */}
     <Setting id="relay-pair-link" title="Pairing link"
       sub={!enabled ? "Turn on remote access first." : visible ? "Scan the code, or open the link, on the other device." : `Works once, for five minutes. ${scope === "full" ? "The device can do everything you can do in this Mini." : "The device can look, but not change settings or run actions."}`}

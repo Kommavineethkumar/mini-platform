@@ -148,8 +148,8 @@ export function sameWork(items: readonly InboxItem[], key: string): InboxItem[] 
 /** What the badge counts: pieces of work with something unread, so three mentions in one thread count once. */
 export const unreadCount = (items: readonly InboxItem[]): number => new Set(items.filter((it) => it.note.readAt === null).map(workKey)).size;
 
-/** "Inbox", "Inbox, 3 unread" — the button's accessible name. */
-export const inboxLabel = (unread: number): string => (unread > 0 ? `Inbox, ${unread} unread` : "Inbox");
+/** "Inbox", "Inbox, 3 unread" — the button's accessible name; "3 waiting on you" where the bell counts only that. */
+export const inboxLabel = (unread: number, waiting = false): string => (unread > 0 ? `Inbox, ${unread} ${waiting ? "waiting on you" : "unread"}` : "Inbox");
 
 /** The count shown on the badge: `99+` past 99, nothing at 0. */
 export const badgeText = (unread: number): string => (unread <= 0 ? "" : unread > 99 ? "99+" : String(unread));
@@ -245,6 +245,12 @@ export function group(tree: ContextsTree | null, items: readonly InboxItem[], no
     ...(fresh.length ? [{ id: "new" as const, label: "New", items: fresh }] : []),
     ...(earlier.length ? [{ id: "earlier" as const, label: "Earlier", items: earlier }] : []),
   ];
+}
+
+/** What is under "Waiting on you" of these, with everything else about the same work. */
+export function waiting(items: readonly InboxItem[], words?: NoteWords): InboxItem[] {
+  const keys = new Set(group(null, items, 0, words).filter((g) => g.id === "yours").flatMap((g) => g.items).flatMap((v) => v.keys));
+  return items.filter((i) => keys.has(i.key));
 }
 
 /** The rows in the order they are drawn (what arrow keys walk). */

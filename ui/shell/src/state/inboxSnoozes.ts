@@ -1,13 +1,13 @@
 // What this person snoozed in the inbox: kept in the core settings (inboxKept.ts; inboxSnoozeLogic.ts has the rules), and the
 // clock that brings a row back at its time.
 import { effect, signal } from "@preact/signals";
-import { keptList } from "./inboxKept";
+import { keptSetting } from "./inboxKept";
 import { SNOOZES_KEY, nextDue, parseSnoozes, snoozeKey, snoozeOf, untilWords, withSnooze, withoutSnooze } from "./inboxSnoozeLogic";
 import type { InboxItem } from "./inboxLogic";
 import { toast } from "./store";
 
-const kept = keptList(SNOOZES_KEY, parseSnoozes, "Could not change what is snoozed. ");
-export const snoozes = kept.list;
+const kept = keptSetting(SNOOZES_KEY, parseSnoozes, "Could not change what is snoozed. ");
+export const snoozes = kept.now;
 /** The time the list is judged by. It moves when a snooze is due, not with every tick of a clock. */
 export const snoozeNow = signal(Date.now());
 
