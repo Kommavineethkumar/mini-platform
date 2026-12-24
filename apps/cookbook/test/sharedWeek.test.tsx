@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { eaterKey } from "../src/notEaten";
-import { bringKey, cookKey, dinnerKey, dishKey, eatKey, shoppedKey } from "../src/dinners";
+import { bringKey, cookKey, dinnerKey, dishKey, eatKey, haveKey, leftKey, shoppedKey } from "../src/dinners";
 import { teamDishKey, wishKey } from "../src/teamDishes";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
@@ -233,6 +233,72 @@ describe("when it is ready", () => {
     team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Save");
     expect((find("About") as HTMLInputElement).value).toBe("20:00"); expect(meals()[0]).toMatch(/7:00\sPM/);
     team.state.refuse = undefined; h.did.mockClear(); await press("Save"); expect(h.did.mock.calls).toEqual([["said when a dinner is ready"]]);
+  });
+});
+
+describe("guests at a shared dinner", () => {
+  const row = (): string => document.querySelector('[data-meal="a1"]')?.textContent ?? "";
+  it("are counted for everyone, with who brings them in too, and say when it is for fewer", async () => {
+    await dinner("a1", "Dal", { serves: 3 }, dal); await put(cookKey("a1", "asha"), { name: "Asha" }); await open();
+    await press("More for Dal"); await press("Bring guests");
+    expect(text()).toContain("Everyone here sees how many come, not who."); expect(text()).toContain("You are in too, then."); expect(has("No guests")).toBe(false);
+    await write("Guests", "0"); await press("Save"); expect(text()).toContain("Choose a whole number from 1 to 10."); expect(team.all("dinners").some((e) => e.id.startsWith("e:"))).toBe(false);
+    await write("Guests", "2"); await press("Save");
+    expect(text()).toContain("You bring 2 guests to Dal, today."); expect(row()).toContain("You are in, 2 guests come too"); expect(row()).toContain("4 people are in, and it is for 3");
+    expect(document.activeElement?.closest("[data-meal]")?.getAttribute("data-meal")).toBe("a1");
+    await press("More for Dal"); await press("Change servings"); expect(text()).toContain("4 people are in so far."); await write("For how many", "4"); await press("Save"); expect(row()).not.toContain("and it is for");
+    await press("More for Dal"); await press("Change your guests"); expect((find("Guests") as HTMLInputElement).value).toBe("2"); await press("No guests");
+    expect(row()).toContain("You are in"); expect(row()).not.toContain("guest");
+    await press("Undo"); expect(row()).toContain("You are in, 2 guests come too");
+  });
+  it("of whoever cooks come without a word that they are in", async () => {
+    await dinner("a1", "Dal"); await put(cookKey("a1", "me1"), { name: "Ben" }, "me1"); await open();
+    await press("More for Dal"); await press("Bring guests"); expect(text()).not.toContain("You are in too, then."); await press("Save");
+    expect(row()).toContain("You cook"); expect(row()).toContain("1 guest comes too"); expect(row()).not.toContain("You are in");
+    await press("More for Dal"); await press("Change your guests"); await press("No guests"); expect(team.all("dinners").some((e) => e.id.startsWith("e:"))).toBe(false);
+  });
+  it("are not asked for on a day that is over, nor by someone who can only look", async () => {
+    await dinner("a1", "Dal"); await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true, guests: 2 }, "kim"); team.say(team.scope({ role: "viewer" })); await open();
+    expect(row()).toContain("Kim is in, 2 guests come too"); expect(has("More for Dal")).toBe(false);
+  });
+});
+
+describe("what is left over", () => {
+  const lines = (): string[] => [...document.querySelectorAll(".lines-up .line-text")].map((e) => e.textContent ?? "");
+  it("is said from today's dinner, changed, and gone when nothing is left", async () => {
+    await dinner("a1", "Dal"); await open(); expect(lines()).toEqual([]);
+    await press("More for Dal"); await press("Say what is left over");
+    expect(text()).toContain("Everyone in Flat 4 sees it above the week until 3 days after the dinner"); expect(has("Nothing left")).toBe(false);
+    await write("Portions", "0"); await press("Save"); expect(text()).toContain("Choose a whole number from 1 to 20.");
+    await write("Portions", "3"); await press("Save");
+    expect(lines()).toEqual(["Dal from today: 3 portions left over"]); expect(text()).toContain("Dal, today: 3 portions left over.");
+    await press("Change what is left of Dal"); expect((find("Portions") as HTMLInputElement).value).toBe("3"); await write("Portions", "2"); await press("Save"); expect(lines()).toEqual(["Dal from today: 2 portions left over"]);
+    await press("Undo"); expect(lines()).toEqual(["Dal from today: 3 portions left over"]);
+    await press("More for Dal"); await press("Change what is left over"); await press("Nothing left"); expect(lines()).toEqual([]);
+    expect(document.activeElement?.tagName).toBe("BUTTON"); await press("Undo"); expect(lines()).toEqual(["Dal from today: 3 portions left over"]);
+  });
+  it("of yesterday's dinner is still offered, and says who has some; the last portion goes to one person", async () => {
+    await dinner("a1", "Dal", { date: "2026-12-23" }); await put(leftKey("a1"), { portions: 2, date: "2026-12-23", said: "x" }); await put(haveKey("a1", "kim"), { name: "Kim", said: "x" }, "kim"); await open();
+    expect(lines()).toEqual(["Dal from yesterday: 1 portion left over, Kim has one"]); h.did.mockClear();
+    await press("I’ll have some Dal"); expect(lines()).toEqual(["Dal from yesterday: you and Kim have what was left"]);
+    expect(team.all("dinners").find((e) => e.id === haveKey("a1", "me1"))?.value).toEqual({ name: "Ben", said: "x" }); expect(h.did.mock.calls).toEqual([["has some of what was left over"]]);
+    expect(nameOf(document.activeElement as Element)).toBe("Leave Dal for someone else"); await press("Leave Dal for someone else"); expect(lines()).toEqual(["Dal from yesterday: 1 portion left over, Kim has one"]);
+    const button = find("I’ll have some Dal"); await act(async () => { team.put("dinners", "asha", haveKey("a1", "asha"), { name: "Asha", said: "x" }); button.click(); }); await settle();
+    expect(text()).toContain("Someone else has the last of it."); expect(ids()).not.toContain(haveKey("a1", "me1")); expect(lines()).toEqual([]);
+  });
+  it("counts nobody from the time before when it is said again", async () => {
+    await dinner("a1", "Dal"); await put(haveKey("a1", "kim"), { name: "Kim", said: "x" }, "kim"); await open();
+    await press("More for Dal"); await press("Say what is left over"); await press("Save"); expect(lines()).toEqual(["Dal from today: 1 portion left over"]);
+  });
+  it("is not asked about a day to come or a day out, and stays with this week", async () => {
+    await dinner("a1", "Dal", { date: "2026-12-25" }); await dinner("a2", "Eating out"); await open();
+    await press("More for Dal"); expect(has("Say what is left over")).toBe(false); await key("Escape"); await press("More for Eating out"); expect(has("Say what is left over")).toBe(false); await key("Escape");
+    await dinner("a3", "Pie", { date: "2026-12-23" }); await put(leftKey("a3"), { portions: 1, date: "2026-12-23", said: "x" }); expect(has("I’ll have some Pie")).toBe(true);
+    await press("Seven days later"); expect(lines()).toEqual([]); await press("Today");
+  });
+  it("is only read by a viewer", async () => {
+    await dinner("a1", "Dal"); await put(leftKey("a1"), { portions: 1, date: TODAY, said: "x" }); team.say(team.scope({ role: "viewer" })); await open();
+    expect(lines()).toEqual(["Dal from today: 1 portion left over"]); expect(has("I’ll have some Dal") || has("Change what is left of Dal")).toBe(false);
   });
 });
 

@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.62.0",
+    "version": "1.63.0",
     "sha256": "d7f153535dca7bb49bdc649d191ebc61ebf454a9302944188765a2864c80bf0c",
     "size": 2265745,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.62.0",
+      "version": "1.63.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5906,14 +5906,14 @@
   },
   {
     "packageId": "dev.mini.articles",
-    "version": "0.3.1",
-    "sha256": "1bad99641dc7d51ca7b859a320136923ffc1afd0d86663123246333118aa9b9f",
-    "size": 331521,
+    "version": "0.4.0",
+    "sha256": "4f4db62cb3d4fddc7174c28357e8d105198ee0b8ee07836b32a5d8e8b15e5686",
+    "size": 336558,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
       "name": "Articles",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5966,6 +5966,10 @@
               "note": {
                 "type": "string",
                 "description": "Why nothing was found, in words"
+              },
+              "closed": {
+                "type": "boolean",
+                "description": "The page behind the address cannot be read at all, so it cannot be saved either"
               }
             },
             "required": [
@@ -7681,6 +7685,8 @@
               "atom",
               "blog",
               "news",
+              "podcast",
+              "video channel",
               "read later",
               "save page"
             ],
@@ -7917,14 +7923,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.15.0",
-    "sha256": "50091f7bc5bfcb98088fa9ab91d46f4411ef4c555c815b6ab812ec949265a48b",
-    "size": 296649,
+    "version": "0.16.0",
+    "sha256": "ee74e7ef2a6f69224aeb152cdc4570cab523454ef0bc49f610254727b068c985",
+    "size": 336701,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10868,6 +10874,24 @@
                       "type": "string",
                       "description": "“You” for the person"
                     },
+                    "askedBack": {
+                      "type": "object",
+                      "description": "Only when whoever looks after it asks whoever has it to bring it back",
+                      "properties": {
+                        "askedBy": {
+                          "type": "string",
+                          "description": "“You” for the person"
+                        },
+                        "by": {
+                          "type": "string",
+                          "description": "The last day it is wanted, YYYY-MM-DD"
+                        }
+                      },
+                      "required": [
+                        "askedBy",
+                        "by"
+                      ]
+                    },
                     "needsSomeoneToLookAfterIt": {
                       "type": "boolean",
                       "description": "Only when whoever looks after it wants somebody else to: any teammate who may change the list can take that over"
@@ -11202,14 +11226,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.18.0",
-    "sha256": "c9cdd1ff0008dc8e91fa79ff8915f9eb8bdd21a9e261d82b450bd121ca495e6a",
-    "size": 301655,
+    "version": "0.19.0",
+    "sha256": "9ed1ba9e5ecaf60e9621722982e0626c2df245975ee22dfe3e163174698c7c96",
+    "size": 340946,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14626,7 +14650,7 @@
         {
           "id": "bills.team.v1",
           "title": "See the team's subscriptions",
-          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is a free trial, whether it is to be kept or cancelled and by which day, who looks after it and whether it needs somebody else for that, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -14693,6 +14717,10 @@
                         "to cancel",
                         "cancelled"
                       ]
+                    },
+                    "freeUntil": {
+                      "type": "string",
+                      "description": "A free trial: nothing is paid before this day, the one of the first payment, YYYY-MM-DD"
                     },
                     "renewsOn": {
                       "type": "string",
@@ -15080,14 +15108,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.52.0",
+    "version": "1.55.0",
     "sha256": "1b40a8ce3cf49d461a8d88a4162f26d99c89ab910fb51b73947ff62ac5e9d79d",
     "size": 1377225,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.52.0",
+      "version": "1.55.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18574,6 +18602,47 @@
           "handler": "worker"
         },
         {
+          "id": "browser.prices.read.v1",
+          "title": "Read the prices on a page",
+          "description": "Looks at a public page once and answers every price on it that is paid again and again, with its plan and how often it is paid. For an app that follows a price page. The page is read signed in nowhere, and nothing is kept.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "The page's address, on the public web"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "The page's name, its own words, untrusted"
+              },
+              "prices": {
+                "type": "array",
+                "description": "In the page's order; empty when it shows none",
+                "items": {
+                  "type": "object",
+                  "description": "plan (the name above it, the page's own words, untrusted), amount in the currency's smallest unit (17900 is ₹179.00), currency, guessed (the page shows only a sign many countries share), every and unit (1 month), intro (only at the start), tax and each (for each person)"
+                }
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Looks at the prices on {url} once"
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
           "id": "browser.watch.tick.v1",
           "title": "Check the watched pages that are due",
           "description": "Checks the watched pages whose time has come. Mini runs it by itself while a page is watched.",
@@ -19246,6 +19315,28 @@
           "id": "browser.widget.recent.v1",
           "title": "Recent pages widget",
           "description": "The pages you and your agents visited lately, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.widget.team.v1",
+          "title": "Team pages widget",
+          "description": "The pages your team shared that you have not read, as a widget.",
           "input": {
             "type": "object",
             "properties": {}
@@ -20029,6 +20120,91 @@
             "glance": {
               "text": "15 recent pages",
               "icon": "history"
+            }
+          }
+        },
+        {
+          "id": "team",
+          "title": "Team pages",
+          "description": "The pages your team shared that you have not read, what is needed by a day first.",
+          "action": "browser.widget.team.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Team pages",
+            "value": 3,
+            "subtitle": "pages to read",
+            "items": [
+              {
+                "id": "p1",
+                "title": "Tide tables, January to March",
+                "subtitle": "Needed by tomorrow · Priya · For the Friday sailing",
+                "icon": "cal",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.com/tides"
+                  }
+                }
+              },
+              {
+                "id": "p2",
+                "title": "The quiet interface",
+                "subtitle": "Ben · The part on motion",
+                "icon": "globe",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.com/quiet"
+                  }
+                }
+              },
+              {
+                "id": "p3",
+                "title": "Harbour office",
+                "subtitle": "Ben",
+                "icon": "globe",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.org/harbour"
+                  }
+                }
+              }
+            ],
+            "footer": {
+              "text": "See all team pages",
+              "open": {
+                "app": "dev.mini.browser",
+                "view": "main",
+                "params": {
+                  "team": "pages"
+                }
+              }
+            },
+            "glance": {
+              "text": "3 to read",
+              "icon": "users"
             }
           }
         }
@@ -21598,14 +21774,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.22.0",
+    "version": "0.24.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.22.0",
+      "version": "0.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21642,6 +21818,11 @@
           "view": "main"
         },
         {
+          "intent": "canvas.open",
+          "title": "Open on the board",
+          "view": "main"
+        },
+        {
           "intent": "share.file",
           "title": "Put on a board",
           "view": "main",
@@ -21667,7 +21848,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
+          "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
         },
         {
           "id": "model",
@@ -22508,6 +22689,65 @@
             ]
           },
           "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "canvas.copies.where.v1",
+          "title": "Boards a note or a table is on",
+          "description": "The boards here that a note, a table or a file was made from or laid out on: the board's name, its frame's name, and the view params that open Canvas there. on is false while Boards as notes, tables and files (Labs) is turned off. Answered only to the app that owns the thing (Notes for a note, Tables and Files for a file) and to the person; every other caller, an agent run included, is refused. Read-only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "table",
+                  "file"
+                ]
+              },
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "The note's id, or the file's path in the workspace folder."
+              }
+            },
+            "required": [
+              "kind",
+              "ref"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "boolean"
+              },
+              "boards": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "frame": {
+                      "type": "string"
+                    },
+                    "back": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "on",
+              "boards"
+            ]
+          },
+          "sideEffect": "none",
           "handler": "worker"
         },
         {
@@ -23452,6 +23692,13 @@
           "type": "boolean",
           "title": "Labs: Notes from a list",
           "description": "Paste a plain list onto the board and each line becomes a sticky note: one run of lines makes a grid, runs split by blank lines become columns in their own colours, and a run that starts with a heading becomes a frame of that name. Spreadsheet cells become columns named by their top row. Copy notes as a list writes notes back out. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsOutAndBack",
+          "type": "boolean",
+          "title": "Labs: Boards as notes, tables and files",
+          "description": "Keep a frame or a whole board as a note, a table, a picture or slides, and bring either side up to date later without losing what you changed. Lay out a note or table puts one of yours on the board as frames and sticky notes, in step with it from then on. A small mark under the frame says what it became and how many changes there are, and nothing changes on either side until you choose what to bring over. Which note, table or file a board became is kept on this device only. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -24725,14 +24972,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.19.0",
+    "version": "0.20.0",
     "sha256": "d46a821f0af0ef2a140cc698449377baeccd19c383d3d7971cb3e5f64a04cb2a",
     "size": 317834,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25225,14 +25472,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.17.0",
-    "sha256": "f448bfc3382eece84b2b854de56f3129ebb7c220c906c8bc373bc16e9f994ea5",
-    "size": 272503,
+    "version": "0.19.0",
+    "sha256": "4a694623c630d6ffb0464e237a9e92c68065400a0633d2793ee81dde32b69364",
+    "size": 312142,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.17.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25485,6 +25732,10 @@
                     "turn": {
                       "type": "string",
                       "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
+                    },
+                    "onItNow": {
+                      "type": "string",
+                      "description": "Who has begun with it today, “You” for the person, so nobody else needs to"
                     },
                     "asksForHand": {
                       "type": "object",
@@ -28041,14 +28292,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.17.0",
-    "sha256": "b866d307542a00460600c6ac07dee0e1d3927b79446180de39213e56cde19a37",
-    "size": 328132,
+    "version": "0.18.0",
+    "sha256": "d815dc36f1c9ae2a50cef4edaad54bfa83fd980f693a736f24192939b7d8e717",
+    "size": 368573,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29122,6 +29373,36 @@
                   "required": [
                     "name",
                     "for"
+                  ]
+                }
+              },
+              "leftOver": {
+                "type": "array",
+                "description": "What teammates said is left over of the dinners of the last days, the latest first",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The day of the dinner, YYYY-MM-DD"
+                    },
+                    "when": {
+                      "type": "string",
+                      "description": "Like “yesterday”"
+                    },
+                    "portions": {
+                      "type": "integer",
+                      "description": "Portions nobody has yet. 0 when the person has some of it and the rest is taken"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "date",
+                    "when",
+                    "portions"
                   ]
                 }
               },
@@ -31451,14 +31732,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.33.0",
+    "version": "0.34.0",
     "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
     "size": 840752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.33.0",
+      "version": "0.34.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31696,7 +31977,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to. While Bring in is open in a session, list Board's tasks, your notes in Notes, and the open pages and bookmarks in Browser, to put the ones you pick on cards.",
+          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to, or to ask to look at a card or a session. While Bring in is open in a session, list Board's tasks, your notes in Notes, and the open pages and bookmarks in Browser, to put the ones you pick on cards.",
           "actions": [
             "schedule.live.upcoming.v1",
             "schedule.origin.events.v1",
@@ -37368,14 +37649,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.17.1",
-    "sha256": "26da0e5489f08fcd42797c8a40ee21fd0d76aafebdac7a8bd98feca1648280e7",
-    "size": 280247,
+    "version": "0.19.0",
+    "sha256": "9e92d5e1238e690fcc5501ad4b39480ae2481ceb676d43273ea582dbfb33e590",
+    "size": 320618,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.17.1",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41425,14 +41706,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.11.0",
-    "sha256": "61f9523919bce06630f05e567ed2cd469bd2b23ac85c1a32efb3f752f1576da1",
-    "size": 260622,
+    "version": "0.12.0",
+    "sha256": "8d9c6644e3206afc1d98e3ede1aa29616c389f1c368b81ffd6de689e603f3328",
+    "size": 299714,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -45173,8 +45454,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.6.0",
-    "sha256": "a41cc59f0758ac787f2cc7f25a1aea4d56dfd04be5e8475d59b3bb03d6a43252",
-    "size": 249726,
+    "sha256": "def6673d1a1a0eb33b4b4427c90efce768fb433e923ba1e9f80d4822573c7357",
+    "size": 288205,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -60632,14 +60913,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.22.0",
+    "version": "0.23.0",
     "sha256": "30f7e123ad6a31b02eea83b572affdad20f0447aad56e7c2b470190375969713",
     "size": 882971,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.22.0",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65702,14 +65983,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.58.0",
-    "sha256": "10b6b3d6c7c9e27128c173e59afe300209c7d4fc08bcb42d97c649204af94a99",
-    "size": 494350,
+    "version": "0.61.0",
+    "sha256": "c99a7ade818eb362a00e305f4453b2a62f95c7b6e4bb1904345064b89892e7e9",
+    "size": 481435,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.58.0",
+      "version": "0.61.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -67800,6 +68081,13 @@
           "default": false
         },
         {
+          "key": "labsPointSets",
+          "type": "boolean",
+          "title": "Labs: Points to start from",
+          "description": "Adds “Start from…” under what to talk about in an event: a short agenda for a meeting, a brainstorm, a build session, a review or a talk of two people, and the sets of points you kept from other meetings. What you pick goes into the box, for you to change before you add it. “Keep these points for another meeting” makes a set of what is there. Your sets are kept on this device, and nobody else sees them. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -67860,6 +68148,11 @@
           "intent": "share.url",
           "title": "Add to Schedule",
           "view": "main"
+        },
+        {
+          "intent": "pick.dates",
+          "title": "Add to Schedule",
+          "view": "main"
         }
       ],
       "provides": [
@@ -67879,14 +68172,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.15.0",
-    "sha256": "7896b71aaa800d4d40a0ef41e38d14b91cbc5b103fc161be4b694e5af320037c",
-    "size": 329127,
+    "version": "0.16.0",
+    "sha256": "9f77ce11c5de2dd9b2b9177718ff09c8795b2eca07389e1485a913252f559bfc",
+    "size": 370025,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -68108,6 +68401,28 @@
                       "type": "string",
                       "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                     },
+                    "budget": {
+                      "type": "object",
+                      "description": "What the group wants to spend in all. Only there when they set one",
+                      "properties": {
+                        "amount": {
+                          "type": "number"
+                        },
+                        "left": {
+                          "type": "number",
+                          "description": "Below 0 when they are over it"
+                        },
+                        "text": {
+                          "type": "string",
+                          "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                        }
+                      },
+                      "required": [
+                        "amount",
+                        "left",
+                        "text"
+                      ]
+                    },
                     "shared": {
                       "type": "object",
                       "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -68301,6 +68616,28 @@
               "settleBy": {
                 "type": "string",
                 "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+              },
+              "budget": {
+                "type": "object",
+                "description": "What the group wants to spend in all. Only there when they set one",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "left": {
+                    "type": "number",
+                    "description": "Below 0 when they are over it"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "left",
+                  "text"
+                ]
               },
               "shared": {
                 "type": "object",
@@ -68743,6 +69080,28 @@
               "settleBy": {
                 "type": "string",
                 "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+              },
+              "budget": {
+                "type": "object",
+                "description": "What the group wants to spend in all. Only there when they set one",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "left": {
+                    "type": "number",
+                    "description": "Below 0 when they are over it"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "left",
+                  "text"
+                ]
               },
               "shared": {
                 "type": "object",
@@ -69349,6 +69708,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -69844,6 +70225,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70199,6 +70602,28 @@
                   "settleBy": {
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
                   },
                   "shared": {
                     "type": "object",
@@ -70564,6 +70989,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -70923,6 +71370,28 @@
                   "settleBy": {
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
                   },
                   "shared": {
                     "type": "object",
@@ -71308,6 +71777,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -71687,6 +72178,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -72047,6 +72560,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -72402,6 +72937,28 @@
                   "settleBy": {
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
                   },
                   "shared": {
                     "type": "object",
@@ -72763,6 +73320,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -72948,6 +73527,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -73040,7 +73641,7 @@
         {
           "id": "sharedcosts.group.update.v1",
           "title": "Change a group",
-          "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs.",
+          "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by or a budget for all costs together, or changes its currency while it has no costs.",
           "input": {
             "type": "object",
             "properties": {
@@ -73070,6 +73671,13 @@
               "settleBy": {
                 "type": "string",
                 "description": "A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away."
+              },
+              "budget": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "description": "What the group wants to spend in all, in its currency. 0 takes it away."
               }
             },
             "required": [
@@ -73135,6 +73743,28 @@
                   "settleBy": {
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
                   },
                   "shared": {
                     "type": "object",
@@ -73301,6 +73931,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -73465,6 +74117,28 @@
                   "settleBy": {
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
                   },
                   "shared": {
                     "type": "object",
@@ -73641,6 +74315,28 @@
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
                   },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -73810,6 +74506,28 @@
                   "settleBy": {
                     "type": "string",
                     "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+                  },
+                  "budget": {
+                    "type": "object",
+                    "description": "What the group wants to spend in all. Only there when they set one",
+                    "properties": {
+                      "amount": {
+                        "type": "number"
+                      },
+                      "left": {
+                        "type": "number",
+                        "description": "Below 0 when they are over it"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "Like “₹32,000 of the ₹50,000 budget spent, ₹18,000 left”"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "left",
+                      "text"
+                    ]
                   },
                   "shared": {
                     "type": "object",
@@ -74541,8 +75259,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.3.0",
-    "sha256": "7ae03acbd3fb1d8b5df25aa5850b314717715f30f9735416cdc66f25c59debf5",
-    "size": 251983,
+    "sha256": "db0b47cafb6c94fdfa73a8297c6e983dc8a91e5f813b4ec8ce3126976de32f48",
+    "size": 290457,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -77168,14 +77886,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.36.0",
+    "version": "1.37.0",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.36.0",
+      "version": "1.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -81603,14 +82321,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.14.0",
-    "sha256": "1b145dcb3e2f3d56755cafdf28bb6a9d908a33ce25664f83472221f70443e2bc",
-    "size": 330773,
+    "version": "0.17.0",
+    "sha256": "52eb3edeb6a14f2f0a07e4ade46e8d206dc19068d72af9f8d2f8b3a982a0236c",
+    "size": 377598,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.14.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -81688,7 +82406,7 @@
         {
           "id": "next",
           "title": "Next trip",
-          "description": "Days to go, what is next on the plan, and in the last days what still has to be packed, to tick off",
+          "description": "Days to go, what is next on the plan and still to do before you go, and in the last days what still has to be packed, to tick off",
           "action": "trips.widget.next.v1",
           "sizes": [
             "s",
@@ -81971,6 +82689,10 @@
                   "toBook": {
                     "type": "integer",
                     "description": "How many things the person still has to book"
+                  },
+                  "toDo": {
+                    "type": "integer",
+                    "description": "How many things the person still has to do before the trip"
                   }
                 },
                 "required": [
@@ -82015,7 +82737,7 @@
         {
           "id": "trips.get.v1",
           "title": "Open a trip",
-          "description": "Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+          "description": "Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), its packing list, and what to do before it (“todo”); for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who does what before it, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
           "input": {
             "type": "object",
             "properties": {
@@ -82604,6 +83326,62 @@
                   "groups"
                 ]
               },
+              "todo": {
+                "type": "array",
+                "description": "What has to be done before the trip that is neither a booking nor a thing to pack. Left out when there is nothing",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "Do it by this day, YYYY-MM-DD"
+                    },
+                    "done": {
+                      "type": "boolean",
+                      "description": "With “everyone”, whether all of them have done it"
+                    },
+                    "who": {
+                      "type": "string",
+                      "description": "On a shared trip, who does it: an id from “people”. Left out, without “everyone” too: nobody yet"
+                    },
+                    "everyone": {
+                      "type": "object",
+                      "description": "On a shared trip, when everyone who goes does it for themselves: ids from “people”",
+                      "properties": {
+                        "did": {
+                          "type": "array",
+                          "description": "Who has done it",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "left": {
+                          "type": "array",
+                          "description": "Who has not yet",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "did",
+                        "left"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text",
+                    "done"
+                  ]
+                }
+              },
               "people": {
                 "type": "array",
                 "description": "Only for a shared trip: the person first, then the others on it",
@@ -82912,7 +83690,7 @@
               },
               "text": {
                 "type": "string",
-                "description": "Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed.”"
+                "description": "Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed. 1 thing to do before you go.”"
               },
               "plan": {
                 "type": "string",
@@ -83292,7 +84070,7 @@
         {
           "id": "trips.duplicate.v1",
           "title": "Duplicate a trip",
-          "description": "Makes another trip with the same plan and packing list, nothing ticked. Of the bookings only what was still to book comes along. Use this for a trip the person makes again.",
+          "description": "Makes another trip with the same plan, packing list and things to do before it, nothing ticked. Of the bookings only what was still to book comes along. Use this for a trip the person makes again.",
           "input": {
             "type": "object",
             "properties": {
@@ -84285,6 +85063,252 @@
           }
         },
         {
+          "id": "trips.todo.add.v1",
+          "title": "Add something to do before a trip",
+          "description": "Notes a small job to do before a trip that is neither a booking nor a thing to pack, like “Get a visa” or “Tell the neighbour”. It only notes it. Use trips.booking.add.v1 for something to book and trips.packing.add.v1 for something to pack.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "trip": {
+                "type": "string",
+                "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What to do, in a few words"
+              },
+              "day": {
+                "type": "string",
+                "description": "Do it by this day, YYYY-MM-DD"
+              },
+              "who": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "On a shared trip: who does it, by their name, or “me”; “everyone” when everyone who goes does it for themselves, like getting a visa; empty for nobody yet"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "day": {
+                    "type": "string",
+                    "description": "Do it by this day, YYYY-MM-DD"
+                  },
+                  "done": {
+                    "type": "boolean",
+                    "description": "With “everyone”, whether all of them have done it"
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "On a shared trip, who does it: an id from “people”. Left out, without “everyone” too: nobody yet"
+                  },
+                  "everyone": {
+                    "type": "object",
+                    "description": "On a shared trip, when everyone who goes does it for themselves: ids from “people”",
+                    "properties": {
+                      "did": {
+                        "type": "array",
+                        "description": "Who has done it",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "left": {
+                        "type": "array",
+                        "description": "Who has not yet",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "did",
+                      "left"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "text",
+                  "done"
+                ]
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this back: run this action with this input",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "item",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds “{text}” to what to do before the trip"
+          }
+        },
+        {
+          "id": "trips.todo.update.v1",
+          "title": "Change or tick off something to do before a trip",
+          "description": "Marks a job before a trip as done, or with “done” false as not done, or changes its words, its day or who does it. What you leave out stays as it is. On a shared trip this only works in Trips itself.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "trip": {
+                "type": "string",
+                "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+              },
+              "item": {
+                "type": "string",
+                "description": "The job's id, or its words"
+              },
+              "done": {
+                "type": "boolean",
+                "description": "True once it is done"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "day": {
+                "type": "string",
+                "description": "Do it by this day, YYYY-MM-DD, or empty for no day"
+              },
+              "who": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "On a shared trip: who does it, by their name, or “me”; “everyone” when everyone who goes does it for themselves, like getting a visa; empty for nobody yet"
+              },
+              "instead": {
+                "type": "boolean",
+                "description": "True to take it from somebody else who said that they do it"
+              }
+            },
+            "required": [
+              "item"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "day": {
+                    "type": "string",
+                    "description": "Do it by this day, YYYY-MM-DD"
+                  },
+                  "done": {
+                    "type": "boolean",
+                    "description": "With “everyone”, whether all of them have done it"
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "On a shared trip, who does it: an id from “people”. Left out, without “everyone” too: nobody yet"
+                  },
+                  "everyone": {
+                    "type": "object",
+                    "description": "On a shared trip, when everyone who goes does it for themselves: ids from “people”",
+                    "properties": {
+                      "did": {
+                        "type": "array",
+                        "description": "Who has done it",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "left": {
+                        "type": "array",
+                        "description": "Who has not yet",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "did",
+                      "left"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "text",
+                  "done"
+                ]
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this back: run this action with this input",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "item"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Changes “{item}” in what to do before the trip"
+          }
+        },
+        {
           "id": "trips.packing.add.v1",
           "title": "Add to a packing list",
           "description": "Adds things to a trip's packing list, each with how many: “3 socks”. What is on the list already is not added twice. Use this when the person says they must not forget something for a trip.",
@@ -84948,7 +85972,7 @@
         {
           "id": "trips.remove.v1",
           "title": "Take things out of a trip",
-          "description": "Takes plan items, bookings or things to pack out of a trip, by their ids from trips.get.v1. The answer says how to bring them back. Taking out a booking cancels nothing.",
+          "description": "Takes plan items, bookings, things to pack or things to do before it out of a trip, by their ids from trips.get.v1. The answer says how to bring them back. Taking out a booking cancels nothing.",
           "input": {
             "type": "object",
             "properties": {
@@ -85155,6 +86179,9 @@
                     },
                     "open": {
                       "type": "object"
+                    },
+                    "done": {
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -85176,7 +86203,7 @@
         {
           "id": "trips.remind.v1",
           "title": "Send the morning reminder",
-          "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed yet, and on the days of a trip how much is planned. Only Trips itself can run it.",
+          "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed or done yet, on the days of a trip how much is planned, and what the person has to do before a trip the day before it is due, on that day and once the day after. Only Trips itself can run it.",
           "input": {
             "type": "object",
             "properties": {}
@@ -85604,7 +86631,7 @@
         },
         {
           "id": "schedule",
-          "reason": "Tell you in the morning when a trip starts tomorrow, and what is planned on its days"
+          "reason": "Tell you in the morning when a trip starts tomorrow, what is due before it, and what is planned on its days"
         },
         {
           "id": "notify",
@@ -85650,7 +86677,7 @@
           "key": "remind",
           "type": "boolean",
           "title": "Remind me in the morning",
-          "description": "Says when a trip starts tomorrow and how much is left to pack, and on its days how much is planned. Only while Mini is open.",
+          "description": "Says when a trip starts tomorrow and how much is left to pack or do, what is due before it, and on its days how much is planned. Only while Mini is open.",
           "default": false
         },
         {

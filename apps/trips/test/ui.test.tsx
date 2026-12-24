@@ -527,7 +527,7 @@ describe("Schedule", () => {
     await mount({ trip: id }); await press("More"); await press("Add to Schedule");
     expect([calendar.days, text()]).toEqual([["Tuscany 2027-05-14..2027-05-21"], expect.stringContaining("On your Schedule")]);
     // The dates change somewhere that does not reach Schedule, as a teammate's change would.
-    await run("trips.update.v1", { trip: id, to: "2027-05-23" }); send("visibility", true); await settle(20);
+    await run("trips.update.v1", { trip: id, to: "2027-05-23" }); await act(async () => send("visibility", true)); await settle(80);
     await press("More"); await press("Move on Schedule");
     expect(calendar.days).toEqual(["Tuscany 2027-05-14..2027-05-23"]);
     await press("More"); await press("Take off Schedule");
@@ -574,6 +574,10 @@ describe("Shared costs", () => {
     expect(part("Latest")).toContain("Dinner");
     expect(root.querySelector('section[aria-label="Latest"] h2')).not.toBeNull();
     expect(text()).not.toMatch(/Rent|€900/);
+    expect(root.querySelector(".tr-budget")).toBeNull();
+    await theirs("group.update", { group: group.id, budget: 200 });
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle(20);
+    expect(text()).toContain("€80 of the €200 budget spent, €120 left");
     await press("Add a cost"); expect(tripAsked(asked())?.cost).toEqual({ what: "" });
     await press("Open in Shared costs"); expect(asked()).toEqual({ group: group.id });
   });

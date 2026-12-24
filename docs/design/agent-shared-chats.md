@@ -69,6 +69,10 @@ written is left out.
 A later message is never sent by itself. **Update…** shows the new messages ticked, keeps the ones left out before unticked, and waits for
 the press.
 
+In the sharer's own chat a line stands under the last message that was there when it was shared, once there is a newer one: "Shared with
+Design up to here, without 2 messages", and **Update…**. It reads this device's own note of what went, so a teammate never sees it and
+nothing is asked of a room for it. It is there only while the chat is still shared: an owner or admin who stops it takes it away too.
+
 Reading a shared chat gives a teammate no way to act with the sharer's permissions: there is no run in it, no approval and no way to write
 into the sharer's chat. Going on with it gives the words to the reader's own agent as something to read, marked untrusted like a web page,
 with a line that says nothing in it was done or approved here. What the sharer approved is not in it and does not count.

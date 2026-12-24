@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
-import { handoverBody, takeBody } from "@mini/briefs/handover";
+import { askHowBody, handoverBody, movedBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { ProjectHome } from "./sections/ProjectHome";
 import { SessionProvider, type Session } from "./session";
@@ -41,6 +41,12 @@ const portal = async (_account: string, method: string, path: string, body: Reco
   if (path.startsWith("/orgs/one/people")) return { people: [{ userId: "ana", name: "Ana Ruiz" }, { userId: "ben", name: "Ben Oduya" }] };
   const read = /notifications\/([^/]+)\/read$/.exec(path)?.[1];
   if (read) { const n = notices.find(x => x.id === read); if (n) n.readAt = ++clock; return { ok: true }; }
+  if (path === "/tasks/t1" && method === "PATCH") {
+    const base = body.base as { due: string | null };
+    if (base.due !== (task.due ?? null) && body.due !== task.due) throw { code: "conflict", status: 409, message: "A teammate changed due." };
+    task = { ...task, due: body.due, updatedAt: ++clock };
+    return { task };
+  }
   if (path === "/tasks/t1" && method === "GET") return structuredClone({ task, comments });
   if (path === "/tasks/t1/comments") return method === "GET" ? structuredClone({ comments }) : { comment: say({ id: "ben", name: "Ben Oduya" }, String(body.body), (body.parentId as string) ?? null) };
   const verdict = /^\/tasks\/t1\/(approve|reject)$/.exec(path)?.[1];
@@ -50,6 +56,7 @@ const portal = async (_account: string, method: string, path: string, body: Reco
     notices = notices.filter(n => n.kind !== "review_requested");
     return { task };
   }
+  if (/\/board\?assignee=me$/.test(path)) return { board: { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] } };
   if (path.endsWith("/portfolios")) return { portfolios: [] };
   if (path.includes("/snapshots")) return { snapshots: [] };
   throw new Error(`Unexpected ${method} ${path}`);
@@ -80,7 +87,7 @@ const notice = (o: Partial<OrgNotification> & { kind: string }): OrgNotification
   ({ id: "n1", title: "Launch page", body: "Launch page", sender: "Ana Ruiz", workspaceId: "w", projectId: "p", createdAt: 100, readAt: null, taskId: "t1", ...o }) as OrgNotification;
 beforeEach(() => {
   clock = 200; comments = []; calls = []; on = () => undefined; world.messages = undefined;
-  task = { id: "t1", title: "Launch page", notes: "Ship it with the new prices", workspaceId: "w", projectId: "p", assignee: "user:ben", assigneeLabel: "Ben Oduya", assignedBy: "user:ana", createdBy: ANA, updatedAt: 150, approvalStatus: "none", labels: [] };
+  task = { id: "t1", title: "Launch page", notes: "Ship it with the new prices", workspaceId: "w", projectId: "p", column: "doing", assignee: "user:ben", assigneeLabel: "Ben Oduya", assignedBy: "user:ana", createdBy: ANA, updatedAt: 150, approvalStatus: "none", labels: [] };
   world.request.mockReset().mockImplementation(portal);
   openBoard.mockReset(); clearPortalGetCache(); forgetAnswers();
   root = document.body.appendChild(document.createElement("div"));
@@ -419,4 +426,84 @@ it("decides in a project's reviews too, for a manager and not for a member", asy
   await draw(manager, []);
   expect(text()).toContain("Approved");
   await vi.waitFor(() => expect(text()).toContain("Nothing is waiting for review"), { timeout: 4000 });
+});
+
+// ---------------------------------------------------------------- how it is going
+
+const howIsIt = () => mentioned(askHowBody("ben"));
+const day = async (value: string) => { const i = root.querySelector<HTMLInputElement>('.pt-answer input[type="date"]'); if (!i) throw new Error("no date"); await act(async () => { i.value = value; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
+
+it("answers how a task is going with one press, as a reply that tells whoever asked, once, then read", async () => {
+  const q = howIsIt();
+  await mount();
+  expect(names()).toEqual(["Open thread", "On track", "Stuck…", "Need more time…"]);
+  expect(text()).toContain("Ana Ruiz is told. Everyone on the board can read it.");
+  await press("On track", 2);
+  expect(comments.slice(1)).toMatchObject([{ body: trackBody("ana", "Doing"), thread: { parentId: q.id } }]);
+  expect(posts()).toHaveLength(1);
+  expect(text()).toContain("Told Ana Ruiz");
+  expect(calls).toContain("POST /orgs/one/notifications/n1/read");
+});
+
+it("says what is in the way, and keeps the words when that was refused", async () => {
+  howIsIt();
+  on = (method, path) => { if (method === "POST" && path.endsWith("/comments")) throw { code: "forbidden", status: 403, message: "You can no longer comment here." }; return undefined; };
+  await mount();
+  await press("Stuck…");
+  expect(document.activeElement).toBe(field());
+  expect(button("Tell Ana Ruiz").disabled).toBe(true);
+  await type("waiting for the printer"); await press("Tell Ana Ruiz");
+  expect(text()).toContain("Not sent. You can no longer comment here.");
+  expect(field().value).toBe("waiting for the printer");
+  on = () => undefined;
+  await press("Tell Ana Ruiz");
+  expect(comments.at(-1)?.body).toBe(stuckBody("ana", "waiting for the printer", "Doing"));
+});
+
+it("moves the due date and tells both days, but not over a date somebody changed meanwhile", async () => {
+  task.due = "2099-01-05";
+  howIsIt();
+  await mount();
+  await press("Need more time…");
+  expect(text()).toContain("It is Monday 5 January now.");
+  await day("2000-01-01");
+  expect(text()).toContain("Choose today or a later day.");
+  await day("2099-01-09");
+  task = { ...task, due: "2099-01-07" };
+  await press("Move it and tell Ana Ruiz");
+  expect(text()).toContain("Somebody changed the due date while you were choosing. It is Wednesday 7 January now, and Ana Ruiz was not told. Choose again.");
+  expect([task.due, posts().length]).toEqual(["2099-01-07", 0]);
+  await press("Move it and tell Ana Ruiz");
+  expect(task.due).toBe("2099-01-09");
+  expect(comments.at(-1)?.body).toBe(movedBody("ana", "2099-01-07", "2099-01-09", "Doing"));
+});
+
+it("says that the date moved and nobody was told yet, and then only tells", async () => {
+  task.due = "2099-01-05";
+  howIsIt();
+  on = (method, path) => { if (method === "POST" && path.endsWith("/comments")) throw { code: "forbidden", status: 403, message: "Not now." }; return undefined; };
+  await mount();
+  await press("Need more time…"); await day("2099-01-09"); await press("Move it and tell Ana Ruiz");
+  expect(text()).toContain("The due date is changed, but Ana Ruiz was not told yet.");
+  on = () => undefined;
+  await press("Tell Ana Ruiz");
+  expect(calls.filter(c => c.startsWith("PATCH"))).toHaveLength(1);
+  expect(comments.at(-1)?.body).toContain("moved to Friday 9 January, was Monday 5");
+  expect(text()).toContain("Told Ana Ruiz");
+});
+
+it("offers no answer once it was answered elsewhere, the task moved on, or to a viewer", async () => {
+  howIsIt();
+  say({ id: "ben", name: "Ben Oduya" }, trackBody("ana"));
+  await mount();
+  expect(text()).toContain("You already answered: On track");
+  expect(names()).toEqual(["Mark as read", "Open thread"]);
+  await act(() => render(null, root)); clearPortalGetCache();
+  comments = comments.slice(0, 1); task = { ...task, assignee: "user:cy", assigneeLabel: "Cy" };
+  await mount();
+  expect(text()).toContain("Cy has this task now.");
+  await act(() => render(null, root)); clearPortalGetCache();
+  task = { ...task, assignee: "user:ben" };
+  await mount(session("member", "viewer", "member"));
+  expect(names()).toEqual(["Open thread"]);
 });
