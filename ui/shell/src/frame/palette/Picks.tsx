@@ -90,7 +90,7 @@ export function PicksStrip({ picks, menu, back }: { picks: PicksState; menu: Gro
         {shown.map((h) => (
           <span key={h.id} class="pal-seed" title={h.title}>
             <span class="pal-seed-text">{h.title}</span>
-            <button type="button" class="pal-seed-x" aria-label={`Let go of ${h.title}`} onClick={() => { picks.drop(h); back(); }}><Icon name="x" size={11} /></button>
+            <button type="button" class="pal-seed-x" aria-label={`Let go of ${h.title}`} title={`Let go of ${h.title}`} onClick={() => { picks.drop(h); back(); }}><Icon name="x" size={12} /></button>
           </span>
         ))}
         {more > 0 && <button type="button" class="pal-picks-more" aria-haspopup="dialog" onClick={menu.see}>{more} more</button>}

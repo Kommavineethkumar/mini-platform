@@ -19,7 +19,7 @@ export function previewView(step: Step, start: Start, installing: boolean): Prev
   if (step === "apps" || (step === "done" && installing)) return "apps";
   if (step === "model") return "agent";
   if (step === "account" || step === "managed" || step === "portal") return "team";
-  if ((step === "welcome" || step === "team") && start !== "me") return "team";
+  if (step === "welcome" && start !== "me") return "team";
   return "home";
 }
 
@@ -72,7 +72,7 @@ export function Preview({ view, name, apps, goal, now = new Date() }: { view: Pr
           )}
           {view === "page" && (
             <div class="onb-win-web">
-              <div class="onb-win-bar"><Icon name="left" size={13} /><Icon name="right" size={13} /><span><Icon name="lock" size={11} />Weekend plans</span></div>
+              <div class="onb-win-bar"><Icon name="left" size={13} /><Icon name="right" size={13} /><span><Icon name="lock" size={12} />Weekend plans</span></div>
               <div class="onb-win-doc"><b /><i /><i /><i class="short" /><div><u /><u /></div><i /><i class="short" /></div>
             </div>
           )}

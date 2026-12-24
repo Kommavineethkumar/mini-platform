@@ -169,12 +169,14 @@ Under the apps shown, **Asked for in Garden** has what someone needs an app for 
    waits for it.
 5. **Take back**, or **Remove** once there is an app, is for the person who asked, and takes along what the others said to it.
 
+An app made in one workspace can go on in another: see [Copy an app to another workspace](builder-carry.md).
+
 ### Suggesting a change to an app the team uses
 
 Most apps are used by people who did not make them. What they would change got back to the maker in a chat, or not at all.
 
-1. **Change in Builder**, in Mini's own menu for an app, says when the app is not among one's own apps, and offers **Suggest a
-   change…**. It takes a sentence or two.
+1. An app that shares its records has **Suggest a change to this app…** under **Manage**, in Mini's own line. **Change in Builder**, in
+   Mini's menu for any app, says when the app is not among one's own apps and offers **Suggest a change…**. It takes a sentence or two.
 2. The suggestion stands in **Asked for in Garden** as "A change to Habits". Teammates can press **I want this too**. Nobody is
    offered to make an app of it.
 3. Whoever keeps that app in their Builder reads it there and when they open the app: "Ben suggests a change to this app.", with who

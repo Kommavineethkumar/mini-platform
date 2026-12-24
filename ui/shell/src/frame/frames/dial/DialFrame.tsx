@@ -289,7 +289,7 @@ function Dial() {
 
 /** The workspace menu's button, the same 18px layers glyph in the pane head and in the dial. */
 function DialMenu({ class: cls }: { class: string }) {
-  return <FrameMenuButton class={cls}><Icon name="layers" size={18} stroke={1.6} /></FrameMenuButton>;
+  return <FrameMenuButton class={cls}><Icon name="layers" size={18} /></FrameMenuButton>;
 }
 
 export function DialChrome() {
@@ -317,10 +317,10 @@ export function DialPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
       <FrameField item={item} class="dl-well" variant="bare" nav="dl-nav" fallback={<span class="dl-well dl-ttl window-drag-space" title={title}>{title}</span>} />
       <div class="dl-tools">
         {focusedPane && <WorkingStatusPill item={item} class="dl-status" marker={<i aria-hidden="true" />} />}
-        <SplitButton split={split} class="frame-hit dl-ib" size={18} stroke={1.6} />
+        <SplitButton split={split} class="frame-hit dl-ib" size={18} />
         {(focusedPane || !multi) && <DialMenu class="frame-hit dl-ib" />}
         <MoreActionsButton class="frame-hit dl-ib">
-          <Icon name="more" size={18} stroke={1.6} />
+          <Icon name="more" size={18} />
         </MoreActionsButton>
       </div>
     </div>

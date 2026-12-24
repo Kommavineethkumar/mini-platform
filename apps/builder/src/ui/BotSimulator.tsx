@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Draft } from "../core/types";
 import { BotAvatar, Chip } from "@mini/kit";
+import { botIconFor } from "@mini/types";
 import { parseBotPack } from "../core/bot";
 import { sampleEvents, simulate, type SampleEvent } from "../core/simulate";
 import { visualOf } from "../core/visual";
@@ -31,7 +32,8 @@ export function BotSimulator({ draft }: { draft: Draft }) {
     <div class="stage pad bs">
       {bot && (
         <header>
-          <BotAvatar seed={bot.identity?.look?.seed || bot.id || bot.title} hue={bot.identity?.look?.hue} glyph={bot.identity?.look?.glyph} size="lg" label={bot.title} />
+          <BotAvatar seed={bot.identity?.look?.seed || bot.id || bot.title} hue={bot.identity?.look?.hue} glyph={bot.identity?.look?.glyph}
+            icon={bot.identity?.look?.icon ?? botIconFor({ seed: bot.identity?.look?.seed, title: bot.title, tagline: bot.identity?.tagline })} size="lg" label={bot.title} />
           <b>{bot.title}</b>
           {bot.identity?.tagline && <p class="muted">{bot.identity.tagline}</p>}
         </header>

@@ -23,7 +23,9 @@ function unquote(raw: string): string {
   const v = raw.trim();
   if (/^".*"$/.test(v)) { try { const s: unknown = JSON.parse(v); if (typeof s === "string") return s; } catch { /* as it is written */ } return v.slice(1, -1); }
   if (/^'.*'$/.test(v)) return v.slice(1, -1).replaceAll("''", "'");
-  return v.replace(/\s+#.*$/, "");
+  // Looked for from the "#" back, so that a line of nothing but blank space cannot hold the window up.
+  const note = v.search(/\s#/);
+  return note < 0 ? v : v.slice(0, note).trimEnd();
 }
 
 /** `[a, "b, c"]` as its values, or null when it is not such a list. */

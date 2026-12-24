@@ -125,3 +125,23 @@ it("with Review and commit: says why there can be no commit, and goes there to m
   await soon(() => expect(root.querySelector(".ed-commit")?.textContent).toContain("2 files are in conflict. git takes no commit until they are settled"));
   expect(mocks.staged).toEqual([]);
 });
+
+it("in a narrow pane, Mark as fixed… goes to that file's change, where the button is, and back to the list once it is marked", async () => {
+  const real = HTMLElement.prototype.getBoundingClientRect;
+  const small = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return this.classList.contains("ed-commit") ? new DOMRect(0, 0, 420, 600) : real.call(this); });
+  try {
+    await mount({ labsCommit: true }); await open("b.txt");
+    await soon(() => expect(status()).toBe("1 conflict to settle"));
+    await soon(() => expect(row("b.txt")?.textContent).toContain("conflict"));
+    await press("Keep incoming"); await press("Go on to a.txt"); await inFront("a.txt");
+    await soon(() => expect(status()).toBe("2 conflicts to settle"));
+    await press("Keep this"); await press("Keep this");
+    await soon(() => expect(button("Mark as fixed…")).toBeTruthy());
+    await press("Mark as fixed…");
+    await soon(() => expect(button("Mark as fixed")).toBeTruthy());
+    expect(root.querySelector(".gc-bar")?.textContent).toContain("a.txt");
+    expect(root.querySelector(".gc-list")).toBeNull();
+    await press("Mark as fixed");
+    await soon(() => expect(root.querySelector(".gc-list")).not.toBeNull());
+  } finally { small.mockRestore(); }
+});

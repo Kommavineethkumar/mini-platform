@@ -19,6 +19,8 @@ export interface PageBridge {
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
   /** The person chose to share the records in Mini's own Share window: `cb` opens the question here. They still answer it. */
   onSharePressed?(cb: () => void): void;
+  /** Opens Builder where the person can suggest a change to this app. Rejects, in words for them, when it did not open. */
+  suggest?(): Promise<void>;
 }
 
 const EVENTS = ["portal.collab.ops", "portal.collab.presence", "portal.resync", "events.lagged"];
@@ -209,7 +211,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
   const store = pageStore(o.store, team, o.tables);
-  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}) });
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}) });
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   return store;
 }

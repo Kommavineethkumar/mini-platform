@@ -92,7 +92,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   });
   const remove = (card: Card) => run(async () => {
     const { removed } = await call("flashcards.cards.delete.v1", { deck: id, cards: [card.id] });
-    tell(forAll ? `Card deleted for everyone in ${where}.` : "Card deleted.", () => call("flashcards.cards.restore.v1", { deck: id, cards: removed }));
+    team?.did(deck.team?.id, "took a card out");
+    tell(forAll ? `Card deleted for everyone in ${where}.` : "Card deleted.", async () => { await call("flashcards.cards.restore.v1", { deck: id, cards: removed }); team?.did(deck.team?.id, "put a card back"); });
   });
   const removeDeck = () => run(async () => {
     await call("flashcards.deck.delete.v1", { deck: id });
@@ -104,9 +105,9 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
     tell(`${deck.name} is only yours now. What changes in ${where} no longer comes in.`, () => team?.rejoin(deck) ?? Promise.resolve());
   });
   const sharing: MoreItem[] = !team ? [] : !deck.team
-    ? (team.mayWrite && cards.length ? [{ label: `Share with ${team.place}`, icon: "users", onSelect: () => setOpen({ kind: "share" }) }] : [])
-    : standing?.mine && team.mayWrite ? [{ label: "Stop sharing", icon: "users", onSelect: () => setOpen({ kind: "stop" }) }]
-      : [{ label: "Keep my own copy", icon: "users", onSelect: leave }];
+    ? (team.mayWrite && cards.length ? [{ label: `Share with ${team.place}`, icon: "share", onSelect: () => setOpen({ kind: "share" }) }] : [])
+    : standing?.mine && team.mayWrite ? [{ label: "Stop sharing", icon: "lock", onSelect: () => setOpen({ kind: "stop" }) }]
+      : [{ label: "Keep my own copy", icon: "user", onSelect: leave }];
   const mayAsk = !!team?.mayWrite && deck.team?.place === team.key && cards.length >= CHOICES, mayStart = mayAsk && !team.rounds.some((r) => r.id === deck.team?.id);
   const own = team?.ownRounds.find((r) => r.id === deck.team?.id && r.day >= dayOf(Date.now()));
   const plan = team?.plans.find((p) => p.id === deck.team?.id && p.at + LATE_MS > Date.now());
@@ -189,6 +190,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
       )}
       {open?.kind === "edit" && <EditCard card={open.card} sub={forAll ? editNote(where, open.card.shared && standing?.who(open.card.shared.id)) : undefined} below={(use) => <Before former={earlier.of(open.card)} me={team?.me ?? ""} onUse={use} />} onClose={() => setOpen(null)} onSave={async (sides) => {
         await call("flashcards.cards.update.v1", { deck: id, card: open.card.id, ...sides });
+        team?.did(deck.team?.id, "changed a card");
         setOpen(null);
         setSaved(`Saved: ${sides.front}`);
         await refresh();

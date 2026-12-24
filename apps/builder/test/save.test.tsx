@@ -81,7 +81,7 @@ describe("⌘S in the code editor", () => {
     await open();
     const bar = () => [...el().querySelectorAll(".bd-act button")].map((b) => b.textContent);
     expect(bar()).toContain("Save");
-    const ship = [...el().querySelectorAll(".bd-side button")].find((b) => b.textContent?.trim() === "Ship") as HTMLElement;
+    const ship = [...el().querySelectorAll(".bd-side button")].find((b) => b.textContent?.trim() === "Export a copy") as HTMLElement;
     await act(async () => { ship.click(); });
     expect(bar()).not.toContain("Save");
   });

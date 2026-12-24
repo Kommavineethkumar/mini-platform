@@ -55,7 +55,7 @@ While Mini runs in the background its menu bar popover (and, on a MacBook with t
 
 - **Quick actions**: nothing new. The actions you declare under `topbar.actions` can be pinned to the menu bar by the person and run the same way.
 - **Live activities and status items** (`mini.notify.activity`, `mini.notify.status`): they appear on their own, with their buttons. The person can hide them per app in Settings › Menu bar.
-- **Runs, chats and sessions**: nothing new. A sidebar entry of kind `run` that is going and offers a `stop` action is listed under Working now with Stop; entries of kind `chat` or `session` with a time are offered under Pick up where you left off. A private entry's title is never shown there.
+- **Runs, chats and sessions**: nothing new. A sidebar entry of kind `run` that is going and offers a `stop` action is listed under Working now with Stop; entries of kind `chat` or `session` with a time are offered under Pick up where you left off, with at most one live session that is on or over. A private entry's title is never shown there.
 
 Everything shown is redacted while Mini is locked or Presenting, and quiet under Do Not Disturb. Contract: `docs/CONTRACT.md` § 3.7.
 

@@ -155,14 +155,14 @@ type Part = "check" | "text" | "more";
 const PARTS: Record<Part, string> = { check: "input", text: "button.step-text", more: ".step-more button" };
 const count = (s: readonly Step[]) => ({ done: s.filter((x) => x.done).length, total: s.length });
 
-/** The buttons beside "Mark as decision": the way to a first step, and a plain list made into steps. */
+/** The buttons under the notes: the way to a first step, and a plain list made into steps. */
 export function StepsStart({ steps, notes, disabled, decision }: { steps: Steps; notes: string; disabled: boolean; decision: boolean }) {
   const none = useMemo(() => stepsOf(notes).length === 0, [notes]);
   const list = useMemo(() => (decision ? 0 : listLines(notes)), [notes, decision]);
   if (!none || steps.adding) return null;
   return <>
-    <Button size="sm" icon="plus" disabled={disabled} onClick={() => steps.setAdding(true)}>Add steps</Button>
-    {list > 0 && <Button size="sm" icon="list" disabled={disabled} onClick={() => {
+    <Button size="sm" kind="ghost" icon="plus" disabled={disabled} onClick={() => steps.setAdding(true)}>Add steps</Button>
+    {list > 0 && <Button size="sm" kind="ghost" icon="list" disabled={disabled} onClick={() => {
       if (steps.run({ kind: "turn" }, `${list} lines are steps now.`, true)) window.setTimeout(() => document.querySelector<HTMLElement>(".steps input")?.focus(), 0);
     }}>Turn the list into steps</Button>}
   </>;
@@ -291,7 +291,7 @@ export function StepsList({ steps, notes, canEdit, disabled, hold, moveOn }: {
             steps.setAdding(false);
             if (byKey) window.setTimeout(() => (root.current?.querySelector<HTMLElement>(".step-add") ?? document.querySelector<HTMLElement>("#ts-notes"))?.focus(), 0);
           }} />
-        : <button type="button" class="step-add" disabled={disabled} onClick={() => steps.setAdding(true)}><Icon name="plus" size={13} />Add a step</button>)}
+        : <button type="button" class="step-add" disabled={disabled} onClick={() => steps.setAdding(true)}><Icon name="plus" size={14} />Add a step</button>)}
       {steps.problem ? <p class="steps-note err" role="alert">{steps.problem}</p>
         : steps.note && <p class="steps-note"><span>{steps.note.text}</span>{steps.note.undo && <Button size="sm" kind="ghost" disabled={!writable} onClick={() => { steps.undo(); focusAt(0, "check"); }}>Undo</Button>}</p>}
       {all && moveOn && <p class="steps-on"><span>Every step is done.</span><Button size="sm" disabled={disabled} onClick={moveOn.go}>Move to {moveOn.name}</Button></p>}
