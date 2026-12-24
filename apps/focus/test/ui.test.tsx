@@ -921,6 +921,7 @@ it("identifies two same-duration presets by name without starting a Focus timer"
   ];
   await mount();
   const chips = [...host.querySelectorAll<HTMLButtonElement>("button.duration")];
+  expect(chips.pop()?.textContent).toBe("Other"); // a length for one block (onceLength.ui.test.tsx)
   expect(chips.map(chip => chip.textContent?.trim())).toEqual(["25m", "25m", "50m"]);
   expect(chips.map(chip => chip.getAttribute("aria-label"))).toEqual(["25m, Deep work", "25m, Code review", "50m, Quiet reading"]);
   expect(chips.map(chip => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);

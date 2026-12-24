@@ -20,7 +20,7 @@ import { NotesForMe } from "./FocusNotesView";
 import { InFocusView } from "./InFocusView";
 import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
-import { BLOCK_MAX, BLOCK_MIN, extendProblem, MORE_MIN } from "./moreTime";
+import { BLOCK_MAX, BLOCK_MIN, extendProblem, MORE_MIN, onceAsked } from "./moreTime";
 import { PlannedCard, usePlanned, type PlannedStart } from "./PlannedCard";
 import { PresetList } from "./PresetList";
 import { quietTitle, stepped } from "./quietDial";
@@ -208,7 +208,7 @@ function BreakDial(props: { until: number; minutes: number; onEnd: () => void })
 
 const presetLengthOk = (minutes: string) => { const n = Number(minutes); return Number.isInteger(n) && n >= 15 && n <= 180; };
 
-type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset };
+type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset; /** A length typed for the next block alone, in place of the chosen preset. */ once?: number | undefined };
 const emptySetup: SetupDraft = { title: "", presetTitle: "", presetMinutes: "25" };
 
 export function App() {
@@ -234,7 +234,7 @@ export function App() {
   const [breakLength, setBreakLength] = useState(BREAK_MIN);
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
-  const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
+  const { title, presetTitle, presetMinutes, chosen, once } = drafts.get(draftWorkspace) ?? emptySetup;
   const updateDraft = (patch: Partial<SetupDraft>) => {
     if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     const current = currentDrafts.current;
@@ -349,7 +349,7 @@ export function App() {
       const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
       const unchanged = current.presetTitle === submittedName && current.presetMinutes === submittedMinutes;
       updateDraft({
-        ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added } : {}),
+        ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added, once: undefined } : {}),
         ...(unchanged ? { presetTitle: "" } : {}),
       });
       setPresetError("");
@@ -561,8 +561,9 @@ export function App() {
     const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
     return selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
   };
-  const index = indexFor(chosen);
-  const preset = presets[index];
+  const lengthOf = (d: SetupDraft): Preset | undefined => (d.once === undefined ? presets[indexFor(d.chosen)] : { title: "", minutes: d.once });
+  const index = once === undefined ? indexFor(chosen) : -1;
+  const preset = once === undefined ? presets[index] : { title: "Just this block", minutes: once };
   const minutes = preset?.minutes ?? 25;
   /** Start a block from this screen, once at a time and only while the timer shown is confirmed. */
   const begin = (block: { title: string; minutes: number; linkedTaskId?: string }, done: (answer: unknown) => void) => {
@@ -586,7 +587,7 @@ export function App() {
   /** What stands in the setup fields; `other` gives the length, and the name when the person wrote none. */
   const start = (other?: { title: string; minutes: number }) => {
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
-    const block = other ?? presets[indexFor(current.chosen)];
+    const block = other ?? lengthOf(current);
     const task = taskLink.fromPick(current.title.trim());
     startFor({ title: current.title.trim() || block?.title || "", minutes: block?.minutes ?? 25, ...(task ? { task } : {}) });
   };
@@ -621,7 +622,7 @@ export function App() {
   const addToPlan = () => {
     if (plan.full || starting || composingIntentionAt.current === generation.current || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
-    const selectedPreset = presets[indexFor(current.chosen)];
+    const selectedPreset = lengthOf(current);
     const task = taskLink.fromPick(current.title.trim());
     const name = current.title.trim() || selectedPreset?.title || "";
     void plan.add({ title: name, minutes: selectedPreset?.minutes ?? 25, ...(task ? { task: { taskId: task.taskId, place: task.place } } : {}) }).then(kept => {
@@ -673,12 +674,14 @@ export function App() {
   const toggle = () => controlTimer(paused ? "resume" : "pause");
   // Offered only while the block may still grow, so the button never answers with a refusal.
   const canExtend = active && typeof state?.session?.durationMin === "number" && extendProblem(MORE_MIN, state.session.durationMin, (state.remainingSeconds ?? 0) * 1000) === null;
-  /** "Again" on a recent block: its title becomes the intention, with the length it was set to when that is a preset. The list is
+  /** "Again" on a recent block: its title becomes the intention, with the length it was set to. The list is
    *  below the timer, often out of sight of it, so the keyboard and the page go to the button that starts it. */
   const setUpAgain = (d: Digest) => {
-    const match = presets.find(p => p.minutes === (d.plannedMin ?? d.focusedMin));
-    if (match) presetChoiceRevision.current++;
-    intend({ title: d.title, ...(match ? { chosen: match } : {}) });
+    const set = d.plannedMin ?? d.focusedMin, match = presets.find(p => p.minutes === set);
+    // A block cut short for a meeting, say: a length that is no preset is used for this one alone.
+    const alone = match ? undefined : onceAsked(String(set));
+    if (match || alone) presetChoiceRevision.current++;
+    intend({ title: d.title, ...(match ? { chosen: match, once: undefined } : alone ? { once: alone } : {}) });
     setAnnouncement(`Ready to start ${d.title}.`);
     const next = card.current?.querySelector<HTMLElement>(".cta") ?? intentionInput.current;
     next?.focus({ preventScroll: true });
@@ -851,7 +854,8 @@ export function App() {
           }}
           onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (e.repeat) return; if (planning) addToPlan(); else start(); } }} />
       </label>}
-      {composing && presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
+      {composing && presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p, once: undefined }); }}
+        once={{ minutes: once, onSet: n => { presetChoiceRevision.current++; updateDraft({ once: n }); }, onStart: () => card.current?.querySelector<HTMLElement>(".cta")?.focus() }} />}
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>
         : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
