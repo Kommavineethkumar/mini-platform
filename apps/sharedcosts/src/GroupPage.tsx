@@ -80,7 +80,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
           {!blank && <MenuItem icon="download" onClick={pick("export")}>Export as a spreadsheet</MenuItem>}
           {!g.archived && !g.shared && <MenuItem icon="upload" onClick={pick("import")}>Import costs</MenuItem>}
           {(g.intoSpending || (desk.spending.there && (!g.shared || mine))) && <MenuItem icon="chart" sub={!g.intoSpending ? undefined : desk.spending.there && desk.spending.ready ? "on" : "waits"} onClick={pick("spending")}>My shares in Spending</MenuItem>}
-          {!g.shared && sharing?.canWrite && <MenuItem icon="cloud" onClick={pick("share")}>{`Share with ${sharing.place}…`}</MenuItem>}
+          {!g.shared && sharing?.canWrite && <MenuItem icon="share" onClick={pick("share")}>{`Share with ${sharing.place}…`}</MenuItem>}
           {!fixed && <MenuSep />}
           {!g.archived && !fixed && <MenuItem icon="box" onClick={pick("archive")}>Archive group</MenuItem>}
           {g.shared ? !fixed && sharing?.canStop && <MenuItem icon="lock" onClick={pick("stop")}>Stop sharing…</MenuItem> : <MenuItem icon="trash" danger onClick={pick("delete")}>Delete group</MenuItem>}

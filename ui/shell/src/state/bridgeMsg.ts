@@ -22,7 +22,7 @@ import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/b
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
-import { PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
+import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
@@ -211,6 +211,8 @@ export type AppMessage =
   // looking). Answered with `places.count.result {re, count}` and `places.read.result {re, answer}`.
   | { type: "places.count"; id: string }
   | { type: "places.read"; id: string; room: string }
+  // One of the app's rooms in one of those places. Answered with `places.look.result {re, answer}`.
+  | { type: "places.look"; id: string; context: Context; room: string }
   // One thing of the app's own taken to a place the person chooses in the shell's dialog (state/takeStore.ts). Answered with
   // `places.take.result {re, answer}`.
   | ({ type: "places.take"; id: string } & TakeAsk)
@@ -739,6 +741,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
     case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
       return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
+    case "places.look": {
+      const context = parseOpenContext(d.context);
+      return id && context && typeof d.room === "string" && LOOK_ROOM.test(d.room) ? { type: "places.look", id, context, room: d.room } : null;
+    }
     case "places.take": {
       const view = typeof d.view === "string" && TAKE_VIEW.test(d.view) ? d.view : undefined, what = takeWhat(d.what);
       if (!id || !view || !what || (d.carries !== "words" && d.carries !== "shape")) return null;

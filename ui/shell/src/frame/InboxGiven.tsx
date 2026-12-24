@@ -4,7 +4,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { Avatar, Button, Disclosure, Icon, ListRow } from "@mini/kit";
 import { inboxOpen } from "../state/inbox";
 import { answerAt, openAnswer, readerOf } from "../state/inboxAnswer";
-import { inboxGiven, wireGiven } from "../state/inboxGiven";
+import { inboxGiven, inboxGivenMore, wireGiven } from "../state/inboxGiven";
 import { givenOrder, givenTitle, givenView, type GivenTask, type GivenView } from "../state/inboxGivenLogic";
 import { targetOf } from "../state/inboxLogic";
 import { contexts, openView } from "../state/store";
@@ -17,7 +17,7 @@ export function GivenGroup() {
   const rows = list.map((t) => ({ t, v: givenView(contexts.value, t, readerOf(t.item.account) ?? "", now) }));
   return (
     <Disclosure id="inbox-given" class="inbox-aside" title={givenTitle(rows.map((r) => r.v))} onToggle={(open) => { if (open) requestAnimationFrame(() => document.getElementById("inbox-given")?.scrollIntoView({ block: "nearest" })); }}>
-      <p class="inbox-aside-note">Tasks you gave a teammate. They leave when they are done.</p>
+      <p class="inbox-aside-note">Tasks you gave a teammate. They leave when they are done.{inboxGivenMore.value ? ` These are the ${list.length} you gave last; older ones are on their boards.` : ""}</p>
       <ul class="inbox-list" aria-label="Waiting on others">
         {rows.map(({ t, v }) => <Row key={v.key} t={t} v={v} />)}
       </ul>

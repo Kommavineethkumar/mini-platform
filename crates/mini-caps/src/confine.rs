@@ -18,7 +18,7 @@ use tokio::process::Command;
 pub struct Confine {
     /// Folders the program may read besides the system's own and the program's install folder.
     pub read: Vec<PathBuf>,
-    /// Folders the program may read and change.
+    /// Folders the program may read and change, as real paths. One that has become a link since is refused.
     pub write: Vec<PathBuf>,
     /// The ports it may listen on, and reach on this computer. None: no port at all.
     pub ports: Vec<u16>,

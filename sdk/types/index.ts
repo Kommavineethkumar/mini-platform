@@ -27,7 +27,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
-import type { PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
+import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
 import type { LauncherBlock } from "./launcher";
@@ -53,6 +53,7 @@ export * from "./condense";
 export * from "./translate";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
+export * from "./database";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
 export * from "./messages";
 // Task assignees, `task.assigned` and the org notification inbox (docs/design/company-and-federation.md).
@@ -346,7 +347,7 @@ export interface IntentBack { view: string; params: Record<string, unknown> }
 export interface IntentDataMap {
   "share.text": { text: string; title?: string; back?: IntentBack };
   "share.url": { url: string; title?: string; excerpt?: string; back?: IntentBack };
-  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
+  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string; /** What it is called, for a person. */ title?: string; /** The page a picture is on. */ url?: string; back?: IntentBack };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
   "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string; back?: IntentBack };
@@ -969,6 +970,9 @@ export type BridgeMessage =
   | { mini: 1; type: "places.count.result"; re: string; count: number }
   | { mini: 1; type: "places.read"; id: string; room: string }
   | { mini: 1; type: "places.read.result"; re: string; answer: PlacesAnswer }
+  // `places.look` reads one room of the app in one of those places, on the person's press.
+  | { mini: 1; type: "places.look"; id: string; context: Context; room: string }
+  | { mini: 1; type: "places.look.result"; re: string; answer: LookAnswer }
   // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
   | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
   | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }

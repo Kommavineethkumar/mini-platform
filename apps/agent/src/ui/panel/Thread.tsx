@@ -238,7 +238,7 @@ export function Activity({ c, run, open: shown, onOpen, omit }: { c: Controller;
       {others.length ? (
         <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${now} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
           {inner}
-          <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+          <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
         </button>
       ) : (
         <div class="pn-act-line">{inner}</div>
@@ -426,7 +426,7 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
         {/* How long it took is read out; on screen it waits for the opened turn's activity line, at every width. */}
         {took && <span class="pn-past-dur visually-hidden">Took {took}</span>}
         <time class="pn-past-at num" dateTime={new Date(turn.at).toISOString()}>{ago(turn.at)}</time>
-        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+        <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-past-body">
@@ -522,7 +522,7 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
         <Icon name="shield" size={12} />
         <span class="pn-allowed-t">Allowed for this task</span>
         <span class="pn-allowed-n num">{n ? n : "Nothing extra"}</span>
-        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+        <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-allowed-body">

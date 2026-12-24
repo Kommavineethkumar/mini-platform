@@ -23,6 +23,8 @@ import { activeWorkspaceId, appById, openView, readSetting, relaySessionId, fail
 import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, pinnedView, pressedAction, ranked, rememberedChoice, offered, type Fact, type Offered, withDefault } from "../state/intents";
 import { lastHandler, noteHandler, usedHandlers } from "../state/intentLast";
 import { labsKnown } from "../state/labSignals";
+import { labOn } from "../state/labs";
+import { personalWorkspace } from "../state/miseStore";
 import { recordIntentSeam } from "../state/seamsSession";
 import { recordWent, wireWentTo } from "../state/wentTo";
 import { handedWords, inTurn, type Handed } from "../state/sendSeveral";
@@ -64,11 +66,16 @@ const FACTS_WAIT_MS = 1200;
 /** `handlers` as they can be offered now (`offered`). The host is asked only when one of them depends on it. */
 async function ready(handlers: IntentHandler[]): Promise<Offered[]> {
   if (!needsFacts(handlers)) return handlers;
+  const inTime = (asked: Promise<Fact>) => Promise.race([asked, new Promise<Fact>((done) => setTimeout(() => done("yes"), FACTS_WAIT_MS))]);
   // Remote's phones are paired with the computer itself: a Mini open on another device, or a host that will not say, cannot offer them.
-  const asked: Promise<Fact> = relaySessionId.peek() !== null ? Promise.resolve("no")
+  const phones: Promise<Fact> = !needsFacts(handlers, "phonePaired") || relaySessionId.peek() !== null ? Promise.resolve("no")
     : hostFetch<PairedPhones>("GET", "/api/v1/remote/pairing").then((r) => (livePhones(r, Date.now()).devices?.length ? "yes" : "not-yet"), () => "no");
-  // Nothing heard in time: offered as it is. Remote itself says where it stands.
-  return offered(handlers, { phonePaired: await Promise.race([asked, new Promise<Fact>((done) => setTimeout(() => done("yes"), FACTS_WAIT_MS))]) });
+  // Alone, or with Shared files off, there is no team to share with, and Files is left out.
+  const files: Promise<Fact> = !needsFacts(handlers, "teamFiles") || personalWorkspace.peek() ? Promise.resolve("no")
+    : api.settings("dev.mini.files").then((s) => (labOn(s.labsShelf) ? "yes" : "no"), () => "no");
+  // Nothing heard in time: offered as it is. The app itself says where it stands.
+  const [phonePaired, teamFiles] = await Promise.all([inTime(phones), inTime(files)]);
+  return offered(handlers, { phonePaired, teamFiles });
 }
 
 const UNDO_MS = 10_000;

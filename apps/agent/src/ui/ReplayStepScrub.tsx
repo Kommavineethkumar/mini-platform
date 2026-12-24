@@ -83,13 +83,13 @@ export function ReplayStepScrub({ steps, at, onPick }: ReplayStepScrubProps) {
         })}
         {steps.map((s, i) => s.undo === "outside" && (
           <span key={`f:${s.id}`} aria-hidden="true" style={{ position: "absolute", top: 0, left: `${pos(i)}%`, transform: "translate(-50%, -60%)", color: "var(--warn-ink)", lineHeight: 0, pointerEvents: "none" }}>
-            <Icon name="warn" size={11} />
+            <Icon name="warn" size={12} />
           </span>
         ))}
         {at >= 0 && <span class="mk-rewind-thumb" aria-hidden="true" style={{ left: `${pos(at)}%` }} />}
       </div>
       <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{timelineLine(named, at)}</div>
-      {flagged && <span class="muted" style={{ fontSize: "var(--fs-meta)" }}><Icon name="warn" size={11} /> marks a step that can't be taken back. Rewind leaves it as it is.</span>}
+      {flagged && <span class="muted" style={{ fontSize: "var(--fs-meta)" }}><Icon name="warn" size={12} /> marks a step that can't be taken back. Rewind leaves it as it is.</span>}
     </div>
   );
 }

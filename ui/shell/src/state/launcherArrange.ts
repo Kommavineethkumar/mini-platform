@@ -43,7 +43,7 @@ export function arrangeOptions(app: Pick<ShellApp, "manifest">, ctx: ArrangeCont
   const narrow = ctx.maxPanes === 1;
   const dock = ctx.slots.includes("dock");
   return [
-    { id: "attach-right", label: full ? "Replace focused" : "Open beside", icon: "columns", shortcut: "1", enabled: true },
+    { id: "attach-right", label: full ? "Replace focused" : "Open beside", icon: full ? "columns" : "beside", shortcut: "1", enabled: true },
     { id: "split", label: "Split", icon: "split", shortcut: "2", enabled: !narrow, ...(narrow ? { reason: "This window is too narrow for two panes." } : {}) },
     { id: "dock-bottom", label: "Open below", icon: "dock", shortcut: "3", enabled: dock, ...(dock ? {} : { reason: `${name} cannot be shown in the dock.` }) },
     { id: "window", label: "New window", icon: "window", shortcut: "4", enabled: ctx.windows, ...(ctx.windows ? {} : { reason: "This version of the Mini window cannot open extra windows." }) },

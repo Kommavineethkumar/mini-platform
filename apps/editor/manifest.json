@@ -1000,6 +1000,13 @@
       "default": false
     },
     {
+      "key": "labsDatabase",
+      "type": "boolean",
+      "title": "Labs: Look inside a database file",
+      "description": "SQLite database files (.db, .sqlite, .sqlite3, .db3, and any other file that is one) open as their tables. Find and sort rows, press a value to open the row it points to, and see which rows a program added, changed and removed while you used it. It only reads the file, and the program that owns it can stay open. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsCodeLeftOff",
       "type": "boolean",
       "title": "Labs: Where you left off in the code",
