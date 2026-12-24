@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.14.1",
+  "version": "1.15.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -433,6 +433,10 @@
           "sourceTitle": {
             "type": "string",
             "description": "The title of that page"
+          },
+          "back": {
+            "type": "object",
+            "description": "How to open the sent thing again in its app, as Mini gives it: {view, params}"
           },
           "source": {
             "type": "object",

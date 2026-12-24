@@ -111,7 +111,7 @@ export function stainToJson(v: unknown): unknown {
 }
 /** How long this Mac really holds a request for the admins: `invoke` in crates/mini-host/src/dispatch.rs keeps it between 10 minutes and 24 hours whatever the rule says. */
 export const STAIN_SLA_MIN = 10, STAIN_SLA_MAX = 24 * 60;
-export const STAIN_SLA_ERROR = "The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).";
+export const STAIN_SLA_ERROR = "The time to answer must be a whole number of minutes, from 10 minutes to 24 hours (1440).";
 /** A wait the host cannot read as a whole number (an emptied field, a fraction, a word) counts as its default there, so it does here too. */
 export const adminWaitMinutes = (slaMinutes: unknown): number =>
   Math.min(STAIN_SLA_MAX, Math.max(STAIN_SLA_MIN, typeof slaMinutes === "number" && Number.isInteger(slaMinutes) ? slaMinutes : DEFAULT_STAIN.slaMinutes));
@@ -325,7 +325,7 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
         if (!r.action.trim()) { errors[f.key] = "Every rule needs an action, for example terminal.run git push."; break; }
         if (names.has(r.action)) { errors[f.key] = `"${r.action}" appears twice.`; break; }
         names.add(r.action);
-        if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) { errors[f.key] = "The SLA must be between 1 minute and 7 days."; break; }
+        if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) { errors[f.key] = "The time to answer must be between 1 minute and 7 days."; break; }
       }
     }
   }
@@ -343,10 +343,10 @@ const show = (f: FieldSpec, v: unknown): string => {
   if (f.kind === "toggle") return v ? "on" : "off";
   if (f.kind === "select") return f.options.find((o) => o.value === v)?.label ?? String(v);
   if (f.kind === "number") return `${v}${f.unit ? " " + f.unit : ""}`;
-  if (f.kind === "stain") { const r = asStain(v); return `${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, ${r.slaMinutes} min SLA)` : ""}`; }
+  if (f.kind === "stain") { const r = asStain(v); return `${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, answer within ${r.slaMinutes} min)` : ""}`; }
   return v === "" || v == null ? "empty" : String(v);
 };
-const ruleLine = (r: RiskRule) => `${r.action} → ${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, ${r.slaMinutes} min SLA)` : ""}`;
+const ruleLine = (r: RiskRule) => `${r.action} → ${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, answer within ${r.slaMinutes} min)` : ""}`;
 
 /** Human-readable change list between two stored policies (for the draft badge and the publish impact note). */
 export function diffPolicy(area: PolicyArea, before: unknown, after: unknown): string[] {
@@ -412,4 +412,12 @@ export function splitPolicyRows(rows: PolicyRow[]): { published?: PolicyRow; dra
   const published = rows.filter((r) => !r.isDraft).sort((a, b) => b.version - a.version);
   const draft = rows.filter((r) => r.isDraft).sort((a, b) => b.version - a.version)[0];
   return { published: published[0], draft, history: published };
+}
+
+/** A saved draft of this area says something else than the rules in force, so publishing it would change them. */
+export function draftWaits(area: PolicyArea, rows: readonly (PolicyRow & { area: string })[]): boolean {
+  const { published, draft } = splitPolicyRows(rows.filter((r) => r.area === area));
+  if (!draft) return false;
+  const form = jsonToForm(area, draft.json);
+  return policyDelta(area, published?.json, formToJson(area, form.values, form.extra)).length > 0;
 }

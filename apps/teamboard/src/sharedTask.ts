@@ -25,7 +25,9 @@ const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object"
 
 /** The task a share becomes, or null when it has no words in it. */
 export function sharedTask(input: unknown): SharedTask | null {
-  const d = rec(input), from = rec(d.source);
+  const d = rec(input), from = rec(d.source), noteId = rec(rec(d.back).params).noteId;
+  // The way back Mini gives with what it sends (CONTRACT § 3.8, `back`), or the note's own place where an app says that.
+  const note = typeof noteId === "string" && noteId ? noteId : from.kind === "note" && typeof from.id === "string" ? from.id : "";
   const body = text(d.text), named = oneLine(d.title);
   const lines = body.split("\n"), at = lines.findIndex((l) => unmarked(l));
   const first = unmarked(lines[at] ?? "");
@@ -40,7 +42,7 @@ export function sharedTask(input: unknown): SharedTask | null {
   if (notes.length > room) notes = `${notes.slice(0, room - CUT.length).trimEnd()}${CUT}`;
   return {
     title, notes: [notes, page].filter(Boolean).join("\n\n"),
-    ...(from.kind === "note" && typeof from.id === "string" ? { note: { id: from.id, title: oneLine(from.title) || title } } : {}),
+    ...(note ? { note: { id: note, title: (from.kind === "note" && oneLine(from.title)) || named || title } } : {}),
   };
 }
 

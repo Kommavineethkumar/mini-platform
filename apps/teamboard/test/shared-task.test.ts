@@ -57,7 +57,7 @@ describe("shared with Board", () => {
   });
   it("adds the task, leaves the link to its note for the board, and can take the task off again", async () => {
     const { ctx, store } = board();
-    const { task, undo } = await share({ title: "Roadmap", text: "Ship it", source: { kind: "note", id: "n_1", title: "Roadmap" } }, ctx);
+    const { task, undo } = await share({ title: "Roadmap", text: "Ship it", back: { view: "main", params: { noteId: "n_1" } } }, ctx);
     expect(task).toMatchObject({ title: "Roadmap", notes: "Ship it", column: "To do" });
     expect(readWaiting(store.get(WAITING_KEY))).toMatchObject([{ task: task.id, from: "notes", title: "Roadmap", back: { noteId: "n_1" } }]);
     expect(undo).toMatchObject({ action: "teamboard.task.delete.v1", input: { id: task.id } });
