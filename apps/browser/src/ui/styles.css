@@ -1045,3 +1045,10 @@ p.err { color: var(--danger-ink); }
 .bm-suggest-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* A saved page: the star is filled in. Last in the file, after the plainer svg rules. */
 .br-bar .ib[aria-label="Edit bookmark"] svg { fill: currentColor; }
+/* Every fold opens with Mini's small chevron, not the engine's black triangle. It points at what it opens. */
+.dp-more > summary { width: fit-content; color: var(--muted); font-size: var(--fs-sm); }
+.dp-more > summary:hover { color: var(--ink); }
+:is(.dp-more, .sc-more, .rw-unchecked) > summary { display: flex; align-items: center; gap: var(--sp-15); list-style: none; }
+:is(.dp-more, .sc-more, .rw-unchecked) > summary::-webkit-details-marker { display: none; }
+:is(.dp-more, .sc-more, .rw-unchecked) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+:is(.dp-more, .sc-more, .rw-unchecked)[open] > summary::before { transform: rotate(45deg); }
