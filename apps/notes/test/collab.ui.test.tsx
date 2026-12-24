@@ -1379,7 +1379,7 @@ describe("One of my own notes, asked for in a team workspace (a meeting's notes,
     expect(byText("Project brief")).toBeUndefined();
     expect(asha.presence().flatMap((p) => p.selection ?? [])).toEqual([]);
     await type("Only mine, with more");
-    await vi.waitFor(() => expect(mocks.api.update).toHaveBeenCalledWith("n_local", { text: "Only mine, with more" }, "ws_1"));
+    await vi.waitFor(() => expect(mocks.api.update).toHaveBeenCalledWith("n_local", { text: "Only mine, with more" }, "ws_1", expect.any(Number)));
     expect(asha.entries().map((e) => e.id)).toEqual(["n_a"]);
     await click(byText("Back to the team's notes"));
     expect(bar()).toBeNull();

@@ -371,7 +371,7 @@ describe("Notes history", () => {
     await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { must(button(/^History$/)).click(); });
     await tick();
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Plan\nunsaved words" }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Plan\nunsaved words" }, "local:ws_1", expect.any(Number));
   });
 
   it.each(["older result", "older error"])("does not replace a newer revision list after History reopens (%s)", async (late) => {
@@ -446,6 +446,6 @@ it("keeps the newer title in the note list when an earlier restore reply arrives
     await tick();
     expect(current.value).toBe(newer.text);
     expect(rowTitle()).toBe(newer.title);
-    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(NOTE.id, { text: newer.text }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(NOTE.id, { text: newer.text }, "local:ws_1", expect.any(Number));
   } finally { finish(); }
 });

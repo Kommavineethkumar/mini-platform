@@ -80,11 +80,11 @@ describe("Write / Split / Preview", () => {
     expect(boxes().map((b) => b.checked)).toEqual([false, false, true]);
     await click(boxes()[1]);
     const lines = PLAN_TEXT.split("\n"); lines[5] = "- [x] one";
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: lines.join("\n") }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: lines.join("\n") }, "local:ws_1", expect.any(Number));
     expect(boxes().map((b) => b.checked)).toEqual([false, true, true]);
     await click(boxes()[2]);
     lines[6] = "- [ ] done";
-    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: lines.join("\n") }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: lines.join("\n") }, "local:ws_1", expect.any(Number));
   });
 });
 
