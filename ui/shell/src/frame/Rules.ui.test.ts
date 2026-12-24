@@ -110,6 +110,17 @@ describe("setting a rule", () => {
     await click(button("Save rule"));
     expect(kept()[0]).toMatchObject({ when: { on: "good" }, does: [{ do: "hand", to: { id: "u_priya", name: "Priya" } }, { do: "event", title: "Talk about it", days: 7, at: 870 }] });
   });
+  it("is for tasks with one label, which it can add too", async () => {
+    (portal.answers["workspaces/ws/board"] as { tasks: object[] }).tasks = [{ id: "t", labels: ["Design"] }];
+    await open(); await click(button("Add a rule"));
+    expect(offered("Which tasks")).toEqual(["With any label or none", "Labelled Design"]);
+    await choose("Which tasks", "Design"); await choose("What starts the rule", "late"); await choose("What the rule does", "label"); await type("The label", "Late");
+    expect(says()).toBe("When a task labelled Design is late, add the label Late.");
+    expect(dialog()?.textContent).toContain("A task nobody has is left alone.");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ v: 2, when: { on: "late", label: "Design" }, does: [{ do: "label", label: "Late" }] });
+    expect(toasts.value.at(-1)?.text).toBe("The rule is on, for what becomes late from now on");
+  });
   it("does not add the same rule twice", async () => {
     await open(); rule("a");
     await click(button("Add a rule")); await choose("What the rule does", "shelf"); await click(button("Save rule"));
@@ -184,6 +195,8 @@ describe("what they did", () => {
     expect(list()).toEqual(["Beta", "Launch page"]);
     expect(dialog()?.querySelector("[data-run=run-t2]")?.textContent).toMatch(/Not given to Priya: you may not do that herePut it on the team shelfYou set it off/);
     expect(dialog()?.querySelector("[data-run=run-t1]")?.textContent).toContain("Asha set it off");
+    run("t3", ASHA, "Late one", { late: true }); await act(async () => { rulesHeard.value++; }); await flush(400);
+    expect(dialog()?.querySelector("[data-run=run-t3]")?.textContent).toContain("It was late, and Asha had it. The rule ran");
     expect(button("Take back what the rule did for “Launch page”")).toBeUndefined();
     await click(button("Take back what the rule did for “Beta”"));
     expect(portal.rooms.ruleruns?.["run-t2"]?.value).toMatchObject({ state: "undone" });

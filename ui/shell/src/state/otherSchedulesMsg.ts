@@ -3,8 +3,10 @@
 // place's key and an event's id, never a workspace's address. Read only from a Schedule frame while the lab is on
 // (frame/otherScheduleFrames.ts).
 
+import * as MINI from "@mini/types/appIds";
+
 /** The only sender the shell listens to. */
-export const SCHEDULE_APP_ID = "dev.mini.schedule";
+export const SCHEDULE_APP_ID = MINI.schedule;
 /** Schedule asks for the days it shows. */
 export const OTHERS_ASKED = "schedule.others";
 /** The person pressed "Open in …" on an event of another place. */
