@@ -76,6 +76,17 @@ describe("answering", () => {
     expect(on("q").textContent).not.toContain("Answered");
   });
 
+  it("says Answered beside the label at the card's top, and keeps no empty line under the answers", async () => {
+    const room = sharedRoom([card("q", { label: "question" }), answer("q", "Yes", BEN)]);
+    await open(room, BEN);
+    expect(on("q").querySelector(".card-top")?.textContent).toBe("QuestionAnswered");
+    expect(on("q").querySelector(".answer-row")).toBeNull();
+    // Selected, the card says that alone in its foot.
+    await key(on("q"), "x");
+    expect(on("q").querySelector(".picked-mark")?.textContent).toBe("Selected");
+    expect(on("q").querySelector(".top-mark, .new-mark, .landed-mark")).toBeNull();
+  });
+
   it("shows another person's answer as it lands while this one is still being written, and keeps both", async () => {
     const room = sharedRoom([card("q", { by: BEN })]);
     await open(room, BEN);

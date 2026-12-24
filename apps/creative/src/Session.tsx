@@ -83,7 +83,7 @@ import { ScreenPeek } from "./ScreenPeek";
 import { useSessionWhere } from "./SessionWhereChip";
 import { OnTasksChip, useOnTasks, type OnBoard } from "./OnTasks";
 import { answerLines } from "./answers";
-import { AnswersProvider, CardAnswers, LaneOpen, startAnswer, useAnswers } from "./CardAnswers";
+import { AnswersProvider, CardAnswers, CardTop, LaneOpen, startAnswer, useAnswers } from "./CardAnswers";
 import { CardTaskChip, CardTasksProvider, useCardTasks, type CardTasks, type CardTaskStep } from "./CardTask";
 import { CARD_GONE, takeLanding } from "./landing";
 import { useLanding, useLooked } from "./WaitingLine";
@@ -534,6 +534,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   // A vote this person has not given, with no votes left: still pressable, so it can say why, but not offered as a press.
   const held = spent !== undefined && !view.mine && !readonly;
   const label = isLabel(card.label) ? card.label : null;
+  // Selected and On screen say more than the marks after them, which wait.
+  const calm = picked || onScreen;
+  // The menu of a card that is selected with others acts on all of them, as the keys and the bar do.
+  const several = menu && picked ? act.going(view).length : 1;
   // Each row closes the menu first, then acts.
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   // Card reactions (Labs): the row of reactions to pick from, under the card's React button.
@@ -708,7 +712,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {lift > 1 && <span class="drag-count" aria-hidden="true">{cardsText(lift)}</span>}
-      {label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}
+      {/* What the card is, on one line at its top: its label, and Answered beside it once somebody has answered. */}
+      <CardTop id={view.id}>{label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}</CardTop>
       {/* A card about a part (Trail, Labs; AboutChip.tsx): which part of the app's screen it is about. */}
       <AboutChip about={card.about} />
       {mark && <span class="catch-mark">{mark}</span>}
@@ -793,13 +798,14 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           : <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {/* Carry on from last time (lastTime.ts): the day this action was agreed, beside the name of who wrote it then. */}
         {card.last && <span class="from-last" title="Brought in from an earlier session"><Icon name="history" size={12} /><span class="ell">{cardOrigin(card)}</span></span>}
+        {/* One mark at a time, the one that matters most now: in a narrow lane two of them push the name and the vote out. */}
         {picked && <span class="picked-mark"><Icon name="check" size={12} />Selected</span>}
         {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
-        {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
+        {picked ? null : onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
           : tagLeaving && <span class="on-screen leaving" aria-hidden="true"><Icon name="eye" size={12} />On screen</span>}
-        {arrived && <span class="new-mark" title={card.last ? "Just brought in" : `Just added by ${writerOf(card)}`}><span class="new-dot" aria-hidden="true" />New</span>}
-        {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
-        {top && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
+        {arrived && !calm && <span class="new-mark" title={card.last ? "Just brought in" : `Just added by ${writerOf(card)}`}><span class="new-dot" aria-hidden="true" />New</span>}
+        {landed && !arrived && !calm && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
+        {top && !arrived && !landed && !calm && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
         {/* Closing the loop (Trail, Labs): dealt with in Builder. */}
         <ChangedMark mark={card.changed} />
         {/* Last before the gap, so coming and going it moves none of the marks beside it. */}
@@ -849,10 +855,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           <MenuItem icon="left" onClick={showMenu("main")}><span ref={backRow}>Back</span></MenuItem>
           <MenuSep />
           {LABELS.map((l) => (
-            <MenuItem key={l} icon={LABEL_ICON[l]} check={label === l} onClick={pick(() => act.label(view, l))}>{LABEL_TEXT[l]}</MenuItem>
+            <MenuItem key={l} icon={LABEL_ICON[l]} check={several > 1 ? act.going(view).every((c) => c.card.label === l) : label === l} onClick={pick(() => (several > 1 ? act.labelMany(l) : act.label(view, l)))}>{LABEL_TEXT[l]}</MenuItem>
           ))}
           <MenuSep />
-          <MenuItem icon="x" check={label === null} onClick={pick(() => act.label(view, null))}>No label</MenuItem>
+          <MenuItem icon="x" check={several > 1 ? act.going(view).every((c) => !c.card.label) : label === null} onClick={pick(() => (several > 1 ? act.labelMany(null) : act.label(view, null)))}>No label</MenuItem>
         </Popover>
       )}
       {menu && menuView === "stack" && (
@@ -866,30 +872,36 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       )}
       {menu && menuView === "main" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
-          {view.voters.length > 0 && <>
+          {several > 1 && <>
+            <div role="menuitem" aria-disabled="true" tabIndex={-1} class="voted-by"><span class="voted-by-ic" aria-hidden="true"><Icon name="check" size={14} /></span>{pickedSaid(several)}</div>
+            <MenuSep />
+          </>}
+          {several === 1 && view.voters.length > 0 && <>
             {/* Who voted, for people who cannot hover the vote button: read out in the menu, but no stop and no action. */}
             <div role="menuitem" aria-disabled="true" tabIndex={-1} class="voted-by"><span class="voted-by-ic" aria-hidden="true"><Icon name="up" size={14} /></span>{votedBy(view.voters)}</div>
             <MenuSep />
           </>}
-          {canShow && (
+          {several === 1 && canShow && (
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Put on screen"}</MenuItem>
           )}
-          <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>
+          {several === 1 && <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>}
           {/* With Card stacks (Labs) on, the menu is at its ten rows already: the keys still copy and select. */}
           {!choicesFor && <MenuItem icon="copy" shortcut={keyLabel(COPY_KEYS)} onClick={pick(copyWords)}>Copy</MenuItem>}
           {!choicesFor && <MenuItem icon="check" shortcut={KEYS.pick.toUpperCase()} onClick={pick(() => act.pick(view, false))}>{picked ? "Unselect" : "Select"}</MenuItem>}
-          <MenuItem icon="tag" sub={label ? LABEL_TEXT[label] : undefined} onClick={showMenu("label")}><span ref={labelRow}>Label</span></MenuItem>
-          {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
-            <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
+          <MenuItem icon="tag" sub={several === 1 && label ? LABEL_TEXT[label] : undefined} onClick={showMenu("label")}><span ref={labelRow}>Label</span></MenuItem>
+          {laneOptions.filter((o) => (several > 1 ? act.going(view).some((c) => c.card.lane !== o.value) : o.value !== lane.id)).map((o) => (
+            <MenuItem key={o.value} icon="move" onClick={pick(() => (several > 1 ? act.moveMany(o.value) : act.move(view, o.value)))}>{`Move to ${o.label}`}</MenuItem>
           ))}
+          {several === 1 && <>
           {choices.length > 0 && <MenuItem icon="layers" onClick={showMenu("stack")}><span ref={stackRow}>Stack onto</span></MenuItem>}
           {tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}
           {taskStep && <MenuItem icon={TASK_ICON} shortcut={KEYS.task.toUpperCase()} onClick={pick(taskStep.run)}>{taskStep.label}</MenuItem>}
           <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem>
+          </>}
           <MenuSep />
-          <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
+          <MenuItem icon="trash" danger onClick={pick(() => (several > 1 ? act.removeMany() : act.remove(view)))}>{several > 1 ? `Delete ${cardsText(several)}` : "Delete"}</MenuItem>
         </Popover>
       )}
     </li>

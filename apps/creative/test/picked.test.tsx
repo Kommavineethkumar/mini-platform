@@ -235,6 +235,25 @@ describe("several cards on the board", () => {
     expect(picked()).toEqual(["b", "c"]);
   });
 
+  it("offers what acts on all of them in the menu of a card selected with others, and says how many", async () => {
+    await open([...rows(), { id: voteId("b", "amy"), value: { t: "vote" as const, card: "b", by: amy, at: 9 } }]);
+    for (const id of ["a", "b"]) await key(id, "x");
+    await click(named("More for Card b"));
+    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].map((i) => i.textContent);
+    expect(items()).toEqual(["2 cards selected", expect.stringMatching(/^Copy/), expect.stringMatching(/^Unselect/), "Label", "Move to Shortlist", "Move to Decided", "Delete 2 cards"]);
+    await click(named("Move to Decided"));
+    expect(["a", "b", "c"].map(lane)).toEqual(["Decided", "Decided", "Ideas"]);
+    await click(named("More for Card b"));
+    await click(named("Delete 2 cards"));
+    expect(root.querySelector('[data-card="a"], [data-card="b"]')).toBeNull();
+    // One card alone keeps its own menu.
+    await key("c", "x");
+    await click(named("More for Card c"));
+    expect(items()).toContain("Edit");
+    expect(items()).toContain("Delete");
+    expect(items().length).toBeLessThanOrEqual(10);
+  });
+
   it("selects a card a finger rests on, not one it scrolls over or a button, and letting go is not a second press", async () => {
     await open(rows());
     vi.useFakeTimers();
