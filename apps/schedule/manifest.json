@@ -412,6 +412,13 @@
       "default": false
     },
     {
+      "key": "labsDayLoad",
+      "type": "boolean",
+      "title": "Labs: How full each day is",
+      "description": "In the Week view, each weekday shows a slim bar and a few words, such as “5 hr booked” or “Mostly free”, for the part of its working hours (8 AM to 6 PM) covered by events you host or are on; events at the same time count once. When one day stands out, a line names it and an open part of the week, unless Hold focus time already has its line there. It goes by this schedule and your own Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",

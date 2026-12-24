@@ -15,6 +15,7 @@ import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, wo
 import { River } from "./RiverView";
 import { FindTime } from "./FindTimeView";
 import { HoldFocusLine } from "./HoldFocusLine";
+import { dayLoads, weekSaid } from "./dayLoad";
 import { TypeEventLine } from "./TypeEventLine";
 import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
@@ -23,7 +24,7 @@ import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
-import { WeekGrid } from "./WeekGrid";
+import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
@@ -1110,6 +1111,18 @@ export function App() {
   const otherZone = secondClock?.choice;
   const elsewhere: EventDialogProps["elsewhere"] = otherZone ? (span) => spanIn(span, otherZone, hour12) : undefined;
 
+  // Both rooms have been read, so a day without events is one (Labs: an open time is never offered or said before that).
+  const eventsRead = rs.status !== "loading" && (privateRoom === null || ps.status !== "loading");
+  // "How full each day is" (Labs, dayLoad.ts), whatever the search shows. The line of Hold focus time already speaks of the open
+  // time of the week, so with both on there is still one line.
+  const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
+  const loadsNow = (): WeekGridProps["loads"] => {
+    if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
+    const mine = scope.kind === "personal" ? null : me;
+    const all = dayLoads(occurrences, days, mine, now);
+    return { days: all, said: holdShown ? null : weekSaid(all, occurrences, mine, now) };
+  };
+
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   const finderFor = (id: string): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
     <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} offline={rs.status === "offline"}
@@ -1306,7 +1319,7 @@ export function App() {
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
-          {labs.holdFocus && planWhere !== null && rs.status !== "loading" && (planWhere !== "private" || ps.status !== "loading") && (
+          {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
               now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} />
           )}
@@ -1318,6 +1331,7 @@ export function App() {
             now={now}
             hour12={hour12}
             secondClock={secondClock}
+            loads={loadsNow()}
             readOnly={!canCreate}
             draftAudience={defaultVisibility}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}

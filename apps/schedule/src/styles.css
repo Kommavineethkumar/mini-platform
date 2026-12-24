@@ -430,3 +430,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .type-line .type-said p:has(> svg) { flex-wrap: nowrap; }
 .type-line .type-said svg { flex: none; align-self: center; }
 .type-line .type-said strong { min-width: 0; color: var(--ink); font-weight: var(--fw-semibold); }
+
+/* ---------------------------------------------------------------- how full each day is (Labs: labsDayLoad), in Week's day heads */
+.schedule-app .with-loads .day-head { flex-wrap: wrap; row-gap: var(--sp-05); }
+.schedule-app .day-load { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: 0 var(--sp-1); }
+.schedule-app .load-bar { height: 3px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
+.schedule-app .load-fill { display: block; height: 100%; border-radius: inherit; background: var(--progress); transform-origin: left; }
+.schedule-app .load-words { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; letter-spacing: 0; text-align: center; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
+.schedule-app .load-said { flex: none; margin: 0; padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+/* Too narrow for the words: the bar stays, and the words are in its tooltip and for a screen reader. */
+@container sched-app (max-width: 640px) { .schedule-app .load-words { display: none; } }
+/* The bar's colours are dropped where the system chooses them: it takes the system's own. */
+@media (forced-colors: active) { .schedule-app .load-bar { outline: 1px solid CanvasText; } .schedule-app .load-fill { background: Highlight; } }
