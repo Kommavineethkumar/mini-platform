@@ -1,5 +1,6 @@
 // Today in clock order: which hours are taken, where the free time between them is, and where now stands. Every hour Capital
 // plans is sixty minutes from its start. Pure: minutes since midnight in and out; the caller says what time it is.
+import type { WorkingDays } from "@mini/kit";
 import type { Row } from "./core";
 import { clockWord } from "./planTimes";
 
@@ -39,6 +40,12 @@ export function hourAt(hours: readonly Row[], day: string, time: string, except?
 
 export interface Gap { start: number; end: number }
 
+/** The stretches worked on a day: the common hours, or the person's own with lunch between two of them. None on a day off. */
+export type Work = readonly Gap[];
+export const COMMON_WORK: Work = [{ start: WORK_START, end: WORK_END }];
+/** The day's stretches as Schedule has them ("My working hours", Labs), or the common hours when nothing is known of the day. */
+export const workOn = (known: WorkingDays, day: string): Work => known.get(day)?.parts.map(p => ({ start: p.from, end: p.to })) ?? COMMON_WORK;
+
 /** The stretches of at least an hour with nothing planned, between `from` and `to`. */
 export function freeGaps(taken: readonly number[], from: number, to: number): Gap[] {
   const out: Gap[] = [];
@@ -68,15 +75,18 @@ export type TimelineRow = { kind: "hour"; hour: Row; now: boolean } | { kind: "g
  * Today as it is drawn: every hour in clock order, the free time still ahead between them (working hours, and further when an
  * hour is planned outside them), and a line for now between what is behind and what is to come, where no hour is running.
  */
-export function timeline(hours: readonly Row[], day: string, now: number): TimelineRow[] {
+export function timeline(hours: readonly Row[], day: string, now: number, work: Work = COMMON_WORK): TimelineRow[] {
   const rows = dayHours(hours, day);
   const taken = takenStarts(hours, day);
   if (rows.length === 0) return [];
   const next = Math.ceil(now / HOUR) * HOUR;
   // Free time starts at the next full hour, or where a running hour ends when that is sooner.
   const running = taken.filter(t => t <= now && t + HOUR > now).map(t => t + HOUR);
-  const from = Math.max(Math.min(next, ...running), Math.min(WORK_START, taken[0] ?? WORK_START));
-  const gaps = freeGaps(taken, from, Math.max(WORK_END, taken[taken.length - 1] ?? 0));
+  const from = Math.min(next, ...running);
+  // The first stretch reaches back to an hour planned before it, and the last one on to an hour planned after it. On a day off
+  // there is only what lies between the hours that are planned all the same.
+  const parts = work.length > 0 ? work : [{ start: DAY, end: 0 }];
+  const gaps = parts.flatMap((p, i) => freeGaps(taken, Math.max(from, i === 0 ? Math.min(p.start, taken[0] ?? DAY) : p.start), i === parts.length - 1 ? Math.max(p.end, taken[taken.length - 1] ?? 0) : p.end));
   const live = new Set(rows.filter(h => { const t = toMinutes(h.startTime); return h.status === "planned" && t !== null && t <= now && now < t + HOUR; }).map(h => h.id));
   const placed: { at: number; order: number; row: TimelineRow }[] = [
     ...rows.map(hour => ({ at: toMinutes(hour.startTime) ?? DAY, order: 1, row: { kind: "hour", hour, now: live.has(hour.id) } as const })),

@@ -3,7 +3,7 @@ import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { DryGhost, type DryMark } from "./BarDryRun";
 import type { Row } from "./core";
-import { clockAt, DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes } from "./dayTime";
+import { clockAt, DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes, type Work } from "./dayTime";
 import { clockWord } from "./planTimes";
 
 /** An hour's status in plain words; an unknown one shows as it is. */
@@ -18,15 +18,15 @@ function withGhost(rows: TimelineRow[], mark: DryMark | null): Drawn[] {
   return at < 0 ? [...rows, { kind: "ghost" }] : [...rows.slice(0, at), { kind: "ghost" }, ...rows.slice(at)];
 }
 
-export function Timeline({ hours, today, now, dryMark, actions, edit, onPlanAt }: {
-  hours: Row[]; today: string; now: Date; dryMark: DryMark | null;
+export function Timeline({ hours, today, now, work, dryMark, actions, edit, onPlanAt }: {
+  hours: Row[]; today: string; now: Date; /** The hours worked today. */ work: Work; dryMark: DryMark | null;
   /** The buttons of an hour that is still open. */
   actions: (hour: Row) => ComponentChildren;
   /** The hour as a form, while it is being changed. */
   edit: (hour: Row) => ComponentChildren;
   onPlanAt: (gap: Gap) => void;
 }) {
-  return <>{withGhost(timeline(hours, today, minutesOf(now)), dryMark).map(r => {
+  return <>{withGhost(timeline(hours, today, minutesOf(now), work), dryMark).map(r => {
     if (r.kind === "ghost") return dryMark?.ghost && <DryGhost key="dry-ghost" ghost={dryMark.ghost}/>;
     if (r.kind === "now") return <p key="now" class="now-line"><span>Now, {clockAt(minutesOf(now))}</span></p>;
     if (r.kind === "gap") return <button key={`gap-${r.gap.start}`} type="button" class="free-gap" onClick={() => onPlanAt(r.gap)}>
