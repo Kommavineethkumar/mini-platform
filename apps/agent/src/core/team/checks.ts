@@ -55,10 +55,17 @@ export function checkWords(checks: readonly Check[] | undefined): string {
   return [right.length ? `${namesOf(right)} checked this answer and found it right.` : "", ...wrong.map((c) => `${c.by.name} says this answer isn't right: ${(c.text ?? "").replace(/\s+/g, " ")}`)].filter(Boolean).map((line) => `[${line}]`).join("\n");
 }
 
-/** The first words of an answer without its marks, to say which one is meant. */
+/** How an answer begins, without its marks, to say which one is meant: its first line, and the next one after a very short one. */
 export function startOf(answer: string, max = 80): string {
-  const flat = answer.replace(/^\s*(#+|>|[-*]|\d+[.)])\s+/gm, "").replace(/\*+|`+|~~/g, "").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1).replace(/[\ud800-\udbff]$/, "").trimEnd()}…` : flat;
+  let flat = "";
+  for (const line of answer.split("\n")) {
+    const words = line.replace(/^\s*(#+|>|[-*]|\d+[.)]|```.*)\s*(?=\s|$)/, "").replace(/\*+|`+|~~/g, "").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
+    if (words) flat = flat ? `${flat} ${words}` : words;
+    if (flat.length >= 20) break;
+  }
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max - 1), space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\ud800-\udbff]$/, "").replace(/[\s,;:.]+$/, "")}…`;
 }
 /** What the owner can send their agent about it: which answer, and what is wrong with it. */
 export const correction = (answer: string, text: string): string => { const first = startOf(answer); return first ? `Your answer that begins “${first}” isn't right. ${text}` : `One of your answers isn't right. ${text}`; };

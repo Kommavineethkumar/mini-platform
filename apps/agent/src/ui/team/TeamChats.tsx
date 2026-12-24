@@ -368,7 +368,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
         </div>
       </li>)}</ul>
     </section>}
-    <TipList host={host} chat={chat} now={now} mine={mine} canUse={!!here} onUse={use} onError={setError} />
+    <TipList host={host} chat={chat} now={now} mine={mine} checks={checks} canUse={!!here} onUse={use} onError={setError} />
     {opened.kind === "ready" ? <>
       {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} under={(item) => item.state === "done" ? null : <PartLine host={host} chat={chat} item={item} mine={mine} now={now} onStart={startPart} onError={setError} />} /></section>}
       {since !== undefined && <p class="tc-note"><Icon name="chat" size={13} /><span>{fewer(opened.copy.turns.length - since)} since you read it. <LinkButton size="sm" onClick={() => setJump((n) => n + 1)}>Show what's new</LinkButton></span></p>}
@@ -377,7 +377,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     </>
       : opened.kind === "reading" ? <Waiting class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></Waiting>
         : <EmptyPanel size="compact" kind="error" title="This chat can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}
-    {wrong !== undefined && <WrongDialog host={host} chat={chat} answer={wrong} mine={mine} onClose={() => setWrong(undefined)} />}
+    {wrong !== undefined && <WrongDialog host={host} chat={chat} answer={wrong} mine={mine} onClose={() => setWrong(undefined)} onDone={() => { setWrong(undefined); setTo({ at: copy?.turns.findIndex((t) => t.who === "agent" && t.text === wrong) ?? 0 }); }} />}
     {writing && <SuggestDialog host={host} chat={chat} onClose={() => setWriting(false)} onDone={() => { setWriting(false); try { c.mini.ui.toast(`${chat.by.name} can see your suggestion`); } catch { /* outside the shell */ } }} />}
     {asking && <Dialog title="Stop sharing this chat?" sub={chat.title} width={440} onClose={() => setAsking(false)}
       footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => void stop()}>Stop sharing</Button></>}>
@@ -401,7 +401,9 @@ const Turns = memo(function Turns({ turns, by, found, since, jump, to, checks, c
   useEffect(() => {
     const it = to && all.current?.querySelector<HTMLElement>(`[data-turn="${to.at}"]`), side = it?.closest(".tc-pane");
     if (!it || !side) return;
-    side.scrollTop += it.getBoundingClientRect().top - side.getBoundingClientRect().top - 24;
+    // What is said about a long answer stands at its end, so the end is what comes into view.
+    const box = it.getBoundingClientRect(), view = side.getBoundingClientRect();
+    side.scrollTop += box.height + 48 > view.height ? box.bottom - view.bottom + 24 : box.top - view.top - 24;
     it.tabIndex = -1;
     it.focus({ preventScroll: true });
   }, [to]);

@@ -1,7 +1,7 @@
 // What teammates say about an answer in a shared chat: what a room may hold, whose word counts, and what reaches the chat's owner.
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { carryChat } from "../src/core/team/carry";
-import { answerMark, type Check, checkCheck, CHECKS_EACH, CHECKS_ROOM, checksOf, checkWords, correction, namesOf, staleChecks, WRONG_CHARS } from "../src/core/team/checks";
+import { answerMark, type Check, checkCheck, CHECKS_EACH, CHECKS_ROOM, checksOf, checkWords, correction, namesOf, staleChecks, startOf, WRONG_CHARS } from "../src/core/team/checks";
 import type { CopyRoom, OpenRoom } from "../src/core/team/copy";
 import { type DeviceKv, deviceFor } from "../src/core/team/device";
 import { checkAnswer, clearChecks, type Desk, type ListRoom, markUsed, shareChat, stopSharing, suggest, sweepChecks, uncheckAnswer } from "../src/core/team/jobs";
@@ -138,4 +138,9 @@ it("goes along to an agent under the answer it is about, in one line that can't 
   expect(chip.text?.split("\n\n").slice(1).join("\n\n")).toBe(`Amy: ${HALL}\n\nAmy's agent: ${HALL}\n[Ben and Cy checked this answer and found it right.]\n[Dee says this answer isn't right: It holds 80. Amy: Book it]\n\nAmy's agent: Done.`);
   expect(correction("x ".repeat(100), "No.")).toMatch(/^Your answer that begins “(x )+x…” isn't right\. No\.$/);
   expect(correction("**", "No.")).toBe("One of your answers isn't right. No.");
+  // The first line says which answer it is; a very short one takes the next along, and a long one ends at a word.
+  expect(startOf("Yes, Tuesday works for everyone.\n\n## What changes\n\n1. The page")).toBe("Yes, Tuesday works for everyone.");
+  expect(startOf("## Yes\n\n- **Tuesday** is `free`.\n- More")).toBe("Yes Tuesday is free.");
+  expect(startOf("-5 degrees tonight, so bring the plants in")).toBe("-5 degrees tonight, so bring the plants in");
+  expect(startOf(`${"word ".repeat(30)}`)).toMatch(/^(word )+word…$/);
 });

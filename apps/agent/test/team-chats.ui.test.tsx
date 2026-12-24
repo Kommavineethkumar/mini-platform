@@ -294,6 +294,9 @@ describe("going on with a teammate's chat", () => {
     await press("Add", dialog());
     await until(() => !dialog() && under(0)?.textContent?.includes("You say this isn't right"));
     expect(pane()?.textContent).toContain("You say an answer here isn't right.");
+    // It stands under the answer, which is where the keyboard is now, and not a second time as a suggestion.
+    expect((document.activeElement as HTMLElement | null)?.dataset.turn).toBe("1");
+    expect(pane()?.querySelector("[aria-label='Suggested messages']")).toBeNull();
     await ben.hide();
 
     await amy.show();
