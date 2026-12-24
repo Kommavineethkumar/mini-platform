@@ -4,6 +4,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
@@ -103,14 +104,24 @@ export function App() {
     if (asksFirstStep(p)) setFirst((n) => n + 1);
     if (typeof p.trip === "string") setPlace({ trip: p.trip, tab: TABS.includes(p.tab) ? (p.tab as Tab) : "plan" });
   }), []);
+  /** One of the person's own trips, from what it is linked to in another app: it waits for the list. */
+  const [wanted, setWanted] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wanted || !list) return;
+    setWanted(null);
+    if (list.trips.some((t) => t.id === wanted && !t.shared)) setPlace({ trip: wanted, tab: "plan" });
+    else fail("That trip is not there any more.");
+  }, [wanted, list]);
+  const own = trip && !trip.trip.shared ? trip.trip : null;
+  useEffect(() => { mini.shared?.linkable?.(own ? { key: mineKey(own.id), title: own.name } : null); }, [own?.id, own?.name]);
   // A teammate's link to a trip, and which one is on screen for Mini to offer to others. A trip that is not shared is never named.
   const linked = useRef<(id: string) => void>(() => {});
   linked.current = (to) => void (async () => {
-    const there = list?.trips.some((t) => t.id === to) || (team ? await team.has(to) : false);
+    const there = list?.trips.some((t) => t.id === to && t.shared) || (team ? await team.has(to) : false);
     if (there) { await reload(); setPlace({ trip: to, tab: "plan" }); }
     else fail(there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
   })();
-  useEffect(() => mini.shared?.onOpen((to) => linked.current(to)), []);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setWanted(id); else linked.current(key); }), []);
   useEffect(() => showing(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
   // "Add to a trip", from text in another app. It is read here only once the person presses, and saved only by them.
   useEffect(() => mini.on("intent", ({ intent, data }) => {
