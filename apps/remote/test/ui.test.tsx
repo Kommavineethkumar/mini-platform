@@ -299,6 +299,14 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.textContent).not.toContain("Agent wants to empty the trash");
   });
 
+  it("names the app that asks once, also one this device does not list", async () => {
+    const asks = (id: string, title: string) => ({ id, kind: "action", appId: "dev.mini.notes", action: "notes.create.v1", summary: "Notes by Acme wants to create a note (Notes)", risk: "medium", actor: { kind: "app", appId: "com.acme.notes", name: "Notes by Acme" }, card: { title, what: { text: "Create a note", source: "mini" } }, createdAt: Date.now(), expiresAt: Date.now() + 120_000 });
+    m.state.snap = snapshot({ requests: [asks("rq1", "Create a note"), asks("rq2", "Create 'Plan'")] });
+    await mountDesktop();
+    expect([...host.querySelectorAll(".deck .req-title")].map((x) => x.textContent)).toEqual(["Notes by Acme wants to create a note (Notes)", "Create 'Plan'Notes by Acme"]);
+    expect(host.textContent).not.toContain("com.acme.notes");
+  });
+
   it("answers an agent question with a choice or text", async () => {
     m.state.snap = snapshot({ requests: [{ id: "q1", kind: "question", appId: "dev.mini.agent", summary: "Which branch?", prompt: "Which branch should I deploy?", choices: [{ id: "main", label: "main" }, { id: "dev", label: "dev" }], allowText: true, risk: "low", actor: { kind: "agent", appId: "dev.mini.agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000 }] });
     await mountDesktop();

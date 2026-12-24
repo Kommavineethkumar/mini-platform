@@ -97,6 +97,8 @@ export function RequestCard({ ctl, req, compact, place }: { ctl: RemoteCtl; req:
   const question = req.kind === "question";
   const prompt = req.prompt || req.summary;
   const lock = !question && form.form === "lock";
+  // Not said again under a title that starts with it ("Board wants to add an event (Schedule)").
+  const by = actorName(ctl, req);
   const risk = req.card?.risk && RISK_RANK[req.card.risk] > RISK_RANK[req.risk] ? req.card.risk : req.risk;
 
   if (compact) {
@@ -123,7 +125,7 @@ export function RequestCard({ ctl, req, compact, place }: { ctl: RemoteCtl; req:
         <span class="req-kind"><Icon name={question ? "info" : req.kind === "capability" ? "key" : "shield"} size={14} /></span>
         <div class="req-title">
           <strong>{question ? prompt : form.title}</strong>
-          {!lock && <span class="muted">{actorName(ctl, req)}</span>}
+          {!lock && !form.title.startsWith(`${by} `) && <span class="muted">{by}</span>}
         </div>
         {!question && !lock && <Badge kind={riskKind(risk)}>{risk} risk</Badge>}
         <span class={`req-exp${left < 60_000 ? " soon" : ""}`} title="Expires in">{left > 0 ? fmtCountdown(left) : "Expired"}</span>
