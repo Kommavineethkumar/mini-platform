@@ -9,6 +9,7 @@ import { fakeCtx } from "./fake-ctx";
 import { type FakeClient, FakeRooms, type FakeScope } from "./fake-rooms";
 import { closeMore, menuItem, openMore, press } from "./menus";
 
+const place = vi.hoisted(() => ({ folder: true }));
 const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
 vi.mock("../src/api", async () => {
   const { default: worker } = await import("../src/worker");
@@ -16,7 +17,7 @@ vi.mock("../src/api", async () => {
   return {
     explain: (e: unknown) => String((e as Error).message),
     api: {
-      list: (path = "", includeHidden = false) => worker["files.list.v1"]({ path, includeHidden }, ctx()),
+      list: async (path = "", includeHidden = false) => !place.folder ? Promise.reject(Object.assign(new Error("No folder"), { code: "forbidden", detail: { reason: "no_workspace_folder", unboundWorkspace: "ws1" } })) : worker["files.list.v1"]({ path, includeHidden }, ctx()),
       search: (query: string, path = "") => worker["files.search.v1"]({ query, path }, ctx()),
       read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
       write: (path: string, content: string, expectedRevision: string) => worker["files.write.v1"]({ path, content, expectedRevision }, ctx()),
@@ -64,7 +65,8 @@ afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear
 const settle = async (turns = 8) => { for (let i = 0; i < turns; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
 const FILES = { "Budget.csv": "Item,Cost\nPaper,40\n", "Plan.md": "# Plan\n\nMeet <b>Ben</b>\n", "docs/Notes.txt": "one\ntwo\n", ".env": "SECRET=1", "server.txt": "hello" };
 
-async function mount({ on = true, files = FILES as Record<string, string>, scope = {} as Partial<FakeScope>, rooms = new FakeRooms(), params = {} as Record<string, unknown> } = {}) {
+async function mount({ on = true, files = FILES as Record<string, string>, scope = {} as Partial<FakeScope>, rooms = new FakeRooms(), params = {} as Record<string, unknown>, folder = true } = {}) {
+  place.folder = folder;
   sdk.settings = on ? { labsShelf: true } : {};
   sdk.params = params;
   server = rooms;
@@ -72,7 +74,7 @@ async function mount({ on = true, files = FILES as Record<string, string>, scope
   sdk.collab = amy.collab;
   disk.fake = fakeCtx(files);
   await act(() => render(<App />, root));
-  await vi.waitFor(() => expect(root.querySelector('[role="listbox"][aria-label="Files and folders"]')).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(folder ? '[role="listbox"][aria-label="Files and folders"]' : "[data-no-folder]")).not.toBeNull());
   await settle();
 }
 /** Ben shares a file, as his own Mini would. */
@@ -126,7 +128,7 @@ it("says what goes, sends nothing before Share file, and then shares a copy with
 
   await press(button(share(), "Share file")); await settle(20);
   expect(share()).toBeNull();
-  expect(sdk.toast).toHaveBeenCalledWith("Shared Plan.md with Acme. It is under More, Shared files.");
+  expect(sdk.toast).toHaveBeenCalledWith("Shared Plan.md with Acme");
   const [listed] = [...server.room("ws1", SHELF_ROOM).values()].map((e) => e.value as SharedFile);
   expect(listed).toMatchObject({ name: "Plan.md", why: "Is Tuesday right?", by: AMY, version: 1 });
   expect(disk.fake.files.get("Plan.md")?.content).toBe(FILES["Plan.md"]);
@@ -191,8 +193,11 @@ it("offers to update only once the person's own file changed, also after a renam
 
   const { default: worker } = await import("../src/worker");
   await worker["files.rename.v1"]({ path: "server.txt", name: "greeting.txt" }, disk.fake.ctx);
-  disk.fake.files.set("greeting.txt", { content: "hello again", kind: "file", mtime: 999 });
   await openShelf(); await pick("server.txt"); await settle();
+  expect(button(pane(), "Update shared copy")).toBeNull();
+  // Changed in another app while the shared copy is open: noticed when the person comes back.
+  disk.fake.files.set("greeting.txt", { content: "hello again", kind: "file", mtime: 999 });
+  await act(() => { window.dispatchEvent(new Event("focus")); }); await settle();
   expect(pane()?.textContent).toContain("Updating replaces the copy that teammates see.");
   await press(button(pane(), "Update shared copy")); await settle(20);
   expect(pane()?.textContent).toContain("Updated. Teammates see the new version now.");
@@ -247,6 +252,24 @@ it("takes comments, newest last, and lets each person delete only their own", as
   expect(server.room("ws1", talkRoom(file.id)).size).toBe(1);
   await press(button(pane(), "Undo")); await settle();
   expect(server.room("ws1", talkRoom(file.id)).size).toBe(2);
+});
+
+it("lets someone with no folder here read what was shared, and says what saving needs", async () => {
+  await mount({ folder: false });
+  await bens("Agenda.md", "# Agenda");
+  await settle();
+  const none = root.querySelector<HTMLElement>("[data-no-folder]");
+  expect(button(none, "Choose folder")).not.toBeNull();
+  await press([...(none?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.startsWith("Shared files"))); await settle();
+  await pick("Agenda.md");
+  expect(pane()?.textContent).toContain("Agenda");
+  expect(button(pane(), "Save a copy")?.disabled).toBe(true);
+  expect(pane()?.textContent).toContain("To save a copy, choose a folder for this workspace");
+});
+
+it("shows no shared files button without a folder while the switch is off", async () => {
+  await mount({ folder: false, on: false });
+  expect(root.querySelector("[data-no-folder]")?.textContent).not.toContain("Shared files");
 });
 
 it("lets someone who can only look see and save, and nothing else", async () => {

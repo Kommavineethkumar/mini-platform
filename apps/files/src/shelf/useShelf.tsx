@@ -26,6 +26,8 @@ export interface ShelfNeeds {
   folder: string;
   workspace: string | undefined;
   narrow: boolean;
+  /** This workspace has a folder here. Without one, shared files can still be read. */
+  hasFolder: boolean;
   /** No other change is running and this render still shows what is open. */
   available: () => boolean;
   run: (work: (current: () => boolean) => Promise<void>, onError: (words: string) => void) => Promise<void>;
@@ -124,6 +126,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     else if (!team) mini.ui.toast("Shared files needs a team workspace. This one is only yours.");
     else if ("shelf" in ask) setOpen({ of, kind: "shelf" });
     else if (readOnly) mini.ui.toast(`You can look at the files shared in ${name}, but not add one.`);
+    else if (!needs.hasFolder) mini.ui.toast("Choose a folder for this workspace first. Files shares from there.");
     else setOpen({ of, kind: "share", path: ask.share });
   }, [ask]);
 
@@ -147,7 +150,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
   });
   const into = needs.folder ? needs.folder.slice(needs.folder.lastIndexOf("/") + 1) : "the workspace folder";
   const host: ShelfHost = {
-    team: name, scopeKey, me, rows: files, state, retry, readOnly, mark, into, words: shelfWords,
+    team: name, scopeKey, me, rows: files, state, retry, readOnly, mark, into, canSave: needs.hasFolder, words: shelfWords,
     mayStop: (file) => mayStop(file, me?.id, team.role),
     open: readCopy,
     save: (file, bytes) => onDisk(async () => {
@@ -200,7 +203,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
           try { await shareFile(desk(stop.signal), file, why, onPart); }
           finally { signal.removeEventListener("abort", end); visitEnds.removeEventListener("abort", end); }
           close();
-          mini.ui.toast(`Shared ${file.name} with ${name}. It is under More, Shared files.`);
+          mini.ui.toast(`Shared ${file.name} with ${name}`);
         }} onClose={close} /> : null,
   };
 }

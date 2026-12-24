@@ -11,7 +11,7 @@ type Check = (id: string, value: unknown) => string | null;
 export const openRoom: OpenRoom = async (name, check) => {
   const c = collab();
   if (!c) throw new Error("no shared rooms here");
-  return await c.room(name, { validate: check, presenceMs: 0 }) as unknown as CopyRoom;
+  return await c.room(name, { validate: check, presenceMs: 0, notifySetConfirmation: true }) as unknown as CopyRoom;
 };
 
 /** The team the person is with now, or undefined in a personal workspace and while the switch is off. */

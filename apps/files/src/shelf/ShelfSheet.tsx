@@ -24,6 +24,8 @@ export interface ShelfHost {
   mark: (file: SharedFile) => Mark | undefined;
   /** Where "Save a copy" puts it, in words. */
   into: string;
+  /** There is a folder to save into. */
+  canSave: boolean;
   mayStop: (file: SharedFile) => boolean;
   open: (file: SharedFile, signal: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>;
   words: (e: unknown) => string;
@@ -144,8 +146,12 @@ function Detail({ host, file, now, back }: { host: ShelfHost; file: SharedFile; 
   useEffect(() => {
     if (!mine) return;
     let live = true;
-    void host.own(file).then((state) => { if (live) setOwn(state); }).catch(() => {});
-    return () => { live = false; };
+    const look = () => { if (document.visibilityState !== "hidden") void host.own(file).then((state) => { if (live) setOwn(state); }).catch(() => {}); };
+    look();
+    // The person may have changed the file in another app meanwhile.
+    window.addEventListener("focus", look);
+    document.addEventListener("visibilitychange", look);
+    return () => { live = false; window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); };
   }, [mine, file.version]);
 
   const run = async (what: NonNullable<typeof busy>, work: () => Promise<void>) => {
@@ -179,10 +185,11 @@ function Detail({ host, file, now, back }: { host: ShelfHost; file: SharedFile; 
     </header>
     {file.why && <p class="shelf-whyline">{file.why}</p>}
     <div class="shelf-actions">
-      <Button size="sm" kind={own?.kind === "changed" ? undefined : "primary"} icon="download" disabled={opened.kind !== "ready" || !!busy} title={`Saves into ${host.into}`} onClick={() => void save()}>{busy === "save" ? "Saving…" : "Save a copy"}</Button>
+      <Button size="sm" kind={own?.kind === "changed" ? undefined : "primary"} icon="download" disabled={!host.canSave || opened.kind !== "ready" || !!busy} title={host.canSave ? `Saves into ${host.into}` : undefined} onClick={() => void save()}>{busy === "save" ? "Saving…" : "Save a copy"}</Button>
       {!host.readOnly && mine && own?.kind === "changed" && <Button size="sm" kind="primary" icon="upload" disabled={!online || !!busy} onClick={() => void update()}>{busy === "update" ? "Updating…" : "Update shared copy"}</Button>}
       {!host.readOnly && host.mayStop(file) && <Button size="sm" disabled={!online || !!busy} onClick={() => setAsking(true)}>{busy === "stop" ? "Stopping…" : "Stop sharing…"}</Button>}
     </div>
+    {!host.canSave && <p class="shelf-note"><Icon name="info" size={13} /><span>To save a copy, choose a folder for this workspace on the Files page.</span></p>}
     {busy === "update" && <ProgressLine value={part} label={`Updating ${file.name}`} />}
     {!host.readOnly && mine && own?.kind === "changed" && <p class="shelf-note"><Icon name="info" size={13} /><span>Your file changed since you shared it. Updating replaces the copy that teammates see.{host.draft(own.path) ? " Your unsaved edits are not included." : ""}</span></p>}
     {!host.readOnly && mine && own?.kind === "gone" && <p class="shelf-note"><Icon name="info" size={13} /><span>Your own file is no longer where it was, so this copy can't be updated. Teammates can still open it.</span></p>}

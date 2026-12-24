@@ -4,11 +4,12 @@ import { createCollabRoom } from "../../../sdk/js/src/collab";
 import { fakeCollabHost, fakeKv, fakePortal, teamScope } from "../../../sdk/js/test/harness";
 import { type CopyRoom, fetchCopy, type OpenRoom } from "../src/shelf/copy";
 import { deviceFor } from "../src/shelf/device";
+import { openRoom } from "../src/shelf/rooms";
 import { type Desk, type ListRoom, shareFile, stopSharing, sweep, updateCopy } from "../src/shelf/jobs";
 import { checkFile, copyRoom, SHELF_ROOM, shelfRows } from "../src/shelf/shelf";
 
-const box = vi.hoisted(() => ({ kv: undefined as unknown }));
-vi.mock("@mini/sdk", () => ({ mini: { get kv() { return box.kv; } } }));
+const box = vi.hoisted(() => ({ kv: undefined as unknown, collab: undefined as unknown }));
+vi.mock("@mini/sdk", () => ({ mini: { get kv() { return box.kv; }, get collab() { return box.collab; } } }));
 
 const WS = "ws_1", scope = teamScope("member");
 let portals: Map<string, ReturnType<typeof fakePortal>>, kv: ReturnType<typeof fakeKv>, up: boolean, list: ListRoom, desk: Desk;
@@ -65,4 +66,17 @@ it("sends nothing later when the connection drops half way", async () => {
   await sweep(desk);
   expect(holds(room)).toBe(0);
   expect(await desk.device.read("loose")).toEqual({});
+});
+
+it("hears that its own words arrived, so nothing stays on Sending", async () => {
+  const { host } = fakeCollabHost(scope, { kv, request: portal("talk").request });
+  box.collab = { room: (name: string, opts: object) => createCollabRoom(host, name, opts) };
+  const room = await openRoom("shelf-talk", () => null) as unknown as CopyRoom & { update(id: string, value: unknown): Promise<void> };
+  const seen: boolean[] = [];
+  room.subscribe("change", () => { seen.push(!!room.entries()[0]?.pending); });
+  await room.update("a", { v: 1 });
+  await calm();
+  expect(room.entries()[0]?.pending).toBeFalsy();
+  expect(seen.at(-1)).toBe(false);
+  room.close();
 });
