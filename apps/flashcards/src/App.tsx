@@ -14,7 +14,7 @@ import { SAMPLE, SAMPLE_NAME } from "./sample";
 import { readSent, type Sent } from "./sent";
 import { RoundView } from "./RoundView";
 import { newTag } from "./teamRoom";
-import { questions } from "./round";
+import { deckOfRound, questions, roundKey } from "./round";
 import { LiveRounds, SharedDecks } from "./TeamView";
 import { Follow, useTeamDecks } from "./useTeamDecks";
 
@@ -27,10 +27,10 @@ type Page =
   | { at: "deck"; id: string }
   /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. `turn`: goes up with every text another app hands over. */
   | { at: "add"; deck: string; how: "one" | "list"; from?: string; turn?: number }
-  /** `deck`: only this one. `sitting` tells one review from the next. */
   /** A live round of the shared deck `id`. */
   | { at: "round"; id: string; name: string; from?: string }
-  | { at: "review"; deck?: string; from?: string; sitting: number };
+  /** `deck`: only this one. `all`: every card of it, due or not. `sitting` tells one review from the next. */
+  | { at: "review"; deck?: string; from?: string; all?: boolean; sitting: number };
 
 let ids = 0;
 
@@ -67,7 +67,7 @@ export function App() {
     window.scrollTo?.(0, 0);
   }, []);
   const toDecks = (from?: string) => { setLastDeck(from ?? ""); go({ at: "decks" }); void refresh(); };
-  const review = useCallback((deck?: string, from?: string) => go({ at: "review", deck, from, sitting: ++ids }), [go]);
+  const review = useCallback((deck?: string, from?: string, all?: boolean) => go({ at: "review", deck, from, all, sitting: ++ids }), [go]);
 
   const tell: Tell = useCallback((text, undo) => {
     const id = ++ids;
@@ -120,7 +120,7 @@ export function App() {
     mini.ui.setTitle("Flashcards", library.ready ? `${counted(library.ready, "card")} to review` : library.decks.length ? "Nothing to review" : "No decks yet");
   }, [page.at, library]);
 
-  const team = useTeamDecks(library?.decks, page.at === "deck" ? page.id : undefined, useCallback((deck: DeckRow) => {
+  const team = useTeamDecks(library?.decks, page.at === "deck" ? page.id : page.at === "review" ? page.deck : undefined, useCallback((deck: DeckRow) => {
     call("flashcards.team.unlink.v1", { deck: deck.id }).then(() => tell(`${deck.name} is no longer shared with ${deck.team?.where}. The cards you have stay yours.`), () => {}).then(refresh);
   }, [tell, refresh]));
   /** A shared deck that a teammate's link asks for, and then the row of the list to go to. */
@@ -128,19 +128,24 @@ export function App() {
   useEffect(() => mini.shared?.onOpen((key) => setWanted(key)), []);
   useEffect(() => {
     if (!wanted || !team) return;
-    const own = team.deckOf(wanted);
-    if (!own && !team.ready) return;
+    const inRound = deckOfRound(wanted), key = inRound ?? wanted, own = team.deckOf(key);
+    if ((!own || inRound) && !team.ready) return;
     setWanted("");
+    // Asked into a round: straight to it. One that is over by now leads to its deck.
+    const round = inRound && team.rounds.find((r) => r.id === inRound);
+    if (round) { toRound(round.id, round.name); return; }
+    if (inRound) tell("That live round is over.");
     if (own) { go({ at: "deck", id: own.id }); return; }
     setLastDeck(null); go({ at: "decks" });
-    if (team.others.some((d) => d.id === wanted)) setToRow(wanted); else tell(`That deck is not shared with ${team.place} any more.`);
+    if (team.others.some((d) => d.id === key)) setToRow(key); else if (!inRound) tell(`That deck is not shared with ${team.place} any more.`);
   }, [wanted, team?.key, team?.ready]);
-  // Only a shared deck has a page others may hear of, by the name they already see.
   // A round is in one workspace: in another there is nothing of it to show.
   useEffect(() => { if (page.at === "round") toDecks(); }, [team?.key]);
   const open = page.at === "deck" ? library?.decks.find((d) => d.id === page.id) : undefined;
   const seen = team && open?.team?.place === team.key ? open.team.id : undefined;
-  useEffect(() => { mini.shared?.show(seen && open ? { key: seen, title: open.name } : null); }, [seen, seen && open?.name]);
+  // Only a shared deck and a round of it are others' to hear of, by the name they already see. Never what a person reviews.
+  const item = seen && open ? { key: seen, title: open.name } : team && page.at === "round" ? { key: roundKey(page.id), title: `Live round of ${page.name}` } : null;
+  useEffect(() => { mini.shared?.show(item); }, [item?.key, item?.title]);
   const toRound = (id: string, name: string, from?: string) => go({ at: "round", id, name, from });
   /** A round takes its cards from the person's own copy, which is the workspace's while they are there. */
   const startRound = async (d: DeckRow) => {
@@ -199,7 +204,7 @@ export function App() {
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
-          onReview={() => review(page.id, page.id)} onRound={startRound} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
+          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
       )}
       {page.at === "round" && team && (
         <RoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} again={((d) => (d && team.mayWrite ? () => startRound(d) : undefined))(team.deckOf(page.id))}
@@ -209,14 +214,14 @@ export function App() {
         <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} forAll={forAll} refresh={refresh}
           onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
           onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
-          onListAdded={(r) => {
+          onListAdded={(r, left) => {
             go({ at: "deck", id: r.deck.id });
-            tell(`Added ${counted(r.added, "card")} to ${r.deck.name}.${r.skipped ? ` ${counted(r.skipped, "card")} left out: already there.` : ""}`, () => takeBack(r.undo));
+            tell(`Added ${counted(r.added, "card")} to ${r.deck.name}.${r.skipped ? ` ${counted(r.skipped, "card")} left out: already there.` : ""}${left ? ` ${counted(left, "line")} could not be read and ${left === 1 ? "is" : "are"} still under Paste a list.` : ""}`, () => takeBack(r.undo));
           }} />
       )}
       {page.at === "review" && (
-        <ReviewView key={page.sitting} deck={page.deck} library={library} tell={tell} refresh={refresh}
-          onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from)} />
+        <ReviewView key={page.sitting} deck={page.deck} all={page.all} library={library} team={team} tell={tell} refresh={refresh}
+          onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
