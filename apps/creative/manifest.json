@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -12,7 +12,8 @@
   "category": "productivity",
   "kind": "app",
   "entry": {
-    "ui": "ui/index.html"
+    "ui": "ui/index.html",
+    "worker": "worker.js"
   },
   "views": [
     {
@@ -23,6 +24,35 @@
         "pane"
       ],
       "default": "full-page"
+    }
+  ],
+  "actions": [
+    {
+      "id": "creative.widget.sessions.v1",
+      "title": "Sessions widget",
+      "description": "The sessions you had open last on this device, by name, as a widget. Nothing of what is in them.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "sessions",
+      "title": "Sessions",
+      "description": "The sessions you had open last, each a press away.",
+      "action": "creative.widget.sessions.v1",
+      "sizes": ["s", "m"],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": ["sidebar", "dashboard"],
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "preview": { "kind": "list", "title": "Sessions", "subtitle": "sessions", "value": 2, "items": [
+        { "id": "a", "title": "Names for the fair", "subtitle": "Brainstorm", "icon": "zap", "time": 1763640000000, "private": true, "open": { "app": "dev.mini.creative", "view": "main" } },
+        { "id": "b", "title": "Autumn plan", "subtitle": "Workshop", "icon": "zap", "time": 1763636400000, "private": true, "open": { "app": "dev.mini.creative", "view": "main" } }
+      ], "footer": { "text": "Open Creative", "open": { "app": "dev.mini.creative", "view": "main" } }, "glance": { "text": "2 sessions", "icon": "zap" } }
     }
   ],
   "intents": [

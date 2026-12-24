@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -626,6 +626,15 @@
           "screen"
         ]
       },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.session.cut.v1",
+      "title": "Block cut short today",
+      "description": "The focus block that was cancelled today with time left on it, for the Dashboard to offer going on with it. Refused to assistants and to every other app.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "block": { "type": "object", "properties": { "title": { "type": "string" }, "minutesLeft": { "type": "number" }, "at": { "type": "number", "description": "when it was cancelled, unix ms" } } } } },
       "sideEffect": "none",
       "handler": "worker"
     },

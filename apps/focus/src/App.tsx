@@ -26,6 +26,7 @@ import { BLOCK_MAX, BLOCK_MIN, extendProblem, MORE_MIN } from "./moreTime";
 import { PlannedCard, usePlanned, type PlannedStart } from "./PlannedCard";
 import { PresetList } from "./PresetList";
 import { quietTitle, stepped } from "./quietDial";
+import { againOf, presetFor } from "./cutShort";
 import { DONE_KEY, handoffKey, readDone, readOrigin, readSent, withDone, type Origin, type Sent } from "./sentIn";
 import { KeptPages, SitesRow, useSitesWait } from "./SitesWait";
 import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
@@ -545,8 +546,17 @@ export function App() {
     toStart.current = true;
     setAnnouncement(active ? `${patch.title} is ready for your next block.` : `${patch.title} is the intention. Press Start when you are ready.`);
   };
+  // A block that was cut short, opened from the Dashboard ("Back to"): its words, and a length that covers what was left of it. The
+  // lengths may still be on their way when Focus opens for it.
+  const cutLeft = useRef<number | null>(null);
+  useEffect(() => {
+    const left = cutLeft.current, p = left !== null && presetStatus === "loaded" ? presetFor(presets, left) : undefined;
+    if (p) { cutLeft.current = null; presetChoiceRevision.current++; updateDraft({ chosen: p }); }
+  }, [presets, presetStatus]);
   const takeTask = useRef<(params: unknown) => void>(() => {});
   takeTask.current = (params) => {
+    const again = againOf(params);
+    if (again) { cutLeft.current = again.minutes; const p = presetFor(presets, again.minutes); if (p) presetChoiceRevision.current++; takeIn(mini.context?.workspace ?? draftWorkspace, { title: again.title, ...(p ? { chosen: p } : {}) }); return; }
     const place = here(), task = handedTask(params, place, Date.now());
     if (!task || !place) return;
     if (task.place) taskLink.pick({ id: task.taskId, title: task.title }, task.place);

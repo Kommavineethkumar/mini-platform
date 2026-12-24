@@ -1,6 +1,7 @@
 // The Voice widgets, from what Voice really keeps; nothing is made up. `status`: how voice requests are set up right now (its settings and
 // the chosen bot in storage.kv), never what was said. `recent`: the last few things said to Voice, only while the person keeps them
 // ("Keep my last 5 transcripts", core/recent.ts); with that off it reads nothing and says so.
+import { readPlaces } from "./core/readKept";
 import { readRecent } from "./core/recent";
 import { DEFAULTS, LANGUAGES } from "./core/settings";
 
@@ -95,5 +96,22 @@ export function recentWidget(input: RecentWidgetInput, now = Date.now()) {
     items: list.map((e, i) => ({ id: `t${i}`, title: oneLine(e.text) || "…", subtitle: botLabel(e.botId, input.botNames), icon: "mic", time: e.at, private: true, open })),
     footer: { text: "Open Voice", open },
     glance: { text: list.length === 1 ? "1 recent request" : `${list.length} recent requests`, icon: "mic" },
+  };
+}
+
+/**
+ * "Go on listening": the texts stopped part way, newest first, each opening where it stopped. The names only, never the words of the
+ * text; every row is private. They go by themselves after three days (core/readKept.ts).
+ */
+export function readingWidget(raw: unknown, now = Date.now()) {
+  const title = "Go on listening", places = readPlaces(raw, now);
+  if (!places.length) {
+    return { kind: "empty" as const, title, updatedAt: now, empty: { text: "Nothing stopped part way. What you have read aloud waits here for three days when you stop it." }, footer: { text: "Open Voice", open }, glance: { text: "Nothing waits", icon: "mic" } };
+  }
+  return {
+    kind: "list" as const, title, subtitle: places.length === 1 ? "text" : "texts", value: places.length, updatedAt: now,
+    items: places.map((p) => ({ id: p.id, title: oneLine(p.title), subtitle: `${Math.max(1, Math.round((p.at / p.of) * 100))}% heard`, icon: "play", time: p.when, private: true, open: { app: open.app, view: open.view, params: { listen: p.id } } })),
+    footer: { text: "Open Voice", open },
+    glance: { text: places.length === 1 ? "1 to go on with" : `${places.length} to go on with`, icon: "mic" },
   };
 }

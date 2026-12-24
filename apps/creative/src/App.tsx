@@ -26,6 +26,7 @@ import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveT
 import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
 import { onDevice } from "./kept";
+import { LAST_KEY, withLast } from "./lastOpen";
 import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unfinished";
 import { useSideSessions } from "./sideSessions";
 import { activityLab } from "./activity";
@@ -498,6 +499,15 @@ export function App() {
       if (session === null) { setOpen(null); setHandoffProblem(SHARED_GONE); return; }
       setSent(null); setRefused(false); setLinked({ session, scope: mini.collab.scope().key, shared: true });
     });
+  // Which sessions were opened here last, by name (lastOpen.ts), for the way back from the Dashboard. Written when one opens, when it
+  // is renamed and when it is left.
+  const lastSaid = opening && open?.scope === mini.collab?.scope().key ? JSON.stringify([opening.session, opening.title, opening.kind, opening.starts, opening.ends]) : "";
+  useEffect(() => {
+    if (!lastSaid || !opening) return;
+    const kv = mini.kv, ws = mini.context?.workspace, keep = () => { void Promise.resolve().then(async () => kv.set(LAST_KEY, withLast(await kv.get(LAST_KEY, ws), opening, Date.now()), ws)).catch(() => undefined); };
+    keep();
+    return keep;
+  }, [lastSaid]);
   const canRename = !!open && !!index.room && !list.readOnly && list.status !== "loading" && index.room.scope.key === open.scope;
   const rename = useCallback(async (next: string, base: string) => {
     const room = index.room;

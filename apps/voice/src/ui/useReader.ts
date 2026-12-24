@@ -68,6 +68,8 @@ export interface Reader {
    */
   arrive(what: ToRead, restored: boolean): Promise<boolean>;
   openKept(p: KeptPlace): Promise<boolean>;
+  /** Open the kept text with this id where it stopped, quiet until Play: another app's press. False when it is not kept any more. */
+  resume(id: string): Promise<boolean>;
   forget(p: KeptPlace): void;
   close(): void;
   setRate(r: number): void;
@@ -259,6 +261,15 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
       const what = await kept.open(p);
       if (!what) { await kept.drop(p.id); void loadPlaces(); return false; }
       open(what, { at: p.at, play: true });
+      return true;
+    },
+    async resume(id) {
+      const t = now.current.text;
+      if (t?.id === id) return true;
+      const p = (await loadPlaces()).find((x) => x.id === id), what = p && await kept.open(p);
+      if (!p || !what) return false;
+      void kept.notOver(pane(), id);
+      open(what, { at: p.at });
       return true;
     },
     forget(p) { setPlaces((l) => l.filter((x) => x.id !== p.id)); void kept.drop(p.id); },
