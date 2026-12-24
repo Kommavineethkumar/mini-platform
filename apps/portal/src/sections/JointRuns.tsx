@@ -123,7 +123,7 @@ function Propose({ account, roster, canSend, busy, awaitingReceipt, onSubmit, on
     void onSubmit(body);
   };
   return (
-    <Card>
+    <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       {roster.loading && <p role="status">Checking workspaces…</p>}
       {roster.error && <p role="alert">Couldn’t load workspaces for this proposal.{" "}
         <Button size="sm" disabled={locked} onClick={() => void retryRoster()}>Retry workspaces</Button>
@@ -170,7 +170,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
   const cancel = () => void wrap(() => run({ done: "Cancelled." }, () => api.decideJointRun(account, org, r.id, "cancel"), onChanged));
   const st = r.statement;
   return (
-    <Card>
+    <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <strong style={{ flex: 1 }}>{r.workOrder.id}</strong>
         <Pill kind={r.state === "approved" || r.state === "reconciled" ? "ok" : r.state === "proposed" ? "warn" : "neutral"} dot>{stateLabel(r.state)}</Pill>
@@ -187,7 +187,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
           {r.estimate.exceedsCeiling ? " · above the ceiling" : ""}
         </div>
       )}
-      {r.roles.sponsor && r.state === "proposed" && <Note icon="info">{sponsorLine(r)}</Note>}
+      {r.roles.sponsor && r.state === "proposed" && sponsorLine(r) && <Note icon="info">{sponsorLine(r)}</Note>}
       {r.roles.sponsor && approval.pending && <div>
         <p>Saved approval check for {approval.pending.order} · ceiling {money(approval.pending.ceiling)}.</p>
         <Button disabled={approval.busy} onClick={() => void approval.check().then(ok => { if (ok) onChanged(); })}>Check that the approval was saved</Button>
@@ -229,7 +229,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
         </ul>
       )}
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
-        {can.decline && <Field label="" placeholder="Reason (optional)" value={note} onInput={setNote} />}
+        {can.decline && <div style={{ flex: "1 1 180px", minWidth: 0 }}><Field label="" placeholder="Reason (optional)" value={note} onInput={setNote} /></div>}
         {can.decline && <Button disabled={busy} onClick={() => void wrap(() => run({ done: "Declined. Nobody else pays instead." }, () => api.declineJointRun(account, org, r.id, note), onChanged))}>Decline</Button>}
         {can.approve && <Button kind="primary" disabled={busy || approval.busy || !approval.ready || !!approval.pending || r.capacity?.fits === false} onClick={() => void approval.submit(r).then(ok => { if (ok) onChanged(); })}>Approve and reserve</Button>}
         {can.reconcile && r.settlementReview && <Button
