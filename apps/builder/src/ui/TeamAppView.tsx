@@ -1,28 +1,19 @@
 // A teammate's app that is still being made (docs/design/builder-team-apps.md): try it on one side, say what you think on the other.
 // It runs in the same sealed frame as every preview, with no network, no model and nothing of this person's: what is typed in it
 // stays in the frame and is gone with it.
-import { ago, Banner, Button, Chip, EmptyPanel, Icon, IconButton, Segmented, TextArea } from "@mini/kit";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { ago, Banner, Button, Chip, EmptyPanel, Icon, Segmented, TextArea } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { faceFrom } from "../core/appIcon";
-import { DEFAULT_BLUEPRINT, draftOf } from "../core/blueprints";
-import { pinLabel, readPointed } from "../core/point";
 import { MAX_COMMENT, type TeamApp, type TeamApps, type TeamPage, type TeamPart } from "../core/teamApps";
 import type { Together } from "../core/teamMerge";
 import type { TeamBase } from "../core/teamBase";
 import { asksMore } from "../core/teamSuggest";
-import type { Draft } from "../core/types";
 import { FaceTile } from "./AppFace";
 import { TeamAnswers, TeamComments, TeamPicked } from "./TeamComments";
 import { TeamSuggested } from "./TeamSuggested";
+import { type Open, TeamPreview } from "./TeamPreview";
 import { useEnterSend } from "./useEnterSend";
-import { usePreview } from "./usePreview";
 import "./TeamApps.css";
-
-/** What a teammate's page may do in its frame: what every preview may, but for saving files to this computer. */
-const TEAM_SANDBOX = "allow-scripts allow-forms allow-modals";
-
-/** A page on screen, and the card as it was when the page was read. */
-interface Open { app: TeamApp; page: TeamPage }
 
 export interface OwnVersion { version: string; page: TeamPage; both?: Together }
 export interface TeamAppViewProps {
@@ -58,12 +49,14 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   const [glow, setGlow] = useState<{ path: string; key: number }>();
   const [busy, setBusy] = useState<"copy" | "say" | "use" | null>(null);
   const [said, setSaid] = useState<string>();
+  // The version that was on screen before this one, for someone who had it open when the maker showed another.
+  const [earlier, setEarlier] = useState<Open>();
   const live = useRef(true), asked = useRef(0);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const load = async (app: TeamApp) => {
     const seq = ++asked.current;
     setError(undefined);
-    try { const page = await team.page(app); if (live.current && asked.current === seq) { setOpen({ app, page }); setPart(null); setPointing(false); } }
+    try { const page = await team.page(app); if (live.current && asked.current === seq) { setEarlier(open && open.app.key === app.key && open.app.version !== app.version ? open : undefined); setOpen({ app, page }); setPart(null); setPointing(false); } }
     catch (e) { if (live.current && asked.current === seq) setError(e instanceof Error ? e.message : "This app could not be opened."); }
   };
   useEffect(() => { if (now) void load(now); }, [appKey, Boolean(now)]);
@@ -129,6 +122,10 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   const showing = side === "now" && before ? before : side === "both" && both ? both : side === "other" && other ? other : open;
   // What people say, and copy, is about the version on screen, where that is one that the maker shows.
   const on = side === "other" && other ? other : open, shownByMaker = side === "theirs" || on !== open;
+  // What the version on screen can be compared with, and what that one is called.
+  const beside = showing === open ? other ?? before ?? earlier : showing === other || showing === before ? open : before;
+  const compare = beside && showing && beside.page.html !== showing.page.html
+    ? { open: beside, name: beside === before ? (before.app.mine ? "yours" : `${before.app.by}'s`) : beside === open && of ? (open.app.mine ? "yours" : `${open.app.by}'s`) : `version ${beside.app.number}` } : undefined;
   /** What this version is to the copy that the person came from. */
   const ownCopy = (): string => {
     if (inUse || open?.app.version === since) return "Your copy has everything in this version.";
@@ -165,7 +162,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
       {!said && newer && <Banner tone="info" role="status" title={`Version ${newer.number} is here.`} action={<Button size="sm" onClick={() => void load(newer)}>Show it</Button>}>{newer.changed}</Banner>}
       <div class="bd-team-work">
         <section class="bd-team-try" aria-label="Try it">
-          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})}
+          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})} {...(compare ? { compare } : {})}
             onPointed={(p) => { setPart(p); setPointing(false); setFocus((n) => n + 1); }} onPointOff={() => setPointing(false)} />
             : error ? <EmptyPanel kind="error" title="This app can't be shown" body={error} {...(now ? { action: { label: "Try again", onClick: () => void load(now) } } : {})} />
               : app ? <EmptyPanel kind="loading" title={`Getting ${app.name}`} />
@@ -229,38 +226,5 @@ function Composer({ text, onText, part, onUnpart, off, busy, pointing, onPointin
         <Button kind="primary" size="sm" disabled={off || busy || !text.trim()} onClick={onSend}>Comment</Button>
       </div>
     </div>
-  );
-}
-
-function TeamPreview({ open, theme, pointing, part, glow, onPointed, onPointOff }: {
-  open: Open; theme: "light" | "dark"; pointing: boolean; part: TeamPart | null; glow?: { path: string; key: number }; onPointed: (p: TeamPart) => void; onPointOff: () => void;
-}) {
-  const draft = useMemo((): Draft => ({
-    ...draftOf(DEFAULT_BLUEPRINT), id: "team.preview", name: open.app.name,
-    app: { html: open.page.html, header: open.page.header, turns: [], head: -1, snapshots: {} },
-  }), [open]);
-  const p = usePreview(draft, theme, true, true, 0, undefined, {
-    point: true,
-    onEvent: (e) => {
-      if (e.type === "point-off") { onPointOff(); return; }
-      const got = e.type === "pointed" ? readPointed(e) : null;
-      if (got) onPointed({ label: pinLabel(got), path: got.path });
-    },
-  });
-  const { command } = p;
-  // The frame forgets everything on a reload, so where the pointer stands is said again on every load.
-  const sync = useCallback(() => { command("point", { on: pointing }); command("pins", { paths: part ? [part.path] : [] }); }, [command, pointing, part?.path]);
-  useEffect(sync, [sync]);
-  useEffect(() => { if (glow) command("glow", { paths: [glow.path] }); }, [glow?.key]);
-  return (
-    <>
-      <div class="bd-team-frame" {...(pointing ? { "data-pointing": "" } : {})}>
-        <iframe ref={p.frame} title={`${open.app.name}, to try`} sandbox={TEAM_SANDBOX} srcDoc={p.doc} onLoad={() => { p.loaded(); sync(); }} />
-      </div>
-      <div class="bd-team-under">
-        <p class="muted small" role="status">{pointing ? "Press a part of the app to comment on it. Esc stops." : p.toast || (p.errors.length ? "Something in this version doesn't work. Tell whoever made it." : "What you type in it stays here and is not kept.")}</p>
-        <IconButton icon="refresh" size={14} label="Start the app again" onClick={p.reload} />
-      </div>
-    </>
   );
 }
