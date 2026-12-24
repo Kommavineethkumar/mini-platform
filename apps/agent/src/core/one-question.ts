@@ -1,23 +1,26 @@
 // What the person let the Agent read for one question goes to the model for that question only (docs/design/people.md, "Asked
-// by the Agent"). While the run that asked goes on, its result is an ordinary tool result with a mark (`oneQuestion`). A
+// by the Agent"; a table file, apps/tables/README.md). While the run that asked goes on, its result is an ordinary tool result with a mark (`oneQuestion`). A
 // summary never takes it in, and when the run is over the chat's history keeps a stand-in in its place, so no later message,
 // branch, copy or summary of the chat has it. The step in the chat keeps what was found, for the person. Pure.
 //
 // It is a short list and not every answer that says `private: true`: the Browser says that of a private tab too, and what a
 // chat read there is still needed while the person goes on asking about it.
 import type { ContentBlock, ModelMessage, Step } from "./types";
+import { TABLE_READS } from "./tableAsks";
 import { READ_OUTPUT_TOOL } from "./virtual-names";
 
 const FOR_ONE_QUESTION: ReadonlySet<string> = new Set(["people.lookup.v1"]);
 
 export const STAND_IN = "[Contact details were looked up here for an earlier question and are not repeated. Look them up again if they are needed.]";
+export const TABLE_STAND_IN = "[A table file was looked up here for an earlier question, and what it holds is not repeated. Ask Tables again if it is needed.]";
 
 type Use = Extract<ContentBlock, { type: "tool_use" }>;
 type Found = Pick<Step, "action" | "output" | "outputRef" | "toolUseId">;
 
+const ofTable = (s: Found): boolean => !!s.action && TABLE_READS.has(s.action) && !!s.output;
 /** Did this step find something that is for one question? An answer that found nobody is not marked private and may stay. */
 export const forOneQuestion = (s: Found): boolean =>
-  !!s.action && FOR_ONE_QUESTION.has(s.action) && (s.output as { private?: unknown } | null | undefined)?.private === true;
+  ofTable(s) || (!!s.action && FOR_ONE_QUESTION.has(s.action) && (s.output as { private?: unknown } | null | undefined)?.private === true);
 
 /** Marks the results of one turn that are for this question, and what `read_output` read back of one that was too long. */
 export function markOneQuestion(results: readonly ContentBlock[], uses: readonly Pick<Use, "id" | "name" | "input">[], steps: readonly Found[]): ContentBlock[] {
@@ -27,12 +30,12 @@ export function markOneQuestion(results: readonly ContentBlock[], uses: readonly
     if (b.type !== "tool_result") return b;
     const use = uses.find((u) => u.id === b.toolUseId);
     const ref = use?.name === READ_OUTPUT_TOOL ? (use.input as { ref?: unknown } | null)?.ref : undefined;
-    const its = found.some((s) => s.toolUseId === b.toolUseId || (typeof ref === "string" && !!s.outputRef && s.outputRef === ref.trim()));
-    return its ? { ...b, oneQuestion: true } : b;
+    const its = found.find((s) => s.toolUseId === b.toolUseId || (typeof ref === "string" && !!s.outputRef && s.outputRef === ref.trim()));
+    return its ? { ...b, oneQuestion: ofTable(its) ? "table" : true } : b;
   });
 }
 
-const marked = (b: ContentBlock) => b.type === "tool_result" && b.oneQuestion === true;
+const marked = (b: ContentBlock) => b.type === "tool_result" && !!b.oneQuestion;
 const holds = (m: ModelMessage) => typeof m.content !== "string" && m.content.some(marked);
 
 /** The history as the run that asked sends it: everything, without the marks, which are not the provider's. */
@@ -57,7 +60,7 @@ export function withoutOneQuestion(history: ModelMessage[], all = false): ModelM
     if (at < first || typeof m.content === "string") return m;
     const content = m.content
       .filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking")
-      .map((b): ContentBlock => (b.type === "tool_result" && b.oneQuestion ? { type: "tool_result", toolUseId: b.toolUseId, content: STAND_IN } : b));
+      .map((b): ContentBlock => (b.type === "tool_result" && b.oneQuestion ? { type: "tool_result", toolUseId: b.toolUseId, content: b.oneQuestion === "table" ? TABLE_STAND_IN : STAND_IN } : b));
     return { ...m, content };
   });
 }

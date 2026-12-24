@@ -6,6 +6,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { TeamApp } from "../core/teamApps";
 import { type AboutApp, askLine, made, makingLine, MAX_ASK, type TeamAsk, type TeamAsks as Asks } from "../core/teamAsks";
+import { TeamGone } from "./TeamGone";
 import { useEnterSend } from "./useEnterSend";
 import "./TeamApps.css";
 
@@ -35,7 +36,8 @@ export interface TeamAsksProps {
 export function TeamAsks({ team, asks, canWrite, onMake, onOpen, keeps, onChange, onChanged, about = null, onAboutEnd, same }: TeamAsksProps) {
   const all = asks.asks();
   const [open, setOpen] = useState(false), [more, setMore] = useState(false), [error, setError] = useState<string>();
-  const head = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
+  const [gone, setGone] = useState<{ id: string; text: string; said: boolean; back: () => Promise<void> }>();
+  const head = useRef<HTMLDivElement>(null);
   if (!all.length && !canWrite) return null;
   const run = async (work: () => Promise<void>): Promise<boolean> => {
     setError(undefined);
@@ -43,7 +45,8 @@ export function TeamAsks({ team, asks, canWrite, onMake, onOpen, keeps, onChange
   };
   // Closed by its own button or by sending: the keyboard goes back to the button that opened it.
   const close = () => { setOpen(false); onAboutEnd?.(); requestAnimationFrame(() => head.current?.querySelector<HTMLElement>("button")?.focus()); };
-  const takeBack = (a: TeamAsk) => void run(() => asks.unask(a.id)).then((went) => { if (went) requestAnimationFrame(() => (list.current?.querySelector<HTMLElement>("button") ?? head.current?.querySelector<HTMLElement>("button"))?.focus()); });
+  const takeBack = (a: TeamAsk) => void run(async () => { const back = await asks.unask(a.id); setGone(back && { id: a.id, text: a.text, said: a.wants.length + a.makers.length > 0, back }); });
+  const putBack = () => { if (gone) void run(gone.back).then((went) => { if (!went) return; setGone(undefined); requestAnimationFrame(() => head.current?.querySelector<HTMLElement>("button")?.focus()); }); };
   const shown = more ? all : all.slice(0, FIRST);
   return (
     <section class="bd-apps bd-team-asks" aria-labelledby="bd-team-asks-h">
@@ -53,9 +56,10 @@ export function TeamAsks({ team, asks, canWrite, onMake, onOpen, keeps, onChange
       </div>
       {error && <Banner tone="warn" role="alert" title={error} onDismiss={() => setError(undefined)} />}
       {(open || about) && <AskBox key={about?.app ?? ""} team={team} about={about} onSend={(text) => run(() => (about ? asks.ask(text, about) : asks.ask(text)))} onClose={close} same={about ? undefined : same} />}
+      {gone && <TeamGone key={gone.id} text={gone.text} {...(gone.said ? { more: "What others said to it does not come back." } : {})} onBack={putBack} />}
       {!all.length && !open && !about && <p class="muted small">Say what you need an app for. Anyone in {team} can make it.</p>}
       {all.length > 0 && (
-        <ul class="bd-says" ref={list} aria-label={`Apps asked for in ${team}`}>
+        <ul class="bd-says" aria-label={`Apps asked for in ${team}`}>
           {shown.map((a) => {
             const making = a.makers.some((m) => m.mine), who = [a.about ? `A change to ${a.about.name}` : "", askLine(a), makingLine(a)].filter(Boolean).join(". "), ours = Boolean(a.about && canWrite && keeps?.(a.about.app));
             return (

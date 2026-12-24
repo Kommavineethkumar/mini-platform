@@ -7,6 +7,7 @@ import { cut, hostName } from "./core/page";
 import { shopNotice } from "./core/shop";
 import { troubleNotice } from "./core/trouble";
 import type { Watch, WatchEvent } from "./core/types";
+import { startRecipes } from "./recipes";
 
 export interface TellCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
@@ -56,7 +57,7 @@ export async function isActionOf(ctx: TellCtx, action: string, appId: string): P
   return !!list?.some((a) => a.id === action && a.appId === appId);
 }
 
-export const SINKS: readonly Sink[] = [callMaker];
+export const SINKS: readonly Sink[] = [callMaker, startRecipes];
 
 export async function tellSinks(ctx: TellCtx, events: readonly WatchEvent[], watch: Watch, sinks: readonly Sink[] = SINKS): Promise<void> {
   for (const event of events) for (const sink of sinks) {

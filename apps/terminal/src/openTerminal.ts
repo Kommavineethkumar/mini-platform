@@ -77,6 +77,8 @@ export interface TerminalAskDeps {
 }
 
 export interface TerminalAsks {
+  /** The same from inside Terminal: a planned command. One that is still being looked up holds its place; null opens nothing. */
+  add(ask: Promise<TerminalAsk | null>): void;
   /** The tabs are back: open what was asked for meanwhile. True when a tab opened, so no empty one is needed. */
   settled(): Promise<boolean>;
   close(): void;
@@ -85,7 +87,7 @@ export interface TerminalAsks {
 /** Hear every `open.terminal`, the one the view was opened with too. Those that come before the tabs are back wait for `settled`. */
 export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
   let ready = false, closed = false;
-  const waiting: TerminalAsk[] = [];
+  const waiting: Promise<TerminalAsk | null>[] = [];
   /** Where the last command of each block went. */
   const wentTo = new Map<string, string>();
   const keep = (steps: string | undefined, id: string) => {
@@ -152,16 +154,17 @@ export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
     return true;
   };
 
-  const off = mini.on("intent", (i) => {
-    if (i.intent !== "open.terminal") return;
-    const ask = readTerminalAsk(i.data, i.from);
-    if (ready) void open(ask); else waiting.push(ask);
-  });
+  const add = (asked: Promise<TerminalAsk | null>) => { if (ready) void asked.then((ask) => { if (ask && !closed) void open(ask); }); else waiting.push(asked); };
+  const off = mini.on("intent", (i) => { if (i.intent === "open.terminal") add(Promise.resolve(readTerminalAsk(i.data, i.from))); });
   return {
+    add,
     settled: async () => {
       ready = true;
       let opened = false;
-      for (const ask of waiting.splice(0)) opened = (await open(ask, true)) || opened;
+      for (const asked of waiting.splice(0)) {
+        const ask = await asked;
+        if (ask && !closed) opened = (await open(ask, true)) || opened;
+      }
       return opened;
     },
     close: () => { closed = true; off(); },
