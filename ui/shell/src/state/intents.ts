@@ -103,7 +103,7 @@ export const choiceNoun = (intent: string, data: Record<string, unknown>): strin
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "task.link" ? "keeps links on tasks" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -114,10 +114,10 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "task.link"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal and the files that changed, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed and a link for a task, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -158,6 +158,8 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
   "ask.agent": { verb: "Ask", noun: "questions" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes" },
+  // "Add to a task…" in any app (`@mini/sdk/taskLink`)
+  "task.link": { verb: "Add to a task", noun: "links to tasks" },
 };
 export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? "Send to";
 /** The words on the chooser's button. */
