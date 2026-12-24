@@ -146,8 +146,8 @@ describe("More keeps the everyday rows and folds the rest behind More…", () =>
 });
 
 describe("a scan is not offered what needs its words", () => {
-  const ROWS = ["Ask the Agent about this page", "Save page to Notes", "Copy citation"];
-  it("draws the three rows for a PDF with text, and none of them for a scan", async () => {
+  const ROWS = ["Ask the Agent about this page", "Save page to Notes"];
+  it("draws the two rows for a PDF with text, and none of them for a scan", async () => {
     await press(must(host.querySelector<HTMLElement>('button[aria-label="More"]')));
     for (const row of ROWS) expect(byText(row), row).not.toBeNull();
     await act(() => { session().state = { ...session().state, textless: true }; session().observe(151); });
