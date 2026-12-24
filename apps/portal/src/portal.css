@@ -1091,5 +1091,15 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 /* Since you last looked (sections/SinceLooked.tsx): one line that opens to what changed. It wraps on a narrow pane. */
 .pt-since > .btn.mini-linkbtn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .pt-since > .btn.mini-linkbtn > svg { flex: none; }
+/* In your other organisations (sections/Elsewhere.tsx): the name on one line, the counts wrap so that none is cut off. */
+.pt-else-main { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-body); }
+.pt-else-main > .muted { font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.pt-else-note { margin: 0; font-size: var(--pt-fs-sm); }
+
 /* The headings of Home's two columns on one line, whether or not there is a button beside them. */
 .portal-home-columns > section > :first-child { min-height: var(--hit-sm); }
+
+/* The apps a project opens in (sections/ProjectApps.tsx): one row in the project's sheet, more on a narrow pane. */
+.pt-apps > .muted { font-size: var(--fs-meta); }
+.pt-apps > .chip.mini-chip { gap: var(--sp-1); }
+.pt-apps > .chip.pt-apps-more:not(:hover, :active) { background: transparent; color: var(--muted); }

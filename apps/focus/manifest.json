@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -44,7 +44,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "See what is next on your Schedule, suggest what to focus on from today's plan in Capital and your Board tasks, and move a task to done or tick a to-do in its note when you press for it"
+      "reason": "See what is next on your Schedule, suggest what to focus on from today's plan in Capital and your Board tasks, and when you press for it move a task to done, tick a to-do in its note or add a line to the note a block came from"
     },
     {
       "id": "schedule",

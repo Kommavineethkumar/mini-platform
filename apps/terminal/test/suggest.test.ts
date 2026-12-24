@@ -41,6 +41,12 @@ describe("the text of a suggestion", () => {
     expect(secretsInSuggestion(coverSuggestion(d))).toBe(0);
     expect(secretsInSuggestion({ command: "npm ci", note: "use password=hunter2hunter2" })).toBeGreaterThan(0);
   });
+  it("is read for secrets as it goes, with the lines of its note put together", () => {
+    const pasted = { command: "login", note: "password:\nhunter22abc" };
+    expect(secretsInSuggestion(pasted)).toBe(1);
+    expect(secretsInSuggestion(coverSuggestion(pasted))).toBe(0);
+  });
+
   it("is read back checked, and half a command or several lines are none", () => {
     const good = { v: 1, kind: "suggestion", by: "Kim", at: 5, share: "s~x", command: "npm\u001b ci", note: "n".repeat(900) };
     expect(readSuggestion(good)).toMatchObject({ command: "npm ci", note: "n".repeat(300) });
