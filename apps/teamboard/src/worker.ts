@@ -68,7 +68,7 @@ export type Actions = {
   "teamboard.import.v1": { input: FileIn & { milestone?: boolean }; output: ImportOut };
   "teamboard.import.undo.v1": { input: { id: string }; output: { removed: number; kept: number; message: string } };
   "teamboard.export.v1": { input: { project?: string } | undefined; output: ExportOut };
-  "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean } | undefined; output: LauncherAnswer };
+  "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean; filter?: string } | undefined; output: LauncherAnswer };
 };
 
 /** A field as the fields action describes it: names and option labels, which is what `fields` accepts. */
@@ -369,7 +369,7 @@ export default defineWorker<Actions>({
   async "teamboard.launcher.tasks.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
     const mine = input?.mine === true;
-    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
+    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx), ...(typeof input?.filter === "string" ? { filter: input.filter } : {}) });
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {

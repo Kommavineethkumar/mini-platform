@@ -26,6 +26,7 @@ import { useSecondClock } from "./SecondClockView";
 import { DayTogether } from "./DayTogether";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
+import { NoteTodos, todosSaid } from "./NoteTodos";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
 import { blockSaid } from "./taskBlocks";
 import { goesBy } from "./findTime";
@@ -50,6 +51,9 @@ import { copyDraft } from "./copyEvent";
 import { oneOf, splitDate } from "./oneDate";
 import { endBefore, fromDate } from "./laterDates";
 import { TalkAbout, useTalk } from "./TalkView";
+import { YOU_LEAD } from "./turns";
+import { TurnsAbout } from "./TurnsView";
+import { LOST, useTurns } from "./useTurns";
 import type { Meeting } from "./talk";
 import { bringTo } from "./bring";
 import { BringList } from "./BringList";
@@ -90,7 +94,7 @@ import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { bindNoter, type Noter } from "./aroundPress";
 import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
+import { aboutSaid, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -201,15 +205,17 @@ function SearchSaid({ query, count, elsewhere }: { query: string; count: number;
 }
 
 /** `talk`: how many points are still to be talked about there (talk.ts); said only while the event is ahead or going on. */
-function Marks({ occ, who, talk, now }: { occ: Occurrence; who: Turnout | undefined; talk: number; now: number }) {
+function Marks({ occ, who, talk, leads, now }: { occ: Occurrence; who: Turnout | undefined; talk: number; /** This person leads it (turns.ts). */ leads: boolean; now: number }) {
   const repeat = repeatSaid(occ.value);
   const asks = !!who?.asks && occ.value.end > now;
   const cant = who?.mine?.answer === "no";
   const coming = who && who.coming !== null && hasOthers(who) ? who.coming : null;
   const points = occ.value.end > now ? talk : 0;
-  if (!repeat && !occ.private && !occ.value.live && !asks && !cant && coming === null && points === 0) return null;
+  const leading = leads && occ.value.end > now;
+  if (!repeat && !leading && !occ.private && !occ.value.live && !asks && !cant && coming === null && points === 0) return null;
   return (
     <span class="marks-text">
+      {leading && <span class="mark">{YOU_LEAD}</span>}
       {repeat && <span class="mark"><Icon name="sync" size={11} />{repeat}</span>}
       {occ.private && <span class="mark"><Icon name="lock" size={11} />Only me</span>}
       {occ.value.live && <span class="mark"><Icon name="play" size={11} />Live in Mini</span>}
@@ -781,6 +787,11 @@ export function App() {
   // What this person wants to have ready for an event (bring.ts, Labs): kept on this device beside the schedule on screen.
   const bring = useBring(labs.bring && room ? room.scope.key : null);
   const talkOf = (o: Occurrence) => { const on = askedOf(o); return on.private ? 0 : talk.open(on.eventId, on.day); };
+  // Take turns (turns.ts): who leads each time of a repeating one, kept in that same room.
+  const turns = useTurns({ talk, now, pending: (id) => !!room?.get(id)?.pending });
+  const leadsOf = (o: Occurrence) => { const on = askedOf(o); return !on.private && turns.mine(on.eventId, on.day); };
+  // With an event open its own dialog says it; otherwise the page does, until it is closed.
+  useEffect(() => { if (turns.lost && open?.mode !== "edit") { setInfo(LOST); turns.forget(); } }, [turns.lost, open?.mode]);
   // Share when I'm busy (busy.ts): the times of the Only me events beside this schedule, once this person turns it on here.
   const busy = useBusy({ room, onlyMe: privateRoom, changed: ps.entries, known, now, owns: ownsOverlayRoom });
 
@@ -794,7 +805,7 @@ export function App() {
   const fitWritten = useRef<(written: Written[], said: string) => void>(() => {});
   const fit = useFitTasks({
     on: labs.fitTasks, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12,
-    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
+    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" }, turnout: replies.turnout,
     ready: rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading"), canWrite: fitWhere !== null,
     othersSeeBusy: fitWhere === "private" && busy.on && !busy.readOnly,
     week: fitWeek, drawn: { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) },
@@ -1269,13 +1280,17 @@ export function App() {
     const there = { event: o.id, day: dayKey(o.at) };
     // What is to be talked about that day and what came of it, and with every later date on those too.
     const points = !o.private && (o.rest ? talk.from(o.id, there.day) : talk.points(there).length > 0 || !isEmpty(talk.left(there)));
+    // Whose turn that date is goes along too, and before the change: a date that is only gone gives its turn to the next one.
+    const turned = !o.private && !!turns.series(o.id)?.kept;
+    const kept = turned && await turns.follow({ event: o.id, series: o.series, at: o.at }, { id: newId, value: o.value, later: !!o.rest }).catch(() => false);
     const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: dayKey(o.at), value: keptIn(o.room, o.value), newId, ...(o.rest ? { rest: o.rest } : {}) });
     if (done.queued) throw new Error("The change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
     if (o.room.scope.kind !== "personal") keepOrigin(newId, o.from);
     const said = (o.rest ? laterChangedSaid : oneChangedSaid)(o.at, Date.now());
     offerUndo({ room: o.room, private: o.private, id: o.id, value: o.series, before: o.before, after: done.seq, made: { id: newId, seq: done.made }, day: o.at }, said, `${said}.`);
     // It goes along. The dates are changed either way.
-    if (points) await talk.follow({ event: o.id, start: o.at, of: o.series.start, ...(o.rest ? { onwards: true as const } : {}) }, newId)
+    if (turned && !kept && o.room === roomFor(o.private)) setInfo(`Whose turn it is ${o.rest ? "on those days" : "that day"} did not go along. Undo the change to have it back.`);
+    if (points && !kept) await talk.follow({ event: o.id, start: o.at, of: o.series.start, ...(o.rest ? { onwards: true as const } : {}) }, newId)
       .catch(() => { if (o.room === roomFor(o.private)) setInfo(`What to talk about ${o.rest ? "on those days" : "that day"} stayed behind. Undo the change to see it again.`); });
     await bring.follow(bringTo(o.id, o.private, false, "").event, bringTo(newId, o.private, false, "").event, { day: there.day, onwards: !!o.rest }).catch(() => { /* it is still with the series */ });
   };
@@ -1394,6 +1409,8 @@ export function App() {
     const source = reviewedRoom(s, seq);
     const series = !oneOff(s.value), shared = !s.private && scope.kind !== "personal";
     const was = { room: source, private: s.private, id: s.id, value: s.value, before: seq, day: dayFromKey(day) ?? s.value.start };
+    // A date that has begun had its leader: without a word about it, everyone after it would move up.
+    if (shared && which === (series ? "one" : "all") && turns.series(s.id)?.kept) await turns.held(s.id, day).catch(() => { setInfo("The turn of that date could not be kept, so whoever leads after it may have moved up by one."); });
     if (which === "one" && series) {
       const skipped = skipDay(s.value, day);
       if (!skipped) throw new Error("Too many days were deleted one at a time. Delete all of them instead.");
@@ -1603,6 +1620,12 @@ export function App() {
     } } : undefined;
   };
 
+  /** The same for a block of to-dos from Notes, which only "Fit my tasks" makes: with its switch off, nothing about them is shown. */
+  const forTodos = (value: ScheduleEvent): EventDialogProps["about"] => {
+    const of = labs.fitTasks ? todosOf(value) : [];
+    return of.length > 0 ? { said: todosSaid(of.length), more: <NoteTodos value={value} of={of} fit={fit} now={now} /> } : undefined;
+  };
+
   const openTask = (t: RiverTask) => {
     if (!ownsOverlayRoom()) return;
     setNotice(null);
@@ -1775,6 +1798,9 @@ export function App() {
     openTask={(task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } }}
     day={oneOff(editing.value) ? undefined : occurrenceDay} over={meeting.end <= now} hosts={!!talk.me && editing.value.host.id === talk.me.id} /> : undefined;
 
+  // Who leads it, between the two.
+  const whoLeads = whoIsComing && meeting && theirs && editing && talk.state === "ready" ? <TurnsAbout key={`${meeting.event}@${meeting.day}`} turns={turns} id={meeting.event} event={theirs} day={meeting.day} over={meeting.end <= now} /> : undefined;
+
   // Ask which time suits (WhichTimeView.tsx).
   const openQuestion = (id: string) => { setNotice(null); offerOnly(null); setOpen({ mode: "which", id }); };
   const busyThen = (people: Person[], span: Span) => inTheWay({ stored, people, me, span, shared: busy.shared });
@@ -1884,7 +1910,7 @@ export function App() {
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={13} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
-                  <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} now={now} />
+                  <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} />
                 </button>
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
@@ -1959,7 +1985,7 @@ export function App() {
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                       <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} now={now} /></span>
+                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} /></span>
                         {v.end - v.start < DAY_MS && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         {!(scope.kind === "personal" && v.attendees.length === 0) && <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>}
                       </button>
@@ -1989,6 +2015,7 @@ export function App() {
             now={now}
             hour12={hour12}
             turnout={whoOf}
+            leads={leadsOf}
             onOpen={openOccurrence}
             onOpenItem={openItem}
             onOpenDay={(day) => { setAnchor(day); chooseView("day"); }}
@@ -2025,11 +2052,12 @@ export function App() {
             secondClock={secondClock}
             loads={loadsNow()}
             turnout={whoOf}
+            leads={leadsOf}
             readOnly={!canCreate}
             solo={scope.kind === "personal"}
             draftAudience={defaultVisibility}
             ghosts={fitShown ? fit.ghosts : undefined}
-            onLeaveOut={(id) => fit.leaveOut(ghostKey(id).replace(/#[12]$/, ""))}
+            onLeaveOut={(id) => fit.leaveOut(ghostKey(id))}
             taskSaid={labs.fitTasks ? (o) => (o.private || scope.kind === "personal" ? blockSaid(o.value, fit.tasks, now) : null) : undefined}
             onOpen={(id) => { if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
@@ -2128,12 +2156,12 @@ export function App() {
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
-          talk={toTalkAbout}
+          talk={whoLeads || toTalkAbout ? <>{whoLeads}{toTalkAbout}</> : undefined}
           bring={bringFor(editing, open.day)}
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}
           notesFor={notesFor(editing, open.day)}
-          about={forTask(shared && !editing.private ? undefined : editing.value.about, labs.fitTasks
+          about={shared && !editing.private ? undefined : forTodos(editing.value) ?? forTask(editing.value.about, labs.fitTasks
             ? <TaskBlockMore value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined)}
           elsewhere={elsewhere}
           apps={apps} onOpenOrigin={openOrigin}
