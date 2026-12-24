@@ -28,12 +28,12 @@ fn clean_name(raw: &str, what: &str) -> MiniResult<String> {
     Ok(n.to_string())
 }
 
-fn pool_of(tx: &mut dyn Tx, id: &str) -> MiniResult<PoolRow> {
+fn pool_of(tx: &mut Tx<'_>, id: &str) -> MiniResult<PoolRow> {
     tx.pool().pool_get(id)?.ok_or_else(|| MiniError::not_found("Pool not found."))
 }
 
 /// The pool, for someone who runs it (an admin of the org that owns it).
-fn owned_pool(tx: &mut dyn Tx, user: &User, pool_id: &str) -> MiniResult<PoolRow> {
+fn owned_pool(tx: &mut Tx<'_>, user: &User, pool_id: &str) -> MiniResult<PoolRow> {
     let pool = pool_of(tx, pool_id)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(pool.owner_org_id.clone()))?;
     Ok(pool)
@@ -41,7 +41,7 @@ fn owned_pool(tx: &mut dyn Tx, user: &User, pool_id: &str) -> MiniResult<PoolRow
 
 /// The pool and grant of a team member who may use it. Anything else is "not found", so a team learns nothing of pools
 /// it has no grant on.
-fn granted_pool(tx: &mut dyn Tx, user: &User, team_org_id: &str, pool_id: &str) -> MiniResult<(PoolRow, GrantRow)> {
+fn granted_pool(tx: &mut Tx<'_>, user: &User, team_org_id: &str, pool_id: &str) -> MiniResult<(PoolRow, GrantRow)> {
     perm::require(tx, user, Perm::UseGateway, &Target::Org(team_org_id.to_string()))?;
     let missing = || MiniError::not_found("Pool not found.");
     let pool = tx.pool().pool_get(pool_id)?.ok_or_else(missing)?;
@@ -50,7 +50,7 @@ fn granted_pool(tx: &mut dyn Tx, user: &User, team_org_id: &str, pool_id: &str) 
 }
 
 /// Read only: validate the same organizational pool grant that admission will later need.
-pub(crate) fn review_local_fixture_pool(tx: &mut dyn Tx, user: &User, org: &str, pool_id: &str) -> MiniResult<(PoolRow, GrantRow)> {
+pub(crate) fn review_local_fixture_pool(tx: &mut Tx<'_>, user: &User, org: &str, pool_id: &str) -> MiniResult<(PoolRow, GrantRow)> {
     let (pool, grant) = granted_pool(tx, user, org, pool_id)?;
     if pool.owner_org_id != org { return Err(MiniError::not_found("Local fixture pool not found.")); }
     if pool.status != "open" {
@@ -71,7 +71,7 @@ pub struct PoolIn {
     pub lease_ms: Option<i64>,
 }
 
-pub fn create_pool(tx: &mut dyn Tx, user: &User, org_key: &str, input: PoolIn, now: i64) -> MiniResult<Value> {
+pub fn create_pool(tx: &mut Tx<'_>, user: &User, org_key: &str, input: PoolIn, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let max_queue = input.max_queue.unwrap_or(DEFAULT_MAX_QUEUE);
@@ -104,7 +104,7 @@ pub struct GrantIn {
     pub terms_ref: Option<String>,
 }
 
-pub fn put_grant(tx: &mut dyn Tx, user: &User, pool_id: &str, input: GrantIn, now: i64) -> MiniResult<Value> {
+pub fn put_grant(tx: &mut Tx<'_>, user: &User, pool_id: &str, input: GrantIn, now: i64) -> MiniResult<Value> {
     let pool = owned_pool(tx, user, pool_id)?;
     let team = find_org(tx, &input.team)?;
     if !(1..=32).contains(&input.max_concurrent) {
@@ -126,7 +126,7 @@ pub fn put_grant(tx: &mut dyn Tx, user: &User, pool_id: &str, input: GrantIn, no
 }
 
 /// Takes a team's grant away: its queued jobs are cancelled, a job already running finishes.
-pub fn remove_grant(tx: &mut dyn Tx, user: &User, pool_id: &str, team_key: &str, now: i64) -> MiniResult<Value> {
+pub fn remove_grant(tx: &mut Tx<'_>, user: &User, pool_id: &str, team_key: &str, now: i64) -> MiniResult<Value> {
     let pool = owned_pool(tx, user, pool_id)?;
     let team = find_org(tx, team_key)?;
     if !tx.pool().grant_delete(&pool.id, &team.id)? {
@@ -149,7 +149,7 @@ pub fn remove_grant(tx: &mut dyn Tx, user: &User, pool_id: &str, team_key: &str,
 }
 
 /// `open` or `draining`. A draining pool admits nothing new; what is queued is still served.
-pub fn set_pool_status(tx: &mut dyn Tx, user: &User, pool_id: &str, status: &str) -> MiniResult<Value> {
+pub fn set_pool_status(tx: &mut Tx<'_>, user: &User, pool_id: &str, status: &str) -> MiniResult<Value> {
     let pool = owned_pool(tx, user, pool_id)?;
     if !matches!(status, "open" | "draining") {
         return Err(MiniError::invalid("status must be open or draining."));
@@ -159,14 +159,14 @@ pub fn set_pool_status(tx: &mut dyn Tx, user: &User, pool_id: &str, status: &str
     Ok(json!({"ok": true, "status": status}))
 }
 
-fn counts(tx: &mut dyn Tx, pool_id: &str, team_id: &str) -> MiniResult<Value> {
+fn counts(tx: &mut Tx<'_>, pool_id: &str, team_id: &str) -> MiniResult<Value> {
     let p = tx.pool();
     Ok(json!({"queued": p.job_count(pool_id, team_id, "queued")?, "running": p.job_count(pool_id, team_id, "leased")?, "done": p.job_count(pool_id, team_id, "done")?, "failed": p.job_count(pool_id, team_id, "failed")?}))
 }
 
 /// What an org sees: the pools it runs (admins only: grants with counts per team, runners) and the pools it was given
 /// (its own share and counts, the pool's queue depth and runners). Never another team's jobs, inputs or results.
-pub fn list_pools(tx: &mut dyn Tx, user: &User, org_key: &str, now: i64) -> MiniResult<Value> {
+pub fn list_pools(tx: &mut Tx<'_>, user: &User, org_key: &str, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut owned = Vec::new();
@@ -241,7 +241,7 @@ fn validate_kind(kind: &str) -> MiniResult<()> {
 
 /// Registers a runner and returns its token once. The token is the runner's only credential and opens nothing but this
 /// pool's claim, lease and clean-up calls.
-pub fn register_runner(tx: &mut dyn Tx, user: &User, pool_id: &str, input: RunnerIn, now: i64) -> MiniResult<Value> {
+pub fn register_runner(tx: &mut Tx<'_>, user: &User, pool_id: &str, input: RunnerIn, now: i64) -> MiniResult<Value> {
     let pool = owned_pool(tx, user, pool_id)?;
     let token = format!("mrt_{}", random_token());
     let runner = RunnerRow { id: new_id("run"), pool_id: pool.id.clone(), name: clean_name(&input.name, "name")?, token_hash: hash_token(&token), status: "ready".into(), kinds: checked_kinds(input.kinds)?, dirty_job_id: None, last_seen: now, created_at: now };
@@ -252,7 +252,7 @@ pub fn register_runner(tx: &mut dyn Tx, user: &User, pool_id: &str, input: Runne
     Ok(json!({"runner": v}))
 }
 
-pub fn drain_runner_as_owner(tx: &mut dyn Tx, user: &User, pool_id: &str, runner_id: &str, now: i64) -> MiniResult<Value> {
+pub fn drain_runner_as_owner(tx: &mut Tx<'_>, user: &User, pool_id: &str, runner_id: &str, now: i64) -> MiniResult<Value> {
     let pool = owned_pool(tx, user, pool_id)?;
     let mut runner = tx.pool().runner_get(runner_id)?.filter(|r| r.pool_id == pool.id).ok_or_else(|| MiniError::not_found("Runner not found."))?;
     start_drain(tx, &mut runner)?;
@@ -261,7 +261,7 @@ pub fn drain_runner_as_owner(tx: &mut dyn Tx, user: &User, pool_id: &str, runner
 }
 
 /// A draining runner takes nothing new and is `drained` once it holds no job.
-fn start_drain(tx: &mut dyn Tx, runner: &mut RunnerRow) -> MiniResult<()> {
+fn start_drain(tx: &mut Tx<'_>, runner: &mut RunnerRow) -> MiniResult<()> {
     if runner.status == "ready" {
         runner.status = "draining".into();
     }
@@ -269,7 +269,7 @@ fn start_drain(tx: &mut dyn Tx, runner: &mut RunnerRow) -> MiniResult<()> {
     tx.pool().runner_update(runner)
 }
 
-fn settle(tx: &mut dyn Tx, runner: &mut RunnerRow) -> MiniResult<()> {
+fn settle(tx: &mut Tx<'_>, runner: &mut RunnerRow) -> MiniResult<()> {
     if runner.status == "draining" && tx.pool().job_leased_by(&runner.id)?.is_none() {
         runner.status = "drained".into();
     }
@@ -287,7 +287,7 @@ pub struct JobIn {
 
 /// Admits a job to the team's share of the queue, or says why not. A refusal for a full share is `429` with a retry hint:
 /// the team waits on its own jobs, never on another team's.
-pub fn submit(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, input: JobIn, now: i64) -> MiniResult<Value> {
+pub fn submit(tx: &mut Tx<'_>, user: &User, org_key: &str, pool_id: &str, input: JobIn, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let (pool, grant) = granted_pool(tx, user, &org.id, pool_id)?;
     expire_leases(tx, now)?;
@@ -328,7 +328,7 @@ fn closed_receipt(pool: &str, id: &str, closed: &super::store::ClosedSubmission)
 
 /// Close an unadmitted ID atomically with respect to submit. Replays of an admitted ID only return
 /// its original receipt. The closure persists across a clock correction or a delayed transport retry.
-pub fn close_submission(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, id: &str, now: i64) -> MiniResult<Value> {
+pub fn close_submission(tx: &mut Tx<'_>, user: &User, org_key: &str, pool_id: &str, id: &str, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let (pool, grant) = granted_pool(tx, user, &org.id, pool_id)?;
     let issued = submission_issued_at(id, now)?;
@@ -353,7 +353,7 @@ pub fn close_submission(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &s
 }
 
 /// Read the admission evidence, not live job state; this path does not expire leases or enqueue.
-pub fn check_submission(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, id: &str, now: i64) -> MiniResult<Value> {
+pub fn check_submission(tx: &mut Tx<'_>, user: &User, org_key: &str, pool_id: &str, id: &str, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let (pool, grant) = granted_pool(tx, user, &org.id, pool_id)?;
     let issued = submission_issued_at(id, now)?;
@@ -377,7 +377,7 @@ pub fn check_submission(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &s
 }
 
 /// One numeric-only opt-in admission. Scope, fingerprint, job and receipt share the same write transaction.
-pub fn submit_with_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, id: &str, input: JobIn, now: i64) -> MiniResult<Value> {
+pub fn submit_with_receipt(tx: &mut Tx<'_>, user: &User, org_key: &str, pool_id: &str, id: &str, input: JobIn, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let (pool, grant) = granted_pool(tx, user, &org.id, pool_id)?;
     let issued = submission_issued_at(id, now)?;
@@ -416,7 +416,7 @@ pub fn submit_with_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id:
 }
 
 pub(crate) fn enqueue_job(
-    tx: &mut dyn Tx, user: &User, pool: &PoolRow, grant: &GrantRow, input: JobIn, now: i64, max_attempts: i64,
+    tx: &mut Tx<'_>, user: &User, pool: &PoolRow, grant: &GrantRow, input: JobIn, now: i64, max_attempts: i64,
 ) -> MiniResult<JobRow> {
     if pool.status != "open" {
         return Err(MiniError::new(ErrorCode::Conflict, "This pool is draining and takes no new work."));
@@ -433,7 +433,7 @@ pub(crate) fn enqueue_job(
     Ok(job)
 }
 
-pub(crate) fn check_queue_room(tx: &mut dyn Tx, pool: &PoolRow, grant: &GrantRow) -> MiniResult<()> {
+pub(crate) fn check_queue_room(tx: &mut Tx<'_>, pool: &PoolRow, grant: &GrantRow) -> MiniResult<()> {
     let mine = tx.pool().job_count(&pool.id, &grant.team_org_id, "queued")?;
     let total = tx.pool().queued_count(&pool.id)?;
     if mine >= grant.max_queued || total >= pool.max_queue {
@@ -451,7 +451,7 @@ struct QueueReadiness {
 }
 
 impl QueueReadiness {
-    fn load(tx: &mut dyn Tx, pool: &str, team: &str) -> MiniResult<Self> {
+    fn load(tx: &mut Tx<'_>, pool: &str, team: &str) -> MiniResult<Self> {
         let row = pool_of(tx, pool)?;
         let grant_limit_reached = if let Some(grant) = tx.pool().grant_get(pool, team)? {
             tx.pool().job_count(pool, team, "leased")? >= grant.max_concurrent
@@ -484,12 +484,12 @@ impl QueueReadiness {
     }
 }
 
-fn team_job_view(tx: &mut dyn Tx, j: &JobRow, now: i64) -> MiniResult<Value> {
+fn team_job_view(tx: &mut Tx<'_>, j: &JobRow, now: i64) -> MiniResult<Value> {
     team_job_view_cached(tx, j, now, &mut HashMap::new())
 }
 
 fn team_job_view_cached(
-    tx: &mut dyn Tx, j: &JobRow, now: i64, cached: &mut HashMap<String, QueueReadiness>,
+    tx: &mut Tx<'_>, j: &JobRow, now: i64, cached: &mut HashMap<String, QueueReadiness>,
 ) -> MiniResult<Value> {
     if j.state != "queued" { return Ok(job_view(j, 0, None)); }
     let ahead = tx.pool().queued_before(&j.pool_id, &j.team_org_id, j.seq)?;
@@ -503,7 +503,7 @@ fn team_job_view_cached(
     Ok(view)
 }
 
-fn team_job(tx: &mut dyn Tx, user: &User, org_key: &str, job_id: &str) -> MiniResult<(crate::model::Org, JobRow)> {
+fn team_job(tx: &mut Tx<'_>, user: &User, org_key: &str, job_id: &str) -> MiniResult<(crate::model::Org, JobRow)> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let job = tx.pool().job_get(job_id)?.filter(|j| j.team_org_id == org.id).ok_or_else(|| MiniError::not_found("Job not found."))?;
@@ -513,13 +513,13 @@ fn team_job(tx: &mut dyn Tx, user: &User, org_key: &str, job_id: &str) -> MiniRe
     Ok((org, job))
 }
 
-pub fn get_job(tx: &mut dyn Tx, user: &User, org_key: &str, job_id: &str, now: i64) -> MiniResult<Value> {
+pub fn get_job(tx: &mut Tx<'_>, user: &User, org_key: &str, job_id: &str, now: i64) -> MiniResult<Value> {
     expire_leases(tx, now)?;
     let (_, job) = team_job(tx, user, org_key, job_id)?;
     Ok(json!({"job": team_job_view(tx, &job, now)?}))
 }
 
-pub fn list_jobs(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: Option<&str>, now: i64) -> MiniResult<Value> {
+pub fn list_jobs(tx: &mut Tx<'_>, user: &User, org_key: &str, pool_id: Option<&str>, now: i64) -> MiniResult<Value> {
     expire_leases(tx, now)?;
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
@@ -533,7 +533,7 @@ pub fn list_jobs(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: Option<&s
 
 /// Cancels a queued or running job: the submitter or an admin of the team. A running job's lease is dropped, so its
 /// runner's next call is refused; the runner still has to wipe the scratch space.
-pub fn cancel(tx: &mut dyn Tx, user: &User, org_key: &str, job_id: &str, now: i64) -> MiniResult<Value> {
+pub fn cancel(tx: &mut Tx<'_>, user: &User, org_key: &str, job_id: &str, now: i64) -> MiniResult<Value> {
     expire_leases(tx, now)?;
     let (org, mut job) = team_job(tx, user, org_key, job_id)?;
     if job.submitted_by != user.id && !perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))? {
@@ -562,7 +562,7 @@ pub fn cancel(tx: &mut dyn Tx, user: &User, org_key: &str, job_id: &str, now: i6
 
 /// Gives every job whose lease lapsed back to its team's queue, or fails it after its last attempt. The runner that held
 /// it stays marked unclean, so it takes nothing until it attests a wipe, and its old lease token no longer opens anything.
-pub fn expire_leases(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
+pub fn expire_leases(tx: &mut Tx<'_>, now: i64) -> MiniResult<usize> {
     let expired = tx.pool().jobs_with_expired_lease(now)?;
     let n = expired.len();
     for mut j in expired {
@@ -595,7 +595,7 @@ pub fn expire_leases(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
 // ---------------------------------------------------------------- runner side
 
 /// The runner behind a token, seen now. Refuses an unknown token.
-fn runner_auth(tx: &mut dyn Tx, token: &str, now: i64) -> MiniResult<(RunnerRow, PoolRow)> {
+fn runner_auth(tx: &mut Tx<'_>, token: &str, now: i64) -> MiniResult<(RunnerRow, PoolRow)> {
     let mut runner = tx.pool().runner_by_token_hash(&hash_token(token))?.ok_or_else(|| MiniError::new(ErrorCode::Unauthenticated, "Unknown runner token."))?;
     runner.last_seen = now;
     tx.pool().runner_update(&runner)?;
@@ -603,7 +603,7 @@ fn runner_auth(tx: &mut dyn Tx, token: &str, now: i64) -> MiniResult<(RunnerRow,
     Ok((runner, pool))
 }
 
-pub fn runner_me(tx: &mut dyn Tx, token: &str, now: i64) -> MiniResult<Value> {
+pub fn runner_me(tx: &mut Tx<'_>, token: &str, now: i64) -> MiniResult<Value> {
     expire_leases(tx, now)?;
     let (runner, pool) = runner_auth(tx, token, now)?;
     let holding = tx.pool().job_leased_by(&runner.id)?.map(|j| j.id);
@@ -613,14 +613,14 @@ pub fn runner_me(tx: &mut dyn Tx, token: &str, now: i64) -> MiniResult<Value> {
     Ok(json!({"runner": v}))
 }
 
-pub fn runner_set_kinds(tx: &mut dyn Tx, token: &str, kinds: Vec<String>, now: i64) -> MiniResult<Value> {
+pub fn runner_set_kinds(tx: &mut Tx<'_>, token: &str, kinds: Vec<String>, now: i64) -> MiniResult<Value> {
     let (mut runner, pool) = runner_auth(tx, token, now)?;
     runner.kinds = checked_kinds(Some(kinds))?;
     tx.pool().runner_update(&runner)?;
     Ok(json!({"runner": runner_view(&runner, now, pool.lease_ms), "accepts": accepts(&runner.kinds)}))
 }
 
-pub fn runner_drain(tx: &mut dyn Tx, token: &str, now: i64) -> MiniResult<Value> {
+pub fn runner_drain(tx: &mut Tx<'_>, token: &str, now: i64) -> MiniResult<Value> {
     expire_leases(tx, now)?;
     let (mut runner, pool) = runner_auth(tx, token, now)?;
     start_drain(tx, &mut runner)?;
@@ -630,7 +630,7 @@ pub fn runner_drain(tx: &mut dyn Tx, token: &str, now: i64) -> MiniResult<Value>
 /// Leases the next job to this runner, fairly. Among the teams that are under their concurrency limit and have a queued
 /// job this runner accepts, the one served least recently goes first (then the oldest job). Returns `{"job": null, "reason"}`
 /// when there is nothing to do; the job it returns carries the approved input and nothing about any team.
-pub fn runner_claim(tx: &mut dyn Tx, token: &str, now: i64) -> MiniResult<Value> {
+pub fn runner_claim(tx: &mut Tx<'_>, token: &str, now: i64) -> MiniResult<Value> {
     expire_leases(tx, now)?;
     let (mut runner, pool) = runner_auth(tx, token, now)?;
     if runner.status != "ready" {
@@ -688,7 +688,7 @@ pub fn runner_claim(tx: &mut dyn Tx, token: &str, now: i64) -> MiniResult<Value>
 }
 
 /// The job this runner holds under `lease`, or a conflict: the lease lapsed, the job was cancelled or went elsewhere.
-fn held_job(tx: &mut dyn Tx, runner: &RunnerRow, job_id: &str, lease: &str) -> MiniResult<JobRow> {
+fn held_job(tx: &mut Tx<'_>, runner: &RunnerRow, job_id: &str, lease: &str) -> MiniResult<JobRow> {
     let lost = || MiniError::new(ErrorCode::Conflict, "This lease is no longer yours: it expired, or the job was cancelled or given to another runner.");
     let job = tx.pool().job_get(job_id)?.ok_or_else(lost)?;
     if job.state != "leased" || job.runner_id.as_deref() != Some(&runner.id) || job.lease_hash.as_deref() != Some(&hash_token(lease)) {
@@ -697,7 +697,7 @@ fn held_job(tx: &mut dyn Tx, runner: &RunnerRow, job_id: &str, lease: &str) -> M
     Ok(job)
 }
 
-pub fn runner_heartbeat(tx: &mut dyn Tx, token: &str, job_id: &str, lease: &str, now: i64) -> MiniResult<Value> {
+pub fn runner_heartbeat(tx: &mut Tx<'_>, token: &str, job_id: &str, lease: &str, now: i64) -> MiniResult<Value> {
     expire_leases(tx, now)?;
     let (runner, pool) = runner_auth(tx, token, now)?;
     let mut job = held_job(tx, &runner, job_id, lease)?;
@@ -717,7 +717,7 @@ pub struct FinishIn {
 }
 
 /// Records the runner's result (or error). The runner stays unclean until it attests the wipe ([`runner_clean`]).
-pub fn runner_finish(tx: &mut dyn Tx, token: &str, job_id: &str, input: FinishIn, now: i64) -> MiniResult<Value> {
+pub fn runner_finish(tx: &mut Tx<'_>, token: &str, job_id: &str, input: FinishIn, now: i64) -> MiniResult<Value> {
     expire_leases(tx, now)?;
     let (mut runner, pool) = runner_auth(tx, token, now)?;
     let mut job = held_job(tx, &runner, job_id, &input.lease_token)?;
@@ -752,7 +752,7 @@ pub fn runner_finish(tx: &mut dyn Tx, token: &str, job_id: &str, input: FinishIn
 }
 
 /// The runner attests that the scratch space of `job_id` is wiped. Until then it claims nothing.
-pub fn runner_clean(tx: &mut dyn Tx, token: &str, job_id: &str, now: i64) -> MiniResult<Value> {
+pub fn runner_clean(tx: &mut Tx<'_>, token: &str, job_id: &str, now: i64) -> MiniResult<Value> {
     expire_leases(tx, now)?;
     let (mut runner, pool) = runner_auth(tx, token, now)?;
     if runner.dirty_job_id.as_deref() != Some(job_id) {

@@ -756,6 +756,10 @@ pub struct SnapshotRow {
     /// Pinned to its project's home (project-scoped snapshots only): when, and by whom.
     pub pinned_at: Option<i64>,
     pub pinned_by: Option<String>,
+    /// 1 for everything shared once. Only an organisation page (`kind` `page`) is ever changed, and each change adds one.
+    pub revision: i64,
+    pub updated_at: Option<i64>,
+    pub updated_by: Option<String>,
 }
 
 str_enum!(

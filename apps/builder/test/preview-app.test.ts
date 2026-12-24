@@ -188,9 +188,9 @@ describe("the preview frame per mode", () => {
   const visual: Draft = draftOf("focus");
   const html: Draft = { ...visual, app };
 
-  it("adds allow-modals only for an html app", () => {
+  it("adds allow-forms and allow-modals only for an html app", () => {
     expect(previewSandbox(visual)).toBe("allow-scripts");
-    expect(previewSandbox(html)).toBe("allow-scripts allow-modals allow-downloads");
+    expect(previewSandbox(html)).toBe("allow-scripts allow-forms allow-modals allow-downloads");
   });
 
   it("offers one View tab for an html app and the usual tabs otherwise", () => {

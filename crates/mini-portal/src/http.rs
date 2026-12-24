@@ -793,7 +793,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route(
             "/orgs/{org}/snapshots/{id}",
-            axum::routing::delete(revoke_snapshot),
+            axum::routing::put(update_page).delete(revoke_snapshot).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
         .route("/orgs/{org}/snapshot-storage", get(snapshot_storage))
         .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
@@ -1398,7 +1398,7 @@ async fn change_password(
 
 /// The caller of a request, looked up again inside the write that acts for them. The extractor may answer from the
 /// auth cache; a session that expired or was signed out since then must not change a password or end other sessions.
-fn caller_in_tx(tx: &mut dyn crate::store::Tx, raw: &str, expected: &Caller) -> MiniResult<Caller> {
+fn caller_in_tx(tx: &mut crate::store::Tx<'_>, raw: &str, expected: &Caller) -> MiniResult<Caller> {
     let (caller, _) = service::authenticate(tx, raw)?;
     if caller.user.id != expected.user.id || caller.token_id != expected.token_id {
         return Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in again: your session is missing or expired."));
@@ -5170,8 +5170,9 @@ async fn list_snapshots(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(org): Path<String>,
+    Q(q): Q<service::snapshots::ListQuery>,
 ) -> ApiResult {
-    read!(s, c, |tx, u| service::snapshots::list(tx, u, &org))
+    read!(s, c, |tx, u| service::snapshots::list(tx, u, &org, &q))
 }
 
 async fn create_snapshot(
@@ -5205,6 +5206,15 @@ async fn read_answer_share(
     Path((project, attempt)): Path<(String, String)>,
 ) -> ApiResult {
     read!(s, c, |tx, u| service::snapshots::read_answer_share(tx, u, &project, &attempt))
+}
+
+async fn update_page(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::snapshots::PageIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::snapshots::update_page(tx, u, &org, &id, b))
 }
 
 async fn revoke_snapshot(

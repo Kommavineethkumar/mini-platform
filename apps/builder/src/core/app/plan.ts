@@ -5,6 +5,7 @@
 import { notesText } from "../appnotes";
 import { MAX_CHANGE_PLAN_CHARS } from "./history";
 import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer } from "./planread";
+import { platformPromptLines } from "./platform";
 import { BUILD_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
 
 export { clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer };
@@ -100,25 +101,35 @@ HOW TO WORK (think it through silently; write only the change plan)
 1. Keep what the person said, exactly: every name, field, number and word. Answer in the language the person wrote in.
 2. Fit the change into the app that exists: reuse its data, its saved keys and its screen. Say what is added and what changes; everything else stays as it is.
 3. Fill in what they left out: fields and defaults, where the new control goes, what happens with empty input, zero, duplicates and deleting, and what data saved before the change looks like afterwards (old entries must keep working).
-4. Stay inside what Mini gives an app: one offline HTML file, localStorage under "app:" keys, mini.notify(text) while the app is open, inline SVG or canvas for charts. No internet, accounts, files, AI calls or work while the app is closed; swap in the closest thing the app can do and say so.
+   An app that already keeps a list under an "app:" key keeps it there, with nothing moved, unless the change is for Mini's Agent or another app to use those records. Then move them once: read the old list, add() each to the table, and remove the old key.
+4. Stay inside what Mini gives an app (below); swap in the closest thing it can do for the rest, and say so.
 5. Keep it small. Big rewrites are slow, so plan the one change asked for, done fully. Choose sensible defaults yourself; never leave a question open.
+
+WHAT MINI GIVES THE APP (nothing else exists for it)
+- One HTML file, plain JavaScript, charts and pictures as inline SVG or canvas.
+${platformPromptLines().join("\n")}
+- Not there: accounts, sign-in, several people or devices, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than reminders and scheduled jobs.
 
 TOKEN BUDGET
 The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 150 words; anything longer is cut from the end.
 
 OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). CHANGE, DOES and DONE WHEN are shown to the person, so write them in everyday words with no key names or code.
 CHANGE: <what is added or changed, one sentence>
-DATA: <new or changed fields with type and default, and the "app:" key; "No change" when there is none>
+DATA: <new or changed tables and fields with their type, and any "app:" key; "No change" when there is none>
 DOES: <what the person does and exactly what happens, with the edge cases>
+JOB: <only when the change adds or changes a scheduled job, also when the plan above says there is none: its id, its times, what it reads, does and saves, and what it says when there is nothing to do; leave the line out otherwise>
 DONE WHEN: <1-3 plain statements that must be true after the change, which someone could check by clicking>`;
 
 export function changeSystemPrompt(): string {
   return CHANGE_SYSTEM_PROMPT;
 }
 
-/** The planning turn before a large change: the plan the app was built from, then the change the person asked for. */
-export function changePlanMessages(brief: string, change: string, notes?: readonly string[]): PromptMessage[] {
-  const asked = `The change the person asked for:\n${change}${notesText(notes)}\n\nWrite the change plan.`;
+/**
+ * The planning turn before a large change: the plan the app was built from, then the change the person asked for. `catalog` is
+ * what the app may read from other apps (`catalogText`), when the change is about any of it.
+ */
+export function changePlanMessages(brief: string, change: string, notes?: readonly string[], catalog?: string): PromptMessage[] {
+  const asked = `The change the person asked for:\n${change}${notesText(notes)}${catalog ? `\n\n${catalog}` : ""}\n\nWrite the change plan.`;
   const intro = "The plan the app was built from:";
   const fitted = fitBrief(brief, estimateTokens(CHANGE_SYSTEM_PROMPT) + estimateTokens(intro) + estimateTokens(asked) + CHANGE_PLAN_MAX_TOKENS);
   return [
@@ -158,7 +169,7 @@ REPLY WITH EXACTLY ONE OF THESE
 RULES
 - Fix only what a statement needs. Do not restyle, rename, reorder or add anything that is not asked for.
 - SEARCH text must match the file character for character and be unique in it; keep each block small; use several blocks. Do not rewrite the whole file. Do not write a header.
-- Keep the app's rules: everything inline, no external requests, data in localStorage under "app:" keys inside try/catch, events attached in the script, every function called, colours only through the CSS variables, no emoji and no alert(), the file no larger than the change needs.
+- Keep the app's rules: everything inline, no external requests, records through mini.table() as the page declares them and settings under "app:" keys, events attached in the script, every function called, colours only through the CSS variables, no emoji and no alert(), the file no larger than the change needs.
 - This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget, and your reply must be short: at most a few small edit blocks.`;
 
 export function reviewSystemPrompt(): string {

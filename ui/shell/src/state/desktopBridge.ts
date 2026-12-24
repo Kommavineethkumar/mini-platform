@@ -283,8 +283,12 @@ export const clearClipboardHistory = () => {
   clipboardHeld.value = 0;
   postDesktop({ type: "clipboard.clear" });
 };
+/** Open the menu bar window, or close it when it is open (from a command; its system-wide key never reaches the shell). */
+export const toggleMenubarWindow = () => postDesktop({ type: "menubar.toggle" });
 export const requestMenubarReady = () => postDesktop({ type: "menubar.ready" });
 export const closeMenubarPopover = () => postDesktop({ type: "menubar.close" });
+/** How tall the menu bar window's content is; the desktop fits the window to it, within its own bounds. */
+export const sizeMenubarPopover = (height: number) => postDesktop({ type: "menubar.size", height });
 export const requestIslandReady = () => postDesktop({ type: "island.ready" });
 /** Ask the desktop for the island's expanded card (true) or its compact shape. */
 export const setIslandExpanded = (expanded: boolean) => postDesktop({ type: "island.expand", expanded });

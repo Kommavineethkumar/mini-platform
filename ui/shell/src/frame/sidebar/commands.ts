@@ -1,12 +1,14 @@
 // What the person does in the sidebar reaches the app as a `command` (CONTRACT § 3.4 / § 5):
 // `sidebar.activate {id}`, `sidebar.close {id}`, `sidebar.snooze {id, until}`, `sidebar.move {id, groupId?, order?}`,
 // `sidebar.action {id, action}`. Frames are tried best-first (state/uiFrames.ts: main view first, sidebar-panel last);
-// a frame that answers `not_found` (or does not answer) passes it on. `activate` opens the app's main view first.
+// a frame that answers `not_found` (or does not answer) passes it on. `activate` opens the app's main view first; a row whose own
+// view waits hidden brings that view back, and an app at work on something else may ask for another view (`openAnother`).
+// `sidebar.create {}` comes from the plus on an open app's row.
 import { framesOf, frameById, callFrame, waitReady, type FrameCtx } from "../bridge";
 import { sameContext } from "../../state/contextSwitch";
 import { activeContext, appById, focusView, focused, hiddenFrames, layout, openView, toast } from "../../state/store";
-import { columns } from "../../state/layout";
-import { mountedFrames } from "../../state/frames";
+import { columns, type ViewItem } from "../../state/layout";
+import { discarding, mountedFrames, parked } from "../../state/frames";
 import { isNoHandler, orderFrames } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
@@ -45,6 +47,38 @@ function placePaneOf(e: SbEntry, mainView: string | undefined) {
   return id ? l.items.find((i) => i.id === id) : undefined;
 }
 
+/** The view a row belongs to while it waits hidden: another view of the app may be in front, so it has to be asked for by name. */
+const hiddenOwner = (e: SbEntry): ViewItem | undefined =>
+  parked.value.find((p) => p.item.id === e.ownerInstance && p.item.appId === e.appId && !discarding.value.has(p.item.id) && frameById(p.item.id))?.item;
+
+/**
+ * An app that cannot show something in the view it was asked in, because that view is at work on something else, answers
+ * `{another: params}` (CONTRACT § 3.4): another view of it opens on `params` in the same place, and the one at work goes on hidden.
+ */
+function openAnother(appId: string, viewId: string | undefined, answer: unknown): boolean {
+  const params = answer && typeof answer === "object" ? (answer as { another?: unknown }).another : undefined;
+  if (!params || typeof params !== "object" || Array.isArray(params)) return false;
+  openView({ appId, viewId, params, newInstance: true, placement: "replace" });
+  return true;
+}
+
+/** "New …" on an open app's row (the `create` words of its `shell.sidebar` capability): the app comes to the front and makes one. */
+export async function sidebarCreate(appId: string): Promise<void> {
+  const app = appById.value.get(appId);
+  const mainView = app?.manifest.views[0]?.id;
+  if (!app?.enabled || !mainView) return;
+  // The view of it in use, else one on screen, else a hidden one or a new one.
+  const views = layout.value.items.filter((i) => i.appId === appId && i.slot !== "sidebar-panel");
+  const here = views.find((i) => i.id === focused.value?.id) ?? views[0];
+  if (here) focusView(here.id);
+  const id = here?.id ?? openView({ appId, viewId: mainView });
+  const ctx = id ? await frameFor(id, 8000) : null;
+  if (!ctx) return;
+  const res = await callFrame(ctx, "sidebar.create", {}, 5000);
+  if (res.error) { if (!isNoHandler(res.error)) toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return; }
+  openAnother(appId, mainView, res.output);
+}
+
 let hn = 0;
 /**
  * Send a sidebar command for `e`. Resolves with the app's answer, or null when nobody answered. `into` (activate only) names a
@@ -60,6 +94,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
 
   const owner = layout.value.items.find((i) => i.id === e.ownerInstance && i.appId === e.appId
     && (i.slot === "dock" || columns(layout.value).slice(0, layout.value.mode).some((c) => c.id === i.id)) && frameById(i.id));
+  const hiddenHome = !owner && (cmd === "activate" || cmd === "close") && !into ? hiddenOwner(e) : undefined;
   const target = !owner && cmd === "activate" && into ? layout.value.items.find((i) => i.id === into && i.appId === e.appId) : undefined;
   // Activating: show the app's main view (open it if needed, focus it otherwise). Going back to a place from a row's menu
   // ("Back to …", "Back to where you were") shows it too, so the place opens where the person can see it and never in a
@@ -74,7 +109,8 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     const placed = !owner && labGravity.value && placeOf(e) ? placePaneOf(e, mainView) : undefined;
     const main = owner ?? target ?? placed ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
-    if (main) focusView(main.id);
+    if (hiddenHome) openView({ appId: e.appId, viewId: hiddenHome.viewId, back: hiddenHome.id });
+    else if (main) focusView(main.id);
     else {
       const id = openView({ appId: e.appId, viewId: mainView });
       if (id) await frameFor(id, 8000);
@@ -86,14 +122,19 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   const args = { id: e.id, ...extra };
   const tried = new Set<string>();
   for (;;) {
-    const next = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) })
-      .find((f) => !tried.has(f.ctx.itemId) && (!target || f.ctx.itemId === target.id));
+    const frames = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? hiddenHome?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) });
+    const untried = frames.filter((f) => !tried.has(f.ctx.itemId) && (!target || f.ctx.itemId === target.id));
+    // Closing does not bring a hidden view to the front first, so the order would ask the one on screen.
+    const next = untried.find((f) => f.ctx.itemId === hiddenHome?.id) ?? untried[0];
     if (!next) break;
     tried.add(next.ctx.itemId);
     if (!(await waitReady(next.ctx, 8000))) continue;
     const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, 5000);
     if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
     if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return null; }
+    if (cmd === "activate") openAnother(e.appId, mainView, res.output);
+    // A hidden view that keeps its row ("Discard your changes?") is asking something: it comes to the front, so the person can answer.
+    if (cmd === "close" && hiddenHome?.id === next.ctx.itemId && (res.output as { closed?: unknown } | null | undefined)?.closed === false) openView({ appId: e.appId, viewId: hiddenHome.viewId, back: hiddenHome.id });
     return res.output ?? null;
   }
   if (cmd === "activate" || tried.size) return null;

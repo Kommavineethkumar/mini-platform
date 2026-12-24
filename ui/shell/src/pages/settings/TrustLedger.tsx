@@ -74,7 +74,7 @@ import "./trustLedger.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
-import { FIRST_ROWS, ROWS_PER_CHUNK, afterPaint, drawNow, isFindKey, lastStop } from "../common/rowFill";
+import { useRowFill } from "../common/rowFill";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx, useFocusScope } from "@mini/kit";
 import { api } from "../../api/client";
@@ -446,69 +446,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     if (count) setSaid(sourceSaid(count, view, keep, sourceLabel(all, view, keep, Date.now())));
   }, [trust.loading, all]);
   const groups = groupLines(shown);
-  // Round two hundred and eighty-three: how many rows are drawn while the ledger first fills (`FIRST_ROWS`, then a chunk after each
-  // paint); `Infinity` once every row has been drawn, or at once for a link to a line or an app's areas, which land on a row.
-  const [upTo, setUpTo] = useState(() => (focusLine || focusAreas ? Infinity : FIRST_ROWS));
-  const drawAll = () => setUpTo(Infinity);
-  const filling = !listLoading && upTo < shown.length;
-  useEffect(() => {
-    if (upTo === Infinity || listLoading || !shown.length) return;
-    if (!filling) { drawAll(); return; }
-    return afterPaint(() => setUpTo((n) => n + ROWS_PER_CHUNK));
-  }, [upTo, filling, listLoading, shown.length > 0]);
-  // Round two hundred and eighty-six: until every row is drawn, the browser's own find and Tab past the rows drawn so far would
-  // meet only those. So the keyboard entering the list draws the rest (on Preact's next turn, before any next key), a Tab in it
-  // draws them now, before the browser moves the keyboard, and so do the find keys and printing, before the find or the print
-  // reads the page. These listeners are the ledger's own, added while it is open and some rows are still to be drawn, and removed
-  // once every row is drawn or the ledger closes; they read nothing but the ledger's own state.
-  const allDrawn = upTo === Infinity;
-  const drawnWhole = useRef(allDrawn);
-  drawnWhole.current = allDrawn;
-  // `redraw` makes sure the ledger is asked to draw now even when every row was already asked for (the keyboard entered the list
-  // just before), which Preact would otherwise leave to its next turn.
-  const [, redraw] = useState(0);
-  const drawAllNow = () => { if (!drawnWhole.current) drawNow(() => { drawAll(); redraw((n) => n + 1); }); };
-  // Whether the key going down now is Shift+Tab: the browser moves the keyboard right after the key's listeners, in the same task.
-  const shiftTabbing = useRef(false);
-  useEffect(() => {
-    if (allDrawn) return;
-    let unmark: ReturnType<typeof setTimeout> | undefined;
-    const onKey = (e: KeyboardEvent) => {
-      if (isFindKey(e)) drawAllNow();
-      if (e.key !== "Tab" || !e.shiftKey) return;
-      shiftTabbing.current = true;
-      clearTimeout(unmark);
-      unmark = setTimeout(() => { shiftTabbing.current = false; }, 0);
-    };
-    const onPrint = () => drawAllNow();
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("beforeprint", onPrint);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("beforeprint", onPrint);
-      clearTimeout(unmark);
-      shiftTabbing.current = false;
-    };
-  }, [allDrawn]);
-  // A Shift+Tab into the list from below lands on the last row drawn so far; once every row is drawn it goes on to the list's
-  // last stop, as it would have with the whole list there, unless something else has taken the keyboard meanwhile. A press with
-  // the pointer, or a script, entering the list keeps the keyboard where it went.
-  const enteredFromBelow = useRef<{ box: HTMLElement; at: EventTarget | null } | undefined>(undefined);
-  const enterList = (e: FocusEvent) => {
-    const box = e.currentTarget as HTMLElement;
-    const from = e.relatedTarget;
-    if (shiftTabbing.current && from instanceof Node && !box.contains(from) && box.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING) {
-      enteredFromBelow.current = { box, at: e.target };
-    }
-    drawAll();
-  };
-  const tabInList = (e: KeyboardEvent) => { if (e.key === "Tab") drawAllNow(); };
-  useLayoutEffect(() => {
-    const below = enteredFromBelow.current;
-    if (!allDrawn || !below) return;
-    enteredFromBelow.current = undefined;
-    if (document.activeElement === below.at && below.box.isConnected) lastStop(below.box)?.focus();
-  }, [allDrawn]);
+  const { upTo, drawAll, listProps } = useRowFill(listLoading ? 0 : shown.length, 0, Boolean(focusLine || focusAreas));
   // The groups as drawn: their lines in reading order up to `upTo`, a group shown once its first line is.
   let budget = upTo;
   const drawnGroups = groups.flatMap((g) => {
@@ -1051,7 +989,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
             : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
       ) : (
         // biome-ignore lint/a11y/noStaticElementInteractions: the box only hears focus and Tab bubbling up from its rows; any role would add a node to the accessibility tree.
-        <div class="tl-groups" onFocusIn={allDrawn ? undefined : enterList} onKeyDown={allDrawn ? undefined : tabInList}>
+        <div class="tl-groups" onFocusIn={listProps.onFocusIn} onKeyDown={listProps.onKeyDown}>
           {drawnGroups.map((g) => (
             <section key={g.who} aria-label={g.who}>
               <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
