@@ -1962,6 +1962,35 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.page.links.v1",
+      "title": "Pages your recipes link to",
+      "description": "Which of your recipes and routines name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.launcher.recipes.v1",
       "title": "Search recipes in the launcher",
       "description": "The recipes as a screen of Mini's launcher. To read them, use recipes.list.v1.",

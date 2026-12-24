@@ -30280,14 +30280,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.29.0",
-    "sha256": "edb6fc4ac85704c6c23e021c959158f45327821948446c3b51d3b49fbe651c3a",
-    "size": 809352,
+    "version": "0.30.0",
+    "sha256": "ea229bcbf4991629c8351f73b0d89209d8ef0f6f305345186e9d23fb9d754143",
+    "size": 832773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.29.0",
+      "version": "0.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31144,14 +31144,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.24.0",
+    "version": "1.26.0",
     "sha256": "ceb3972b3775499aed7454da86cddfbf31c743e7f268122aa5f0b29f81729193",
     "size": 441158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.24.0",
+      "version": "1.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47170,14 +47170,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.48.0",
+    "version": "1.49.0",
     "sha256": "dcef7029a3dfd1875ac17a02f2e2886058ff694156bebf088fd013a3977189ba",
     "size": 878638,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.48.0",
+      "version": "1.49.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62586,14 +62586,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.53.0",
+    "version": "0.55.0",
     "sha256": "f0e454c81da9f32be103a85a7c6745447026d1294e0db496bd8c9c8ed9bb7bdf",
     "size": 480436,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.53.0",
+      "version": "0.55.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -73692,14 +73692,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.33.0",
+    "version": "1.34.0",
     "sha256": "0c1455479333dd2fcc7954145030eefee4c876a98cab9733b40bbc4963045352",
     "size": 698347,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.33.0",
+      "version": "1.34.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
