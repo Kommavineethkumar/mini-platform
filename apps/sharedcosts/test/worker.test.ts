@@ -123,6 +123,15 @@ describe("costs", () => {
     const add = launcherCommandsOf(manifest).find((c) => c.id === "add");
     expect([add?.action, add?.arguments?.map((a) => a.name)]).toEqual(["sharedcosts.cost.add.v1", ["what", "amount", "group"]]);
   });
+  it("can be changed and put back when a rate given as a number has three decimals", async () => {
+    await goa();
+    const { entry } = await run("sharedcosts.cost.add.v1", { what: "Museum", amount: 40, currency: "EUR", rate: 91.255 });
+    expect(entry.value).toBe(3650.2);
+    const r = await run("sharedcosts.cost.update.v1", { id: entry.id, what: "Gallery" });
+    expect(r.entry).toMatchObject({ what: "Gallery", value: 3650.2, rate: "91.2550" });
+    await takeBack(r.undo);
+    expect(await whats()).toEqual(["Museum"]);
+  });
   it("keep each month under its own key, and move with the day", async () => {
     const group = await goa(), { entry } = await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 300, date: "2026-11-30" });
     await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 5 });
@@ -300,4 +309,16 @@ it("reads past damaged values", async () => {
   expect((await run("sharedcosts.costs.list.v1", {})).entries.map((e) => e.id)).toEqual([entry.id]);
   host.kv.set("me", "junk");
   expect((await run("sharedcosts.groups.list.v1", {})).myName).toBeNull();
+});
+
+it("says who owes whom in every group in use at once, and leaves out the even and the archived ones", async () => {
+  expect(await run("sharedcosts.owed.v1", {})).toEqual({ groups: [], count: 0, text: "" });
+  const trip = await goa(["Ana", "Ben"]), flat = await goa(["Dev"], "Flat"), old = await goa(["Eli"], "Old"), even = await goa(["Fay"], "Even");
+  for (const [group, amount] of [[trip, 300], [flat, 100], [old, 50]] as const) await run("sharedcosts.cost.add.v1", { group, what: "Tea", amount });
+  await run("sharedcosts.group.update.v1", { group: old, archived: true });
+  const r = await run("sharedcosts.owed.v1", {});
+  expect(r.count).toBe(3);
+  expect(r.groups.map((g) => g.name)).toEqual(["Flat", "Goa"]);
+  expect(r.groups.map((g) => g.id)).not.toContain(even);
+  expect(r.text).toBe("### Flat\n\n- Dev pays you ₹50\n\n### Goa\n\n- Ana pays you ₹100\n- Ben pays you ₹100");
 });

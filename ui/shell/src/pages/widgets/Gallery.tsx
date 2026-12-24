@@ -1,17 +1,19 @@
 // The Widget Gallery's cards and the add flow (AK8). Used by the Widget Gallery page and by the Widgets tab of an app's Library page.
 // A card shows the widget's `preview` (static sample data, never fetched) and the places it can go. Adding a widget of an app that
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
+import type { ComponentChildren } from "preact";
 import { useId, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, type WgData } from "@mini/kit";
+import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
-import { placeWidget, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
+import { placeWidget, removeFromSidebar, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { hasMenubarWidget, menubarChoices, menubarWidgetsFull } from "../../state/menubarPrefs";
 import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
 import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
+import { inPlaceLine } from "../../state/widgetsFind";
 import { useContexts } from "../common/data";
 import { useLoad } from "../common/hooks";
 import { shellToast } from "../common/shell";
@@ -60,7 +62,7 @@ export function PreviewCard({ w, size, width = 272, look = "glass" }: { w: Galle
     <div class="wg-pv" data-look={look} style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="wg-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
         <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={16} />}
-          preset={widgetPreset("glass")} data={(w.preview ?? null) as WgData | null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
+          preset={widgetPreset("glass")} data={w.preview ? sampleNow(w.preview as WgData) : null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
       </div>
     </div>
   );
@@ -79,10 +81,13 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
     alreadyInMenubar: hasMenubarWidget(menubarChoices.value, { app: w.appId, widget: w.widget }),
   });
   const inTopbar = topbarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
+  const inSidebar = sidebarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
+  const does = inPlaceLine(w.preview);
   const pre = prerequisite(w);
   // Why a place is unavailable is said in a visible line under the buttons, and each disabled button points at its line, so the
-  // reason never hides in a hover title. The top bar's "Already there" is said by its own Remove button instead.
+  // reason never hides in a hover title. "Already there" is said by the "In your sidebar" mark and by each place's own Remove button.
   const uid = useId();
+  const offered = targets.filter((t) => !(t.target === "sidebar" && inSidebar));
   const whyId = (t: TargetChoice) => (!t.enabled && t.why && !(t.target === "topbar" && inTopbar) ? `${uid}-why-${t.target}` : undefined);
   // The size picker is one radio group: one tab stop (the checked size), arrow keys and Home / End move the choice.
   const sizes = ORDER.filter((s) => w.sizes.includes(s));
@@ -102,10 +107,12 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
       <div class="wg-head">
         <AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={30} />
         <div style={{ minWidth: 0, flex: 1 }}><Heading class="tt">{w.title}</Heading><div class="st">{w.appName}</div></div>
+        {inSidebar && <Pill icon="check">In your sidebar</Pill>}
         {w.availability !== "installed" && <Pill kind={w.availability === "disabled" ? "warn" : "neutral"}>{w.availability === "disabled" ? "Off" : "Not installed"}</Pill>}
       </div>
       {/* One picture to a screen reader: the rows inside are made-up samples and would read as the person's own ("Send the weekly report?"). */}
       <div class="wg-stage" role="img" aria-label={`Preview of ${w.title} with sample content, ${WG_SIZE_LABEL[size]}, ${look === "glass" ? "glass" : "flat"}`}><PreviewCard w={w} size={size} look={look} /></div>
+      {does && <p class="wg-does" title="What you can do in it without opening the app"><span class="sr-only">You can: </span>{does}</p>}
       {w.description && <p class="wg-desc">{w.description}</p>}
       <div class="wg-pick">
         {w.sizes.length > 1 && (
@@ -123,12 +130,13 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
       </div>
       <div class="wg-foot">
         {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}. Adding it does that first.</div>}
-        {targets.map((t) => { const id = whyId(t); return id && <div key={t.target} id={id} class="wg-note">{t.why}</div>; })}
+        {offered.map((t) => { const id = whyId(t); return id && <div key={t.target} id={id} class="wg-note">{t.why}</div>; })}
         <div class="wg-actions">
-          {targets.map((t) => (
+          {offered.map((t) => (
             <Button key={t.target} size="sm" kind={t.target === "dashboard" && t.enabled && !quiet ? "primary" : ""} disabled={!t.enabled || busy} describedBy={whyId(t)}
               onClick={() => onAdd(w, t.target, size)}>{t.label}</Button>
           ))}
+          {inSidebar && <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(inSidebar.id)}>Remove from sidebar</Button>}
           {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
         </div>
       </div>
@@ -140,7 +148,7 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
 export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, level = "h3" }: {
   /** The page around the cards has its own main button (an app's details: Install, Open), so the cards' buttons stay plain. */
   quiet?: boolean;
-  widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string, action?: undefined, tone?: "error") => void; onPlaced?: () => void; empty?: { title: string; sub?: string };
+  widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string, action?: undefined, tone?: "error") => void; onPlaced?: () => void; empty?: { title: string; sub?: string; action?: ComponentChildren };
   /** The heading level of each card's title: under the page's h2, or under a caption (h3) in an app's Library page. */
   level?: "h3" | "h4";
 }) {
@@ -165,7 +173,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, leve
     } else await place(w, t, size);
   };
 
-  if (!widgets.length) return <Empty icon="layers" title={empty?.title ?? "No widgets here"} sub={empty?.sub} />;
+  if (!widgets.length) return <Empty icon="layers" title={empty?.title ?? "No widgets here"} sub={empty?.sub} action={empty?.action} />;
   return (
     <>
       <div class="wg-grid">{widgets.map((w) => <Card key={w.key} w={w} busy={busy} quiet={quiet} level={level} onAdd={(x, t, s) => void add(x, t, s)} />)}</div>

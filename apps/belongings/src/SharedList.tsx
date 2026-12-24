@@ -3,7 +3,7 @@
 import { Button, EmptyPanel, Field, ListRow, Skeleton, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText } from "./equipment";
+import { has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
 import { useOpensRest } from "./motion";
 import { moveRows } from "./ThingList";
 import type { Equipment } from "./useEquipment";
@@ -54,6 +54,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
   const lineOf = (row: Row, section: "waiting" | "mine" | "all") => {
     const why = section === "waiting" ? needsMe(row, me, today) : null;
     if (why === "asks") { const [a, ...more] = row.asks.filter((x) => x.id !== me.id); return `${a?.name} asks for it${a?.note ? `: ${a.note}` : ""}${more.length ? ` · ${more.length} more` : ""}`; }
+    if (why === "next") { const b = wants(row.item, today); return b ? `${b.name} has booked it from ${b.from <= today ? "today" : "tomorrow"}` : ""; }
     if (why === "free") return "Free now. You asked for it.";
     return section === "all" ? rowText(row, me, today) : stateText(row.item, me, today);
   };
@@ -63,7 +64,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     return <span data-col="act">{why === "asks" && first
       // Handing over what someone else has would say it changed hands when it did not.
       ? (!row.item.holder || has(row.item, me)) && <Button size="sm" label={`Hand ${row.item.name} to ${first.name}`} onClick={() => onHand(row, first)}>Hand it over</Button>
-      : why === "free" ? <Button size="sm" label={`Take ${row.item.name}`} onClick={() => onTake(row)}>Take it</Button>
+      : why === "free" || why === "booked" ? <Button size="sm" label={`Take ${row.item.name}`} onClick={() => onTake(row)}>Take it</Button>
       : <Button size="sm" label={`${row.item.name} is back`} onClick={() => onBack(row)}>It's back</Button>}</span>;
   };
   const list = (all: readonly Row[], section: "waiting" | "mine" | "all") => <ul ref={section === "waiting" ? waits : undefined} class="bl-card">{all.map((r) => (
