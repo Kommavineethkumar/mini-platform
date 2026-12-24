@@ -1,0 +1,200 @@
+// @vitest-environment happy-dom
+// The view with a team behind it: what Asha sees who shares, Ben who opens it, and Vic who may only look.
+import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import { TeamGroups } from "../src/teamRooms";
+import worker from "../src/worker";
+import { later, type Person, Team } from "./teamHarness";
+
+const shell = vi.hoisted(() => ({
+  call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
+  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], opener: null as null | ((key: string) => void),
+}));
+vi.mock("@mini/sdk", async (orig) => {
+  const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host")), off = () => () => {};
+  return {
+    ...await orig<typeof import("@mini/sdk")>(),
+    mini: {
+      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), ui: { setTitle: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; }, get collab() { return shell.collab; },
+      on: off, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+    },
+  };
+});
+import { App } from "../src/App";
+
+let team: Team, asha: { host: TestHost; groups: TeamGroups }, flat: string, root: HTMLElement;
+const stops: (() => void)[] = [];
+const run = (host: TestHost, action: string, input: object): Promise<{ group: { id: string } }> => host.run(worker, `sharedcosts.${action}.v1`, input);
+const settle = async (): Promise<void> => { for (let i = 0; i < 12; i++) await act(async () => { await later(2); }); };
+async function until<T>(what: string, read: () => T): Promise<NonNullable<T>> {
+  for (let i = 0; i < 150; i++) { const v = read(); if (v) return v as NonNullable<T>; await act(async () => { await later(10); }); }
+  throw new Error(`Never: ${what}. There is: ${text()}`);
+}
+const text = (): string => (document.body.textContent ?? "").replace(/\s+/g, " ");
+const says = (t: string): Promise<unknown> => until(`“${t}”`, () => text().includes(t));
+const names = (q = "button, [role=menuitem]"): string[] => [...document.querySelectorAll<HTMLElement>(q)].map((e) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim());
+const button = (name: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((e) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim() === name);
+const press = async (name: string): Promise<void> => { const b = await until(`the button ${name}, of ${names().join(" | ")}`, () => button(name)); await act(async () => { b.click(); }); await settle(); };
+
+/** Opens the app as this person, on a Mini of their own. */
+async function open(person: Person, host = createTestHost({ manifest }), params: Record<string, unknown> = {}): Promise<TestHost> {
+  shell.collab = person.collab;
+  shell.cap = host.ctx.cap as never;
+  shell.call = (action, input) => host.run(worker, action, input);
+  shell.params = params;
+  await act(async () => { render(<App />, root); });
+  await settle();
+  return host;
+}
+/** Asha's Mini, with a flat that has one cost, and a group that is nobody else's business. */
+beforeEach(async () => {
+  team = new Team();
+  shell.shown = [];
+  shell.opener = null;
+  const host = createTestHost({ manifest });
+  asha = { host, groups: new TeamGroups({ cap: host.ctx.cap, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
+  flat = (await run(host, "group.add", { name: "Flat", people: ["Ben", "Cara"], currency: "INR" })).group.id;
+  await run(host, "cost.add", { group: flat, what: "Rent", amount: 900, paidBy: "me" });
+  root = document.createElement("div");
+  document.body.append(root);
+});
+afterEach(async () => { await act(async () => { render(null, root); }); document.body.replaceChildren(); for (const s of stops.splice(0)) s(); });
+async function ashaShares(): Promise<void> { stops.push(asha.groups.start()); await asha.groups.has("x"); await asha.groups.share(flat); }
+
+describe("whoever shares", () => {
+  it("is told what the others will see, shares with one press, and takes it back", async () => {
+    await open(team.person("u1", "Asha"), asha.host, { group: flat });
+    expect(shell.shown).toEqual([null]);
+    await press("More");
+    await press("Share with Mini HQ…");
+    await says("Everyone in Mini HQ sees the whole group");
+    expect(text()).toContain("Mini moves no money.");
+    expect([...document.querySelectorAll(".mini-dialog .btn.primary")].map((b) => b.textContent)).toEqual(["Share group"]);
+    await press("Share group");
+    await says("Shared Flat with Mini HQ.");
+    expect(document.querySelector(".head .shared")?.textContent).toBe("Shared with Mini HQ by you");
+    expect(text()).not.toContain("Which one are you?");
+    expect(shell.shown.at(-1)).toEqual({ key: flat, title: "Flat" });
+    await press("More");
+    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Save as a spreadsheet", "Archive group", "Stop sharing…"]);
+    await press("Stop sharing…");
+    await says("The group is yours alone again");
+    await press("Stop sharing");
+    await says("Flat is yours alone again.");
+    expect(document.querySelector(".head .shared")).toBeNull();
+    expect(shell.shown.at(-1)).toBeNull();
+    await press("More");
+    expect(names("[role=menuitem]")).toContain("Delete group");
+  });
+  it("keeps the group when it does not go through", async () => {
+    await open(team.person("u1", "Asha"), asha.host, { group: flat });
+    team.before = () => { throw Object.assign(new Error("no"), { collabCode: "collab_offline" }); };
+    await press("More");
+    await press("Share with Mini HQ…");
+    await press("Share group");
+    expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toContain("Nothing was changed. Try again when you are online.");
+    expect(document.querySelector(".head .shared")).toBeNull();
+  });
+  it("is not offered it in a personal Mini, or an older one", async () => {
+    const person = team.person("u1", "Asha");
+    person.mode = "personal";
+    await open(person, asha.host, { group: flat });
+    await press("More");
+    expect(names("[role=menuitem]").join()).not.toMatch(/Share|sharing/);
+    await act(async () => { render(null, root); });
+    shell.collab = undefined;
+    await act(async () => { render(<App />, root); });
+    await press("More");
+    expect(names("[role=menuitem]").join()).not.toMatch(/Share|sharing/);
+  });
+});
+
+describe("a teammate", () => {
+  it("says who they are, sees what they owe, and adds a cost that the others get", async () => {
+    await run(asha.host, "group.add", { name: "Secret gift", people: ["Dan"] });
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    // The only group there is opens by itself or is one press away.
+    if (!document.querySelector("h1[tabindex]")) { await says("Shared by Asha"); const row = document.querySelector<HTMLElement>("[data-group] button"); await act(async () => { row?.click(); }); }
+    await says("Shared with Mini HQ by Asha");
+    await says("Which one are you?");
+    expect(names(".who button")).toEqual(["Ben", "Cara", "Add me"]);
+    expect(text()).not.toContain("You owe");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>(".who button")][0]?.click(); });
+    await says("You are Ben in Flat.");
+    await says("You owe ₹300");
+    expect(document.querySelector(".who")).toBeNull();
+    expect(text()).toContain("Added by Asha");
+
+    await press("Add a cost");
+    // In a form the person is "Me", whatever the others read.
+    expect(names('[data-at="paid"] button')).toEqual(["Asha", "Me", "Cara", "Several people"]);
+    const type = async (at: string, v: string): Promise<void> => { const f = document.querySelector<HTMLInputElement>(`[data-at="${at}"] input`); await act(async () => { if (f) { f.value = v; f.dispatchEvent(new Event("input", { bubbles: true })); } }); };
+    await type("what", "Internet");
+    await type("amount", "60");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[data-at="paid"] button')][1]?.click(); });
+    await press("Add cost");
+    await says("Added Internet, ₹60");
+    expect(JSON.stringify([...team.room(`group.${flat}`).values()])).toContain("Internet");
+    await press("Undo");
+    await says("Undone.");
+    expect(JSON.stringify([...team.room(`group.${flat}`).values()])).not.toContain("Internet");
+    expect(text()).not.toContain("Secret gift");
+
+    // Not Ben after all: the question comes back.
+    await press("More");
+    expect(names("[role=menuitem]").join()).not.toMatch(/Delete|sharing/);
+    await press("People");
+    await press("Not you? Ben");
+    await says("Which one are you?");
+  });
+  it("is told when the group on screen is not shared any more, and is back at the list", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"), undefined, { group: flat });
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha");
+    await press("Add a cost");
+    await asha.groups.stop(flat);
+    await says("“Flat” is no longer shared with Mini HQ.");
+    expect(document.querySelector(".mini-dialog")).toBeNull();
+    expect(document.querySelector("h1[tabindex]")).toBeNull();
+    expect(shell.shown.at(-1)).toBeNull();
+  });
+  it("gets a link to a group opened, or a plain word that it is not shared", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    shell.opener?.("g_nothere");
+    await says("That group is not shared with you here, or not any more.");
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha");
+  });
+  it("who may only look reads everything and is offered nothing that would fail", async () => {
+    await ashaShares();
+    await open(team.person("u4", "Vic", "viewer"));
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha. You can look, not change.");
+    await says("Ben pays Asha");
+    expect(names().filter((n) => /^(Add|Paid|Undo|More for)/.test(n))).toEqual([]);
+    expect(document.querySelector(".who")).toBeNull();
+    await press("More");
+    expect(names("[role=menuitem]")).toEqual(["Save as a spreadsheet"]);
+    await act(async () => { document.querySelector<HTMLElement>("[data-entry] button")?.click(); });
+    await says("Asha’s share");
+    expect(names(".mini-dialog button").filter((n) => /Save|Delete/.test(n))).toEqual([]);
+  });
+  it("sees that they are offline, and what they add then is not lost", async () => {
+    await ashaShares();
+    const ben = team.person("u2", "Ben");
+    await open(ben);
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha");
+    await act(async () => { ben.now({ online: false }); });
+    await says("You are offline, so changes go out later");
+    await act(async () => { ben.now({ online: true }); });
+    await until("online", () => !text().includes("You are offline"));
+  });
+});

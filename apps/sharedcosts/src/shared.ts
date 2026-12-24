@@ -1,12 +1,31 @@
 // What the parts of the view share: the calls to the worker, a group's amounts in minor units, and small helpers.
 import { mini } from "@mini/sdk";
 import type { EntryOut, GroupFull, GroupRow } from "./answers";
-import type { Group } from "./group";
+import { type Group, ME } from "./group";
 import { digitsOf } from "./money";
+import type { Made, TeamGroups } from "./teamRooms";
 import { otherWords, type Say } from "./words";
-import type { Actions, Undo } from "./worker";
+import worker, { type Actions, type Undo } from "./worker";
 
-export const costs = mini.typed<Actions>();
+let team: TeamGroups | null = null;
+/** From now on a change to a shared group goes through `rooms`. */
+export const through = (rooms: TeamGroups | null): void => { team = rooms; };
+
+/** The actions that change a group there is already. */
+const CHANGES = /\.(cost|payment|entry|person)\.|\.group\.(update|delete|restore)\./;
+/** The shared group an action would change, by the group or the entry it names. */
+function sharedIn(action: string, input: unknown): string | null {
+  const { group, id } = (input ?? {}) as { group?: unknown; id?: unknown }, named = String(group ?? id ?? "").split(".")[0] ?? "";
+  return CHANGES.test(action) && team?.copies.has(named) ? named : null;
+}
+const own = mini.typed<Actions>();
+/** Calls the worker. Only this view reaches the team's rooms, so a change to a shared group runs the same action right here. */
+export const costs = {
+  call<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
+    const run = worker[action] as (input: Actions[K]["input"], ctx: ReturnType<TeamGroups["ctx"]>) => Promise<Actions[K]["output"]>;
+    return team && sharedIn(action, input) ? run(input, team.ctx(made)) : own.call(action, input);
+  },
+};
 export type { EntryOut, GroupFull, GroupRow, Undo };
 export type Lists = Actions["sharedcosts.groups.list.v1"]["output"];
 
@@ -15,12 +34,23 @@ export const messageOf = (e: unknown): string => (e as { message?: string } | nu
 /** An answer's amounts are decimals; the view works in whole minor units. */
 export const minorOf = (amount: number, code: string): number => Math.round(amount * 10 ** digitsOf(code));
 
-/** The group as the pure modules take it: people with their ids, and the currency. */
-export const within = (g: GroupFull): Pick<Group, "people" | "currency"> => ({ currency: g.currency, people: g.people.map((p) => ({ id: p.id, name: p.name, ...(p.me ? { me: true as const } : {}) })) });
+/** The group as the pure modules take it: people with their ids, and the currency. The person is "Me" in a form, whatever the others of a
+ *  shared group call them. */
+export const within = (g: GroupFull): Pick<Group, "people" | "currency"> => ({ currency: g.currency, people: g.people.map((p) => ({ id: p.id, name: p.me ? ME : p.name, ...(p.me ? { me: true as const } : {}) })) });
 export const personCalled = (g: GroupFull, name: string | undefined): GroupFull["people"][number] | undefined => g.people.find((p) => p.name === name);
 
 /** The amount as it was paid, for a cost in another currency: "€50, 1 EUR = 90.5 INR". */
 export const paidAs = (e: EntryOut, home: string, say: Say): string => otherWords({ amount: minorOf(e.amount, e.currency), currency: e.currency, rate: e.rate, flipped: e.rateOtherWay }, home, say);
+
+/** What the person may do with groups in the team this view is in. */
+export interface Sharing {
+  /** "Mini HQ", or "the project Launch". */
+  place: string;
+  canWrite: boolean; offline: boolean;
+  /** The group on screen is theirs to take out again. */
+  canStop: boolean;
+}
+export const sharedBy = (s: NonNullable<GroupRow["shared"]>): string => (s.mine ? "you" : s.by);
 
 /** What a part of the view asks App for. */
 export interface Desk {
