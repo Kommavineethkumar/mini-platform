@@ -728,7 +728,7 @@ describe("the morning reminder", () => {
     expect(mini.entries.size).toBe(0);
     await ask();
     expect(dialog()?.textContent).toContain("when you cook a shared dinner or bring something to it, and when nobody cooks it yet");
-    await toggle(); await write("Time", "07:30"); await press("Save");
+    await write("Time", "07:30"); await press("Save");
     expect(dialog()).toBeNull(); expect(text()).toMatch(/Reminder on, at 0?7:30/);
     expect(h.settings).toEqual({ remind: true, remindAt: "07:30" }); expect(mini.entries.get("morning")).toMatchObject({ action: "cookbook.remind.v1", spec: { at: "07:30" } });
     await press("Yours"); await press("More");
@@ -745,7 +745,7 @@ describe("the morning reminder", () => {
   });
   it("stays off, and says why, when Mini does not allow it", async () => {
     h.host.revoke("schedule");
-    await open(); await ask(); await toggle(); await press("Save");
+    await open(); await ask(); await press("Save");
     expect(dialog()?.textContent).toContain("is not allowed to use reminders and schedules"); expect(h.settings).toEqual({});
   });
   it("does not speak of a team in a personal workspace, and follows a change made in Settings", async () => {

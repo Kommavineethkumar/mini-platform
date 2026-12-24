@@ -455,7 +455,8 @@ describe("the morning reminder", () => {
     await add("Ravi");
     await mount();
     await press("More"); await press("Remind me in the morning");
-    expect(has("Also tell me on Mondays")).toBe(false);
+    // On already, as asked for; turned off, it has no time and no Mondays.
+    await press("Morning reminder"); expect(has("Also tell me on Mondays")).toBe(false);
     await press("Morning reminder"); await type("Time", "07:30"); await press("Also tell me on Mondays"); await press("Save");
     expect(dialog()).toBeNull();
     expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
