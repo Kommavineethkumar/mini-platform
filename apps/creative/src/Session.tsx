@@ -50,6 +50,8 @@ import { SessionMark, useMarksLab } from "./SessionMark";
 import { InviteButton, InviteSheet, useInviteLab } from "./InviteSheet";
 import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
+import { DecideSpace, useDecideLab } from "./DecideSpace";
+import { decisionsText } from "./decide";
 import { SessionHelper, useHelperLab } from "./SessionHelper";
 import { helperInvite, helperOf, HELPER_ID } from "./helper";
 import { BuildTogether, TogetherMenuRow, useTogetherLab } from "./BuildTogether";
@@ -2049,6 +2051,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // people write in it are left out of this person's board and gather face down at the foot of their lane; off, or once
   // the round is over, every card shows as before.
   const roundLabOn = useRoundLab();
+  // Weigh up a choice (Labs, DecideSpace.tsx): pros and cons, an impact and effort square, and a decided moment with a record.
+  const decideOn = useDecideLab();
+  const [decideAsk, setDecideAsk] = useState(0);
   // Playful sessions (Labs, PlayLayer.tsx): reactions from where people are, combos, a chorus, and waves.
   const playOn = usePlayLab();
   // Play sounds (playSound.ts): off unless turned on in More, kept on this device.
@@ -2092,6 +2097,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const counts = useMemo(() => labelCounts(board), [board]);
   const findable = board.cards > FIND_FROM || finding(find);
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
+  // Weigh up a choice (Labs): the cards a question can be put to, by lane, and the shortlist it starts from.
+  const decideCards = useMemo(() => ({
+    cards: board.lanes.flatMap((l) => l.cards.map((c) => ({ id: c.id, text: c.card.text, lane: l.lane.title }))),
+    shortlist: board.lanes.find((l) => l.lane.id === "shortlist")?.cards.map((c) => c.id) ?? [],
+  }), [board]);
   // One function for every lane, so a change on the board does not draw lanes it did not touch; it reads the board of
   // the commit under way.
   const cardsNow = useRef(cards);
@@ -2719,7 +2729,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
     return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "")
-      + themesText(themesNow.current, veiled);
+      + themesText(themesNow.current, veiled)
+      // Weigh up a choice (Labs) adds what was decided, and why, after that.
+      + (decideOn ? decisionsText(rs.entries, (id) => cards.get(id)?.card.text) : "");
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
@@ -3308,6 +3320,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {canRun && roundLabOn && (roundLive
             ? <MenuItem icon="check" onClick={() => { setMenu(null); finishRound(); }}>Finish the writing round</MenuItem>
             : <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={roundRow}>Writing round</span></MenuItem>)}
+          {decideOn && !rs.readOnly && board.cards >= 2 && <MenuItem icon="columns" onClick={() => { setMenu(null); setDecideAsk((n) => n + 1); }}>Weigh up a choice</MenuItem>}
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
@@ -3380,6 +3393,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && kind === "build" && (
         <BuildTogether room={room} entries={rs.entries} board={board} kind={kind} me={me} peers={peers} session={opening.session} title={opening.title} readOnly={rs.readOnly}
           onPart={aboutOpen ? startAbout : undefined} pointing={aboutOpen ? aboutAsk?.about : undefined} />
+      )}
+      {room && !loading && decideOn && (
+        <DecideSpace room={room} entries={rs.entries} me={me} runs={canRun} readonly={rs.readOnly} ask={decideAsk} hues={hues}
+          cards={decideCards.cards} shortlist={decideCards.shortlist} />
       )}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />

@@ -164,6 +164,22 @@ When the time is up, the face-down cards turn over into their lanes one after an
 
 The idea comes from vibrant.design's [Letterfield Lamp-Lit Writing](https://vibrant.design/feed/sfggeag-letterfield-lamp-lit-writing) by Anirudh Pareek, a warm writing surface where only the words being written are lit; nothing is copied. Mini takes it from one writer to a group: everyone writes on their own before anyone reads, so the first idea in the room does not pull the others towards it.
 
+### Labs: Weigh up a choice
+
+Off by default. Turn it on in Settings › Labs (`Weigh up a choice`) or in Creative's own settings. It gives a session ways to decide together that are not voting: voting counts heads, these show why. Anyone who can write starts one from More › `Weigh up a choice` once the board has two cards: say what you are deciding (`Which one should we go with?` when left empty) and pick two to six cards. The cards in the Shortlist lane are picked to start with when there are two to six of them. The question opens for everyone with the lab on, and each person can close it for themselves; a small line (`Still weighing up: …`, `Open`) brings it back.
+
+`Pros and cons`: each choice has a column with a small balance, for on the left and against on the right. Each reason is a weight on its pan, a reason ticked `Matters a lot` is a bigger one that weighs double, and the beam tips towards the heavier side on a springy curve. Under it, the lean in words (`Leans for · 4 for, 1 against`) and the reasons with who gave them. Your own reasons can be taken back.
+
+`Impact and effort`: a square with impact going up and effort going right, its corners named `Quick win`, `Big bet`, `Nice to have` and `Not worth it`. Everyone places each choice themselves, at the same time, by dragging its chip from the tray onto the square (or pressing it to start in the middle, then moving it with the arrow keys, Shift for bigger steps, Delete to take it off). The others' places show as small dots in their colours and move as they drag. Each choice sits where the group put it on average, as a numbered disc inside a soft halo as wide as people's disagreement; a wide halo turns dashed. A list under the square says where each one landed in words (`Quick win · placed by 3 · people agree`).
+
+One quiet hint at a time helps the group decide well: when people place a choice very differently (`Talk about it before you decide`), when a choice has only reasons for while the others have been questioned (`Nobody has said what could go wrong with … yet`), or when one is clearly ahead on reasons.
+
+Whoever put the question, or whoever runs the session, presses `Decide` and picks the choice, with each one's lean and place beside it. The decision is a moment: the chosen card rises, a `Decided` stamp lands on it and sparks in the colours of everyone who weighed it fly out, and the session hears `Decided: …`. What stays is a record: the chosen card, its reasons and place, who weighed it and who decided, the strongest reasons for and against, and the other choices with their lean. It can be opened again. Copy summary and Save as file add a `Decisions` section with each question and what was decided, and why, or that it is still open.
+
+Nothing here changes the cards, their lanes or their votes. A reason or a place is kept in the session under its own entry, so two people never overwrite each other. Under reduced motion the balances and dots move without easing and the decided moment is still.
+
+The idea comes from the decision tools teams use beside a vote (pros and cons lists, the impact and effort matrix); Creative takes them further by letting the room watch a choice tip and settle live, by showing disagreement instead of hiding it in an average, and by making the decision itself a moment the session keeps.
+
 ### Labs: Playful sessions
 
 Off by default. Turn it on in Settings › Labs (`Playful sessions`) or in Creative's own settings. It changes how a live session's reactions and greetings look; nothing new is saved to the board.
@@ -356,6 +372,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Comment pins (Labs) | `apps/creative/src/pins.ts` (pins and replies, threads, mentions, gathering close pins, what you have read), `PinBoard.tsx` (the layer over the lanes, the `Comment` pill, a thread, the list), `pins.css`, `Session.tsx` (one mount, `data-lane`) |
 | Writing round (Labs) | `apps/creative/src/round.ts` (the round entry, which cards are face down, piles, counts and words), `RoundBar.tsx`, `model.ts` (`Item`, validation), `Session.tsx`, `styles.css` |
 | Invite people to a session (Labs) | `apps/creative/src/invite.ts` (the link, what it may carry, who can join), `InviteSheet.tsx`, `door.ts` and `KnockDoor.tsx` (Knock first), `door.css`, `invite.css`, `hop.ts` (Hop in, on for everyone), `App.tsx` (opening by link), `Session.tsx`; the shell's copy of the link rules in `ui/shell/src/state/openLink.ts`; the QR encoder in `ui/kit/src/qr.ts` |
+| Weigh up a choice (Labs) | `apps/creative/src/decide.ts` (questions, reasons, places, the view, hints and words), `DecideSpace.tsx`, `decide.css`, `model.ts` (`Item`, validation), `Session.tsx` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, on or off on this device), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |

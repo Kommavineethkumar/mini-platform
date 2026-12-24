@@ -7,6 +7,7 @@
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
+import { decideIdProblem, decideProblem, isDecideKind, type DecideItem } from "./decide";
 
 /** The room that lists the sessions of a workspace or project. */
 export const SESSIONS_ROOM = "sessions";
@@ -224,7 +225,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | DecideItem;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -278,6 +279,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "helpnote") return noteProblem(x);
   // Build an app together (Labs; together.ts): who builds, who steers, the ask, the stage and the built turns.
   if (isTogetherKind(x.t)) return togetherProblem(x);
+  // Weigh up a choice (Labs; decide.ts): a question, a reason for or against a choice, or one person's place on the square.
+  if (isDecideKind(x.t)) return decideProblem(x);
   if (x.t === "rules") {
     if (typeof x.votes !== "number" || !Number.isSafeInteger(x.votes) || x.votes < 0 || x.votes > MAX_BUDGET) return `Give each person between 0 and ${MAX_BUDGET} votes.`;
     return typeof x.hidden === "boolean" ? null : "Say whether the votes are hidden.";
@@ -376,6 +379,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // Build an app together: each item at the id of its kind, and those ids hold nothing else.
   const together = togetherIdProblem(id, value);
   if (together !== null) return together;
+  // Weigh up a choice (Labs): each kind under its own ids, and those ids hold nothing else.
+  const weighed = decideIdProblem(id, value);
+  if (weighed !== null) return weighed;
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
