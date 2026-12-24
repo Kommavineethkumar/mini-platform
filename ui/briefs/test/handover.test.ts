@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, finishedRound, lookedOver, looksGoodBody, notYetBody, askedOf, askHowBody, asksHow, goingOf, goingWords, isQuietSince, movedBody, movedWords, progressNote, saidDay, stuckBody, toldBy, trackBody, saidLooksGood, canHelpBody, helpOffer, helpingWords, stillStuck, stuckOf, openAsk, remindBody, remindNote, remindedWords, waitWords, type HandoverComment } from "../src/handover";
+import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, finishedRound, lookedOver, looksGoodBody, notYetBody, askedOf, askHowBody, asksHow, goingOf, goingWords, isQuietSince, movedBody, movedWords, progressNote, saidDay, stuckBody, toldBy, trackBody, progressRead, saidLooksGood, canHelpBody, helpOffer, helpingWords, stillStuck, stuckOf, openAsk, remindBody, remindNote, remindedWords, waitWords, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -132,6 +132,12 @@ describe("a review that is asked for, and an approval", () => {
     expect(progressNote(say(ben, "I'm stuck: no key to the store\nStatus: Doing"))).toEqual({ kind: "stuck", to: "", words: "Stuck: no key to the store" });
     expect(progressNote(say(ben, "On track.\nStatus: Doing"))).toEqual({ kind: "track", to: "", words: "On track" });
     for (const body of ["I'm stuck", "I'm stuck: help", "On track, I think.\nStatus: Doing", "Hi @{usr_a} I'm stuck.\nStatus: Doing"]) expect(progressNote(say(ben, body))).toBeUndefined();
+  });
+  it("reads in a list without the line that is for Board", () => {
+    expect(progressRead(stuckBody(asha.id, "no key", "Doing"))).toBe("@{usr_a} I'm stuck: no key");
+    expect(progressRead(movedBody(asha.id, "2027-01-04", "2027-01-08", "Doing"))).toBe("@{usr_a} Slower than planned: moved to Friday 8 January, was Monday 4");
+    expect(progressRead("@{usr_a} Slower than planned.\nNew due date: 4 March 2027\nStatus: Doing")).toBe("@{usr_a} Slower than planned.\nNew due date: 4 March 2027");
+    for (const body of ["Status: Doing", "I have this.\nStatus: Doing", "@{usr_a} On track.", "@{usr_a} On track.\nMore\nStatus: Doing"]) expect(progressRead(body)).toBe(body);
   });
   it("is not any comment that starts with the words, nor one a bot wrote", () => {
     expect(readyNote(say(asha, "Ready for review next week"))).toBeUndefined();

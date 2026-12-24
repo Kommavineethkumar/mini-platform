@@ -220,6 +220,12 @@ export const movedBody = (asker: string, from: string | null | undefined, to: st
 
 /** Whom this text asks how a task is going. For a list that has the text but not who wrote it. */
 export const asksHow = (body: string): string | undefined => HOW.exec(body.trim())?.[1];
+/** The same text as a person reads it in a list: without the last line, which is for Board, and with a new date said once. */
+export function progressRead(body: string): string {
+  const [first = "", ...more] = body.trim().split("\n");
+  if (!TELL.test(first) || !more.at(-1)?.startsWith(STATUS) || more.slice(0, -1).some(l => !l.startsWith(DUE))) return body;
+  return [first, ...(/ moved to /.test(first) ? [] : more.slice(0, -1))].join("\n");
+}
 export function progressNote(c: HandoverComment): Progress | undefined {
   if (c.from) return undefined;
   const [first = "", ...more] = c.body.trim().split("\n"), m = TELL.exec(first), status = more.pop();

@@ -1,6 +1,6 @@
 import type { ComponentChildren, ComponentType, RenderableProps } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { helpOffer } from "@mini/briefs/handover";
+import { helpOffer, progressRead, remindedWords } from "@mini/briefs/handover";
 import { mini } from "@mini/sdk";
 import {
   CollabAvatarStack,
@@ -33,7 +33,6 @@ import { moreWords } from "../unreadTalk";
 import { useTalkRows, useWaiting } from "../waiting";
 import { useDocNeeds } from "../docNeeds";
 import { Rows } from "../moves";
-import { remindedWords } from "@mini/briefs/handover";
 import { readable } from "../answerHere";
 import { asRead } from "../sendTo";
 import { AnswerHere } from "./AnswerHere";
@@ -249,7 +248,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         <div class="pt-need-body">
           <b>{words.who}</b> {words.action} {item.kind === "message" && !item.title?.trim() ? "a direct message" : <b>{title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
-          {((item.kind === "task" && !helps) || item.kind === "message") && <p>{readable(item.kind === "message" ? asRead(item).body : item.body, namesOf(s))}</p>}
+          {((item.kind === "task" && !helps) || item.kind === "message") && <p>{readable(item.kind === "message" ? asRead(item).body : progressRead(item.body), namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}
           <Told lines={answer.lines} over={answer.over} />
           {!!it.remindedAt && !item.readAt && <span class="pt-need-due">{remindedWords(it.remindedAt, Date.now())}</span>}

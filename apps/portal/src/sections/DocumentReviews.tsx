@@ -266,7 +266,7 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen, team, st, room, 
           {form && form !== "finish" && team && st && <AskForm key={form} team={team} detail={d} st={st} refresh={refresh} tell={form === "tell" ? (next?.kind === "tell" ? next.people : st.reviewers.filter((r) => r.id !== me)) : undefined} onClose={() => onStep(undefined)} />}
           {late.length > 0 && team && st && <LateLine team={team} detail={d} st={st} refresh={refresh} late={late} now={now} />}
           {author && canWrite && !form && st?.ask && !st.closed && <p class="muted">{!late.length && <>{askedWords(st, me ?? "")} · {ago(Math.min(st.ask.at, ...st.reviewers.flatMap((r) => r.since ?? [])))} · </>}<LinkButton size="inline" onClick={() => onStep({ kind: "ask", n: (step?.n ?? 0) + 1 })}>Change who is asked…</LinkButton>
-            {next?.kind !== "finish" && <> · <LinkButton size="inline" onClick={() => onStep({ kind: "finish", n: (step?.n ?? 0) + 1 })}>Finish this review…</LinkButton></>}</p>}
+            {next?.kind !== "finish" && <>{"\u00a0· "}<LinkButton size="inline" onClick={() => onStep({ kind: "finish", n: (step?.n ?? 0) + 1 })}>Finish this review…</LinkButton></>}</p>}
           {author && canWrite && !form && st && !st.ask && next && next.kind !== "ask" && <p class="muted">Nobody has been asked to look yet. <LinkButton size="inline" onClick={() => onStep({ kind: "ask", n: (step?.n ?? 0) + 1 })}>Ask for a review…</LinkButton></p>}
           {outcome && <OutcomeCard title={d.review.title} o={outcome} tasks={tasks ? made : undefined} tasksFailed={!tasks && !!board.error} openTask={openTask}
             onAgain={author && canWrite && !form && !next ? () => onStep({ kind: "ask", n: (step?.n ?? 0) + 1 }) : undefined} />}
