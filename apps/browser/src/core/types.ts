@@ -186,6 +186,8 @@ export interface Settings {
   labsDarkPages: boolean;
   /** Labs, Fill in your details (detailsGate.ts, details.ts): a form's name, address, phone and email fields filled in one press. Off by default. */
   labsDetails: boolean;
+  /** Labs, Find pages by what they said (pageWordsLab.ts, pageWords.ts): the words of pages read are kept on this device, for History's search. Off by default. */
+  labsPageWords: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -229,6 +231,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsNotices: false,
   labsDarkPages: false,
   labsDetails: false,
+  labsPageWords: false,
 };
 
 export const KV = {

@@ -43,7 +43,7 @@ export function createPassageOpener(deps: PassageDeps) {
   const latest = new Map<string, number>();
   let seq = 0;
 
-  async function go(tabId: string, quote: string): Promise<PassageResult> {
+  async function go(tabId: string, quote: string, quiet: boolean): Promise<PassageResult> {
     const mine = ++seq;
     latest.set(tabId, mine);
     const tries = quoteTries(quote);
@@ -74,7 +74,7 @@ export function createPassageOpener(deps: PassageDeps) {
         let raw: unknown;
         try { raw = await deps.run(tabId, restoreSpotScript({ x: 0, y: 0, at: 0, sel }, false, true)); } catch (e) {
           if (!(e instanceof MiniApiError) || e.code !== "unsupported_role") break;
-          if (now.front) deps.toast(PAGE_CLOSED_TO_US);
+          if (now.front && !quiet) deps.toast(PAGE_CLOSED_TO_US);
           return "unreadable";
         }
         const found = raw && typeof raw === "object" ? (raw as { sel?: unknown }).sel : undefined;
@@ -83,13 +83,13 @@ export function createPassageOpener(deps: PassageDeps) {
       }
     }
     if (!read) return "unread"; // the page never answered: nothing is known about the words, so nothing is said
-    if (deps.look(tabId)?.front) deps.toast(WORDS_GONE);
+    if (!quiet && deps.look(tabId)?.front) deps.toast(WORDS_GONE);
     return "missing";
   }
 
-  return async (tabId: string, quote: string): Promise<PassageResult> => {
+  return async (tabId: string, quote: string, quiet = false): Promise<PassageResult> => {
     const mine = seq + 1;
-    try { return await go(tabId, quote); } finally { if (latest.get(tabId) === mine) latest.delete(tabId); }
+    try { return await go(tabId, quote, quiet); } finally { if (latest.get(tabId) === mine) latest.delete(tabId); }
   };
 }
 
@@ -103,8 +103,8 @@ function look(tabId: string): PassageState | null {
   return { url: tab.url, at, front: visible.peek() && activeTab.peek()?.id === tabId };
 }
 
-/** Bring the page in `tabId` to `quote`, once it has loaded. Never rejects. */
-export const showPassage: (tabId: string, quote: string) => Promise<PassageResult> = createPassageOpener({
+/** Bring the page in `tabId` to `quote`, once it has loaded. Never rejects. `quiet`: the caller says what came of it (pageWordsOpen.ts). */
+export const showPassage: (tabId: string, quote: string, quiet?: boolean) => Promise<PassageResult> = createPassageOpener({
   look,
   run: (tabId, script) => evalIn(tabId, script),
   leaveReader: (tabId) => { readerLeave.value = { tabId }; },

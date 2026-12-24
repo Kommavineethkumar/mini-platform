@@ -210,6 +210,20 @@ export const lookAgainSource: ReceiptSource = {
   },
 };
 
+/** Find pages by what they said (Browser lab): the words of pages read. Counted and forgotten inside the Browser. */
+export const pageWordsSource: ReceiptSource = {
+  id: "pagewords", order: 70.5,
+  async read(ctx) {
+    const lab = labById("pagewords");
+    if (!installed(BROWSER_APP) || !lab || !(await readLab(lab))) return null;
+    const name = appName(BROWSER_APP, "Browser");
+    return {
+      id: "pagewords", label: "Words of pages you read", where: onDevice(ctx), keepsFor: "for as long as their history",
+      keptBy: { appId: BROWSER_APP, name }, note: `${capital(name)} counts and forgets these on its History page. Never from private tabs.`,
+    };
+  },
+};
+
 /** The Browser's downloads list (the files themselves are yours, wherever you saved them). */
 export const downloadsSource: ReceiptSource = {
   id: "downloads", order: 71,
@@ -248,7 +262,7 @@ export const agentMemorySource: ReceiptSource = {
   },
 };
 
-export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, openedSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
+export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, openedSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, pageWordsSource, downloadsSource, cookiesSource, agentMemorySource];
 
 let wired = false;
 /** Add the built-in sources. Idempotent. */

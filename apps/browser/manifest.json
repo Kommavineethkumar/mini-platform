@@ -4196,6 +4196,13 @@
       "title": "Labs: Fill in your details",
       "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsPageWords",
+      "type": "boolean",
+      "title": "Labs: Find pages by what they said",
+      "description": "Mini keeps the words of pages you read, sealed on this device, so History's search finds a page by any words in it and opens it at that sentence. A page counts as read after about ten seconds in front of you, or once you scroll. Never from private tabs, the Agent's tabs, sign-in, mail, bank, health and account pages, sites you signed in to, your own network, or sites you exclude in Site information. They go when their history goes. No Agent or other app can read them. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

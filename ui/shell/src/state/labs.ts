@@ -383,6 +383,7 @@ export type LabId =
   | "cookienotices"
   | "darkpages"
   | "filldetails"
+  | "pagewords"
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
@@ -2968,6 +2969,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep your name, address, phone and email once, as one set or a few, like Home and Work. When a form asks for them, see exactly what goes where, untick what you don't want to give, and fill it in with one press. Undo puts back what was there. They stay on this device, sealed: no Agent or other app can read them there. Card numbers, birth dates, ID numbers and passwords are never kept or filled.",
     where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
+  },
+  // Find pages by what they said (docs/design/find-by-words.md): the Browser's own setting (apps/browser pageWordsLab.ts, pageWords.ts,
+  // core/pageWords*, ui/PageWords*.tsx). Off by default: it keeps the text of pages. Turning it off deletes what it kept.
+  {
+    id: "pagewords",
+    name: "Find pages by what they said",
+    sentence: "Search History for a phrase you remember, and Mini finds the page that said it, shows the sentence and opens the page there. If the page has changed or is gone, you see Mini's copy from that day. The words of pages you read are kept on this device, sealed, and go when their history goes or when you turn this off. Never from private tabs, the Agent's tabs, sign-in, mail, bank or health pages, sites you signed in to, or sites you exclude. No Agent or other app can read them.",
+    where: "Browser: History's search, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageWords" },
   },
   {
     id: "pagemarkup",
