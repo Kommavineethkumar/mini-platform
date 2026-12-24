@@ -6,7 +6,7 @@ use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
 use serde_json::{json, Value};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 
 pub const MAX_READ: u64 = 10 * 1024 * 1024;
 pub const MAX_WRITE: usize = 10 * 1024 * 1024;
@@ -14,7 +14,9 @@ pub const MAX_WRITE: usize = 10 * 1024 * 1024;
 pub struct FsCap;
 
 mod db;
+mod replace;
 mod watch;
+pub use replace::save;
 pub use watch::{folder_files, FolderFile, FolderWatch, Listing, MAX_FOLDER_ENTRIES};
 
 /// A folder an app may watch, as [`folder_to_watch`] resolved it.
@@ -289,16 +291,14 @@ fn run(call: CapCall) -> MiniResult<Value> {
                 roots.resolve(&user)?
             };
             let append = opt_bool(args, "append").unwrap_or(false);
-            let mut opts = std::fs::OpenOptions::new();
-            if exists && !create {
+            let written = if exists && !create {
                 if !path.is_file() {
                     return Err(MiniError::invalid("that path is not a file"));
                 }
-                opts.write(true);
                 if append {
-                    opts.append(true);
+                    replace::append(&path, &data)
                 } else {
-                    opts.truncate(true);
+                    replace::replace(&path, &data)
                 }
             } else {
                 if roots.is_root(&path) {
@@ -315,13 +315,9 @@ fn run(call: CapCall) -> MiniResult<Value> {
                         }
                     }
                 }
-                // create_new never follows a symlink planted at the last component.
-                opts.write(true).create_new(true);
-            }
-            let mut f = opts.open(&path).map_err(|e| io_err(e, "file"))?;
-            f.write_all(&data)
-                .and_then(|_| f.flush())
-                .map_err(|e| io_err(e, "file"))?;
+                replace::create(&path, &data)
+            };
+            written.map_err(|e| io_err(e, "file"))?;
             Ok(json!({ "ok": true, "size": data.len() }))
         }
         "list" => {

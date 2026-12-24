@@ -6,7 +6,7 @@ import { stricterMode } from "./guard";
 import type { RunGuard } from "./guard";
 import { parseModelKey } from "./tools";
 import { verifiedResumeSkills } from "./skillUse";
-import { BOARD_TOOLS, PLAN_STEP_UPDATE, READ_ONLY_VIRTUAL, TODO_TOOL } from "./virtual-names";
+import { BOARD_TOOLS, CHECK_PLAN, PLAN_STEP_UPDATE, READ_ONLY_VIRTUAL, TODO_TOOL } from "./virtual-names";
 import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, KvStore, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
 import type { TurnResult } from "./loop";
 import { chatScope, provideResume } from "./session";
@@ -87,7 +87,7 @@ export class ExecutionCheckpoint {
   static initial(run: Run, conv: Conversation, options: RunOptions): ResumePoint {
     // `typed` is not saved either: a restored run, or a handoff built from its options, was not typed by the person
     // `onStainKept` neither (round one hundred and fifty-five): it tells the view that started the run, in that view only.
-    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, typed: _typed, onStainKept: _onStainKept, ...savedOptions } = options;
+    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, typed: _typed, onStainKept: _onStainKept, sharedWork: _sharedWork, ...savedOptions } = options;
     return {
       runId: run.id, conversationId: conv.id, ownerId: OWNER_ID, generation: 0,
       heartbeatAt: Date.now(), historyLength: conv.history.length, stepIndex: run.steps.length, segmentIndex: run.segments.length,
@@ -186,7 +186,7 @@ export class ExecutionCheckpoint {
 }
 
 /** What only sets down how things stand is simply called again: at a stop point of the board the person gets its own question. */
-const SET_DOWN = new Set([...BOARD_TOOLS, TODO_TOOL, PLAN_STEP_UPDATE]);
+const SET_DOWN = new Set([...BOARD_TOOLS, TODO_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN]);
 function readOnly(tool: ResumeTool, actions: readonly ActionInfo[]): boolean {
   return SET_DOWN.has(tool.name) || tool.readOnly === true && (READ_ONLY_VIRTUAL.has(tool.name) || actions.some((a) => a.id === tool.action && a.sideEffect === "none"));
 }

@@ -65,7 +65,7 @@ function NoOrganisation() {
       <div style={{ maxWidth: 460, display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
         <Tile icon="org" size={44} radius={12} />
         <div>
-          <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650 }}>You are not in an organisation yet</h1>
+          <h1 class="t-head" style={{ margin: 0 }}>You are not in an organisation yet</h1>
           <p class="muted" style={{ fontSize: "var(--pt-fs-body)", margin: "var(--sp-2) 0 0" }}>
             An organisation is a team on a Mini portal. It gives you shared workspaces and projects, the apps your team needs, and policies set by your admins. Your personal workspaces stay on this computer and are never shared.
           </p>
@@ -361,7 +361,7 @@ export function OrgMark({ s, size = 34 }: { s: Session; size?: number }) {
   if (logo && /^\s*<svg[\s>]/i.test(logo)) {
     return <img alt="" width={size} height={size} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo)}`} style={{ borderRadius: 9, flex: "none", objectFit: "contain", background: "var(--raised)", boxShadow: "var(--pill-shadow)" }} />;
   }
-  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 9, background: color, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 650, fontSize: Math.round(size * 0.44), flex: "none" }}>{(s.org.name[0] ?? "?").toUpperCase()}</span>;
+  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 9, background: color, color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: "var(--fw-semibold)", fontSize: Math.round(size * 0.44), flex: "none" }}>{(s.org.name[0] ?? "?").toUpperCase()}</span>;
 }
 
 function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
@@ -380,8 +380,8 @@ function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left + 6, y: r.bottom + 4 }); }}
         style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", margin: "var(--sp-25) var(--sp-2) var(--sp-05)", padding: "var(--sp-15) var(--sp-15)", border: 0, borderRadius: "var(--r-lg)", background: "transparent", textAlign: "left", cursor: many ? "pointer" : "default" }}>
         <OrgMark s={s} />
-        <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
-          <span style={{ display: "block", fontWeight: 650, fontSize: "var(--pt-fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
+        <span style={{ flex: 1, minWidth: 0, lineHeight: "var(--lh-tight)" }}>
+          <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--pt-fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
           <span class="muted" style={{ display: "block", fontSize: "var(--pt-fs-sm)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}{s.portalHost ? ` · ${s.portalHost}` : ""}</span>
         </span>
         {many && <Icon name="down" size={14} color="var(--muted)" />}

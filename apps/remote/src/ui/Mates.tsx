@@ -50,7 +50,8 @@ export function Mates({ digest, online, send, haptic, newId = newCmdId }: MatesP
   const show = () => {
     haptic?.();
     setOpen(true);
-    if (online && (digest.read === "some" || short)) press((cmd) => { looking.current = cmd; return send({ mates: 1, place, cmd, press: "look" }); });
+    // Each time: someone may have joined or left since the computer last looked.
+    if (online) press((cmd) => { looking.current = cmd; return send({ mates: 1, place, cmd, press: "look" }); });
   };
   const words = text.trim(), q = find.trim().toLowerCase();
   const write = () => {
@@ -94,7 +95,7 @@ export function Mates({ digest, online, send, haptic, newId = newCmdId }: MatesP
           {q && !people.length && <p class="mt-line">Nobody here by that name.</p>}
           {!digest.people.length && digest.read !== "some" && <p class="mt-line">Nobody else is in {digest.where || "this workspace"} yet.</p>}
           {digest.read === "part" && !busy && <p class="mt-line">{short ? "Not everyone could be read. Close this and open it again to try once more." : `The first ${MATES_MAX} people are listed.`}</p>}
-          {busy && <p class="mt-line">Reading who else is there</p>}
+          {busy && digest.read !== "all" && <p class="mt-line">Reading who else is there</p>}
         </>
       ))}
       <p class="pp-said" role="status">{said}</p>

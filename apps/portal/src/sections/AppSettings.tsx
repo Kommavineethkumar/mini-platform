@@ -84,7 +84,7 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
     <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: "var(--fs-lg)", fontWeight: 650 }}>{app.name}</div>
+          <div style={{ fontSize: "var(--pt-fs-title)", fontWeight: "var(--fw-semibold)", letterSpacing: "var(--track-title)" }}>{app.name}</div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Version {app.version}</div>
         </div>
         <span style={{ flex: 1 }} />
@@ -262,7 +262,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
           const setHere = isSetHere(cfg, def.key);
           const edited = Object.hasOwn(edits, def.key);
           return (
-            <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "var(--sp-35) 0", borderTop: i === 0 ? "1px solid var(--hair)" : undefined, borderBottom: "1px solid var(--hair)", alignItems: "start" }}>
+            <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "var(--sp-35) 0", borderTop: i ? "1px solid var(--hair)" : undefined, alignItems: "start" }}>
               <div style={{ minWidth: 0 }}>
                 <label id={`as-${def.key}-l`} for={`as-${def.key}`} style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{def.title}</label>
                 {def.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{def.description}</div>}
@@ -286,7 +286,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
               {more.length > 0 && (
                 <Fold id={`app-settings-more-${cfg.appId}-${level}`} title="More settings" sub={`${more.length} more`}
                   autoOpen={more.some(d => Object.hasOwn(edits, d.key) || problems[d.key])}>
-                  {more.map((def, i) => renderRow(def, i + ROWS_VISIBLE))}
+                  {more.map(renderRow)}
                 </Fold>
               )}
             </>
@@ -411,7 +411,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
     <section aria-label="Choose a template for your boards" style={{ borderRadius: "var(--r-xl)", padding: "var(--sp-35) var(--sp-4)", background: "var(--raised)", boxShadow: "0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.04)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div class="adm-tpl-head">
         <div>
-          <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
+          <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
           <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-05)" }}>
             {cfg.values.onboarded === false
               ? "Pick the columns and fields your teams work with. Everything stays editable in the Board's settings."
