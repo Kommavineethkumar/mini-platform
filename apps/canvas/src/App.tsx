@@ -33,7 +33,8 @@ import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
 import { STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
-import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
+import { lastCopyOf, nextCopyOps, sameShapes, type LastCopy } from "./copyStep";
+import { connectorBetween, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
 import { Layout } from "./spatial";
@@ -827,7 +828,8 @@ export function App() {
     gesture.current = false;
     if (!dx && !dy) return;
     const made = leaveCopyOps(store.current, ids, nextId, dx, dy);
-    if (made.ops.length && fits(made.ops.length) && commit(made.ops, extend)) setSelection(made.ids);
+    const last = lastCopyOf(store.current, ids, made.ids);
+    if (made.ops.length && fits(made.ops.length) && commit(made.ops, extend)) { lastCopy.current = last; setSelection(made.ids); }
   };
   const resizeTo = (id: ShapeId, rect: Rect, final: boolean) => {
     const wrote = commit([{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
@@ -943,12 +945,15 @@ export function App() {
   };
   type DuplicateFlight = { ids: ShapeId[]; settled: boolean };
   const duplicateFlights = useRef(new WeakMap<CanvasRoom, Map<string, DuplicateFlight>>());
+  /** The copy made last, while it stays selected: Duplicate goes on from it by the same step (copyStep.ts). */
+  const lastCopy = useRef<LastCopy | null>(null);
+  useEffect(() => { if (lastCopy.current && !sameShapes(lastCopy.current.ids, selection)) lastCopy.current = null; }, [selection]);
   const duplicateSelection = () => {
     const board = roomRef.current, edit = edits.current, epoch = boardEpoch.current, selected = selRef.current;
     if (!board || !edit || !selected.length) return;
     if (board.scope.kind === "personal") {
-      const { ops, ids } = duplicateOps(store.current, selected, nextId);
-      if (ops.length && fits(ops.length) && commit(ops)) setSelection(ids);
+      const { ops, ids } = nextCopyOps(store.current, selected, lastCopy.current, nextId), last = lastCopyOf(store.current, selected, ids);
+      if (ops.length && fits(ops.length) && commit(ops)) { lastCopy.current = last; setSelection(ids); }
       return;
     }
     const key = JSON.stringify([epoch, [...selected].sort()]);
@@ -957,7 +962,7 @@ export function App() {
       if (prior.settled && !prior.ids.some(id => board.get(id)?.pending)) flights.delete(k);
     }
     if (flights.has(key)) return;
-    const { ops, ids } = duplicateOps(store.current, selected, nextId);
+    const { ops, ids } = nextCopyOps(store.current, selected, lastCopy.current, nextId), last = lastCopyOf(store.current, selected, ids);
     if (!ops.length || !fits(ops.length)) return;
     const ticket = { ids: ops.map(op => op.id), settled: false };
     flights.set(key, ticket);
@@ -973,7 +978,7 @@ export function App() {
           selRef.current === selected && mode.current.kind === "idle" && ids.every(id => {
             const entry = board.get(id);
             return entry && !entry.pending && entry.seq > 0;
-          })) setSelection(ids);
+          })) { lastCopy.current = last; setSelection(ids); }
     }, settle);
   };
   /** Put a frame round the selection (framing.ts), as one undo step, and open its name for typing. */

@@ -37,7 +37,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Copy", keys: ["Mod+C"] },
       { label: "Cut", keys: ["Mod+X"] },
       { label: "Paste", keys: ["Mod+V"] },
-      { label: "Duplicate", keys: ["Mod+D"] },
+      { label: "Duplicate; again to repeat the step", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
       { label: "Type in a sticky note or text, or name a frame", keys: ["Enter"] },
       { label: "Rename a row in Layers", keys: ["F2"] },
