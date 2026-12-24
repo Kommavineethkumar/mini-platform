@@ -77,8 +77,9 @@ export interface Draft {
   /** What this app's shared records are kept under (core/app/team.ts). Made once and never changed: another key is another set of records. */
   teamKey?: string;
   /** What was sent to this Mini lately, newest first: the package's version, and the change (`Turn.id`) it was made from, so
-   *  Publish can say which version of the chat is installed. A sent package counts as installed only once Mini lists that version. */
-  sent?: { version: string; turn: string }[];
+   *  Publish can say which version of the chat is installed. A sent package counts as installed only once Mini lists that version.
+   *  `look`: what it was called and drawn as (core/naming.ts `lookOf`), so Publish can tell when either has changed since. */
+  sent?: { version: string; turn: string; look?: string }[];
   /** BLD-05: per widget id, the data action and sizes the author chose in the Widget tab (core/widgetDesign.ts). */
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
 }
@@ -111,6 +112,8 @@ export interface Turn {
    * without a plan.
    */
   plan?: string;
+  /** A turn that changed the app's name or icon: both as they were and as they became, so undo and redo carry them (core/naming.ts). */
+  naming?: { from: import("./naming").Naming; to: import("./naming").Naming };
 }
 
 /** An html app draft: the current source, its header, and the history undo moves through. */
