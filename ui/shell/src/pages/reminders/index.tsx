@@ -17,7 +17,7 @@ import { useLoad, useNow, useRowMotion } from "../common/hooks";
 import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
-import { EVERY, EXAMPLES, counting, findIn, groupOf, grouped, previewOf, putOffTimes, readReminders, readTyped, setInput, type Reminder } from "./logic";
+import { EVERY, EXAMPLES, canSkip, counting, findIn, groupOf, grouped, previewOf, putOffTimes, readReminders, readTyped, setInput, type Reminder } from "./logic";
 import { ShownEarlier } from "./Shown";
 import { StopwatchCard, TimerStarts } from "./Timers";
 import "./reminders.css";
@@ -79,7 +79,7 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
     const back = setInput(r);
     if (!back) { toast(text, { icon }); return; }
     toast(text, { icon, action: "Undo", undo: true, private: true, onAction: () => {
-      if (!r.repeat && r.at !== null && r.at <= Date.now()) toast("Its time has passed.", { icon: "info" });
+      if ((!r.repeat || r.repeats) && r.at !== null && r.at <= Date.now()) toast("Its time has passed.", { icon: "info" });
       else void call(REMINDER_SET, back).then(() => list.reload(), failed);
     } });
   };
@@ -90,6 +90,17 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
     const next = setInput({ ...r, at });
     if (!next) return;
     try { await call(REMINDER_SET, next); void list.reload(); said(`Put off until ${nextSaid(at, Date.now())}`, "clock", r); } catch (e) { failed(e); }
+  };
+
+  /** Leaves out only the next time of one that repeats, or takes that back. How it repeats stays. */
+  const skip = async (r: Reminder) => {
+    const next = setInput({ ...r, skipped: !r.skipped });
+    if (!next) return;
+    try {
+      const to = (await call(REMINDER_SET, next) as { nextAt?: unknown } | null)?.nextAt;
+      void list.reload();
+      said(`${r.skipped ? "Not skipped" : "Skipped once"}${typeof to === "number" ? `. Next: ${nextSaid(to, Date.now())}` : ""}`, r.skipped ? "check" : "clock", r);
+    } catch (e) { failed(e); }
   };
 
   // A list that got short again while it is looked through keeps the field until it is cleared.
@@ -148,7 +159,7 @@ function RemindersList({ at = "", asked }: { at?: string; asked?: unknown }) {
                       <li key={r.id} data-row={r.id} class="rem-row" tabIndex={r.id === at ? -1 : undefined} data-here={r.id === at ? "" : undefined} data-editing={editing === r.id ? "" : undefined}>
                         {editing === r.id
                           ? <EditRow r={r} onDone={(changed) => { setEditing(null); if (changed) void list.reload(); }} />
-                          : <Row r={r} now={now} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} onPutOff={(to) => void putOff(r, to)} />}
+                          : <Row r={r} now={now} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} onPutOff={(to) => void putOff(r, to)} onSkip={() => void skip(r)} />}
                       </li>
                     ))}
                   </ul>
@@ -182,11 +193,26 @@ function PutOff({ r, now, name, onPick }: { r: Reminder; now: number; name: stri
   </>;
 }
 
-function Row({ r, now, onEdit, onTake, onPutOff }: { r: Reminder; now: number; onEdit: () => void; onTake: () => void; onPutOff: (at: number) => void }) {
+/** "More" on a row that repeats: leave out its next time, said beside it, or bring that one back. */
+function More({ r, now, name, onSkip }: { r: Reminder; now: number; name: string; onSkip: () => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const width = 260;
+  if (!canSkip(r) || r.at === null) return null;
+  return <>
+    <IconButton icon="more" label={`More for ${name}`} title="More" haspopup="menu" expanded={!!at}
+      onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, b.right - width), y: b.bottom + 4 }); }} />
+    {at && <Popover x={at.x} y={at.y} width={width} label={`More for ${name}`} onClose={() => setAt(null)}>
+      {r.skipped ? <MenuItem icon="undo" onClick={() => { setAt(null); onSkip(); }}>Bring back the skipped one</MenuItem>
+        : <MenuItem icon="clock" sub={nextSaid(r.at, now)} onClick={() => { setAt(null); onSkip(); }}>Skip the next one</MenuItem>}
+    </Popover>}
+  </>;
+}
+
+function Row({ r, now, onEdit, onTake, onPutOff, onSkip }: { r: Reminder; now: number; onEdit: () => void; onTake: () => void; onPutOff: (at: number) => void; onSkip: () => void }) {
   const live = counting(r, now), name = timerName(r.text);
-  // Daily in the host's words or the reminder's own; one on chosen days also says which comes next.
+  // Daily in the host's words or the reminder's own, with the day it comes next. A yearly one says its day already.
   const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, r.at, timeSaid) : null;
-  const when = said && r.at ? `${said}${r.days ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
+  const when = said && r.at ? `${said}${r.repeats !== "year" ? `, next ${daySaid(r.at, now).split(",")[0]!.replace(/^T/, "t")}` : ""}` : r.repeat ? [r.repeat, r.at ? `next ${nextSaid(r.at, now)}` : ""].filter(Boolean).join(", ")
     : r.at === null || r.at <= now ? "Any moment now" : groupOf(r, now) === "Later" ? `${daySaid(r.at, now)}, ${timeSaid(r.at)}` : timeSaid(r.at);
   return <>
     <span class="rem-icon" data-live={live ? "" : undefined}><Icon name={r.repeat ? "refresh" : live ? "clock" : "bell"} size={15} /></span>
@@ -194,6 +220,7 @@ function Row({ r, now, onEdit, onTake, onPutOff }: { r: Reminder; now: number; o
     <span class="rem-acts">
       {r.about && <IconButton icon="right" label={`Open what ${name} is about`} title="Open it" onClick={() => openAbout(r.about!)} />}
       <PutOff r={r} now={now} name={name} onPick={onPutOff} />
+      <More r={r} now={now} name={name} onSkip={onSkip} />
       {setInput(r) && <IconButton icon="edit" label={`Change ${name}`} title="Change" onClick={onEdit} />}
       <IconButton icon="trash" label={`Take off ${name}`} title="Take off" onClick={onTake} />
     </span>
@@ -232,7 +259,9 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
       if (r.every && !EVERY.test(`${many}${of}`)) { setWrong("Say how often as a whole number."); return; }
       if (r.daily && !daily) { setWrong("Choose a time."); return; }
       if (r.daily && !days.length) { setWrong("Choose at least one day."); return; }
-      await put({ ...r, text: text.trim(), ...(r.every ? { every: `${many}${of}` } : { daily, days: readDays([...days]) }) });
+      // With the same times, one that is skipped stays skipped; other times start afresh.
+      const same = r.every ? `${many}${of}` === r.every : daily === r.daily && String(readDays([...days])) === String(r.days);
+      await put({ ...r, text: text.trim(), skipped: same && r.skipped, ...(r.every ? { every: `${many}${of}` } : { daily, days: readDays([...days]) }) });
       return;
     }
     // Left alone, the moment stays the very second it was, which a clock with minutes does not show.

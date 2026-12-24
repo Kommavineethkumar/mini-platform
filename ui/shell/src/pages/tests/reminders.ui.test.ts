@@ -110,7 +110,7 @@ it("makes a one-time reminder come every month, and says so", async () => {
   list = [{ id: "rent", text: "Pay rent", when: "Every month", nextAt: at, repeats: "month", day: 31 }] as never;
   invalidateLoadCache(); act(() => { render(null, root); });
   await mount();
-  expect(root.querySelector(".rem-when")!.textContent).toMatch(/^Every month on the last day at 9:00.AM$/);
+  expect(root.querySelector(".rem-when")!.textContent).toMatch(/^Every month on the last day at 9:00.AM, next .*Jan.*31/);
   await press("Change Pay rent");
   await often("week"); await save();
   expect(calls.at(-1)?.input).toMatchObject({ id: "rent", daily: "09:00", days: [new Date(at).getDay()] });
@@ -218,6 +218,52 @@ describe("putting one off", () => {
     act(() => { notice.onAction!(); });
     await settle();
     expect(calls.at(-1)?.input).toEqual({ id: "sam", text: "Call Sam", at: new Date(was).toISOString(), about });
+  });
+});
+describe("skipping the next one", () => {
+  const vit = { id: "vit", text: "Vitamins", when: "Daily at 09:00", daily: "09:00" };
+  const morning = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(9, 0, 0, 0); return d.getTime(); };
+  const pick = async (name: string) => { await press("More for Vitamins"); act(() => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent!.startsWith(name))!.click(); }); await settle(); };
+  const host = () => vi.spyOn(api, "invoke").mockImplementation(async (r) => {
+    const input = r.input as { skip?: boolean };
+    if (!r.action.includes(".set.")) return { status: "ok", invocation: "i", output: { reminders: list } } as never;
+    calls.push({ action: r.action, input });
+    list = [{ ...vit, nextAt: morning(input.skip ? 2 : 1), ...(input.skip ? { skipped: true } : {}) }] as never;
+    return { status: "ok", invocation: "i", output: list[0] } as never;
+  });
+  const when = () => root.querySelector(".rem-when")!.textContent;
+  it("leaves the repeat as it is, says when it comes next, and Undo brings it back", async () => {
+    list = [{ ...vit, nextAt: morning(1) }] as never;
+    host();
+    await mount();
+    expect(when()).toMatch(/^Every day at 9:00.AM, next tomorrow$/);
+    await pick("Skip the next one");
+    expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.set.v1", input: { id: "vit", text: "Vitamins", daily: "09:00", skip: true } });
+    expect(when()).toMatch(/^Every day at 9:00.AM, next (?!tomorrow)/);
+    const notice = toasts.value.find((t) => t.action === "Undo")!;
+    expect(notice.text).toMatch(/^Skipped once\. Next: .+, 9:00.AM$/);
+    act(() => { notice.onAction!(); });
+    await settle();
+    expect(calls.at(-1)?.input).not.toHaveProperty("skip");
+    expect(when()).toMatch(/next tomorrow$/);
+  });
+  it("a skipped one can be brought back later, and new words keep it skipped", async () => {
+    list = [{ ...vit, nextAt: morning(2), skipped: true }] as never;
+    host();
+    await mount();
+    await press("Change Vitamins");
+    type("What", "Vitamin D");
+    act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await settle();
+    expect(calls.at(-1)?.input).toMatchObject({ text: "Vitamin D", skip: true });
+    await pick("Bring back the skipped one");
+    expect(calls.at(-1)?.input).not.toHaveProperty("skip");
+    expect(toasts.value.at(-1)!.text).toMatch(/^Not skipped\. Next: tomorrow, 9:00.AM$/);
+  });
+  it("is not offered on one that comes once, once a year, or that Mini cannot set again", async () => {
+    list = [list[0]!, { ...vit, id: "y", text: "Renew", when: "Every year", daily: undefined, repeats: "year", nextAt: morning(9) }, list[1]!] as never;
+    await mount();
+    for (const name of ["5-minute timer", "Renew", "Drink water"]) expect(button(`More for ${name}`)).toBeUndefined();
   });
 });
 describe("finding one", () => {

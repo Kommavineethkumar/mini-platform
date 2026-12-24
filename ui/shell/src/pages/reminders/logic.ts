@@ -8,7 +8,7 @@ import { addDays, atMinute, parseQuickAdd, startOfDay, type DateOrder } from "..
 import { HOUR_MS, NEAR_MS, REMINDER_SET, timerName } from "../../state/reminderTimersModel";
 import { hasWords } from "../../state/words";
 
-export interface Reminder { id: string; text: string; /** One-time, or the host's words for how it repeats. */ repeat: string | null; at: number | null; /** How it repeats, as setting it again takes it. Absent on one set before Mini kept it: that one can only be taken off. */ every?: string; daily?: string; /** With `daily`: only on these days of the week, 0 is Sunday. */ days?: number[]; /** From `at` on, every month or year, on this day of the month. */ repeats?: Repeats; day?: number; about?: ReminderAbout }
+export interface Reminder { id: string; text: string; /** One-time, or the host's words for how it repeats. */ repeat: string | null; at: number | null; /** How it repeats, as setting it again takes it. Absent on one set before Mini kept it: that one can only be taken off. */ every?: string; daily?: string; /** With `daily`: only on these days of the week, 0 is Sunday. */ days?: number[]; /** From `at` on, every month or year, on this day of the month. */ repeats?: Repeats; day?: number; /** Its next time is left out: `at` is the one after it. */ skipped?: boolean; about?: ReminderAbout }
 export type Group = "Now" | "Today" | "Tomorrow" | "Later" | "Repeating";
 
 export const EVERY = /^([1-9]\d{0,3})([mhd])$/;
@@ -16,7 +16,7 @@ const DAILY = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** What setting it again takes, or null when Mini does not know how it was set. The time of a daily one is in the person's own zone. */
 export function setInput(r: Reminder): Record<string, unknown> | null {
   const input = whenInput(r);
-  return input && r.about ? { ...input, about: r.about } : input;
+  return input && { ...input, ...(r.skipped ? { skip: true } : {}), ...(r.about ? { about: r.about } : {}) };
 }
 function whenInput(r: Reminder): Record<string, unknown> | null {
   if (!r.repeat) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString() };
@@ -32,7 +32,7 @@ export function readReminders(out: unknown): Reminder[] {
   return list.flatMap((r: Record<string, unknown> | null) => (r && typeof r.id === "string" && r.id && typeof r.text === "string"
     ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
       ...(typeof r.every === "string" && EVERY.test(r.every) ? { every: r.every } : {}), ...(typeof r.daily === "string" && DAILY.test(r.daily) ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}),
-      ...(readRepeats(r.repeats) ? { repeats: readRepeats(r.repeats), ...(typeof r.day === "number" ? { day: r.day } : {}) } : {}), ...(readAbout(r.about) ? { about: readAbout(r.about) } : {}) }] : []))
+      ...(readRepeats(r.repeats) ? { repeats: readRepeats(r.repeats), ...(typeof r.day === "number" ? { day: r.day } : {}) } : {}), ...(r.skipped === true ? { skipped: true } : {}), ...(readAbout(r.about) ? { about: readAbout(r.about) } : {}) }] : []))
     .sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY) || a.text.localeCompare(b.text));
 }
 
@@ -68,6 +68,9 @@ export function putOffTimes(r: Reminder, now: number): { id: "hour" | "evening" 
     { id: "morning" as const, label: "Tomorrow morning", at: atMinute(addDays(today, 1), 9 * 60) },
   ].filter((t) => t.at > from).sort((a, b) => a.at - b.at);
 }
+
+/** Whether its next time can be left out. Not of one that comes once a year, nor of one Mini does not know how to set again. */
+export const canSkip = (r: Reminder): boolean => !!r.repeat && r.at !== null && r.repeats !== "year" && setInput(r) !== null;
 
 const SET: ActionInfo = { id: REMINDER_SET, appName: "Mini", title: "", input: { type: "object", properties: { at: {} } } } as unknown as ActionInfo;
 /**
