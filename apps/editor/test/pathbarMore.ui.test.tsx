@@ -64,7 +64,7 @@ it("keeps the path bar to the everyday controls, with Find in files and Pin behi
   const more = root.querySelectorAll(".phead > button");
   expect(more[more.length - 1]?.getAttribute("aria-label")).toBe("More"); // More is the last control
   await openMore();
-  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in this file", "Find in files", "Go to line", "New file", "Rename file", "Copy path or name…", "Show in Files", "Open a terminal here", "Pin this file", "Keyboard shortcuts"]);
+  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in this file", "Find in files", "Go to line", "Rename file", "Copy path or name…", "Show in Files", "Open a terminal here", "Send to…", "Pin this file", "More…"]);
 });
 
 it("opens Find in files, Go to line and New file from the More menu", async () => {
@@ -79,6 +79,7 @@ it("opens Find in files, Go to line and New file from the More menu", async () =
   await vi.waitFor(() => expect(root.querySelector(".cm-gotoLine, .cm-panel")).toBeTruthy());
 
   await openMore();
+  await pressRow("More…");
   await pressRow("New file");
   expect([...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes("New file"))).toBe(true);
 });

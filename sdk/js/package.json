@@ -32,6 +32,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./sendTo": {
+      "types": "./src/sendTo.ts",
+      "default": "./src/sendTo.ts"
+    },
     "./sha256": {
       "types": "./src/sha256.ts",
       "default": "./src/sha256.ts"
