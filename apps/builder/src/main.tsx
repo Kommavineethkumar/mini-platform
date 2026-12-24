@@ -244,7 +244,7 @@ async function boot() {
           const m: unknown = e.source === parent ? e.data : null;
           if (!m || typeof m !== "object" || !("type" in m) || m.type !== "mini.builder.sent") return;
           const { appId, version, to } = m as { appId?: unknown; version?: unknown; to?: unknown };
-          if (typeof appId === "string" && typeof version === "string" && (to === "shared" || to === "file")) f(appId, version, to);
+          if (typeof appId === "string" && typeof version === "string" && (to === "shared" || to === "file" || to === "asked")) f(appId, version, to);
         };
         addEventListener("message", heard);
         return () => removeEventListener("message", heard);

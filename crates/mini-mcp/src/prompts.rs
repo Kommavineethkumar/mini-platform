@@ -64,7 +64,7 @@ const PROMPTS: &[Prompt] = &[
             Arg { name: "decision", title: "Decision", description: "What was decided. When you leave it out, it is taken from this conversation.", required: false },
         ],
         actions: &["platform.team.items.v1", "platform.team.discussion.decide.v1"],
-        text: "Note for my team in Mini what was decided.\nItem: {item}\nDecision: {decision}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. If its `decided` says this already, tell me and stop; if something there goes against it, tell me before you go on. If I gave no decision, take the one we came to in this conversation, in one line that a teammate understands without it; if we came to none, ask me. Then call {1} with the item's app, key and title as given there, and that line as text, without seq. Mini asks me before anyone sees it.",
+        text: "Note for my team in Mini what was decided.\nItem: {item}\nDecision: {decision}\nFind the item with {0}; when I say \"this\", call it with {\"show\": \"on_screen\"} and take the one with front. If more than one fits, or none does, ask me which. If its `decided` says this already, tell me and stop; if something there goes against it, ask me whether this one takes its place. If I gave no decision, take the one we came to in this conversation, in one line that a teammate understands without it; if we came to none, ask me. Then call {1} with the item's app, key and title as given there, and that line as text, without seq; when it takes the place of an earlier one, give that one's words as was. Mini asks me before anyone sees it.",
     },
     Prompt {
         name: "ask_team",

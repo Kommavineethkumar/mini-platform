@@ -165,13 +165,13 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       if (!shared()) { own.put(t, record, from); return; }
       const base = seen(t).get(record.id), value = outgoing(t, record), hand = byHand();
       seen(t).set(record.id, value);
-      team.store(t).set(record.id, value, base).then(() => { if (hand && !(base && sameData(base, value))) did(base ? "changed" : "added", t); }, (e) => undo(e, t, record));
+      team.store(t).set(record.id, value, base).then(() => { if (hand && team.sent(t, record.id) && !(base && sameData(base, value))) did(base ? "changed" : "added", t); }, (e) => undo(e, t, record));
     },
     drop(t, id) {
       if (!shared()) { own.drop(t, id); return; }
       seen(t).delete(id);
       const hand = byHand();
-      team.store(t).remove(id).then(() => { if (hand) did("removed", t); }, (e) => undo(e));
+      team.store(t).remove(id).then(() => { if (hand && team.sent(t, id)) did("removed", t); }, (e) => undo(e));
     },
     flush: () => own.flush(),
     async saveAll(moves, saved) {
@@ -225,10 +225,11 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   const { version } = bridge.init();
   const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
+  // The shared records are the whole workspace's, also where the app is open in a project: `whole` has Mini tell it there.
   // One line for a table and never which record: the list is for all the team's apps, and what it says stays there after sharing ends.
   const did: Did = (what, table, many) => {
     const on = table ?? (o.tables.length === 1 ? (o.tables[0] ?? null) : null);
-    bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) } });
+    bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) }, whole: true });
   };
   const store = pageStore(o.store, team, o.tables, did);
   mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}) });
