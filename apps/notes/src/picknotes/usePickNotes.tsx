@@ -10,6 +10,7 @@ import { CHANGED_SINCE, LISTED, type NoteView } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import { saveTextFile } from "../noteFiles";
 import { placesKey, spotKey } from "../place";
+import { aboutNote, aboutNotes, startSession, useCreativeHere } from "../sessionAbout";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
 import { noteFiles, zipName } from "./files";
 import { countNotes, leftWords, resultWords, runJoin, runPins, runTags, runTrash, type Item, type JobKind, type JobResult, type JobSteps, type JobWatch } from "./job";
@@ -269,6 +270,11 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
   };
 
   const { running } = job;
+  const canSession = useCreativeHere(any && host.own, ws);
+  const session = () => {
+    const s = host.sel, notes = picks.picked.map((note) => (s.kind === "note" && s.id === note.id ? { id: note.id, text: draftRef.current } : note)), [one] = notes;
+    if (one) void startSession(notes.length === 1 ? aboutNote(one) : aboutNotes(notes));
+  };
   const result = active ? job.ended : undefined, made = result && !result.undo ? result.made : undefined;
   return {
     list: active ? { listen, has: picks.has, box: (note) => <PickBox id={note.id} title={note.title} picked={picks.has(note.id)} /> } : undefined,
@@ -281,7 +287,7 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
         {result && !running && <JobLine job={result} busy={!!running} onUndo={() => void undo()} onDismiss={() => { job.dismiss(); focusRow(); }}
           onOpen={made && openId !== made.id ? () => void host.openNote(made.id, true) : undefined} />}
         {running ? <JobProgress job={running} onStop={job.stop} />
-          : any ? <PickBar count={picks.picked.length} note={picks.note} busy={!!running} pinned={pinned} shared={!host.own} onPin={pin} onTrash={trash} onSave={() => void save()} onAll={all} onClear={clear}
+          : any ? <PickBar count={picks.picked.length} note={picks.note} busy={!!running} pinned={pinned} shared={!host.own} onPin={pin} onTrash={trash} onSave={() => void save()} onAll={all} onClear={clear} onSession={canSession ? session : undefined}
             onTag={(from) => { const at = from.getBoundingClientRect(); setTagging({ x: at.left, y: at.top - 4, from }); }} onJoin={openJoin} />
           : summary}
       </div>;
