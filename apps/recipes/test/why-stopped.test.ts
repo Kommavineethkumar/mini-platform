@@ -16,6 +16,7 @@ describe("why a run stopped", () => {
     expect(says(TIDY, { ...GONE, routine: false })?.say).toBe("The folder Invoices is not there, so nothing was tidied.");
     expect(says(FILE, { code: "not_found", message: "x", values: { file: `\${workspace}/Sub/x.md` } })?.say).toBe("The file Sub/x.md is not there any more, so nothing was copied.");
     expect(says(NOTE, { code: "not_found", message: "No note with id n_1", values: { note: "n_1" } })?.say).toBe("The note it uses is not there any more, so nothing was copied.");
+    expect(says(NOTE, { code: "conflict", message: "x", detail: { name: "Error", detail: { reason: "in_trash" } }, values: { note: "n_1" } })?.say).toBe("The note it uses is in Trash, so nothing was copied.");
     expect(says(NOTE, { code: "not_found", message: "x", detail: { name: "Error", detail: { reason: "in_trash" } }, values: { note: "n_1" } })?.say).toBe("The note it uses is in Trash, so nothing was copied.");
   });
 

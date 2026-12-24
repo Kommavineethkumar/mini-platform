@@ -1,7 +1,8 @@
 //! Tasks a team deleted, kept so they can be brought back (`tasks::deleted`; migration `deleted_tasks`).
 //!
-//! `body` holds the rows a delete takes with it, as they were: the task, its comments with their replies and reactions, and
-//! its links. Rows are copied whole by column name, so a column added to those tables later is kept without a change here.
+//! `body` holds the rows a delete takes with it, as they were: the task, its comments with their replies and reactions, its
+//! links, and whether its work order was paused. Rows are copied whole by column name, so a column added to those tables later
+//! is kept without a change here.
 
 use super::{db_err, SqliteTx};
 use mini_contract::{MiniError, MiniResult};
@@ -54,6 +55,7 @@ pub enum Kept {
     Comment,
     Reply,
     Reaction,
+    Pause,
 }
 
 impl Kept {
@@ -63,6 +65,7 @@ impl Kept {
             Kept::Comment => "task_comments",
             Kept::Reply => "task_comment_threads",
             Kept::Reaction => "task_reactions",
+            Kept::Pause => "p56_dispatch_pauses",
         }
     }
 }
@@ -101,6 +104,7 @@ impl SqliteTx<'_> {
             "reactions": self.rows_whole(&format!("SELECT * FROM task_reactions WHERE {in_task}"), id)?,
             "needs": self.rows_whole("SELECT * FROM task_dependencies WHERE task_id = ?1 ORDER BY created_at", id)?,
             "blocks": self.rows_whole("SELECT * FROM task_dependencies WHERE depends_on_task_id = ?1 ORDER BY created_at", id)?,
+            "pause": self.rows_whole("SELECT * FROM p56_dispatch_pauses WHERE task_id = ?1", id)?,
             "children": self.rows_whole("SELECT id FROM tasks WHERE parent_task_id = ?1 ORDER BY created_at, id", id)?,
         }))
     }

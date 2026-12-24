@@ -63,15 +63,15 @@ export function WatchLog({ watch, first, ctx = live }: { watch: Watch; /** No li
       {menu?.step === "menu" && (
         <Popover x={menu.x} y={menu.y} width={280} label={now ? "This log" : "Where the log goes"} onClose={close}>
           {now && !again && <>
-            <MenuItem check={now.log.when === "changes"} onClick={() => when("changes")}>Only when it changes</MenuItem>
-            <MenuItem check={now.log.when === "every"} onClick={() => when("every")}>At every check</MenuItem>
+            <MenuItem icon="eye" check={now.log.when === "changes"} onClick={() => when("changes")}>Only when it changes</MenuItem>
+            <MenuItem icon="clock" check={now.log.when === "every"} onClick={() => when("every")}>At every check</MenuItem>
             <MenuSep />
           </>}
           <MenuItem icon="grid" onClick={() => keep({ kind: "table", new: true })} sub={now ? undefined : `${logName(watch)}.csv`}>{now ? "Go on in a new table" : "New table"}</MenuItem>
           <MenuItem icon="note" onClick={() => keep({ kind: "note", new: true })} sub={now ? undefined : logName(watch)}>{now ? "Go on in a new note" : "New note"}</MenuItem>
           <MenuItem icon="folder" onClick={() => setMenu({ ...menu, step: "tables" })}>A table you have…</MenuItem>
           <MenuItem icon="search" onClick={() => setMenu({ ...menu, step: "notes" })}>A note you have…</MenuItem>
-          {now && <><MenuSep /><MenuItem icon="x" onClick={() => void run(() => stopLog(ctx, watch))}>Stop the log</MenuItem></>}
+          {now && <><MenuSep /><MenuItem icon="stop" onClick={() => void run(() => stopLog(ctx, watch))}>Stop the log</MenuItem></>}
         </Popover>
       )}
       {menu && menu.step !== "menu" && (

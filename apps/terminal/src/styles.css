@@ -569,7 +569,7 @@ b, strong { font-weight: var(--fw-semibold); }
 }
 /* A narrow pane: a tab is named by its folder alone, so the next one shows its name too, and find keeps its room for the words. */
 /* Where the tabs do not fit there they first get narrower, so the open one keeps its mark, the start of its name and its close button. */
-@media (max-width: 720px) { .term .tabs .tab:not(:only-child) { flex: 0 1 auto; min-width: calc(var(--sp-12) * 2); } }
+@media (max-width: 720px) { .term .tabs .tab-cell { flex: 0 1 auto; min-width: calc(var(--sp-12) * 2); } .term .tabs .tab-cell:has(> .tab[aria-selected="true"]) { min-width: calc(var(--sp-12) * 3); } .term .tabs .tab { flex: 1 1 auto; min-width: 0; } }
 @media (max-width: 480px) { .term .tab .tshell, .term .findbar .findn:empty { display: none; } }
 @media (max-width: 720px) { .term .viewswitch button { padding-inline: var(--sp-2); } }
 /* Small touches: the person's bubble points at them, working text shimmers, and keys in the hint look like keys. */

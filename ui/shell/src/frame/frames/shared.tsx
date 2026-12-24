@@ -9,8 +9,10 @@ import { now } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { focused, layout } from "../../state/store";
 import { hostedBands, wireToolbar } from "../../state/toolbar";
+import { asks } from "../sidebar/appButton";
+import { PHASE_WORDS, RunMark } from "../sidebar/RunMark";
 import { closeEntry, useNewActionOf } from "./actions";
-import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, type ChromeApp, type ChromeList } from "./model";
+import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowRun, type ChromeApp, type ChromeList } from "./model";
 import type { PaneHeadProps } from "./registry";
 import { useOptimisticCurrent } from "./useCurrent";
 
@@ -32,12 +34,19 @@ export const paneKind = (appId: string | null | undefined): "browser" | "agent" 
 
 /** A row's second line, with when it takes place kept true by the sidebar's clock (state/rowTime.ts). */
 export const entrySub = (e: SbEntry): string => rowSubtitle(e, now);
-export const entryHint = (e: SbEntry): string => [e.title, entrySub(e)].filter(Boolean).join(", ");
+export const entryHint = (e: SbEntry): string => { const run = rowRun(e); return [e.title, entrySub(e), run && PHASE_WORDS[run]].filter(Boolean).join(", "); };
+
+/** A row's run in every frame: the raised hand or the warning sign of the sidebar's rows, in the row's own ink. The frame's own mark says that one is going. */
+export function RowRun({ e }: { e: SbEntry }) {
+  const run = rowRun(e);
+  if (!run) return null;
+  return <span class="frame-run">{run !== "working" && <RunMark phase={run} />}<span class="sr-only">, {PHASE_WORDS[run]}</span></span>;
+}
 
 export function appStatusLabel(entry: ChromeApp, needs: boolean, openMode: "all" | "other" | "none" = "all"): string {
   const { app, open, current, working } = entry;
   const openText = openMode === "all" ? open : openMode === "other" ? open && !current : false;
-  return `${app.manifest.name}${openText ? ", open" : ""}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  return `${app.manifest.name}${openText ? ", open" : ""}${working ? ", working" : needs ? (asks(app.id) ? ", needs you" : ", needs attention") : ""}`;
 }
 
 /** Shared sidebar lists, optimistic current selection, per-app "+" map, enabled apps, and user/context labels. */
