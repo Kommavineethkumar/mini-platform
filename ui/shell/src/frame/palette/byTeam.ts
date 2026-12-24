@@ -2,11 +2,13 @@
 // last week"), then the items as any team row is, so that Return, Discuss and Copy link work as they do there. Each says who did
 // what, and when. Nothing found is one plain line that offers more. The phrase and what fits it: state/byTeam.ts.
 import { ago } from "@mini/kit";
-import { findByTeam, mayMiss, widerTeam, type ByTeam, type TeamWho } from "../../state/byTeam";
+import { findByTeam, inWhatWasSaid, mayMiss, widerTeam, type ByTeam, type TeamWho } from "../../state/byTeam";
 import { namesOf } from "../../state/homeTeam";
 import type { PaletteItem } from "../../state/rank";
 import { agoWords } from "../../state/teamActivityLogic";
 import { TEAM_DECISION, TEAM_ROW, type TeamEvent, type TeamIndex, type TeamRowData } from "../../state/teamFind";
+import { launchOf } from "../picker/rows";
+import type { TypedData } from "../picker/typedRows";
 import type { PaletteGroup } from "./bar";
 import { atSaid } from "./byTime";
 
@@ -22,7 +24,7 @@ export const byTeamOf = (it: PaletteItem | undefined): ByTeamRow | null => (it?.
 export const byTeamVerb = (d: ByTeamRow): string => (d.byTeam === "more" ? "show them" : d.byTeam === "none" && d.typed ? "show everything" : "do nothing");
 
 const whoSaid = (w: TeamWho): string => (w.who === "people" ? namesOf(w.names.map((name) => ({ name }))) : w.who === "me" ? "you" : w.who === "all" ? "everyone" : "the team");
-const DID: Record<Exclude<ByTeam["what"], "any">, string> = { shared: "shared", handed: "handed over", changed: "changed", decided: "decided" };
+const DID: Record<Exclude<ByTeam["what"], "any">, string> = { shared: "shared", handed: "handed over", changed: "changed", said: "said", decided: "decided" };
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** " about “budget” in Canvas last week". */
 const narrowed = (b: ByTeam, now: number): string => `${b.words ? ` about “${b.words}”` : ""}${b.app ? ` in ${b.app.name}` : ""}${b.span ? ` ${atSaid(b.span.said, now)}` : ""}`;
@@ -37,6 +39,7 @@ export function byTeamTitle(b: ByTeam, now: number): string {
 /** "Nothing shared by Priya last week". */
 function noneSaid(b: ByTeam, now: number): string {
   const who = whoSaid(b.by), by = b.by.who === "all" ? "" : ` by ${who}`, rest = narrowed(b, now);
+  if (b.what === "said") return `No discussion${b.by.who === "all" ? "" : ` last commented on by ${who}`}${rest}`;
   if (b.to) return `Nothing handed to ${whoSaid(b.to)}${b.by.who === "others" ? "" : by}${rest}`;
   return b.what === "any" ? `Nothing from ${who}${rest}` : `Nothing ${DID[b.what]}${by}${rest}`;
 }
@@ -63,20 +66,32 @@ function itemRow(e: TeamEvent, listed: boolean, me: string | undefined, now: num
 }
 
 const row = (id: string, title: string, icon: string, data: ByTeamRow, sub?: string): PaletteItem => ({ id: `${PREFIX}${id}`, kind: "view", title, ...(sub ? { sub } : {}), icon, data });
+/** The way on to the words inside the comments, which this window does not hold: the team's own search with the words filled in (picker/launch.ts). */
+function saidRow(b: ByTeam, search: PaletteItem | undefined): PaletteItem[] {
+  const words = inWhatWasSaid(b), launch = launchOf(search);
+  if (words === null || !launch) return [];
+  return [{ id: `${PREFIX}said`, kind: "typed", title: words ? `Look for “${words}” in everything the team said` : "Look through everything the team said", sub: "Searches the words of comments and decisions on your team’s Portal", icon: "search", data: { text: words, launch } satisfies TypedData }];
+}
+/** The row of the command that searches what the team said, while its app is on. */
+export const teamSearchRow = (rows: readonly PaletteItem[]): PaletteItem | undefined => rows.find((r) => { const l = launchOf(r); return l?.from === "app" && l.command.action === TEAM_SEARCH; });
+const TEAM_SEARCH = "platform.team.screen.v1";
+
 export type TeamRead = "looking" | "ready" | "failed";
-/** The rows for `b`. `read`: whether what the team did is here yet. `all`: past the first ones too. */
-export function byTeamItems(b: ByTeam, index: TeamIndex, read: TeamRead, me: string | undefined, now: number, all: boolean): PaletteItem[] {
-  const found = findByTeam(b, index, me);
+/** The rows for `b`. `read`: whether what the team did is here yet. `all`: past the first ones too. `search`: see `teamSearchRow`. */
+export function byTeamItems(b: ByTeam, index: TeamIndex, read: TeamRead, me: string | undefined, now: number, all: boolean, search?: PaletteItem): PaletteItem[] {
+  const found = findByTeam(b, index, me), inWords = saidRow(b, search);
   if (!found.length) {
     if (b.quiet) return [];
     if (read === "looking") return [row("looking", "Looking…", "users", { byTeam: "looking" })];
     if (read === "failed") return [row("none", "Mini cannot reach your team right now", "warn", { byTeam: "none", typed: null }, "Try again when you are connected")];
+    // The last comment of each discussion is all that is known here, so nothing among those is no answer yet.
+    if (b.what === "said" && inWords.length) return inWords;
     const wide = widerTeam(b), sub = [wide && `Show ${wide.says}`, mayMiss(b, index) && "Mini keeps the newest changes, so older ones may be gone"].filter(Boolean).join(". ");
-    return [row("none", noneSaid(b, now), wide ? "search" : "users", { byTeam: "none", typed: wide?.typed ?? null }, sub)];
+    return [row("none", noneSaid(b, now), wide ? "search" : "users", { byTeam: "none", typed: wide?.typed ?? null }, sub), ...inWords];
   }
   const shown = found.slice(0, all ? BYTEAM_MOST : BYTEAM_ROWS), left = Math.min(found.length, BYTEAM_MOST) - shown.length;
   const rows = shown.map((e) => itemRow(e, b.what === "decided", me, now));
-  return left > 0 ? [...rows, row("more", `Show ${left} more`, "more", { byTeam: "more" })] : rows;
+  return [...rows, ...(left > 0 ? [row("more", `Show ${left} more`, "more", { byTeam: "more" })] : []), ...inWords];
 }
 
 const LAST: ReadonlySet<string> = new Set(["agent", "web"]);
