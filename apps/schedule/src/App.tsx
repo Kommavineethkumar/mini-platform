@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
-import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
+import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
@@ -65,7 +65,8 @@ import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
-import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
+import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
+import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpDraft, followUpOf, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
 import { eventBack, eventText, onDay } from "./sendOut";
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
@@ -90,7 +91,7 @@ import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { bindNoter, type Noter } from "./aroundPress";
 import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
+import { aboutSaid, boardTaskOf, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -1109,6 +1110,9 @@ export function App() {
 
   /** Opens what an event was made from: the thing in its own app, else the page it was about. */
   const openOrigin = (o: Origin) => {
+    // An event that follows another: that one opens in place of this, without a new view.
+    const at = o.app === SELF ? readEventAt(o.back?.params) : null;
+    if (at) { setOpen(null); setEventAt({ ...at, restored: false }); return; }
     try {
       if (opensWith(o, apps) === "back" && o.back) mini.ui.openView({ app: o.app, view: o.back.view, params: o.back.params });
       else if (o.url) void mini.intents.send({ intent: "open.url", data: { url: o.url } });
@@ -1723,6 +1727,32 @@ export function App() {
     return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now) };
   };
 
+  /** What the event that is open leads to: a focus block for it, and once it is over the one that follows it (doing.ts). */
+  const doingFor = (s: Stored, at: Span, day: string): Doing => {
+    const t = Date.now(), mine = scope.kind === "personal" ? null : me, value = onDay(s.value, day), single = (s.value.repeat ?? "none") === "none", over = at.end <= t;
+    const task = boardTaskOf(value), ownTime = isOwnTime(value);
+    // Time of the person's own may be started early; getting ready for a meeting ends when it begins.
+    const block = blockFor(value, at, nextOn(ownTime ? stored.filter((x) => x.id !== s.id) : stored, mine, t), t);
+    const made = single && over ? followUpOf(stored, s.id, (x) => x.private || scope.kind === "personal" ? readOrigin(x.value.from) ?? undefined : originOf(x.id)) : undefined;
+    const start = async (): Promise<string> => {
+      const workspace = mini.context?.workspace, from = Date.now(), now = blockFor(value, at, nextOn(ownTime ? stored.filter((x) => x.id !== s.id) : stored, mine, from), from);
+      if (!workspace || now.minutes === null) return blockHint(now, from);
+      try {
+        const r = await mini.intents.send({ intent: "focus.start", data: focusData({ title: value.title, minutes: now.minutes, eventId: s.id, day, workspace, task }) });
+        return r.ok ? startedSaid(now, Date.now(), hour12) : notStarted(r);
+      } catch { return notStarted(null); }
+    };
+    return {
+      stands: over && !single ? "" : standsSaid(at, t),
+      next: !over || !single || !canCreate ? undefined
+        : made ? { said: "It goes on:", press: shortDay(made.value.start), run: () => openOrigin({ app: SELF, title: made.value.title, back: eventBack(made.id, dayKey(made.value.start)) }) }
+          : { press: "Plan a follow-up", run: (draft) => setOpen({ mode: "new", id: crypto.randomUUID(), copied: true,
+            draft: followUpDraft(draft, { id: s.id, from: s.value, day: at.start, now: t, me, visibility: privateRoom && (s.private || rs.readOnly) ? "me" : "everyone" }) }) },
+      // A block for a task of the Board has its own button there ("Fit my tasks", Labs).
+      focus: over || !apps?.some((a) => a.id === FOCUS_APP && a.enabled) ? undefined
+        : { hint: blockHint(block, t), off: block.minutes === null, offered: ownTime && at.start <= t && !(task && labs.fitTasks), start },
+    };
+  };
   /** The notes of one occurrence, from the event as it is stored. */
   const notesUse = (s: Stored, day: string): MeetingNotesUse | undefined => {
     const meeting = meetingId(s.id, s.private, s.value, day), source = s.private ? privateRoom : room;
@@ -2088,7 +2118,7 @@ export function App() {
           about={forTask(open.about)}
           onAskTimes={askTimes(open)}
           elsewhere={elsewhere}
-          said={open.sent?.said} apps={apps} onOpenOrigin={openOrigin}
+          said={open.sent?.said} sent={!!open.sent} apps={apps} onOpenOrigin={openOrigin}
           onClose={() => closeNew(open)}
         />
       )}
@@ -2137,6 +2167,7 @@ export function App() {
             ? <TaskBlockMore value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined)}
           elsewhere={elsewhere}
           apps={apps} onOpenOrigin={openOrigin}
+          doing={doingFor(editing, open.at, open.day)}
           onSend={(value) => void sendEvent(editing, value, open.day)}
           onClose={() => setOpen(null)}
         />

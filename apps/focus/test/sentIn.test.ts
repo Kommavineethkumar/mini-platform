@@ -1,7 +1,7 @@
 // What another app may send to Focus, read as untrusted, and where a block says it came from (sentIn.ts, worker.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { host } from "./labHost";
-import { blockOrigin, handoffKey, readBack, readDone, readOrigin, readSent, withDone, DONE_MAX } from "../src/sentIn";
+import { blockOrigin, FROM_MAX, packFrom, readFrom, handoffKey, readBack, readDone, readOrigin, readSent, withDone, DONE_MAX } from "../src/sentIn";
 
 const back = { view: "main", params: { noteId: "n_1" } };
 const origin = { app: "dev.mini.notes", title: "Launch plan", back };
@@ -103,5 +103,16 @@ describe("the worker", () => {
       host.store().set("focus.from", bad);
       expect(await status()).not.toHaveProperty("from");
     }
+  });
+});
+
+describe("where the last blocks came from", () => {
+  const origin = { app: "dev.mini.notes", title: "Launch plan", back: { view: "main", params: { noteId: "n_1" } } };
+  it("reads a list, the one an older Focus kept, and nothing that makes no sense", () => {
+    expect(readFrom({ startedAt: "a", origin })).toEqual([["a", origin]]);
+    expect(readFrom([{ startedAt: "a", origin }, { startedAt: 3, origin }, null, { startedAt: "b", origin: { app: 1 } }, { startedAt: "c", origin }])).toEqual([["a", origin], ["c", origin]]);
+    expect(readFrom(undefined)).toEqual([]);
+    expect(readFrom("x")).toEqual([]);
+    expect(packFrom(Array.from({ length: FROM_MAX + 5 }, (_, i) => [`${i}`, origin]))).toHaveLength(FROM_MAX);
   });
 });

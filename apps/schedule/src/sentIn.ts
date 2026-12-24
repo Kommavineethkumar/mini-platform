@@ -20,6 +20,8 @@ export interface Sent {
   when: When | null;
   /** It came as words (`share.text`): its title may be that of the whole note they stand in, and not of what happens then. */
   words: boolean;
+  /** A day and a time may be read from `text`: not from the notes of an event (`create.event`). */
+  reads: boolean;
   origin: Origin | null;
 }
 
@@ -60,7 +62,7 @@ export function readSent(params: unknown): Sent | null {
   const app = appId(params.from), back = readBack(data.back);
   const named = title || firstLine(text)?.words || hostOf(url) || "";
   return {
-    title, text, url, words, when: event ? whenOf(data.start, data.end) : null,
+    title, text, url, words, reads: !event, when: event ? whenOf(data.start, data.end) : null,
     origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}) } : null,
   };
 }
@@ -181,7 +183,9 @@ export interface SentDraft { draft: Draft; /** What was read from the words, or 
 
 /** The New event form for what was sent. `base` is the form a plain New event opens with: what was not said comes from it. */
 export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: WeekStart }): SentDraft {
-  const found = s.when ? null : findWhen(s.title ? `${s.title}\n${s.text}` : s.text, o.now, o.weekStart);
+  // The notes of an event another app named itself are about it, and may speak of other days: there only the name is read.
+  const read = s.reads ? s.text : "";
+  const found = s.when ? null : findWhen(s.title ? `${s.title}\n${read}` : read, o.now, o.weekStart);
   let title = s.title, notes = s.text;
   if (title) {
     if (s.words) title = saidThen(found) ?? title;

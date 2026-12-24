@@ -3,6 +3,7 @@
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Disclosure, Icon, IconButton, LinkButton, MenuItem, Popover, Select, Sheet, Spinner } from "@mini/kit";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { notStarted } from "./doing";
 import { LENGTHS } from "./fitTasks";
 import { shortLength } from "./lengths";
 import { BOARD_APP, boardTaskOf } from "./about";
@@ -233,14 +234,10 @@ export function TaskBlockMore({ value, tasks, focusHere, now }: { value: Schedul
     const workspace = mini.context?.workspace;
     if (starting || !workspace) return;
     setStarting(true); setSaid(null);
-    let words = "Mini did not confirm a focus block. Look in Focus before you try again.";
+    let words = notStarted(null);
     try {
       const r = await mini.intents.send({ intent: "focus.start", data: { title: value.title, minutes: focusMinutes(value, Date.now()), linkedTaskId: id, expectedWorkspace: workspace } });
-      if (r.ok) words = "Focus started.";
-      else if (r.status === "pending") words = "Focus is waiting for your answer in Requests.";
-      else if (r.status === "cancelled") words = "Focus was not started.";
-      else if (r.status === "none") words = "Focus is not installed here.";
-      else if (r.error?.code === "conflict") words = "A focus block is already running. End it first.";
+      words = r.ok ? "Focus started." : notStarted(r);
     } catch { /* the words above */ }
     if (!alive.current) return;
     setStarting(false); setSaid(words);
