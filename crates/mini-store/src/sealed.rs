@@ -394,7 +394,43 @@ impl Store {
 
     // ------------------------------------------------------------ history
 
+    /// The column that says which workspace a visit was in. It is not a migration: one would lock this profile to every older
+    /// Mini, which reads and writes the table by column name and so passes over a column it does not know. It is added the first
+    /// time a visit says its workspace, so a profile where none ever does stays as it was.
+    pub(crate) fn history_place_column(&self) -> MiniResult<()> {
+        if self.history_places.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let mut conn = self.conn();
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_err)?;
+        // Another process with this profile open may have been first.
+        if !has_history_places(&tx)? {
+            tx.execute_batch(
+                "ALTER TABLE history ADD COLUMN workspace TEXT;
+                 CREATE INDEX IF NOT EXISTS history_workspace ON history (workspace, visited_at) WHERE workspace IS NOT NULL;",
+            )
+            .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        self.history_places.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// What to select for a visit's workspace.
+    pub(crate) fn history_place_sql(&self) -> &'static str {
+        if self.history_places.load(Ordering::SeqCst) {
+            "workspace"
+        } else {
+            "NULL"
+        }
+    }
+
     pub fn history_insert(&self, e: &HistoryEntry) -> MiniResult<()> {
+        if e.workspace.is_some() {
+            self.history_place_column()?;
+        }
         let epoch = self.protection.write_epoch();
         let url = self
             .protection
@@ -404,20 +440,7 @@ impl Store {
             .seal("history", &hist_aad(&e.id, "title"), &e.title)?;
         let conn = self.conn();
         let _guard = self.protection.write_guard(epoch)?;
-        let mut st = conn
-            .prepare_cached("INSERT INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
-            .map_err(db_err)?;
-        st.execute(params![
-            e.id,
-            e.visited_at,
-            e.actor.kind,
-            e.actor.run,
-            e.actor.app,
-            url,
-            title,
-            e.actor.profile
-        ])
-        .map_err(db_err)?;
+        insert_history(&conn, "INSERT", e, &url, &title)?;
         self.protection.history_index().inserted(e);
         Ok(())
     }
@@ -462,7 +485,10 @@ impl Store {
         q: &HistoryQuery,
         before_row: Option<(i64, &str)>,
     ) -> MiniResult<Vec<HistoryEntry>> {
-        let mut sql = String::from("SELECT id, visited_at, actor_kind, run_id, app_id, url, title, profile FROM history WHERE 1 = 1");
+        let mut sql = format!(
+            "SELECT id, visited_at, actor_kind, run_id, app_id, url, title, profile, {} FROM history WHERE 1 = 1",
+            self.history_place_sql()
+        );
         let mut p: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         for (v, col) in [(&q.actor_kind, "actor_kind"), (&q.run, "run_id")] {
             if let Some(v) = v {
@@ -543,6 +569,7 @@ impl Store {
                 String,
                 String,
                 Option<String>,
+                Option<String>,
             )> = {
                 let conn = self.reader();
                 let mut st = conn.prepare_cached(&full).map_err(db_err)?;
@@ -557,6 +584,7 @@ impl Store {
                             r.get(5)?,
                             r.get(6)?,
                             r.get(7)?,
+                            r.get(8)?,
                         ))
                     })
                     .map_err(db_err)?;
@@ -566,7 +594,7 @@ impl Store {
             if let Some((id, at, ..)) = raw.last() {
                 cursor = Some((*at, id.clone()));
             }
-            for (id, at, kind, run, app, url, title, profile) in raw {
+            for (id, at, kind, run, app, url, title, profile, workspace) in raw {
                 let url = opener.open(&hist_aad(&id, "url"), &url)?;
                 let title = opener.open(&hist_aad(&id, "title"), &title)?;
                 // A token has no whitespace, so matching title and url separately equals matching "{title} {url}".
@@ -588,6 +616,7 @@ impl Store {
                         app,
                         profile,
                     },
+                    workspace,
                 });
                 if out.len() >= limit {
                     return Ok(out);
@@ -637,6 +666,57 @@ impl Store {
         self.history_delete_where("profile = ?1", Some(Box::new(profile.to_string())))
     }
 
+    /// Every visit that says it was made in `workspace`, from `since` on when it is given.
+    pub fn history_delete_workspace(&self, workspace: &str, since: Option<i64>) -> MiniResult<usize> {
+        if !self.history_places.load(Ordering::SeqCst) {
+            return Ok(0);
+        }
+        let deleted = self.delete_batched(
+            "history",
+            "workspace = ?1 AND visited_at >= ?2",
+            &[&workspace, &since.unwrap_or(i64::MIN)],
+        );
+        self.protection.history_index().invalidate();
+        deleted
+    }
+
+    /// Visits that do not say their workspace, by exactly what the Browser's own list of one workspace has for them: the time,
+    /// who, the profile and the address. A visit that differs in any of these may be another workspace's, and stays.
+    pub fn history_delete_unplaced(&self, visits: &[UnplacedVisit]) -> MiniResult<usize> {
+        let place = self.history_place_sql();
+        let sql = format!("SELECT id, url FROM history WHERE visited_at = ?1 AND actor_kind = ?2 AND profile IS ?3 AND {place} IS NULL");
+        let mut gone = Vec::new();
+        // All are found before the first one goes: with the key missing nothing is deleted.
+        for v in visits {
+            let rows: Vec<(String, String)> = {
+                let conn = self.reader();
+                let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
+                let rows = st
+                    .query_map(params![v.visited_at, v.kind, v.profile], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .map_err(db_err)?;
+                rows.collect::<Result<_, _>>().map_err(db_err)?
+            };
+            for (id, url) in rows {
+                if self.protection.open("history", &hist_aad(&id, "url"), &url)? == v.url {
+                    gone.push(id);
+                }
+            }
+        }
+        let mut n = 0;
+        for id in &gone {
+            n += self.history_delete_id(id)?;
+        }
+        Ok(n)
+    }
+
+    /// How many visits do not say their workspace, from `since` on when it is given.
+    pub fn history_count_unplaced(&self, since: Option<i64>) -> MiniResult<i64> {
+        let sql = format!("SELECT COUNT(*) FROM history WHERE visited_at >= ?1 AND {} IS NULL", self.history_place_sql());
+        self.reader()
+            .query_row(&sql, [since.unwrap_or(i64::MIN)], |r| r.get(0))
+            .map_err(db_err)
+    }
+
     pub fn history_delete_agent(&self) -> MiniResult<usize> {
         self.history_delete_where("actor_kind = 'agent'", None)
     }
@@ -653,6 +733,27 @@ impl Store {
         }
         Ok(n)
     }
+}
+
+pub(crate) fn has_history_places(conn: &Connection) -> MiniResult<bool> {
+    conn.query_row("SELECT 1 FROM pragma_table_info('history') WHERE name = 'workspace'", [], |_| Ok(()))
+        .optional()
+        .map(|r| r.is_some())
+        .map_err(db_err)
+}
+
+/// Write one visit with its sealed address and title. `verb` is `INSERT` or `INSERT OR IGNORE`. The workspace is named only when
+/// the visit says it: until one does, the table has no such column. Returns whether a row was added.
+pub(crate) fn insert_history(conn: &Connection, verb: &str, e: &HistoryEntry, url: &str, title: &str) -> MiniResult<bool> {
+    let (col, val) = if e.workspace.is_some() { (", workspace", ", ?9") } else { ("", "") };
+    let sql = format!("{verb} INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile{col}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8{val})");
+    let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
+    let a = &e.actor;
+    let mut p: Vec<&dyn rusqlite::ToSql> = vec![&e.id, &e.visited_at, &a.kind, &a.run, &a.app, &url, &title, &a.profile];
+    if e.workspace.is_some() {
+        p.push(&e.workspace);
+    }
+    Ok(st.execute(p.as_slice()).map_err(db_err)? > 0)
 }
 
 pub(crate) fn hist_aad(id: &str, column: &str) -> Aad {
@@ -682,6 +783,19 @@ pub struct HistoryEntry {
     pub title: String,
     pub visited_at: i64,
     pub actor: HistoryActor,
+    /// The id of the workspace the visit was made in, when the Browser said it (Labs: History by workspace). Plain, like the actor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+}
+
+/// A visit as the Browser's own list has it, to find the host's row for it ([`Store::history_delete_unplaced`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnplacedVisit {
+    pub url: String,
+    pub visited_at: i64,
+    /// `person` or `agent`.
+    pub kind: &'static str,
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]

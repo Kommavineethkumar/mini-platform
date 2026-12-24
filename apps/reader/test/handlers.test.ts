@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { answerProblems } from "@mini/sdk/testing";
+import manifest from "../manifest.json";
 import { makeHandlers, type SessionLike, type Ui } from "../src/handlers";
 import type { DocState } from "../src/session";
 import { buildOutline } from "../src/reading/queries";
@@ -21,6 +23,14 @@ function fake(model: ReadingModel | null, over: Partial<DocState> = {}) {
 describe("agent actions on a real PDF", async () => {
   const { model } = await fixtureModel("two-column-fixture.pdf");
   const structured = (await fixtureModel("structured-fixture.pdf")).model!;
+
+  it("answers what the manifest says, which other apps and Mini's agent read", async () => {
+    for (const f of [fake(model), fake(null)]) {
+      for (const [id, input] of [["reader.open.v1", { path: "papers/x.pdf" }], ["reader.info.v1", {}]] as const) {
+        expect(answerProblems(manifest.actions.find((a) => a.id === id)?.output, await f.h[id](input)), id).toEqual([]);
+      }
+    }
+  });
 
   it("reader.text.v1 returns the page text in reading order with metadata", async () => {
     const { h } = fake(model);

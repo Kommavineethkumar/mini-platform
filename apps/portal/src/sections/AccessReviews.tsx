@@ -1,9 +1,9 @@
 // Access reviews (PO7): an admin starts a review of who can reach the organisation or one workspace, records keep or
 // remove for each person with a reason, and closes it. Removals are carried out by the portal when the review closes.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, ErrorState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, ErrorState, LoadingRows, Note, Who, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { REVIEW_NOTE_MAX, canCloseReview, decisionError, reviewProgress, reviewScopeLabel, reviewScopes } from "../governance";
 import { ROLE_LABEL, type OrgRole } from "../perms";
@@ -184,7 +184,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
                     )}
                   </div>
                   {open && (
-                    <span style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none" }}>
+                    <span style={{ display: "inline-flex", gap: "var(--sp-2)", flex: "none" }}>
                       <Button size="sm" kind={i.decision === "keep" ? "primary" : undefined} onClick={() => beginDecision(i, "keep")} label={`Keep ${i.name || i.email}${i.decision === "keep" ? " (chosen)" : ""}`}>Keep</Button>
                       <Button size="sm" kind={i.decision === "remove" ? "danger" : undefined} onClick={() => beginDecision(i, "remove")} label={`Remove ${i.name || i.email}${i.decision === "remove" ? " (chosen)" : ""}`}>Remove</Button>
                     </span>

@@ -8,7 +8,7 @@
 
 use crate::state::HostState;
 use mini_contract::{now_ms, Actor, ErrorCode, Event, MiniError, MiniResult};
-use mini_store::{HistoryQuery, Store};
+use mini_store::{HistoryQuery, Store, UnplacedVisit};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -362,6 +362,42 @@ pub fn delete_history_profile(state: &HostState, profile: &str) -> MiniResult<us
         forget_run_names(state);
         let _ = state.store.checkpoint();
         Ok(n)
+    })
+}
+
+/// Delete one workspace's browsing history (Labs: History by workspace): the visits that say they were made there, the Browser's own
+/// list of that workspace, and the host's rows for exactly the visits in that list. `left` is how many visits in the range do not say
+/// their workspace and are still kept: nobody can tell whose they are, so the page says so instead of guessing.
+pub fn clear_history_workspace(state: &HostState, workspace: &str, since: Option<i64>) -> MiniResult<Value> {
+    off_worker(|| {
+        // Before anything goes: a Browser that is being updated answers "try again", and its list would otherwise stay.
+        ensure_browser_data_writable(state)?;
+        let ns = format!("app:{BROWSER_APP}:{workspace}");
+        let in_range = |e: &Value| since.is_none_or(|s| e["visitedAt"].as_i64().unwrap_or(0) >= s);
+        let own = state.store.kv_get(&ns, BROWSER_HISTORY_KEY)?;
+        let own: Vec<UnplacedVisit> = own
+            .as_ref()
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|e| in_range(e))
+            .filter_map(|e| {
+                Some(UnplacedVisit {
+                    url: e["url"].as_str()?.into(),
+                    visited_at: e["visitedAt"].as_i64()?,
+                    kind: if e["by"] == "agent" { "agent" } else { "person" },
+                    profile: e["profile"].as_str().map(String::from),
+                })
+            })
+            .collect();
+        let mut host = state.store.history_delete_unplaced(&own)?;
+        host += state.store.history_delete_workspace(workspace, since)?;
+        let app = rewrite_browser_list(state, &ns, in_range, || state.store.kv_get(&ns, BROWSER_HISTORY_KEY))?;
+        let left = state.store.history_count_unplaced(since)?;
+        forget_run_names(state);
+        let _ = state.store.checkpoint();
+        state.log(&Actor::User, None, "history.cleared", None, "Browsing history cleared", "ok", json!({ "host": host, "app": app, "agentOnly": false, "since": since }), None, None);
+        Ok(json!({ "cleared": host + app, "host": host, "browserApp": app, "left": left }))
     })
 }
 
@@ -771,6 +807,31 @@ mod tests {
         assert_eq!(left().len(), 1);
     }
 
+    /// The person's own export says where a page was visited; what an agent takes out does not, though it lists the page.
+    #[test]
+    fn an_export_for_an_agent_leaves_out_where_a_page_was_visited() {
+        let (_dir, state) = host();
+        let visit: mini_store::HistoryEntry = serde_json::from_value(json!({ "id": "v1", "url": "https://a.example/", "title": "A", "visitedAt": 1, "actor": { "kind": "person" }, "workspace": "ws_sentinel" })).unwrap();
+        state.store.history_insert(&visit).unwrap();
+        assert_eq!(crate::dataapi::build_export(&state, true).unwrap()["history"][0]["workspace"], "ws_sentinel");
+        let agents = crate::dataapi::build_export(&state, false).unwrap();
+        assert_eq!(agents["history"][0]["url"], "https://a.example/");
+        assert!(!agents["history"].to_string().contains("ws_sentinel"));
+    }
+
+    /// A Browser that is being updated: nothing goes, so the person can simply try again.
+    #[test]
+    fn clearing_one_workspace_waits_for_an_updating_browser() {
+        let (_dir, state) = host();
+        state.store.history_insert(&serde_json::from_value(json!({ "id": "v1", "url": "https://a.example/", "title": "A", "visitedAt": 1, "actor": { "kind": "person" }, "workspace": "ws_a" })).unwrap()).unwrap();
+        {
+            let _hold = crate::apps::migrate::Hold::new(&state, "dev.mini.browser");
+            assert!(super::clear_history_workspace(&state, "ws_a", None).is_err());
+            assert_eq!(state.store.history_count().unwrap(), 1);
+        }
+        assert_eq!(super::clear_history_workspace(&state, "ws_a", None).unwrap()["host"], 1);
+    }
+
     /// Clearing history rewrites the Browser's own list through compare-and-swap, keeps what does not match, counts what went,
     /// and tells the Browser in that workspace so it reads the list again rather than writing back its cached copy.
     #[test]
@@ -872,6 +933,7 @@ mod tests {
             title: id.into(),
             visited_at: 10,
             actor: mini_store::HistoryActor { kind: "agent".into(), run: Some(run.into()), app: None, profile: profile.map(String::from) },
+            workspace: None,
         };
         state.store.history_insert(&visit("v1", "run_p", Some("project-k"))).unwrap();
         state.store.history_insert(&visit("v2", "run_other", None)).unwrap();

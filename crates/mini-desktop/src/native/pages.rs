@@ -209,6 +209,10 @@ impl Native {
                 }
                 Ok(json!({}))
             }
+            NativeCmd::Front { id } => {
+                self.page_to_front(&id)?;
+                Ok(json!({}))
+            }
             NativeCmd::Back { id } => {
                 let view = &self.child(&id)?.view;
                 let navigated = view.can_go_back().map_err(to_mini)?;
@@ -329,6 +333,20 @@ impl Native {
         Ok(())
     }
 
+    /// Put a page above the other pages of its window. A lifted shell stays above them all.
+    fn page_to_front(&self, id: &str) -> MiniResult<()> {
+        let c = self.child(id)?;
+        #[cfg(target_os = "macos")]
+        crate::lift::page_to_front(c.container.view());
+        #[cfg(target_os = "linux")]
+        if let Some(w) = self.windows.get(&c.window) {
+            w.layer.overlay.reorder_overlay(&c.view.webview(), -1);
+        }
+        #[cfg(windows)]
+        crate::win::to_front(&c.view.controller());
+        Ok(())
+    }
+
     /// Direct IPC fast-path for `webview.bounds`: verifies that `view_instance` owns `id` in `win`, then places
     /// the native container and updates its bottom radius on the main thread with zero HTTP overhead.
     pub fn place_from_ipc(&mut self, win: &str, id: &str, view_instance: &str, bounds: Bounds, radius: Option<f64>) {
@@ -350,8 +368,9 @@ impl Native {
             let zoom = if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 };
             let fdx = from_x * zoom;
             let tdx = to_x * zoom;
-            for c in self.children.values() {
-                if c.window == win {
+            for (id, c) in &self.children {
+                // A live piece in the sidebar goes with the sidebar, not with the pages beside it.
+                if c.window == win && !piece::in_sidebar(&self.registry, id) {
                     c.container.animate_slide_x(fdx, tdx, duration_ms, hold);
                 }
             }

@@ -5,8 +5,9 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { bgOperation } from "../core/bg-tasks";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
-import { asSkillBody, asSkills, skillContext } from "../core/skills";
+import { tableInput } from "../core/tableAsks";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
+import { skillPorts } from "./skills";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
@@ -80,24 +81,14 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
       for (const c of chunks) yield c as ModelChunk;
     },
     listModels: async () => asModels(await bounded(ctx.cap("model", "models", {}))),
-    async listSkills(context) {
-      try {
-        return asSkills(await ctx.cap("actions.invoke", "skills", skillContext(context)));
-      } catch {
-        return [];
-      }
-    },
-    async listSkillsForResume(context) {
-      return asSkills(await ctx.cap("actions.invoke", "skillsForResume", skillContext(context)));
-    },
-    async readSkill(id, context) {
-      return asSkillBody(await ctx.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
-    },
+    ...skillPorts((op, args) => ctx.cap("actions.invoke", op, args), () => platform),
     // No askBudget: nobody is there to answer, so a headless run that reaches its budget stops.
     async listTools() {
       return asActions(await ctx.cap("actions.invoke", "list", { connect: true }));
     },
-    async invoke(action, input, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+    async invoke(action, given, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+      // Nobody asked in a run without a view: Tables is never told that somebody did.
+      const input = tableInput(action, given);
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
       // Labs (Stain): a stained call carries its stain, so the host asks (TRUST-HOST.md Part 2).
       // The retry key goes along, so a call sent twice (a resumed run) runs once.
