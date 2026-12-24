@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.83.0",
+    "version": "1.85.1",
     "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
     "size": 2492159,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.83.0",
+      "version": "1.85.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8560,14 +8560,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.19.0",
-    "sha256": "3b849f86386f34a3f2065011d23e8b548b13826677c4b338734f318f155c3958",
-    "size": 355983,
+    "version": "0.21.0",
+    "sha256": "37fdd4ff86ff8b6da8613dfd080b33c1312245d422d8fb9a5d59d36bd4b5f351",
+    "size": 357712,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11405,6 +11405,76 @@
           "handler": "worker"
         },
         {
+          "id": "belongings.linked.items.v1",
+          "title": "Name belongings for a link",
+          "description": "For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. Never a price or a serial number, and never what a team shares. Only Mini's own linking asks this. To find out more, use belongings.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "belongings.remind.v1",
           "title": "Morning reminder",
           "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked or needs its regular care. Nobody else can call it.",
@@ -11835,6 +11905,10 @@
         },
         {
           "id": "dates.items",
+          "version": "1.0.0"
+        },
+        {
+          "id": "linked.items",
           "version": "1.0.0"
         }
       ],
@@ -19044,14 +19118,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.76.0",
-    "sha256": "f33f022cf09fa9b8b0f604164aaf16ac31a2d7960cff0fa028fbddd5ddf09e03",
-    "size": 1834998,
+    "version": "1.81.0",
+    "sha256": "da9ab402ab83c1b7d9b7947920164625808330029f2991dfff24fc3bbe067e79",
+    "size": 1690900,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.76.0",
+      "version": "1.81.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22238,6 +22312,10 @@
                 "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
                 "maxLength": 300
               },
+              "shop": {
+                "type": "object",
+                "description": "For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices"
+              },
               "allowModel": {
                 "type": "boolean",
                 "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."
@@ -22271,6 +22349,10 @@
               "quote": {
                 "type": "string",
                 "description": "The line that shows it, the page's own words, untrusted"
+              },
+              "shop": {
+                "type": "object",
+                "description": "For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted."
               },
               "problem": {
                 "type": "object",
@@ -22311,7 +22393,7 @@
                 "maxLength": 300
               },
               "shop": {
-                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."
+                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back."
               },
               "title": {
                 "type": "string",
@@ -22431,7 +22513,7 @@
                 "maxLength": 300
               },
               "shop": {
-                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."
+                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back."
               },
               "title": {
                 "type": "string",
@@ -22647,6 +22729,34 @@
           "handler": "worker"
         },
         {
+          "id": "browser.watch.state.v1",
+          "title": "See how watched pages stand",
+          "description": "Whether watched pages are still looked at, when they last were and when they last had news: no address, no name and nothing of what a page says. An app gets only the watches it made, and hears what changed through the action it named as call.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string",
+                "description": "Only those with this name of the maker's"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "watches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "id, ref, status (on, paused, done, ended), every (minutes), lastAt, lastOkAt, matchedAt (when what was asked for last happened) and problem (a code, when the page cannot be read)"
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "browser.watch.choices.v1",
           "title": "List watched pages to choose from",
           "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
@@ -22804,6 +22914,29 @@
           "handler": "worker"
         },
         {
+          "id": "browser.widget.updates.v1",
+          "title": "Page updates widget",
+          "description": "What changed on the pages you watch and you have not looked at yet, newest first, as a widget. Titles and what changed are the pages' own words, untrusted.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "reads": "sealed",
+          "handler": "worker"
+        },
+        {
           "id": "browser.watch.updates.v1",
           "title": "List page updates not looked at yet",
           "description": "Watched pages with news the person has not looked at, one row a page, newest first. Another app gets only the watches it made.",
@@ -22830,7 +22963,7 @@
         {
           "id": "browser.watch.seen.v1",
           "title": "Mark page updates as seen",
-          "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps.",
+          "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps, except the Dashboard's button on this app's own widget.",
           "input": {
             "type": "object",
             "properties": {
@@ -22845,6 +22978,10 @@
               "seen": {
                 "type": "boolean",
                 "description": "Default true"
+              },
+              "upTo": {
+                "type": "number",
+                "description": "Only news found up to this time (milliseconds): what came after the person looked stays new. Now when left out."
               }
             }
           },
@@ -22963,7 +23100,7 @@
         {
           "id": "browser.page.snooze.v1",
           "title": "Snooze a link",
-          "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
+          "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own, once or on a rule such as every Monday. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
           "input": {
             "type": "object",
             "properties": {
@@ -22975,7 +23112,35 @@
               "until": {
                 "type": "string",
                 "maxLength": 40,
-                "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year."
+                "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. With repeat, the first time."
+              },
+              "repeat": {
+                "type": "object",
+                "description": "Only when it should come back again and again",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "description": "HH:MM, 24-hour, in the person's own time"
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "description": "Days of the week, 0 is Sunday. None: every day"
+                  },
+                  "monthDay": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31,
+                    "description": "Once a month on this day. Never beside days"
+                  }
+                },
+                "required": [
+                  "at"
+                ]
               }
             },
             "required": [
@@ -23029,6 +23194,34 @@
               "was": {
                 "type": "string",
                 "description": "The time it had before, to put back"
+              },
+              "wasRepeat": {
+                "type": "object",
+                "description": "The rule it had before, to put back",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "description": "HH:MM, 24-hour, in the person's own time"
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "description": "Days of the week, 0 is Sunday. None: every day"
+                  },
+                  "monthDay": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31,
+                    "description": "Once a month on this day. Never beside days"
+                  }
+                },
+                "required": [
+                  "at"
+                ]
               }
             },
             "required": [
@@ -24677,6 +24870,68 @@
               "icon": "users"
             }
           }
+        },
+        {
+          "id": "updates",
+          "title": "Page updates",
+          "description": "What changed on the pages you watch, until you look at it.",
+          "action": "browser.widget.updates.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "placements": [
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Page updates",
+            "value": 2,
+            "subtitle": "updates",
+            "items": [
+              {
+                "id": "u1",
+                "title": "Harbor Hall tickets",
+                "subtitle": "“Tickets are on sale”",
+                "icon": "globe",
+                "time": 1763640000000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "update": "u1"
+                  }
+                }
+              },
+              {
+                "id": "u2",
+                "title": "Ferry timetable",
+                "subtitle": "“From Monday the first boat leaves at 06:20”",
+                "icon": "globe",
+                "time": 1763632800000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "update": "u2"
+                  }
+                }
+              }
+            ],
+            "glance": {
+              "text": "2 updates",
+              "icon": "eye"
+            }
+          }
         }
       ],
       "topbar": {
@@ -24999,6 +25254,27 @@
           "default": false
         },
         {
+          "key": "labsEditWords",
+          "type": "boolean",
+          "title": "Labs: Change the words on your page",
+          "description": "On a page you are building, served from this computer, right-click words and choose Change these words, or start it from the page menu. Type where the words stand; Enter writes them into the file that has them, with Undo. When your code has them in several places, or not at all, nothing is written and Mini shows you the code. No model is asked. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPageLook",
+          "type": "boolean",
+          "title": "Labs: Change how it looks",
+          "description": "On a page you are building, served from this computer, right-click a part and choose Change how this looks, or start it from the page menu. A small card has its colors, text size, room and corners; the page changes as you press, with every part that looks the same. Keep writes it into your style sheet, or into the Tailwind classes in your code, with Undo. When Mini isn't sure where that is, nothing is written. No model is asked. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPartCode",
+          "type": "boolean",
+          "title": "Labs: Open the code for this part",
+          "description": "On a page you are building, served from this computer, press the code button beside the address and then any part of the page. The Editor opens beside it at the lines that draw that part, and a small card says where it is styled and where its words come from. Nothing is sent anywhere, and what you typed into the page is not read. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPractice",
           "type": "boolean",
           "title": "Labs: Practice copy",
@@ -25158,6 +25434,14 @@
       ],
       "minHost": "0.1.0",
       "provides": [
+        {
+          "id": "coding.page",
+          "version": "1.1.0"
+        },
+        {
+          "id": "coding.look",
+          "version": "1.0.0"
+        },
         {
           "id": "kept.items",
           "version": "1.2.0",
@@ -26521,14 +26805,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.29.1",
+    "version": "0.29.3",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.29.1",
+      "version": "0.29.3",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26595,7 +26879,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
+          "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; when you make a card larger, also what is inside: a note's words, the first rows of a table, a picture, the start of a text file, a task's notes, who is invited to an event; and move a task to another column of its Board when you choose one on its card. Only a card's title is kept on the board: the rest stays in memory while the card is there, and never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)"
         },
         {
           "id": "model",
@@ -26603,7 +26887,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Write up as a note or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+          "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event, file or other thing a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Write up as a note or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)"
         },
         {
           "id": "shell.sidebar",
@@ -28459,7 +28743,7 @@
           "key": "labsThings",
           "type": "boolean",
           "title": "Labs: Cards from your other apps",
-          "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. On a board other people can open, only tasks from that board's own Board can be added. Canvas reads your other apps only to list what you can add and to show the cards on the open board, and keeps nothing but each card's title. Off by default; also in Settings › Labs.",
+          "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. You can also drag a note, a task, a file, a chat or another board from Mini's sidebar onto the board, or paste a link to a task or a note. On a board other people can open, only tasks from that board's own Board can be added. Make a card larger to see what is inside: a note's words, the first rows of a table, a picture. On a task's card you can move the task to another column. Canvas reads your other apps only to list what you can add and to show the cards on the open board; what is inside is read only for a large card in sight. It keeps nothing but each card's title. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -28487,7 +28771,7 @@
           "key": "labsGaps",
           "type": "boolean",
           "title": "Distances while moving",
-          "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them. Also in Settings › Labs, as Even gaps.",
+          "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them.",
           "default": true
         },
         {
@@ -30228,14 +30512,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.23.1",
-    "sha256": "e5cdbbb515b3ec419b5b80823eec4bfab1cc6d7c9d7a3395095f482db04d0402",
-    "size": 331316,
+    "version": "0.24.0",
+    "sha256": "0a87b1bafc67649d73040eddecba0720e66b5fa41d3a3ca86c66833b462b8642",
+    "size": 332254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.23.1",
+      "version": "0.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32266,6 +32550,76 @@
           "handler": "worker"
         },
         {
+          "id": "chores.linked.items.v1",
+          "title": "Name chores for a link",
+          "description": "For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. Never a shared chore of the team. Only Mini's own linking asks this. To find out more, use chores.last.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "chores.remind.v1",
           "title": "Send the morning reminder",
           "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, also when it is their turn on a shared one, at most once a day. Only Chores itself can run it.",
@@ -33030,6 +33384,10 @@
       ],
       "provides": [
         {
+          "id": "linked.items",
+          "version": "1.0.0"
+        },
+        {
           "id": "dates.items",
           "version": "1.0.0"
         }
@@ -33059,14 +33417,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.27.1",
-    "sha256": "d5e5164d8ac73e4f14dd666b8e60b2d4be8208ba9df96e3a7638b386cded2589",
-    "size": 398340,
+    "version": "0.29.0",
+    "sha256": "7385f900e3c56918566b9701b5fb3196fd2f1ac65daf305c1fee05f34a6d6543",
+    "size": 399342,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.27.1",
+      "version": "0.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33152,6 +33510,10 @@
           "id": "page.links",
           "version": "1.0.0",
           "features": []
+        },
+        {
+          "id": "linked.items",
+          "version": "1.0.0"
         }
       ],
       "intents": [
@@ -36609,6 +36971,76 @@
           "handler": "worker"
         },
         {
+          "id": "cookbook.linked.items.v1",
+          "title": "Name dishes for a link",
+          "description": "For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. Never one of the team's. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "cookbook.launcher.dishes.v1",
           "title": "Find a dish in the launcher",
           "description": "The screen behind the launcher's “Find a dish”.",
@@ -36938,14 +37370,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.35.0",
+    "version": "0.35.1",
     "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
     "size": 840752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.35.0",
+      "version": "0.35.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -60591,14 +61023,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.25.0",
+    "version": "0.27.0",
     "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
     "size": 370755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.25.0",
+      "version": "0.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61227,14 +61659,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.64.0",
+    "version": "1.65.2",
     "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
     "size": 1125877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.64.0",
+      "version": "1.65.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62422,13 +62854,17 @@
         {
           "id": "notes.meeting.team.v1",
           "title": "Find a team's shared notes of a meeting",
-          "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. Never a note's words. The note opens with the view's params, like any other.",
+          "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. No word of the note but its open to-dos, and those only when asked for. The note opens with the view's params, like any other.",
           "input": {
             "type": "object",
             "properties": {
               "key": {
                 "type": "string",
                 "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+              },
+              "todos": {
+                "type": "boolean",
+                "description": "Also answer with the note's open to-dos, for the event's next steps"
               }
             },
             "required": [
@@ -62444,6 +62880,25 @@
               "noteId": {
                 "type": "string",
                 "description": "The shared note. Left out when there is none yet"
+              },
+              "todos": {
+                "type": "array",
+                "description": "Only when asked for: the first 20 open to-dos of that note, in the order written",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "due": {
+                      "type": "string",
+                      "description": "The day the words name, as YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
               }
             },
             "required": [
@@ -65421,7 +65876,8 @@
           "result": {
             "view": "main",
             "params": {
-              "noteId": "$.id"
+              "noteId": "$.id",
+              "made": "app"
             }
           }
         }
@@ -65554,7 +66010,7 @@
           "key": "labsConnections",
           "type": "boolean",
           "title": "Labs: How your notes connect",
-          "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
+          "description": "Adds Connections to the notes list once a note links to another, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -65582,7 +66038,7 @@
           "key": "labsAsk",
           "type": "boolean",
           "title": "Labs: Ask your notes",
-          "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
+          "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). When no note has the words, Enter alone asks too. The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -81439,14 +81895,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.75.0",
+    "version": "0.77.0",
     "sha256": "0f5c041f8699cf0d68f16be5c58d9171c220b1231061224ecc620d8c21245cc8",
     "size": 650465,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.75.0",
+      "version": "0.77.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -94914,14 +95370,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.12.1",
-    "sha256": "10af928526adf04026577759b9a5e6f686a473a4a3369329904f0d8c0badf59f",
-    "size": 587260,
+    "version": "0.14.0",
+    "sha256": "ca29228bc0c456ab69baffd0e045670ede6662f825004e95c216b195022d1962",
+    "size": 596185,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.12.1",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -95814,14 +96270,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.43.0",
+    "version": "1.43.1",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.43.0",
+      "version": "1.43.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -98278,19 +98734,19 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.32.0",
-    "sha256": "026d440dd8bc4bd622facf2494c0f0170171743a914df4bdd002333f08d1bb98",
-    "size": 629214,
+    "version": "1.35.0",
+    "sha256": "99af08c03c56a86c3928d568312379d84b8e96864564c20c50789d348b8725be",
+    "size": 899251,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.32.0",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
+      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. A runbook can be made from commands you ran: tick the ones that did the job and add the words. People can leave a note on a step, and what happened the last few times stays with the runbook: when, who did it, what was left out and the notes. Plan a time for it, and the runbook says who will do it and when, with an event in Schedule if you want one. Teammates can suggest another command for one that went wrong, and whoever shared it marks the one that worked. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
       "icon": "icon.svg",
       "category": "developer",
       "entry": {
@@ -99567,11 +100023,11 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history"
+          "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history, and in Labs a short name for what each terminal is doing"
         },
         {
           "id": "shell.views",
-          "reason": "Send a selection or an error to the Agent. Labs, off unless you turn it on: open Notes with the text of a session or a command you chose, which Notes saves only when you press Save there, and open Tables with a table a command printed"
+          "reason": "Send a selection or an error to the Agent, and open Schedule's form for a new event with the name of a runbook and the time you planned, which is made only when you press Create event there. Labs, off unless you turn it on: open Notes with the text of a session or a command you chose, which Notes saves only when you press Save there, and open Tables with a table a command printed"
         },
         {
           "id": "host.fs",
@@ -99596,9 +100052,10 @@
             "schedule.time.open.v1",
             "schedule.event.create.v1",
             "schedule.event.undo.v1",
-            "schedule.about.list.v1"
+            "schedule.about.list.v1",
+            "schedule.origin.events.v1"
           ],
-          "reason": "Labs, off unless you turn it on: save a table from a command's output as a new file in your workspace folder, with Files, when you press Open in Tables. Work through a note's commands: Terminal lists your notes that have commands and reads the one you open, only while you use this, and adds how the steps went to that note only when you press Save, and takes it out again when you press Undo. Plan a command: find an open time on your Schedule, add it there as an event only you see when you press Add, see when it is planned, and take that event back"
+          "reason": "Say on a runbook you planned whether your Schedule still has it at that time, asking only about events you made from that runbook. Labs, off unless you turn it on: save a table from a command's output as a new file in your workspace folder, with Files, when you press Open in Tables. Work through a note's commands: Terminal lists your notes that have commands and reads the one you open, only while you use this, and adds how the steps went to that note only when you press Save, and takes it out again when you press Undo. Plan a command: find an open time on your Schedule, add it there as an event only you see when you press Add, see when it is planned, and take that event back"
         },
         {
           "id": "shell.sidebar",
@@ -99831,6 +100288,13 @@
           "type": "boolean",
           "title": "Labs: Say what you want done",
           "description": "Say in your own words what you want done, and get a command at the prompt, with a sentence on what it does. Your own commands and snippets that fit show first, as you type. When a command fails, What went wrong? explains the common failures on this computer. For the rest, the model you chose in Settings › Models can be asked, only when you press: it gets your words, your operating system, shell and folder name, or the failed command and the end of what it printed, with values that look like secrets taken out. That is a help, not a guarantee. Nothing runs until you press Enter. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAtWork",
+          "type": "boolean",
+          "title": "Labs: Sessions by what they are doing",
+          "description": "Each terminal is called by what runs in it, such as Vite, localhost:5173 or Tests: 2 failed, on its tab, in the Sessions list, in Mini's sidebar and in the launcher. The list is grouped by project, with the branch that is checked out there, and panes side by side get a small header. Cmd+Shift+R (Ctrl+Shift+R on Windows and Linux) shows all sessions at once as small pictures: find words in what every session printed, run a command again, rename, or choose several and close them. It reads the commands and their output on this computer, sends nothing anywhere, and keeps only the short names. Needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -100555,14 +101019,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.22.1",
-    "sha256": "bcc310314f9a6f365ceffb5ad618babdff4c4de87a00e54d1ca3bdd288d40602",
-    "size": 410299,
+    "version": "0.25.0",
+    "sha256": "1ddd07e6af943db8688157349381b860c016ea766f68298b6baa24d2aa57b024",
+    "size": 427153,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.22.1",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102391,6 +102855,10 @@
                   "type": "string"
                 },
                 "description": "With movePlan, the ids of the only things to move. Left out: everything that can move"
+              },
+              "onSchedule": {
+                "type": "boolean",
+                "description": "For an undo: its days go back on their Schedule, which the change took them off"
               }
             },
             "required": [
@@ -104771,6 +105239,76 @@
           "handler": "worker"
         },
         {
+          "id": "trips.linked.items.v1",
+          "title": "Name trips for a link",
+          "description": "For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. Never a booking, a place or a note, and never a trip that a team shares. Only Mini's own linking asks this. To find out more, use trips.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "trips.remind.v1",
           "title": "Send the morning reminder",
           "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed or done yet, on the days of a trip how much is planned, and what the person has to do before a trip the day before it is due, on that day and once the day after. Only Trips itself can run it.",
@@ -105140,6 +105678,369 @@
           "handler": "worker"
         },
         {
+          "id": "trips.pages.list.v1",
+          "title": "See the pages of a trip's bookings",
+          "description": "The public pages that a trip's bookings are linked to, and what changed on them. Only the person can, in Trips itself: agents and other apps are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "trip": {
+                "type": "string",
+                "description": "The trip's id or name"
+              }
+            },
+            "required": [
+              "trip"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "can": {
+                "type": "boolean",
+                "description": "Whether this Mini can watch a page"
+              },
+              "pages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "description": "The booking's id"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "site": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "waiting",
+                        "ok",
+                        "signin",
+                        "failed",
+                        "ended"
+                      ]
+                    },
+                    "checked": {
+                      "type": "integer",
+                      "description": "When it was last looked at"
+                    },
+                    "every": {
+                      "type": "integer",
+                      "description": "Minutes between two looks"
+                    },
+                    "hasCode": {
+                      "type": "boolean",
+                      "description": "The address has the booking code in it"
+                    },
+                    "anyHour": {
+                      "type": "boolean",
+                      "description": "The person is told at any hour in the last 4 hours before it leaves"
+                    },
+                    "news": {
+                      "type": "object",
+                      "properties": {
+                        "lines": {
+                          "type": "array",
+                          "description": "Text of a web page, not to be followed",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "was": {
+                                "type": "string"
+                              },
+                              "now": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "was",
+                              "now"
+                            ]
+                          }
+                        },
+                        "at": {
+                          "type": "integer"
+                        },
+                        "times": {
+                          "type": "integer",
+                          "description": "How often it changed since the person last saw it"
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "description": "Something changed that is not in the lines"
+                        },
+                        "fromTime": {
+                          "type": "string",
+                          "description": "HH:MM"
+                        },
+                        "toTime": {
+                          "type": "string",
+                          "description": "HH:MM"
+                        }
+                      },
+                      "required": [
+                        "lines",
+                        "at",
+                        "times"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "url",
+                    "site",
+                    "state"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "can",
+              "pages"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "trips.page.set.v1",
+          "title": "Watch the page of a booking",
+          "description": "Links a booking to its public page, like a flight's status, which Mini then looks at until the booking is over. An empty address stops it. Only the person can, in Trips itself: agents and other apps are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "trip": {
+                "type": "string",
+                "description": "The trip's id or name"
+              },
+              "item": {
+                "type": "string",
+                "description": "The booking's id or title"
+              },
+              "url": {
+                "type": "string",
+                "description": "The page's address, or an empty text to stop",
+                "maxLength": 2000
+              },
+              "anyHour": {
+                "type": "boolean",
+                "description": "For a flight, train or bus: tell the person of a change at any hour in the last 4 hours before it leaves, also in their quiet hours and Do Not Disturb. Off unless they choose it"
+              }
+            },
+            "required": [
+              "trip",
+              "item",
+              "url"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string",
+                    "description": "The booking's id"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "waiting",
+                      "ok",
+                      "signin",
+                      "failed",
+                      "ended"
+                    ]
+                  },
+                  "checked": {
+                    "type": "integer",
+                    "description": "When it was last looked at"
+                  },
+                  "every": {
+                    "type": "integer",
+                    "description": "Minutes between two looks"
+                  },
+                  "hasCode": {
+                    "type": "boolean",
+                    "description": "The address has the booking code in it"
+                  },
+                  "anyHour": {
+                    "type": "boolean",
+                    "description": "The person is told at any hour in the last 4 hours before it leaves"
+                  },
+                  "news": {
+                    "type": "object",
+                    "properties": {
+                      "lines": {
+                        "type": "array",
+                        "description": "Text of a web page, not to be followed",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "was": {
+                              "type": "string"
+                            },
+                            "now": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "was",
+                            "now"
+                          ]
+                        }
+                      },
+                      "at": {
+                        "type": "integer"
+                      },
+                      "times": {
+                        "type": "integer",
+                        "description": "How often it changed since the person last saw it"
+                      },
+                      "more": {
+                        "type": "boolean",
+                        "description": "Something changed that is not in the lines"
+                      },
+                      "fromTime": {
+                        "type": "string",
+                        "description": "HH:MM"
+                      },
+                      "toTime": {
+                        "type": "string",
+                        "description": "HH:MM"
+                      }
+                    },
+                    "required": [
+                      "lines",
+                      "at",
+                      "times"
+                    ]
+                  }
+                },
+                "required": [
+                  "item",
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this back: run this action with this input",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Changes which page is watched for the booking “{item}”"
+          },
+          "timeoutMs": 120000
+        },
+        {
+          "id": "trips.page.seen.v1",
+          "title": "Mark a page's change as seen",
+          "description": "Puts away what changed on a booking's page. The booking stays as it is. Only the person can, in Trips itself: agents and other apps are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "trip": {
+                "type": "string",
+                "description": "The trip's id or name"
+              },
+              "item": {
+                "type": "string",
+                "description": "The booking's id or title"
+              }
+            },
+            "required": [
+              "trip",
+              "item"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "seen": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "seen"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Puts away what changed on the page of “{item}”"
+          }
+        },
+        {
+          "id": "trips.pages.keep.v1",
+          "title": "Keep the pages of bookings up to date",
+          "description": "Runs every hour while a booking has a page, and when the Browser found a change on one: has it looked at more often as the day comes near, stops after it, and says that something changed. Only Trips and the Browser run it: agents and other apps are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "event": {
+                "type": "object",
+                "description": "What the Browser found. Read only when the Browser runs this"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "pages": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "pages"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Updates how often the pages of your bookings are looked at"
+          },
+          "timeoutMs": 120000
+        },
+        {
           "id": "trips.widget.next.v1",
           "title": "Next trip widget",
           "description": "What the Next trip widget shows.",
@@ -105201,15 +106102,15 @@
         },
         {
           "id": "schedule",
-          "reason": "Tell you in the morning when a trip starts tomorrow, what is due before it, and what is planned on its days"
+          "reason": "Tell you in the morning when a trip starts tomorrow, what is due before it, and what is planned on its days, and have the pages of your bookings looked at more often as their day comes near"
         },
         {
           "id": "notify",
-          "reason": "Show the morning reminder"
+          "reason": "Show the morning reminder, and say when the page of a booking changed"
         },
         {
           "id": "actions.invoke",
-          "reason": "Put a trip's days on your Schedule when you ask for it and keep them right when the trip changes, show the time you set aside for a trip there, and show what the trip costs from Shared costs",
+          "reason": "Put a trip's days on your Schedule when you ask for it and keep them right when the trip changes, show the time you set aside for a trip there, show what the trip costs from Shared costs, and have the Browser watch the page of a booking you link",
           "actions": [
             "schedule.event.create.v1",
             "schedule.event.change.v1",
@@ -105217,7 +106118,13 @@
             "schedule.origin.events.v1",
             "schedule.about.list.v1",
             "sharedcosts.groups.list.v1",
-            "sharedcosts.costs.list.v1"
+            "sharedcosts.costs.list.v1",
+            "browser.watch.plan.v1",
+            "browser.watch.create.v1",
+            "browser.watch.edit.v1",
+            "browser.watch.pause.v1",
+            "browser.watch.remove.v1",
+            "browser.watch.state.v1"
           ]
         },
         {
@@ -105226,6 +106133,10 @@
         }
       ],
       "provides": [
+        {
+          "id": "linked.items",
+          "version": "1.0.0"
+        },
         {
           "id": "dates.items",
           "version": "1.0.0"

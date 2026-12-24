@@ -11,7 +11,7 @@
 // Nothing here acts on its own: every change is a press, and the Agent is only handed a brief as a draft or, on "Draft
 // minutes with the Agent", asked in read mode for lines that wait here to be kept, edited or dropped.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, Portal, useOverlayHold } from "@mini/kit";
+import { Icon, Portal, useOverlayHold, useExit } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
@@ -107,6 +107,7 @@ function CueSheetPanel() {
   const s = cueSheet.value;
   const roomName = cueRoom.value?.name ?? "";
   const wrap = useRef<HTMLDivElement>(null);
+  useExit(wrap);
   const opener = useRef<{ button: HTMLElement; room: Room }>();
   const [style, setStyle] = useState<Record<string, string>>(anchorStyle);
   useLayoutEffect(() => {
