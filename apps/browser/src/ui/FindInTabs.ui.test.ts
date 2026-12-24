@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { openMenuGroup } from "../test-support/moreMenu";
 import type { Tab } from "../core/types";
 
 const findIn = vi.hoisted(() => vi.fn(async (_id: string, text: string) => ({ found: !!text, count: text ? 5 : 0 })));
@@ -171,6 +172,7 @@ it("is in the More menu, and in the web preview says plainly that other sites' p
   await act(() => { must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); });
   const item = (name: string) => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith(name)));
   await act(() => { item("More…").click(); });
+  await openMenuGroup("All your tabs");
   await act(() => { item("Find in all tabs…").click(); });
   await type(field(), "deposit");
   expect(must(dialog()).textContent).toContain("This web preview can't read other sites' pages, so 3 tabs were not searched.");

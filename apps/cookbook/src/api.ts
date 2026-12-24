@@ -27,6 +27,8 @@ export interface ShopList {
   tick: (id: string, ticked: boolean) => Promise<string>;
   change: (id: string, to: { name?: string; amount?: string; group?: GroupId }) => Promise<Done>;
   remove: (what: { ids: string[] } | { ticked: true } | { everything: true }) => Promise<Done>;
+  /** On a shared list: says that the person gets these things, or no longer does. */
+  get?: (ids: readonly string[], on: boolean) => Promise<Done>;
 }
 
 /** Seven days the page can draw and change: the person's own, or those of the team in front. */

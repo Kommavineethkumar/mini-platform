@@ -10,3 +10,5 @@
 
 /* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
 @media (forced-colors: active) { .canvas-app .card-edit { border: 1px solid CanvasText; } }
+/* While a card's fields are open, the bars about the card's shape step out of their way: on a phone they lay half under the fields. */
+.canvas-app .stage:has(> .card-edit) > :is(.colour-bar, .canvas-droplet, .sel-float) { display: none; }
