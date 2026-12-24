@@ -4,6 +4,7 @@
 import { clickScript, readScript, typeScript } from "./core/scripts";
 import { scanAll, untrustedEnvelope } from "./core/injection";
 import { hostOf, normalizeWebUrl } from "./core/url";
+import { changeWords, pageChanges } from "./core/pageDiff";
 import { pageName, watchIdOf } from "./core/watchPage";
 import type { Tab } from "./core/types";
 import { MiniApiError } from "@mini/sdk";
@@ -110,7 +111,16 @@ async function comparePageAction(input: { watchId?: string; url?: string; tabId?
     replacement: { present: true, value: { url: page.url, title: page.title, text: page.text, revision: uid("watch") } },
   });
   if (!result.swapped) throw new MiniApiError("conflict", "Another check updated this watch; try again.");
-  return { ...page, baseline, changed, said: `${pageName(page.url)} ${changed ? "changed since the last check" : baseline ? "was saved, to compare with next time" : "has not changed"}.` };
+  const name = pageName(page.url);
+  if (!changed || !previous) return { ...page, baseline, changed, said: `${name} ${baseline ? "was saved, to compare with next time" : "has not changed"}.` };
+  // What changed is the page's own words too: marked as untrusted, and the lines that are gone are looked through like the rest.
+  const changes = pageChanges(previous, page);
+  return {
+    ...page, baseline, changed, changes,
+    said: moved ? `${pageName(previous.url)} now opens ${name}.` : `${name} changed since the last check${changeWords(changes)}.`,
+    injection: page.injection.flagged ? page.injection : scanAll([previous.title, ...changes.gone]),
+    untrusted: { ...page.untrusted, fields: [...page.untrusted.fields, "changes", "said"] },
+  };
 }
 
 function pageResult(r: PageActionResult & Record<string, unknown>, what: string) {

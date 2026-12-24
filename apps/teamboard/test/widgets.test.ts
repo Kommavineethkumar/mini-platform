@@ -34,7 +34,7 @@ describe("Board widgets", () => {
     ]), undefined, NOW);
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items!.map((i) => i.id)).toEqual(["t2", "t5", "t1"]);
-    expect(w.items![0]).toMatchObject({ tint: "danger", subtitle: "Overdue 2 d · Priya Raman", open: { app: "dev.mini.teamboard", view: "main", params: { task: "t2" } } });
+    expect(w.items![0]).toMatchObject({ tint: "danger", subtitle: "Overdue 2 days · Priya Raman", open: { app: "dev.mini.teamboard", view: "main", params: { task: "t2" } } });
     expect(w.items![1]!.tint).toBe("warn");
     expect(w).toMatchObject({ value: 3, subtitle: "due, 1 overdue", glance: { text: "3 due, 1 overdue", icon: "flag" } });
     expect(w.footer).toBeUndefined();

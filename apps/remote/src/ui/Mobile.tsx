@@ -19,7 +19,8 @@ import { PhonePad } from "./PhonePad";
 import { padCommand, type PadWire } from "../phonepad";
 import { RunCards } from "./RunCards";
 import { runCardCommand, type RunCardWire } from "../runcard";
-import { deviceName } from "../model";
+import { REMINDER_SET, actionProvided, deviceName } from "../model";
+import { RunningNow, SetTimer } from "./RunningNow";
 
 type Tab = "controls" | "needs" | "apps" | "capture" | "hand";
 
@@ -33,6 +34,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
   const needs = s.requests.length;
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
+  const [timing, setTiming] = useState(false);
   // Say it, land it (labs.sayland): only on a paired phone, and only while the Mac publishes its Rooms. With the lab
   // off there is no tab at all: captures still on their way stay in this phone's queue and go when the lab is back.
   const phone = ctl.via !== "mini";
@@ -75,6 +77,9 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
         <span class="m-desk" title={ctl.target.source === "relay" && s.relayShell ? "Active in Mini Relay" : "Active on your desktop"}>
           {desktopApp ? <><AppGlyph app={desktopApp} size={14} via={ctl.via} /><span>{desktopApp.name}</span></> : <span class="muted">{s.context.workspaceName ?? "Mini"}</span>}
         </span>
+        {ctl.via !== "mini" && s.apps.length > 0 && actionProvided(s, REMINDER_SET) && (
+          <button type="button" class={`tb-btn icon${timing ? " on" : ""}`} aria-expanded={timing} aria-label="Set a timer" onClick={() => { pick("controls"); setTiming(!timing || shownTab !== "controls"); }}><Icon name="clock" size={15} /></button>
+        )}
         <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" onClick={toggleDnd}><Icon name="bell" size={15} /></button>
         {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" onClick={onPair}><Icon name="qr" size={15} /></button>}
       </header>
@@ -85,6 +90,8 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
           <>
             {phone && <PhonePad digest={s.phonepad ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendPad} haptic={ctl.haptic} />}
             {phone && <RunCards digest={s.runcard ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendRunCard} haptic={ctl.haptic} />}
+            {timing && <SetTimer ctl={ctl} onClose={() => setTiming(false)} />}
+            {phone && <RunningNow ctl={ctl} runCards={!!s.runcard?.runs.length} />}
             <FocusedApp ctl={ctl} />
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
             <h2 class="m-h">Actions</h2>

@@ -1,6 +1,6 @@
 // A cost, new or to change. While the person types, the line at the bottom says what it comes to: the form runs the same
 // function as the worker, so what it says is what will be kept.
-import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type CostFields, costFrom, type Place, shareRest } from "./costs";
 import { CURRENCIES, currencyOf } from "./currencies";
@@ -37,6 +37,8 @@ export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
   const [note, setNote] = useState(entry?.note ?? "");
   const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  // "Everyone" and "Share the rest equally" go once they are pressed.
+  useKeepFocus(form);
 
   const listed = (t: Typed): { person: string; value: string }[] => group.people.map((p) => ({ person: p.id, value: t[p.id] ?? "" }));
   const fields: CostFields = {
@@ -83,7 +85,7 @@ export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
         <div data-at="what"><Field label="What for" value={what} placeholder="Dinner" onInput={(v) => change(() => setWhat(v))} {...marks("what")} /></div>
         <div class="pair">
           <div data-at="amount"><Field label={`Amount (${symbol})`} value={amount} placeholder={example(currency)} onInput={(v) => change(() => setAmount(v))} {...marks("amount")}
-            hint={cost && currency !== home ? `That is ${desk.say(worthOf(cost, home), home)}` : undefined} /></div>
+            hint={cost && currency !== home ? `That is ${desk.say(worthOf(cost, home), home)}` : whole && /[.,'\s]/.test(amount.trim()) ? desk.say(whole, currency) : undefined} /></div>
           <div data-at="date"><DateField label="Day" value={date} onInput={(v) => change(() => setDate(v))} {...marks("date")} /></div>
         </div>
         <fieldset class="part-field" data-at="paid">

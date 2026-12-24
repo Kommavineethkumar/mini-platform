@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -116,6 +116,94 @@
         "required": [
           "board",
           "tasks"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.task.get.v1",
+      "title": "Read one task",
+      "description": "One task of the board that is open here, in full: its notes, its steps as a checklist, its date and who it is given to, as separate values and as text. For the parts of a recipe that work on one task.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Task id from the list action"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string",
+            "description": "All of its notes"
+          },
+          "about": {
+            "type": "string",
+            "description": "Its notes without the steps"
+          },
+          "checklist": {
+            "type": "string",
+            "description": "Its steps as a checklist, or the task itself as the only line"
+          },
+          "notesAgain": {
+            "type": "string",
+            "description": "Its notes with every step unticked, for doing it again"
+          },
+          "column": {
+            "type": "string",
+            "description": "the column's name"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YYYY-MM-DD, or null"
+          },
+          "nextWeek": {
+            "type": "string",
+            "description": "One week after its date, or after today without one, and never a day that is over. YYYY-MM-DD"
+          },
+          "person": {
+            "type": "string",
+            "description": "Who it is given to, by name. Empty for nobody, a bot or an agent"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": "string",
+            "description": "The task in words, with its notes"
+          },
+          "count": {
+            "type": "number",
+            "description": "1"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text",
+          "count"
         ]
       },
       "sideEffect": "none",
@@ -848,7 +936,7 @@
           {
             "id": "tsk_1",
             "title": "Send the invoice",
-            "subtitle": "Overdue 1 d · To do",
+            "subtitle": "Overdue 1 day · To do",
             "tint": "danger",
             "icon": "kanban",
             "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_1", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_1", "column": "todo" } } }
@@ -923,7 +1011,7 @@
           {
             "id": "tsk_4",
             "title": "Fix the login bug",
-            "subtitle": "Overdue 2 d · To do",
+            "subtitle": "Overdue 2 days · To do",
             "tint": "danger",
             "icon": "kanban",
             "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_4", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_4", "column": "todo" } } }
@@ -1191,7 +1279,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, and, with its Labs switch on, read when your Schedule is busy to say what fits today"
     },
     {
       "id": "portal.api",
@@ -1209,7 +1297,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, and open what is linked to a task in its own app"
+      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open what is linked to a task in its own app, and open Recipes with a task to run one on it"
     },
     {
       "id": "collab.messages",

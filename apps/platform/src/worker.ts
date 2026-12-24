@@ -4,7 +4,9 @@ import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherC
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
-import { handOver, keepOnShelf, reply, takeOffShelf, type ItemInput } from "./teamWrite";
+import { teamPeople, type TeamPeople } from "./teamPeople";
+import { recap, type TeamRecap } from "./teamRecap";
+import { finish, handOver, keepOnShelf, reply, takeOffShelf, type ItemInput } from "./teamWrite";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
@@ -35,10 +37,14 @@ export type Actions = {
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
   "platform.team.items.v1": { input: { show?: string; limit?: number }; output: TeamItems };
+  "platform.team.people.v1": { input: { limit?: number }; output: TeamPeople };
+  "platform.team.recap.v1": { input: { since?: string; hours?: number }; output: TeamRecap };
   "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
   "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
+  "platform.team.item.done.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
+  "platform.team.discussion.resolve.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.shelf.keep.v1": { input: ItemInput & { note?: string }; output: { kept: boolean; note?: string } };
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
 };
@@ -218,10 +224,14 @@ export default defineWorker<Actions>({
   },
 
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
+  "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
+  "platform.team.recap.v1": (input, ctx) => recap(ctx, input),
   "platform.team.discussion.read.v1": (input, ctx) => readDiscussion(ctx, input),
   "platform.team.discussion.join.v1": (input, ctx) => joinDiscussion(ctx, input),
   "platform.team.discussion.reply.v1": (input, ctx) => reply(ctx, input),
   "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
+  "platform.team.item.done.v1": (input, ctx) => finish(ctx, "done", input),
+  "platform.team.discussion.resolve.v1": (input, ctx) => finish(ctx, "resolve", input),
   "platform.team.shelf.keep.v1": (input, ctx) => keepOnShelf(ctx, input),
   "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
 });

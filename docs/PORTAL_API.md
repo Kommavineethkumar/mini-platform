@@ -87,7 +87,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `PUT /workspaces/{ws}/board` · `PUT /projects/{p}/board` | `{board}` |
 | `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` · `PATCH /tasks/{id}` · `POST /tasks/{id}/move` | `{task}` |
 | `POST /tasks/{id}/dependencies` · `DELETE /tasks/{id}/dependencies/{depId}` · `POST /tasks/{id}/request-approval` · `POST /tasks/{id}/approve` · `POST /tasks/{id}/reject` | `{task}` |
-| `GET /tasks/{id}` | `{task, comments, reviewedRevision}` |
+| `GET /tasks/{id}` | `{task, standing: {scope, columnName, done}, comments, reviewedRevision}`; `standing` holds what `GET /orgs/{o}/tasks` adds to a task |
 | `DELETE /tasks/{id}` | `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
 | `GET /tasks/{id}/decision` · `POST /tasks/{id}/decision/versions` · `POST /tasks/{id}/decision/versions/{n}/approve\|decline` · `POST /tasks/{id}/decision/reviews` · `GET /tasks/{id}/decisions` · `GET /orgs/{o}/snapshots/{id}/decisions` | `{decision, current, versions, reviewedWork, canSuggest}` · `{version}` · `{version}` · `{review}` · `{decisions}` · `{decisions}` |
@@ -579,6 +579,7 @@ A page is a snapshot that stays and can be brought up to date: something a membe
 * `POST /orgs/{org}/snapshots {kind: "page", title, content, workspaceId?, redact?}` publishes it. `visibility: "link"`, a `projectId`, `expiresAt` and `expiresInSec` are `400`: a page is opened by signing in, belongs to the organisation or a team workspace, and stays until it is taken down. Its `expiresAt` is 9999-12-31, or the Data policy's `maxSnapshotRetentionDays` from the last change when one is set.
 * `PUT /orgs/{org}/snapshots/{id} {title, content, revision, redact?}` → `{snapshot, changed, redactions}`: the next revision, by the person who published it or an org owner/admin. `revision` is the one the writer last saw; when someone changed the page since, `409` with `detail: {code: "page_changed", revision}` and nothing is written. The same words again are `changed: false`. No other kind can be changed: they answer `404` here.
 * `DELETE /orgs/{org}/snapshots/{id}` takes it down for everyone.
+* `content` is Markdown when it is text. The Portal app draws it (headings, lists, quotes, code, tables, links to the web or mail) and never as HTML.
 * Metadata of every snapshot carries `revision` (1 unless it is a page that changed), `updatedAt` and `updatedBy` (null until then). A portal that predates pages leaves `revision` out, which a client reads as "this portal has no pages".
 * A page can change, so it is not accepted as evidence in a decision or a release record.
 * Audited as `snapshot.update`; the feed sends `snapshot.updated` to the workspace's people, or to the organisation.

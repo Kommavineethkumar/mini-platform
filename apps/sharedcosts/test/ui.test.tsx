@@ -30,7 +30,7 @@ const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 8; i++) aw
 const run = (action: string, input: object): Promise<unknown> => host.run(worker, `sharedcosts.${action}.v1` as keyof typeof worker, input as never);
 async function open(params: Record<string, unknown> = {}): Promise<void> { shell.params = params; await act(async () => { render(<App />, root); }); await settle(); }
 const all = <T extends HTMLElement>(q: string): T[] => [...document.querySelectorAll<T>(q)];
-const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").replace(/\s+/g, " ").trim();
+const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? (e.querySelector(".t") ?? e).textContent ?? "").replace(/\s+/g, " ").trim();
 function control(name: string | RegExp, q = "button,input,textarea,select"): HTMLElement {
   const [first] = all(q).filter((e) => !e.hidden && (typeof name === "string" ? nameOf(e) === name : name.test(nameOf(e))));
   if (!first) throw new Error(`No control “${name}”. There are: ${all(q).map(nameOf).join(" | ")}`);
@@ -120,6 +120,23 @@ describe("a cost", () => {
     expect(shell.title).toEqual(["Shared costs", "Goa: 3 payments to settle"]);
     await press("Add a cost");
     expect(all('[data-at="paid"] [aria-pressed="true"]').map(nameOf)).toEqual(["Ana"]);
+  });
+  it("says how the amount is understood when it has separators, and what all of it comes to", async () => {
+    await goa();
+    await open();
+    await press("Add a cost");
+    await type("What for", "Hotel");
+    await type("Amount (₹)", "12.345");
+    expect(document.querySelector('[data-at="amount"]')?.textContent).toContain("₹12,345");
+    await type("Amount (₹)", "1000");
+    expect(document.querySelector('[data-at="amount"] .hint')).toBeNull();
+    await enter();
+    expect(page()).toContain("₹1,000 spent in all. Your share is ₹250.");
+    await press("Add a cost");
+    await type("What for", "For Ana"); await type("Amount (₹)", "100");
+    for (const name of ["Me", "Ben", "Carla"]) await pressIn("for", name);
+    await enter();
+    expect(page()).toContain("₹1,100 spent in all. Your share is ₹250.");
   });
   it("points at what is wrong, in one place", async () => {
     await goa();
