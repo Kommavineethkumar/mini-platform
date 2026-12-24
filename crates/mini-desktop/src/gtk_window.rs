@@ -257,11 +257,29 @@ fn page_menu_label(action: webkit2gtk::ContextMenuAction) -> Option<&'static str
     }
 }
 
-/// Make the right-click menu of a page say what Mini does with it.
-pub fn name_page_menu(view: &wry::WebView) {
-    use webkit2gtk::{ContextMenuExt as _, ContextMenuItem, ContextMenuItemExt as _, WebViewExt as _};
+/// The Browser's own rows for a link, put after "Open Link in New Tab": the words, and the page event each sends the app with the
+/// link's address (`ui/PageContextMenu.tsx` has the same two in the pages whose menu Mini draws).
+const LINK_ROWS: [(&str, &str); 2] = [("Preview Link", "peekLink"), ("Read Link Later", "linkLater")];
+
+/// Told of a press on one of [`LINK_ROWS`]: the event's name and the link's address.
+pub type OnLinkRow = std::rc::Rc<dyn Fn(&'static str, String)>;
+
+/// Make the right-click menu of a page say what Mini does with it, and with `on_link` add the Browser's own rows for a web link.
+pub fn name_page_menu(view: &wry::WebView, on_link: Option<OnLinkRow>) {
+    use webkit2gtk::{ContextMenuExt as _, ContextMenuItem, ContextMenuItemExt as _, HitTestResultExt as _, WebViewExt as _};
     use wry::WebViewExtUnix as _;
-    view.webview().connect_context_menu(|_, menu, _, _| {
+    view.webview().connect_context_menu(move |_, menu, _, hit| {
+        let link = hit.link_uri().filter(|_| hit.context_is_link()).and_then(|u| crate::ops::validate_external_url(&u).ok());
+        if let (Some(on_link), Some(url)) = (&on_link, link) {
+            let after = menu.items().iter().position(|i| i.stock_action() == webkit2gtk::ContextMenuAction::OpenLinkInNewWindow);
+            for (n, (label, event)) in LINK_ROWS.into_iter().enumerate() {
+                let action = gtk::gio::SimpleAction::new(event, None);
+                let (on_link, url) = (on_link.clone(), url.clone());
+                action.connect_activate(move |_, _| on_link(event, url.clone()));
+                let at = after.map_or(n, |a| a + 1 + n);
+                menu.insert(&ContextMenuItem::from_gaction(&action, label, None), i32::try_from(at).unwrap_or(-1));
+            }
+        }
         for (at, item) in menu.items().into_iter().enumerate() {
             let action = item.stock_action();
             if let (Some(label), Ok(at)) = (page_menu_label(action), i32::try_from(at)) {

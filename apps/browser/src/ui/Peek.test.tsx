@@ -8,6 +8,9 @@ import { wv, type WebviewEvent } from "../webview";
 import { StartPage, startersHidden } from "./Pages";
 import * as actions from "../tabActions";
 import { peekFromIntent, peekLink } from "../peekLink";
+import { loadReadLater, readLater } from "../readLater";
+import { mini } from "../mini";
+import { KV } from "../core/types";
 import { dismissPeek, keepPeek, PeekBar, startPeek } from "./Peek";
 
 let source: string;
@@ -32,6 +35,22 @@ afterEach(async () => {
   await flushTabs();
   pages.value = {};
   vi.restoreAllMocks();
+});
+
+it("saves a link for later from the page's own menu, only for the page in front, without opening it", async () => {
+  await mini.kv.delete(KV.readLater); await loadReadLater();
+  const request = { type: "webview.event", id: "origin", event: "linkLater", url } as const;
+  emit({ ...request, id: "other" });
+  visible.value = false;
+  emit(request);
+  visible.value = true;
+  emit({ ...request, url: undefined });
+  await new Promise((r) => setTimeout(r, 60));
+  expect(readLater.peek().items).toEqual([]);
+  emit(request);
+  await vi.waitFor(() => { expect(readLater.peek().items.map((i) => i.url)).toEqual([url]); });
+  expect(current().id).toBe(source);
+  expect(tabs.peek().tabs.some((t) => t.url === url)).toBe(false);
 });
 
 it("accepts only the active visible page, hides Peek from sidebar, and returns on Escape", async () => {

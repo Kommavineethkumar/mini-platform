@@ -5,6 +5,7 @@ import { activeTab, dispatch, noteVisit, tabs } from "../state";
 import { hidePageNow, owners, pages, visible } from "../pages";
 import { closeActions, splitTab } from "../tabActions";
 import { peekLink } from "../peekLink";
+import { saveLinkForLater } from "../readLater";
 import { hostOf } from "../core/url";
 import { canPlace, type Owners } from "../core/ownership";
 import { viewInstance } from "../mini";
@@ -46,11 +47,14 @@ export async function keepPeek(tab: Tab, split: boolean) {
 
 export function startPeek() {
   const off = wv.onEvent(e => {
-    if (e.event !== "peekLink" && e.event !== "peekDismiss") return;
+    if (e.event !== "peekLink" && e.event !== "peekDismiss" && e.event !== "linkLater") return;
     const source = activeTab.peek();
     if (!visible.peek() || !source || !e.id || pages.peek()[source.id]?.wvId !== e.id) return;
     if (e.event === "peekDismiss") void dismissPeek();
-    else if (e.url) void peekLink(source.id, e.url);
+    else if (!e.url) return;
+    // "Read Link Later" in the menu WebKit draws for a page on Linux (crates/mini-desktop/src/gtk_window.rs).
+    else if (e.event === "linkLater") void saveLinkForLater(e.url, source);
+    else void peekLink(source.id, e.url);
   });
   // Selecting a different tab dismisses a preview, without stealing the newly selected tab's focus.
   const stop = effect(() => {
