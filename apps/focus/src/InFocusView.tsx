@@ -2,6 +2,7 @@
 import { Chip, LinkButton } from "@mini/kit";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { timeOfDay } from "./BarDryRun";
+import { timeInLine } from "./NextEventView";
 import { ComingUp, PlanDue } from "./FocusTogetherView";
 import { dueRow, type PlanRow } from "./focusTogether";
 import { NoteBox, NotesLeft, NotesRead, type Draft, type Editing } from "./FocusNotesView";
@@ -10,7 +11,9 @@ import { everyone, people, peopleWords, type FocusRow, type Mate } from "./inFoc
 import { ReachView } from "./ReachView";
 import type { FocusNotes } from "./useFocusNotes";
 import type { FocusTogether } from "./useFocusTogether";
+import type { Offer } from "./teamFree";
 import type { InFocus } from "./useInFocus";
+import { useTeamFree, type TeamFree } from "./useTeamFree";
 
 /** How many lines show before "Show 3 more". */
 export const ROWS = 5;
@@ -19,7 +22,21 @@ function People({ row }: { row: Pick<FocusRow, "me" | "names"> }) {
   return <span class="in-focus-who">{people(row).map((p, i) => (p.name ? <bdi key={i}>{p.text}</bdi> : p.text))}</span>;
 }
 
-export function InFocusView({ me, focus, notes, together, began, usual, lengths, active, canJoin, onJoin, onPlan, onLost }: {
+/** Time the team keeps free of meetings, on now or soon: one quiet line, one press, and it can be put away for the day. */
+function KeptFree({ offer: o, onStart, onJoin, onAway }: { offer: Offer; onStart: () => void; onJoin: (row: FocusRow) => void; onAway: () => void }) {
+  const { join } = o;
+  return <div class="coming-due" data-kept-free title={join && join.names.length > 3 ? join.names.join(", ") : undefined}>
+    <span class="in-focus-line">{join ? <><People row={{ me: false, names: join.names }} /> {join.names.length > 1 ? "are" : "is"} focusing in the time your team keeps free of meetings</>
+      : o.on ? <>Your team keeps this time free of meetings, until {timeInLine(o.end)}</> : <>Your team keeps {timeInLine(o.start)} to {timeInLine(o.end)} free of meetings</>}</span>
+    <span class="in-focus-acts">
+      <LinkButton tone="muted" label="Not today, put this away until tomorrow" onClick={onAway}>Not today</LinkButton>
+      {join ? <Chip size="sm" icon="play" label={`Join ${peopleWords({ me: false, names: join.names })} until ${timeOfDay(join.until)}`} title={`Start your own block that ends at ${timeOfDay(join.until)}`} onClick={() => onJoin(join)}>Join</Chip>
+        : <Chip size="sm" icon="play" title={o.toEnd ? `Start your own block that ends at ${timeOfDay(o.end)}` : "Start your own block"} onClick={onStart}>{o.toEnd ? `Focus until ${timeOfDay(o.end)}` : `Focus for ${o.minutes} min`}</Chip>}
+    </span>
+  </div>;
+}
+
+export function InFocusView({ me, focus, notes, together, began, usual, lengths, active, canJoin, free, onJoin, onPlan, onKept, onLost }: {
   /** The person looking. */
   me: string | undefined;
   focus: InFocus;
@@ -35,9 +52,13 @@ export function InFocusView({ me, focus, notes, together, began, usual, lengths,
   active: boolean;
   /** The timer is read and no block is on here: one that ends with theirs can start, and a note can be written. */
   canJoin: boolean;
+  /** The day's time that the team keeps free of meetings, and what goes before it. */
+  free: TeamFree;
   onJoin: (row: FocusRow) => void;
   /** Start the block of a plan whose time has come. */
   onPlan: (row: PlanRow) => void;
+  /** Start a block in time the team keeps free of meetings. */
+  onKept: (offer: Offer) => void;
   /** The Join the person was on is gone, and nothing here can take the keyboard: the timer should. */
   onLost: () => void;
 }) {
@@ -129,14 +150,19 @@ export function InFocusView({ me, focus, notes, together, began, usual, lengths,
   const left = canJoin && !!(notes?.left.length || notes?.read.length || edit);
   // A plan whose time has come is offered while no block of the person's own runs, here or on another computer.
   const due = together && canJoin && !focus.elsewhere ? dueRow(together.rows, Date.now(), began) : undefined;
+  const { offer, notToday } = useTeamFree(canJoin && !focus.elsewhere && !due, free, focus.at, { rows, plans: together?.rows ?? [], usual });
+  const putAway = async () => { setLost(""); setSaid("Put away for today."); if (!await notToday()) { setSaid(""); setLost("That was not saved. Try again."); } };
+  /** Said and offered above, so its line has no second Join. */
+  const joined = (r: FocusRow) => (due ? Math.floor(due.end / 60_000) === Math.floor(r.until / 60_000) : offer?.join?.key === r.key);
   const plans = canJoin && !!together && (!!due || together.coming.length > 0 || together.mayWrite);
   const out = async (row: PlanRow) => { setLost(""); if (!await together?.notThisTime(row)) setLost("That was not saved. Try again."); };
-  if (!rows.length && !mayShare && !left && !box && !plans) return null;
+  if (!rows.length && !mayShare && !left && !box && !plans && !offer) return null;
   const noteBox = box && notes && <li key={`note ${box.who.map((w) => w.id).join(" ")}`} ref={boxEl} class="in-focus-box"><NoteBox draft={box} here={here} reach={reach} asked={(id) => asking(notes.left, id)} place={place} full={notes.full} onChange={setDraft} onSend={(to, now) => void leave(to, now)} onClose={() => { back.current = box; setDraft(undefined); }} /></li>;
   return <section ref={section} class={`in-focus${active ? " calm" : ""}`} aria-label="Focus together" data-mini-region="in-focus" data-mini-region-label="Focus together"
     onFocusIn={(e) => { held.current = e.target as HTMLElement; }}
     onFocusOut={(e) => { const el = e.target as HTMLElement; queueMicrotask(() => { if (held.current === el && el.isConnected) held.current = null; }); }}>
     {together && <PlanDue row={due} mayWrite={together.mayWrite} onStart={onPlan} onOut={(row) => void out(row)} />}
+    {offer && <KeptFree offer={offer} onStart={() => onKept(offer)} onJoin={onJoin} onAway={() => void putAway()} />}
     {(rows.length > 0 || noteBox) && <div class={`in-focus-now${open ? " open" : ""}`}>
       {rows.length > 0 && <h2 id={`${id}-h`}>In focus now</h2>}
       {folded && <span class="in-focus-line"><People row={everyone(rows)} /></span>}
@@ -147,7 +173,7 @@ export function InFocusView({ me, focus, notes, together, began, usual, lengths,
           {canJoin && <span class="in-focus-acts">
             {notes?.mayWrite && r.others.length > 0 && <span data-leave={r.key}><LinkButton tone="muted" expanded={boxAt === r.key} label={`Leave a note for ${r.others.length > 1 ? "one of " : ""}${peopleWords({ me: false, names: r.names })}`}
               onClick={() => { setSaid(""); if (boxAt === r.key) { setDraft(undefined); return; } setDraft({ who: r.others, to: r.others.length === 1 ? r.others[0]?.id ?? "" : "", text: draft?.text ?? "" }); }}>Leave a note</LinkButton></span>}
-            {r.join !== null && !(due && Math.floor(due.end / 60_000) === Math.floor(r.until / 60_000)) && <Chip size="sm" icon="play" label={`Join ${peopleWords({ me: false, names: r.names })} until ${timeOfDay(r.until)}`} title={`Start your own block that ends at ${timeOfDay(r.until)}`} onClick={() => onJoin(r)}>Join</Chip>}
+            {r.join !== null && !joined(r) && <Chip size="sm" icon="play" label={`Join ${peopleWords({ me: false, names: r.names })} until ${timeOfDay(r.until)}`} title={`Start your own block that ends at ${timeOfDay(r.until)}`} onClick={() => onJoin(r)}>Join</Chip>}
           </span>}
         </li>, ...(boxAt === r.key ? [noteBox] : [])]), boxAt === undefined && noteBox]}
       </ul>}

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ASK_AGAIN_MS, givenOrder, givenTitle, givenView, parseGiven, type GivenTask } from "./inboxGivenLogic";
+import { ASK_AGAIN_MS, givenNote, givenOrder, givenTitle, givenView, lookedAt, parseGiven, type GivenTask } from "./inboxGivenLogic";
 
 const NOW = new Date(2026, 11, 23, 10, 30).getTime(), H = 3_600_000, ME = "u1"; // a Wednesday
 const c = (id: string, author: string, body: string, createdAt: number, from: string | null = null) => ({ id, author: { id: `acct/${author}`, name: author }, body, createdAt, from });
@@ -43,4 +43,24 @@ it("says the date in words and puts what is past it first, then what waits longe
   expect(rows.map((r) => r.title.slice(5))).toEqual(["later", "late", "old", "today", "new"]);
   expect([rows[1].status, rows[1].late, rows[3].late]).toEqual(["Given to Ben Osei 2 h ago, no answer yet\u00a0· due yesterday", true, false]);
   expect([givenTitle(rows), givenTitle(rows.slice(1)), givenTitle(rows.slice(2))]).toEqual(["Waiting on others · 5, 2 past their date", "Waiting on others · 4, 1 past its date", "Waiting on others · 3"]);
+});
+
+it("says that a look was asked for, and lets somebody be asked again a day later", () => {
+  const looks = (said: unknown[], at: number, others: unknown[] = []) => parseGiven({ tasks: others, looks: [{ ...raw("t1", at, said), assignee: null }] }, "acct", "o1", "Acme");
+  const says = (said: unknown[], at: number) => { const v = givenView(null, looks(said, at)[0], ME, NOW); return [v.status, v.canAsk]; };
+  const ask = (at: number) => c("1", ME, "Ready for review. @{u2}\nThe second page", at);
+  expect(says([ask(NOW - 2 * H)], NOW - 2 * H)).toEqual(["You asked Ben Osei for a look 2 h ago", false]);
+  expect(says([ask(NOW - 50 * H)], NOW - 50 * H)).toEqual(["You asked Ben Osei for a look 2 days ago", true]);
+  expect(says([ask(NOW - 50 * H), c("2", ME, "@{u2} Could you take a look?", NOW - 3 * H)], NOW - 50 * H)).toEqual(["You wrote to Ben Osei 3 h ago", false]);
+  expect(says([ask(NOW - 3 * H), c("2", "u2", "@{u1} which page?", NOW - H)], NOW - 3 * H)).toEqual(["Ben Osei wrote 1 h ago", true]);
+  // One row for a task they have and were asked to look at; another task of theirs keeps its own.
+  const both = looks([], NOW - H, [raw("t1", NOW - 9 * H), raw("t2", NOW - 9 * H)]);
+  expect(both.map((t) => [t.item.note.id, t.item.note.assignee, !!t.look])).toEqual([["given:t2", "user:u2", false], ["look:t1:u2", "user:u2", true]]);
+  expect([lookedAt(both[1].said, "u2", 0), lookedAt(looks([c("3", "u2", "Looks good. @{u1}", 9)], 5)[0].said, "u2", 5), lookedAt(looks([c("3", "u2", "Sent back. @{u1}\nThe date", 9)], 5)[0].said, "u2", 10)]).toEqual([false, true, false]);
+});
+
+it("says what is in the list and when a row leaves", () => {
+  expect([givenNote(1, 0), givenNote(0, 1), givenNote(0, 0, 1)]).toEqual(["Tasks you gave a teammate. They leave when they are done.", "Questions you asked. They leave when you close them.", "Looks you asked for. They leave when they are done or answered."]);
+  expect(givenNote(1, 1)).toBe("Tasks you gave a teammate and questions you asked. They leave when they are done or closed.");
+  expect(givenNote(1, 1, 1)).toBe("Tasks you gave a teammate, looks you asked for and questions you asked. They leave when they are done, answered or closed.");
 });
