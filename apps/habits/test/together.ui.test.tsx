@@ -232,7 +232,7 @@ describe("what the team hears of", () => {
   it("is what people agree on, never who did it, what they say, or that they are away", async () => {
     asha([TODAY]); await run("habits.add.v1", { name: "Read" }); await open(); await press("Keep Read too"); await press("Keep it too"); await press("Read, ");
     const item = { key: "r1", title: "Read" };
-    expect(fake.did.splice(0)).toEqual([{ words: "keeps it too", item }]);
+    expect(fake.did.splice(0)).toEqual([{ words: "joined in", item }]);
     await press("More"); await press("Set a goal for the week"); await type("", "5"); await press("Save goal");
     await press("Suggest a time"); await type("Time", "17:30"); await press("Suggest it");
     expect(fake.did.splice(0)).toEqual([{ words: "set a goal for the week", item }, { words: "suggested a time to do it together", item }]);

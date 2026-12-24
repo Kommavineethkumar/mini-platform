@@ -200,7 +200,7 @@ export function App() {
     } else if (habit?.status === "stopped") await send("habits.update.v1", { id: habit.id, stopped: false });
     if (!habit) return;
     const own = habit, link = await together.keep(own, group?.id);
-    tellTeam(link.id, group ? "keeps it too" : "shared it", group);
+    tellTeam(link.id, group ? "joined in" : "shared it", group);
     await load();
     setKeeping(null);
     if (group) focus.current = { id: own.id, on: ".habit-open" };
