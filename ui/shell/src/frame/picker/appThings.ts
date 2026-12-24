@@ -54,7 +54,8 @@ export function appSearches(apps: readonly AppLike[], actions: readonly ActionIn
   });
 }
 
-export interface ThingData { search: AppSearch; item: LauncherItem }
+/** `changes`: from an app that did not come with Mini, and a press changes something at once, or opens the form that will. */
+export interface ThingData { search: AppSearch; item: LauncherItem; changes?: true }
 export const thingOf = (it: PaletteItem | undefined): ThingData | null => (it?.kind === "thing" ? (it.data as ThingData) : null);
 
 const wordsOf = (i: LauncherItem): string[] => [i.title, i.subtitle ?? "", ...(i.keywords ?? []), ...(i.tags ?? []).map((t) => t.text)];
@@ -63,24 +64,22 @@ const wordsOf = (i: LauncherItem): string[] => [i.title, i.subtitle ?? "", ...(i
 export function thingRows(search: AppSearch, output: unknown, query: string): PaletteItem[] {
   const { screen, problems } = readLauncherScreen(output);
   if (screen?.screen !== "list") throw new Error(problems[0] ?? "a search must answer a list");
-  return screen.sections.flatMap((s) => s.items)
+  const changes = (i: LauncherItem) => !search.ours && (i.actions?.[0]?.do === "run" || i.actions?.[0]?.do === "form");
+  const found = screen.sections.flatMap((s) => s.items)
     .filter((i) => (i.actions?.length || search.view) && (screen.search === "app" || hasWords(query, wordsOf(i))))
-    .map((item) => ({ item, n: titleMatch(query, item.title) })).sort((a, b) => b.n - a.n).slice(0, THINGS_PER_APP)
-    .map(({ item }) => ({ id: `thing:${search.appId}:${item.id}`, kind: "thing", title: item.title, sub: item.subtitle, icon: item.icon ?? "doc", keywords: item.keywords, data: { search, item } satisfies ThingData }));
+    .map((item) => ({ item, n: titleMatch(query, item.title) })).sort((a, b) => b.n - a.n).map((x) => x.item);
+  // What was found first: Return pressed in passing opens it. One row that adds what was typed follows.
+  const add = found.filter(changes).slice(0, 1);
+  return [...found.filter((i) => !changes(i)).slice(0, THINGS_PER_APP - add.length), ...add]
+    .map((item) => ({ id: `thing:${search.appId}:${item.id}`, kind: "thing", title: item.title, sub: item.subtitle, icon: item.icon ?? "doc", keywords: item.keywords, data: { search, item, ...(changes(item) ? { changes: true } : {}) } satisfies ThingData }));
 }
 
-/** A press on it changes something at once, or opens a form that will. */
-const changes = (r: PaletteItem): boolean => { const first = thingOf(r)?.item.actions?.[0]?.do; return first === "run" || first === "form"; };
-/**
- * Rows that add what was typed are few, whatever the apps answer: one for an app, of two apps, those named in the words first.
- * An app that came with Mini keeps its rows as they are.
- */
+const changes = (r: PaletteItem): boolean => thingOf(r)?.changes === true;
+/** Rows that add what was typed are few, however many apps answer with one: of two apps, those named in the words first. */
 export function fewChanges(rows: readonly PaletteItem[], query: string): PaletteItem[] {
-  const first = new Map<string, PaletteItem>();
-  for (const r of rows) { const s = thingOf(r)!.search; if (!s.ours && changes(r) && !first.has(s.appId)) first.set(s.appId, r); }
   const typed = ` ${query.toLowerCase()} `, named = (r: PaletteItem) => (typed.includes(thingOf(r)!.search.appName.toLowerCase()) ? 0 : 1);
-  const kept = new Set([...first.values()].sort((a, b) => named(a) - named(b)).slice(0, CHANGES_FROM));
-  return rows.filter((r) => thingOf(r)!.search.ours || !changes(r) || kept.has(r));
+  const kept = new Set(rows.filter(changes).sort((a, b) => named(a) - named(b)).slice(0, CHANGES_FROM));
+  return rows.filter((r) => !changes(r) || kept.has(r));
 }
 
 export const thingGroupKey = (appId: string): string => `thing:${appId}`;

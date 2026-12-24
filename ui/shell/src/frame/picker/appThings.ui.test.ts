@@ -223,6 +223,13 @@ describe("a row that adds what was typed", () => {
     expect(paletteOpen.value).toBe(false);
   });
 
+  it("stands under what was found, also when it holds every word that was typed", async () => {
+    answer = ({ query }) => ({ screen: "list", search: "app", items: [add(query), { id: "1", title: "Emma by Jane", actions: [{ do: "open", title: "Open", view: "main" }] }] });
+    await typed("Emma");
+    expect(titles().filter((t) => /Emma/.test(t ?? "")).slice(0, 2)).toEqual(["Emma by Jane", "Add to Books: Emma"]);
+    expect(selected()).toBe("Emma by Jane");
+  });
+
   it("is one for an app and of two apps at most, the one that was named among them", () => {
     const of = (appId: string, appName: string, ours = false) => thingRows({ appId, appName, label: appName, action: "a", asked: true, ours }, { screen: "list", search: "app", items: [{ id: "1", title: "Found", actions: [{ do: "open", title: "Open", view: "main" }] }, { ...add("a"), id: "2" }, { ...add("b"), id: "3" }] }, "x");
     const rows = [...of("a", "Films"), ...of("b", "Plants"), ...of("c", "Books"), ...of("d", "Notes", true)];

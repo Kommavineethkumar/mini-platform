@@ -1676,7 +1676,7 @@
           "properties": {
             "query": {
               "type": "string",
-              "maxLength": 200,
+              "maxLength": 500,
               "description": "Words to look for in any field"
             },
             "table": {
@@ -1699,6 +1699,40 @@
           "type": "object"
         },
         "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.launcher.undo.v1",
+        "title": "Undo adding to Tasks",
+        "description": "Takes out again what the person just added to Tasks from Mini. Only for the person, for ten minutes, and only while it is as it was added. Mini's Undo fills this in. To remove anything else, use the remove actions.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "table": {
+              "type": "string",
+              "enum": [
+                "customers",
+                "orders"
+              ],
+              "description": "What it is"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Its id, as the add action gave it"
+            }
+          },
+          "required": [
+            "table",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object"
+        },
+        "sideEffect": "local",
         "handler": "worker"
       }
     ],

@@ -12,6 +12,8 @@ export const namedGroupKey = (kind: PaletteKind): string => `${kind}:named`;
 const refOf = (i: PaletteItem): string | undefined => (i.data as { ref?: string } | undefined)?.ref;
 /** `titleMatch` for a row; a file is also named by its name without the ending. */
 const named = (query: string, i: PaletteItem): number => {
+  // "Add to Books: Emma" holds every word that was typed because they were typed: it is not named by them (appThings.ts).
+  if ((i.data as { changes?: true } | undefined)?.changes) return 0;
   const n = titleMatch(query, i.title);
   return n < 3 && (i.kind === "file" || i.kind === "recent") && titleMatch(query, i.title.replace(/(?!^)\.[^.]+$/, "")) === 3 ? 3 : n;
 };
