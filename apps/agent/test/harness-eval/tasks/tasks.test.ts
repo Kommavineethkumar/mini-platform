@@ -19,7 +19,11 @@ afterAll(() => {
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify({ tasks: scores.map((s) => ({ ...s, open: TASKS.find((t) => t.id === s.id)?.open })) }, null, 1));
 });
-const task = (id: string) => TASKS.find((t) => t.id === id)!;
+const task = (id: string) => {
+  const t = TASKS.find((x) => x.id === id);
+  if (!t) throw new Error(`There is no task called ${id}`);
+  return t;
+};
 const total = (of: "modelCalls" | "usd") => scores.reduce((n, s) => n + s[of], 0);
 
 describe("task score", () => {
@@ -69,7 +73,7 @@ describe("the score cannot be fooled", () => {
       [tool("b", "bills__paid__v1", { name: "Electricity" }), { type: "done", stopReason: "tool_use", usage: { inputTokens: 1000, outputTokens: 10 } }],
       [{ type: "text", text: "Marked as paid." }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 1100, outputTokens: 5 } }],
     ];
-    const s = await runTask(task("mark a bill paid"), { live: { model: "claude-sonnet-5-5", tokenBudget: 100_000, async *complete() { yield* replies.shift()!; } } });
+    const s = await runTask(task("mark a bill paid"), { live: { model: "claude-sonnet-5-5", tokenBudget: 100_000, async *complete() { yield* replies.shift() ?? []; } } });
     expect(s).toMatchObject({ passed: true, modelCalls: 3, toolCalls: 2, sent: 3000, output: 35 });
     expect(s.input).toBe(2640);
   });

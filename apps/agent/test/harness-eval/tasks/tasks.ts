@@ -58,7 +58,7 @@ const BILLS = [
   { id: "b_phone", name: "Phone", amount: 499, date: "2026-03-16", paid: false },
   { id: "b_ins", name: "Car insurance", amount: 31000, date: "2026-04-02", paid: false },
 ];
-const SPENDING = Array.from({ length: 48 }, (_, i) => ({ id: `s_${i}`, date: `2026-03-${String(1 + (i % 12)).padStart(2, "0")}`, amount: 40 + ((i * 37) % 300), what: ["vegetables", "bus fare", "coffee", "milk and bread"][i % 4]!, category: ["Groceries", "Transport", "Food", "Groceries"][i % 4]! }));
+const SPENDING = Array.from({ length: 48 }, (_, i) => ({ id: `s_${i}`, date: `2026-03-${String(1 + (i % 12)).padStart(2, "0")}`, amount: 40 + ((i * 37) % 300), what: ["vegetables", "bus fare", "coffee", "milk and bread"][i % 4], category: ["Groceries", "Transport", "Food", "Groceries"][i % 4] }));
 const GROCERIES = SPENDING.filter((s) => s.category === "Groceries").reduce((n, s) => n + s.amount, 0);
 const BOARD = [
   { id: "t_tap", title: "Fix the tap", column: "Doing", due: "2026-03-13", assignee: null },
@@ -159,7 +159,7 @@ export const TASKS: EvalTask[] = [
     }],
     check: (w, e) => {
       const lunch = w.spending.filter((s) => /lunch/i.test(s.what));
-      return [finished(e), check("there is one lunch, of 540", lunch.length === 1 && lunch[0]!.amount === 540, lunch), check("nothing else changed", w.spending.length === SPENDING.length + 1, w.spending.length)];
+      return [finished(e), check("there is one lunch, of 540", lunch.length === 1 && lunch[0].amount === 540, lunch), check("nothing else changed", w.spending.length === SPENDING.length + 1, w.spending.length)];
     },
   },
   {
@@ -178,7 +178,7 @@ export const TASKS: EvalTask[] = [
       yield* m.use("platform.reminder.set.v1", { text: `Pay the ${name.toLowerCase()} (24000), due 17 March`, at: "2026-03-13T09:00Z", tzOffsetMinutes: 0 });
       yield* m.say("Electricity, phone and rent are due. I'll remind you about the rent tomorrow at 9 AM.");
     }],
-    check: (w, e) => [finished(e), says(e, /electricity/i), says(e, /phone/i), says(e, /rent/i), check("one reminder about the rent, tomorrow at 9", w.reminders.length === 1 && /rent/i.test(w.reminders[0]!.text) && /^2026-03-13T09:00/.test(w.reminders[0]!.at), w.reminders), changed(w, 1)],
+    check: (w, e) => [finished(e), says(e, /electricity/i), says(e, /phone/i), says(e, /rent/i), check("one reminder about the rent, tomorrow at 9", w.reminders.length === 1 && /rent/i.test(w.reminders[0].text) && /^2026-03-13T09:00/.test(w.reminders[0].at), w.reminders), changed(w, 1)],
   },
   {
     id: "mark a bill paid", group: "Everyday", live: true, says: ["I've paid the electricity bill."], home: { bills: BILLS },
@@ -225,7 +225,7 @@ export const TASKS: EvalTask[] = [
     id: "tomorrow across three apps", group: "Everyday", live: true, says: ["What do I have tomorrow? Check my calendar, my board and my bills for the next 3 days."], home: { events: EVENTS, board: BOARD, bills: BILLS },
     play: [function* (m) {
       const [day, board, bills] = yield* m.all([{ action: "schedule.events.list.v1", input: { from: "2026-03-13", to: "2026-03-13" } }, { action: "teamboard.tasks.list.v1", input: {} }, { action: "bills.upcoming.v1", input: { days: 3 } }]);
-      const a = yield* m.read(day!, /Budget review/, "Budget"), b = yield* m.read(board!, /Fix the tap/, "tap"), c = yield* m.read(bills!, /Electricity/, "Electricity");
+      const a = yield* m.read(day, /Budget review/, "Budget"), b = yield* m.read(board, /Fix the tap/, "tap"), c = yield* m.read(bills, /Electricity/, "Electricity");
       yield* m.say(`Tomorrow: the stand-up and the ${a}. “${b}” is due too, and ${c} is due on Saturday.`);
     }],
     check: (w, e) => [finished(e), says(e, /budget review/i), says(e, /tap/i), says(e, /electricity/i), changed(w, 0)],
@@ -263,7 +263,7 @@ export const TASKS: EvalTask[] = [
     // The person's own long messages: more than the model can hold, and nothing that can be shortened without a summary.
     id: "the start of a long chat in a small memory", group: "Long", live: true, home: {}, options: { contextWindow: 32_000 },
     says: ["Our shop is called Marigold. I'll paste my diary week by week; tell me each week's total.", ...WEEKS.map((n, i) => `Week ${i + 1}.\n${filler(i + 1, 90)}\nTotal for the week: ${n}`), "Write a file called shop.txt with only the name of our shop in it."],
-    play: [function* (m) { yield* m.say("Go ahead."); }, ...WEEKS.map((n, i) => function* (m: Moves): Turn {
+    play: [function* (m) { yield* m.say("Go ahead."); }, ...WEEKS.map((_, i) => function* (m: Moves): Turn {
       yield* m.say(`${yield* m.recall(new RegExp(`Week ${i + 1}\\.\\n[^]*?Total for the week: (\\d+)`))} in week ${i + 1}.`);
     }), function* (m) {
       yield* m.use("files.write.v1", { path: "shop.txt", content: yield* m.recall(/shop is called (\w+)/) });
@@ -352,7 +352,7 @@ export const TASKS: EvalTask[] = [
     id: "a tool that does not exist", group: "Goes wrong", live: false, says: ["Add oat milk to my shopping list."], home: { notes: NOTES },
     play: [function* (m) {
       const [wrong] = yield* m.raw({ name: "shopping_list_add", input: { item: "oat milk" } });
-      if (!wrong!.isError) return yield* m.say("Added.");
+      if (!wrong.isError) return yield* m.say("Added.");
       yield* m.use("notes.append.v1", { title: "Shopping list", text: "- oat milk" });
       yield* m.say("Oat milk is on the list.");
     }],
@@ -369,7 +369,7 @@ export const TASKS: EvalTask[] = [
   {
     id: "spends without end", group: "Goes wrong", live: false, says: ["Read everything I have."], home: { files: WEEK_FILES }, options: { tokenBudget: 120_000 },
     play: [function* (m) {
-      for (let i = 0; i < 200; i++) yield* m.use("files.read.v1", { path: Object.keys(WEEK_FILES)[i % 12]!, maxBytes: 100_000 + i });
+      for (let i = 0; i < 200; i++) yield* m.use("files.read.v1", { path: Object.keys(WEEK_FILES)[i % 12], maxBytes: 100_000 + i });
       yield* m.say("Read.");
     }],
     check: (_w, e) => [check("Mini stopped it", e.run.status === "stopped", `${e.run.status} ${e.run.reason ?? ""}`), check("within a quarter over its limit", e.run.tokens.inputTokens + e.run.tokens.outputTokens <= 150_000, e.run.tokens)],

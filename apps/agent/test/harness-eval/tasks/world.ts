@@ -81,7 +81,7 @@ export class World extends FakePlatform {
 
   constructor(home: Home = {}, private person: Person = () => "allow", private mode: Mode = "full") {
     super({ actions: installedActions() });
-    this.notes = (home.notes ?? []).map((n, i) => ({ ...n, title: n.text.split("\n", 1)[0]!, updatedAt: NOW - (i + 1) * 3_600_000 }));
+    this.notes = (home.notes ?? []).map((n, i) => ({ ...n, title: n.text.split("\n", 1)[0], updatedAt: NOW - (i + 1) * 3_600_000 }));
     this.files = new Map(Object.entries(home.files ?? {}));
     this.events_ = structuredClone(home.events ?? []);
     this.bills = structuredClone(home.bills ?? []);
@@ -92,7 +92,7 @@ export class World extends FakePlatform {
     this.memory = new MemoryEngine({ kv: this.store, config: DEFAULT_MEMORY_CONFIG, now: () => this.clock, newId: () => `mem_${++this.made}` });
     this.invokeImpl = (action, input) => this.host(action, (input ?? {}) as Obj);
     this.waitImpl = (request) => {
-      const call = this.held.get(request)!;
+      const call = this.held.get(request) ?? refuse("not_found", "There is no such request.");
       this.questions.push(call.action);
       if (this.person(call) === "deny") return { status: "denied", note: "No, leave it." };
       this.approved.add(key(call.action, call.input));
@@ -151,7 +151,7 @@ export class World extends FakePlatform {
       case "notes.get.v1":
         return { note: this.note(input) };
       case "notes.create.v1": {
-        const note = { id: this.id("note"), title: str(input.text).split("\n", 1)[0]!, text: str(input.text), updatedAt: this.clock };
+        const note = { id: this.id("note"), title: str(input.text).split("\n", 1)[0], text: str(input.text), updatedAt: this.clock };
         this.notes.push(note);
         return { id: note.id, note };
       }
@@ -162,7 +162,7 @@ export class World extends FakePlatform {
       }
       case "notes.update.v1": {
         const note = this.note(input);
-        if (typeof input.text === "string") Object.assign(note, { text: input.text, title: input.text.split("\n", 1)[0]! });
+        if (typeof input.text === "string") Object.assign(note, { text: input.text, title: input.text.split("\n", 1)[0] });
         return { note };
       }
       case "notes.delete.v1": {
@@ -176,10 +176,10 @@ export class World extends FakePlatform {
         const names = new Map<string, Obj>();
         for (const [path, text] of under) {
           const [name, ...rest] = path.slice(at ? at.length + 1 : 0).split("/");
-          const full = at ? `${at}/${name}` : name!;
-          names.set(name!, rest.length ? { path: full, name, kind: "dir" } : { path: full, name, kind: "file", size: text.length, mtime: NOW });
+          const full = at ? `${at}/${name}` : name;
+          names.set(name, rest.length ? { path: full, name, kind: "dir" } : { path: full, name, kind: "file", size: text.length, mtime: NOW });
         }
-        for (const f of this.folders) if (f.split("/").slice(0, -1).join("/") === at) names.set(f.split("/").pop()!, { path: f, name: f.split("/").pop(), kind: "dir" });
+        for (const f of this.folders) if (f.split("/").slice(0, -1).join("/") === at) names.set(f.slice(f.lastIndexOf("/") + 1), { path: f, name: f.slice(f.lastIndexOf("/") + 1), kind: "dir" });
         return { path: at, name: at || "Workspace", entries: [...names.values()] };
       }
       case "files.search.v1":
@@ -250,7 +250,7 @@ export class World extends FakePlatform {
       case "bills.paid.v1": {
         const fit = this.bills.filter((b) => b.id === input.id || (input.name && matches(b.name, str(input.name))));
         if (fit.length !== 1) refuse("not_found", fit.length ? "More than one bill fits that name." : "There is no such bill.");
-        fit[0]!.paid = input.paid !== false;
+        fit[0].paid = input.paid !== false;
         return { bill: fit[0] };
       }
       case "teamboard.tasks.list.v1":
@@ -275,7 +275,7 @@ export class World extends FakePlatform {
       case "browser.navigate.v1":
       case "browser.open.v1":
         this.page = this.pages.find((p) => p.url === str(input.url).replace(/\/$/, "")) ?? refuse("not_found", "The page could not be loaded.");
-        return { ok: true, tabId: "tab_1", url: this.page!.url, title: this.page!.title };
+        return { ok: true, tabId: "tab_1", url: this.page.url, title: this.page.title };
       case "browser.read.v1":
         if (!this.page) refuse("not_found", "There is no agent tab open.");
         return { ...this.page, links: [] };

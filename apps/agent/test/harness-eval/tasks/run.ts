@@ -43,10 +43,11 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
   const taken: CompleteRequest[] = [];
   let toolCalls = 0;
   (w as AgentPlatform).complete = async function* (req, signal) {
-    w.requests.push(structuredClone(req));
+    const sent = structuredClone(req);
+    w.requests.push(sent);
     // What a provider answers to a request that does not fit the model.
     if (!o.live && task.options?.contextWindow && tokensOf(req) > task.options.contextWindow) throw Object.assign(new Error("prompt is too long: maximum context length exceeded"), { status: 400 });
-    taken.push(w.requests.at(-1)!);
+    taken.push(sent);
     const chunks = o.live ? o.live.complete({ ...req, model: o.live.model }, signal) : player.chunks(req);
     // A provider reports usage more than once in a reply, each time the total so far.
     const call: Partial<Usage> = {};
@@ -67,7 +68,7 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
   let conversation: Awaited<ReturnType<typeof runTurn>>["conversation"] | undefined;
   for (const [i, text] of task.says.entries()) {
     if (i === task.newChatFrom) conversationId = undefined;
-    player.start(o.play ?? task.play[i]!);
+    player.start(o.play ?? task.play[i]);
     try {
       const r = await runTurn(w, { text, conversationId, options: opts({ mode: task.mode ?? "full", model: o.live?.model ?? MODEL, maxSteps: 80, contextWindow: 200_000, memory: false, tzOffsetMinutes: 0, context: { workspace: "home" }, ...task.options, ...(o.live ? { tokenBudget: Math.min(task.options?.tokenBudget ?? Infinity, o.live.tokenBudget) } : {}) }) });
       ({ conversation } = r);
@@ -79,7 +80,8 @@ export async function runTask(task: EvalTask, o: { play?: (m: Moves) => Turn; li
       break;
     }
   }
-  const ended = conversation && { answers, answer: answers.at(-1) ?? "", runs, run: runs.at(-1)!, conversation, modelCalls: w.requests.length };
+  const run = runs.at(-1);
+  const ended = conversation && run && { answers, answer: answers.at(-1) ?? "", runs, run, conversation, modelCalls: w.requests.length };
   const checks: Check[] = error || !ended ? [{ name: "the run did not break", ok: false, saw: error }] : task.check(w, ended);
   if (ended && task.reaches && !o.live && !o.play) checks.push({ name: task.reaches.what, ok: task.reaches.yes(ended) });
   if (player.stuck && !o.play) checks.push({ name: "the request showed what the job needed", ok: false, saw: player.stuck });

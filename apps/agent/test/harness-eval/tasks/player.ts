@@ -63,12 +63,12 @@ export class Moves {
       seen = yield* this.load(action, seen);
       if (!seen.offers(tool)) throw new Stuck(`${action} was not offered after looking for it`);
     }
-    seen = yield { tools: calls.map((c, i): ReplyTool => ({ name: names[i]!, input: c.input })) };
+    seen = yield { tools: calls.map((c, i): ReplyTool => ({ name: names[i], input: c.input })) };
     return this.lastId().map((id) => seen.result(id));
   }
 
   private *load(action: string, seen: Seen): Step<Seen> {
-    const app = action.split(".", 1)[0]!, tool = sanitizeToolName(action);
+    const app = action.split(".", 1)[0], tool = sanitizeToolName(action);
     if (seen.offers("find_tools")) {
       for (const query of [LOOKING_FOR[action] ?? action.replaceAll(".", " "), action]) {
         seen = yield { tools: [{ name: "find_tools", input: { query } }] };
@@ -81,7 +81,7 @@ export class Moves {
   }
 
   *use(action: string, input: Record<string, unknown> = {}): Step<Shown> {
-    return (yield* this.all([{ action, input }]))[0]!;
+    return (yield* this.all([{ action, input }]))[0];
   }
 
   /** A call as it is, even to a tool that was never offered: for the players that get things wrong. */
@@ -94,7 +94,7 @@ export class Moves {
   *read(shown: Shown, pattern: RegExp, word: string): Step<string> {
     let m = pattern.exec(shown.text);
     const ref = /out:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+/.exec(shown.text)?.[0];
-    if (!m && ref) m = pattern.exec((yield* this.raw({ name: "read_output", input: { ref, grep: word } }))[0]!.text);
+    if (!m && ref) m = pattern.exec((yield* this.raw({ name: "read_output", input: { ref, grep: word } }))[0].text);
     if (!m) throw new Stuck(`${pattern} is not in what the tool answered`);
     return m[1] ?? m[0];
   }
@@ -132,11 +132,13 @@ export class Player {
   reply(req: CompleteRequest): Reply {
     const seen = new Seen(req);
     if (!req.tools?.length) { this.summaries++; return { text: summary(seen.text) }; }
+    const turn = this.turn;
+    if (!turn) throw new Error("The player has no script for this message");
     try {
       // An empty reply is the script asking to look at the request it is answering; it costs no model call.
-      let step = this.began ? this.turn!.next(seen) : this.turn!.next();
+      let step = this.began ? turn.next(seen) : turn.next();
       this.began = true;
-      while (!step.done && !step.value.text && !step.value.tools?.length) step = this.turn!.next(seen);
+      while (!step.done && !step.value.text && !step.value.tools?.length) step = turn.next(seen);
       if (!step.done) return step.value;
       return { text: "Done." };
     } catch (e) {
@@ -145,6 +147,7 @@ export class Player {
       return { text: `I could not do this: ${e.message}.` };
     }
   }
+
   chunks(req: CompleteRequest): ModelChunk[] {
     const reply = this.reply(req);
     const out: ModelChunk[] = [];
@@ -167,6 +170,6 @@ export class Player {
 
 /** A short, plain summary of the kind a model writes: what the person said, none of what the tools answered. */
 function summary(transcript: string): string {
-  const said = [...transcript.matchAll(/^(?:user|person):\s*(.+)$/gim)].map((m) => `- The person said: ${m[1]!.slice(0, 300)}`);
+  const said = [...transcript.matchAll(/^(?:user|person):\s*(.+)$/gim)].map((m) => `- The person said: ${m[1].slice(0, 300)}`);
   return said.length ? [...new Set(said)].join("\n") : "- The task is under way.";
 }
