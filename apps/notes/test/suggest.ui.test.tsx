@@ -2,6 +2,7 @@
 // "Suggest a change" in a team's note (labs): people with the same note open, one suggesting other words, another deciding.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import type { Stage } from "./note-people";
 
 const stage = vi.hoisted((): Stage => ({ settings: {}, toast: vi.fn(), toastError: vi.fn(), board: null }));
@@ -257,6 +258,7 @@ describe("who may do what", () => {
     await look(priya);
     expect(card(priya).textContent).toContain("It is lost");
     expect(buttons(priya)).toEqual([]);
+    await showWords(priya.host);
     await priya.select("bread and cheese"); await tick(260);
     expect(document.querySelector(".nc-bubble")).toBeNull();
   });

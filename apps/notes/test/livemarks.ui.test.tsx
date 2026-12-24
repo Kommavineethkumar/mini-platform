@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import type { CollabRole } from "@mini/types";
 import type { MiniCollab } from "@mini/sdk";
 import type { Note } from "../src/core";
@@ -139,7 +140,7 @@ describe("text that looks like what it means", () => {
     await flip(false); expect(layer()).toBeNull(); expect(isLive()).toBe(false);
     await flip(true); agrees();
     render(null, host);
-    await open(true, "viewer");
+    await open(true, "viewer"); await mode("Write");
     expect(box().readOnly).toBe(true); agrees();
   });
 
