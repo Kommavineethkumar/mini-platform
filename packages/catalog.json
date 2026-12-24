@@ -19044,14 +19044,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.79.0",
-    "sha256": "635cf9401a599057bc63f891db6c35f509426076e1d9ac2e32e97abdaa5c0245",
-    "size": 1692621,
+    "version": "1.80.0",
+    "sha256": "18e99b6d7985937e911571d9fca882851c9b9940feadfe3bdb2f7d2931b8d317",
+    "size": 1696082,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.79.0",
+      "version": "1.80.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22263,6 +22263,10 @@
                 "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
                 "maxLength": 300
               },
+              "shop": {
+                "type": "object",
+                "description": "For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices"
+              },
               "allowModel": {
                 "type": "boolean",
                 "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."
@@ -22296,6 +22300,10 @@
               "quote": {
                 "type": "string",
                 "description": "The line that shows it, the page's own words, untrusted"
+              },
+              "shop": {
+                "type": "object",
+                "description": "For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted."
               },
               "problem": {
                 "type": "object",

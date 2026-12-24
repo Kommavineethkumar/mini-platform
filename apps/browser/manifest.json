@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.79.0",
+  "version": "1.80.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2800,8 +2800,8 @@
       "id": "browser.watch.try.v1",
       "title": "Try a page watch",
       "description": "Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing. For the person's own form: an agent is refused and reads the page with browser.read.v1.",
-      "input": {"type": "object", "properties": {"url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.", "maxLength": 300}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["url"]},
-      "output": {"type": "object", "properties": {"means": {"type": "string"}, "title": {"type": "string", "description": "The page's name, its own words, untrusted"}, "met": {"description": "Whether it is so now; null when that can't be told"}, "quote": {"type": "string", "description": "The line that shows it, the page's own words, untrusted"}, "problem": {"type": "object", "description": "code, says, and lasting (a later check won't get past it)"}, "page": {"type": "object", "description": "The page's lines, for the person's own form only"}}},
+      "input": {"type": "object", "properties": {"url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.", "maxLength": 300}, "shop": {"type": "object", "description": "For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices"}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["url"]},
+      "output": {"type": "object", "properties": {"means": {"type": "string"}, "title": {"type": "string", "description": "The page's name, its own words, untrusted"}, "met": {"description": "Whether it is so now; null when that can't be told"}, "quote": {"type": "string", "description": "The line that shows it, the page's own words, untrusted"}, "shop": {"type": "object", "description": "For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted."}, "problem": {"type": "object", "description": "code, says, and lasting (a later check won't get past it)"}, "page": {"type": "object", "description": "The page's lines, for the person's own form only"}}},
       "preview": {"kind": "text", "template": "Looks at {url} once"},
       "sideEffect": "external",
       "handler": "worker",

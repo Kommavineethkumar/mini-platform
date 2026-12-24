@@ -1308,6 +1308,7 @@ const out = await ctx.invoke("browser.watch.try.v1", { url: "https://example.com
 | --- | --- | --- |
 | `url` (needed) | string | The page's address, on the public web. |
 | `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
+| `shop` | object | For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices. |
 | `allowModel` | boolean | The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes. |
 | `private` | boolean | The page is in a private tab: it is refused. |
 | `tabId` | string | The tab the page is open in. |
@@ -1320,6 +1321,7 @@ const out = await ctx.invoke("browser.watch.try.v1", { url: "https://example.com
 | `title` | string | The page's name, its own words, untrusted. |
 | `met` | any | Whether it is so now; null when that can't be told. |
 | `quote` | string | The line that shows it, the page's own words, untrusted. |
+| `shop` | object | For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted. |
 | `problem` | object | code, says, and lasting (a later check won't get past it) |
 | `page` | object | The page's lines, for the person's own form only. |
 
