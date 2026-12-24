@@ -9,6 +9,7 @@ import type { Value } from "../src/equipment";
 
 const APP = "dev.mini.belongings";
 const THUMB = `data:image/jpeg;base64,/9j/${"A".repeat(40)}`;
+/** The comma between two facts is there for a screen reader, beside the dot that is drawn. */
 const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, " ");
 
 /** Belongings' own page, on this person's `mini`. Every page has its own copy of the app. */
@@ -55,7 +56,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await asha.anywhere("Share with");
     (await until("the box for its picture", () => document.querySelector<HTMLInputElement>("[role=dialog] input[type=checkbox]"))).click();
     await asha.anywhere("Share it");
-    for (const p of [ben, vic]) await p.says("Free · Cellar");
+    for (const p of [ben, vic]) await p.says("Free · , Cellar");
     const room = await ben.mini.collab.room("equipment", { presenceMs: 0 });
     for (const p of [ben, vic]) await until("the picture", () => p.root.querySelector(`img[src="${THUMB}"]`));
     const picture = await until("the picture in the room", () => room.get(`p:${thing.id}`));
@@ -86,7 +87,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
 
     // Ben brings it back. Then both reach for it over the same version: the second is told, and nothing is overwritten.
     await ben.press("It's back");
-    await asha.says("Free · Cellar");
+    await asha.says("Free · , Cellar");
     // Two changes in a row from one person, each as soon as the page offers it.
     await asha.press("Projector");
     await asha.press("Take it");
