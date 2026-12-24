@@ -376,6 +376,56 @@
       "handler": "worker"
     },
     {
+      "id": "notes.todo.remove.v1",
+      "title": "Take a to-do out of a note",
+      "description": "Takes one open checkbox line out of a note, as the way back for one just added. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed. The rest of the note stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The line the to-do was on, 0 for the first"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The words after the box, exactly as written"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "line",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes the to-do “{text}” out of note {id}"
+      }
+    },
+    {
       "id": "notes.todo.reword.v1",
       "title": "Change the words of a to-do in a note",
       "description": "Changes what one open checkbox line of a note says, such as its date. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
@@ -2679,6 +2729,7 @@
           "id": "notes.todo.add.v1",
           "label": "Add a to-do",
           "field": "text",
+          "day": "day",
           "placeholder": "Add a to-do",
           "done": "Added to your To-dos note"
         }
